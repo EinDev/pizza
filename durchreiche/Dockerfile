@@ -9,6 +9,11 @@
 ARG NODE_IMAGE=node:24.22.3-alpine3.24
 FROM ${NODE_IMAGE}
 
+# Sicherheits-Update: Alpine-Pakete (libcrypto3, libssl3 u. a.) im gepinnten
+# Basis-Image können veraltet sein. apk upgrade hält sie auf dem aktuellen
+# Stand der Alpine-3.24-Paketquellen.
+RUN apk upgrade --no-cache
+
 LABEL org.opencontainers.image.title="pizza-durchreiche" \
       org.opencontainers.image.description="Teilen-Dienst des pizza-Playgrounds (Blobs + Manifeste, Versionen)"
 
