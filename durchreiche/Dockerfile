@@ -14,6 +14,13 @@ FROM ${NODE_IMAGE}
 # Stand der Alpine-3.24-Paketquellen.
 RUN apk upgrade --no-cache
 
+# npm-Bundle-Update: Das gepinnte Node.js-Image enthält ein älteres npm, dessen
+# eigene Abhängigkeiten (undici, brace-expansion) verwundbar sind
+# (undici 6.28.0 → 6.29.1, brace-expansion 5.0.9 → 5.0.12).
+# Ein explizites npm-Upgrade schreibt /usr/local/lib/node_modules/npm mit der
+# gepatchten Version; root führt den Schritt aus.
+RUN npm install -g npm@12.2.3 --no-fund --no-audit
+
 LABEL org.opencontainers.image.title="pizza-durchreiche" \
       org.opencontainers.image.description="Teilen-Dienst des pizza-Playgrounds (Blobs + Manifeste, Versionen)"
 
