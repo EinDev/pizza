@@ -125,6 +125,53 @@ assert.strictEqual(PizzaVorbacker.teigmenge({ w: teige['wuerfel.glb'] }), teige[
 assert.strictEqual(PizzaVorbacker.teigmengeFehler(67108865, true), 'Die Bilder und Modelle sind zusammen zu groß für den Ofen (64,1 MB vorgebacken, höchstens 64 MB).');
 assert.strictEqual(PizzaVorbacker.modellCacheSchluessel('ab'), 'ab/modell/1');
 
+// ---------- Feindliche Modelle: winzige Dateien, die riesigen Speicher, lange Schleifen oder abgeschnittene 64-Bit-Zahlen (wasm32)
+// provozieren – je ein sauberer Fehler-Modellteig, nie ein Trap; der Speicher bleibt klein ----------
+{
+  const zlib = require('zlib');
+  const ecken = Buffer.alloc(36);
+  ecken.writeFloatLE(1, 12); ecken.writeFloatLE(1, 28);   // ein Dreieck: (0,0,0) (1,0,0) (0,1,0)
+  const gltf = (o) => ({ asset: { version: '2.0' }, buffers: [{ uri: 'x.bin', byteLength: 36 }], bufferViews: [{ buffer: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], ...o });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } return (c ^ 0xffffffff) >>> 0; };
+  const abschnitt = (typ, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(typ, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(crc(b.subarray(4, 8 + d.length)), 8 + d.length); return b; };
+  const png = (grau) => {   // 2048 × 2048 einfarbig: wenige KB, dekodiert 16 MB
+    const kopf = Buffer.from([0, 0, 8, 0, 0, 0, 8, 0, 8, 0, 0, 0, 0]), roh = Buffer.alloc(2049 * 2048, grau);
+    for (let y = 0; y < 2048; y++) roh[y * 2049] = 0;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), abschnitt('IHDR', kopf), abschnitt('IDAT', zlib.deflateSync(roh)), abschnitt('IEND', Buffer.alloc(0))]);
+  };
+  const KEIN = [1, 'ist kein lesbares Modell (glTF 2.0).'];
+  const acc = (o) => ({ componentType: 5126, count: 1 << 24, type: 'MAT4', ...o });
+  const faelle = {
+    'ein Dreieck': [gltf({}), null],
+    'Ecken: 16 Mio. Matrizen ohne Puffer': [gltf({ accessors: [acc()] }), [3, 'ist zu groß (16 777 216 Ecken) – höchstens 500 000 Ecken.']],
+    'Folge: 16 Mio. Matrizen ohne Puffer': [gltf({ accessors: [gltf({}).accessors[0], acc({ count: 1, type: 'SCALAR' }), acc()],
+      animations: [{ samplers: [{ input: 1, output: 2 }], channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }] }] }), KEIN],
+    'Indizes: 16 Mio. ohne Puffer': [gltf({ accessors: [gltf({}).accessors[0], acc({ type: 'SCALAR', componentType: 5125 })],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }] }), [3, 'ist zu groß (5 592 405 Dreiecke) – höchstens 1 000 000 Dreiecke.']],
+    '20 000 Puffer auf dieselbe Datei': [gltf({ buffers: Array(20000).fill({ uri: 'x.bin', byteLength: 36 }) }), null, Buffer.concat([ecken, Buffer.alloc(1 << 20)])],
+    '9 große Bilder': [gltf({ images: Array.from({ length: 9 }, (_, i) => ({ uri: 'data:image/png;base64,' + png(i + 1).toString('base64') })), textures: Array.from({ length: 9 }, (_, i) => ({ source: i })),
+      materials: Array.from({ length: 9 }, (_, i) => ({ emissiveTexture: { index: i } })), meshes: [{ primitives: Array.from({ length: 9 }, (_, i) => ({ attributes: { POSITION: 0 }, material: i })) }] }),
+    [3, 'ist zu groß (37 748 736 Bildpunkte) – höchstens 33 554 432 Bildpunkte.'], null, 700],
+    '5 Bilder, 25 Ableitungen': [gltf({ images: [1, 2, 3, 4, 5].map((g) => ({ uri: 'data:image/png;base64,' + png(g).toString('base64') })), textures: [0, 1, 2, 3, 4].map((source) => ({ source })),
+      materials: Array.from({ length: 25 }, (_, i) => ({ normalTexture: { index: i % 5 }, pbrMetallicRoughness: { metallicRoughnessTexture: { index: Math.floor(i / 5) } } })),
+      meshes: [{ primitives: Array.from({ length: 25 }, (_, i) => ({ attributes: { POSITION: 0 }, material: i })) }] }), [3, 'ist zu groß (37 748 736 Bildpunkte) – höchstens 33 554 432 Bildpunkte.'], null, 700],
+    '1 024 Knoten × 64 Netze': [gltf({ nodes: Array(1024).fill({ mesh: 0 }), meshes: [{ primitives: Array(64).fill({ attributes: { POSITION: 0 } }) }] }), [3, 'ist zu groß (65 536 Netze) – höchstens 65 535 Netze.']],
+    'byteOffset 2^32': [gltf({ bufferViews: [{ buffer: 0, byteOffset: 2 ** 32, byteLength: 36 }] }), KEIN],
+    'componentType 2^32 + 5126': [gltf({ accessors: [{ ...gltf({}).accessors[0], componentType: 2 ** 32 + 5126 }] }), KEIN],
+    'viele Schlüssel × viele Knoten': ['{' + '"":0,'.repeat(200000) + JSON.stringify(gltf({ nodes: Array(300000).fill({}) })).slice(1), [3, 'ist zu groß (300 000 Knoten) – höchstens 1 024 Knoten.']],
+    '100 000 verschiedene URIs': [gltf({ buffers: Array.from({ length: 100000 }, (_, i) => ({ uri: 'a' + i })) }), KEIN],
+  };
+  for (const [name, [quelle, soll, bin, mib]] of Object.entries(faelle)) {
+    const v = PizzaVorbacker.node(), start = Date.now();
+    const { teig } = v.modellAusSammlung('a.gltf', { 'a.gltf': typeof quelle === 'string' ? quelle : JSON.stringify(quelle), 'x.bin': new Uint8Array(bin || ecken) });
+    const k = PizzaVorbacker.modellKopf(teig), ms = Date.now() - start, speicher = v.x.memory.buffer.byteLength / 1048576;
+    assert.deepStrictEqual(k.fehler && [k.fehler.code, k.fehler.text], soll, name);
+    assert.ok(speicher < (mib || 100), name + ': ' + speicher + ' MiB Speicher');
+    assert.ok(ms < 20000, name + ': ' + ms + ' ms');
+  }
+}
+
 // ---------- Klänge (H-K19a, OGG Vorbis H-K19b): goldene Klangteige (cargo test -p herd-teigling prüft golden-klaenge.txt und erwartet.txt nativ) ----------
 const TK = path.join(HIER, 'teigling', 'testklaenge');
 const goldenK = fs.readFileSync(path.join(HIER, 'teigling', 'golden-klaenge.txt'), 'utf8').split(/\r?\n/).map((z) => z.trim()).filter((z) => z && !z.startsWith('#'));

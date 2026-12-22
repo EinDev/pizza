@@ -1069,7 +1069,9 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
   die URIs, dann `vorbacken` mit allen Dateien.
 - **Vorbacken, Grenzen:** Anlässe und Cache wie Bilder (PROJEKTE §5.4, Schlüssel SHA-256 + `modell/1`, Einbettung ins pkarton wie §5.6).
   Quelle zusammen ≤ 32 MiB; je Modell ≤ 500 000 Ecken, ≤ 1 000 000 Dreiecke, ≤ 1 024 Knoten, ≤ 64 Materialien, ≤ 32 Bilder (je ≤ 2048²),
-  ≤ 4 Häute à ≤ 256 Gelenke, ≤ 64 Folgen. Modellteige zählen zur **Teigmenge** (P0020, 64 MiB; **Entscheidung**: ein Budget für alles,
+  ≤ 4 Häute à ≤ 256 Gelenke, ≤ 64 Folgen, ≤ 65 535 Netze (je Knoten gezählt, der sie zeigt – so viele Teile legt `herd.modell` an) und
+  ≤ 33 554 432 Bildpunkte (8 × 2048²; dekodierte Bilder und Bilder im Modellteig je für sich; so geht dem
+  Vorbacker im Browser nie der Speicher aus). Modellteige zählen zur **Teigmenge** (P0020, 64 MiB; **Entscheidung**: ein Budget für alles,
   was in Kern und GPU liegt; Hebel bleibt GPU-Kompression PROJEKTE §5.7).
 - **Schichten/Dateien:** `herd/teigling` (glTF-Leser mit kleinem JSON-Leser, Modellteig, Base64); Kern `ressourcen.rs`
   (`Ressource::Modell`: Netz-, Textur-IDs, Knoten, Häute, Folgen), `abi.rs` (Exporte `modell_teig(ptr, len) → id` mit Kopfprüfung,

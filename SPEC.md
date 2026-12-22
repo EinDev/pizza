@@ -1879,7 +1879,7 @@ Schema und ist eine eingebaute Klasse:
   `TypAnanas: Modell.laden() braucht einen Text für 'pfad', nicht 5.` → vor `neu Herd` → `Erst braucht es einen Herd …` →
   `LaufzeitAnanas: Die Datei "<pfad>" liegt nicht in der Kiste.` → die Meldung des Vorbackers mit dem Pfad davor:
   `<pfad> ist kein lesbares Modell (glTF 2.0).` · `<pfad> braucht die Erweiterung KHR_draco_mesh_compression – die kann der Herd
-  nicht.` · `<pfad> ist zu groß (612 000 Ecken) – höchstens 500 000 Ecken.` (ebenso Dreiecke, Knoten, Materialien, Bilder, Häute,
+  nicht.` · `<pfad> ist zu groß (612 000 Ecken) – höchstens 500 000 Ecken.` (ebenso Dreiecke, Knoten, Netze, Materialien, Bilder, Bildpunkte, Häute,
   Gelenke, Folgen) · `<pfad> (Bild 3) ist zu groß (2400 × 800) – höchstens 2048 × 2048 Pixel.` bzw. `… (Bild 3) ist kein lesbares Bild
   (PNG oder JPEG).` · `<pfad> braucht die Datei <uri> – die liegt nicht in der Kiste.` Eine Datei ohne Modell-Endung ist „kein lesbares
   Modell“. `neu Modell(…)` → `RohlingAnanas: 'Modell' kann man nicht mit neu backen.`

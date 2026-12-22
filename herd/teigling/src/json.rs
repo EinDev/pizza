@@ -1,6 +1,7 @@
 //! Kleiner JSON-Leser für glTF (H-K16): RFC 8259, UTF-8, harte Grenzen (Tiefe ≤ 64, Länge durch die Quelle begrenzt).
 //! Werte liegen flach in einem Feld (`Vec<Wert>`), Objekte und Felder verweisen über Indizes – keine Rekursion beim Lesen der
-//! Ergebnisse, keine `HashMap` (Schlüssel werden linear gesucht; glTF-Objekte haben wenige Schlüssel).
+//! Ergebnisse, keine `HashMap`: Objekte liegen nach Schlüssel sortiert, gesucht wird binär (auch ein feindliches Objekt mit
+//! hunderttausenden Schlüsseln bremst nicht).
 //!
 //! Zahlen bleiben als **Text** (die Ziffernfolge aus der Quelle) und werden erst beim Abfragen umgewandelt: `zahl_f32` über
 //! `core`s korrekt gerundetes `str::parse::<f32>()` (IEEE, keine eigene Rechnung), `ganz` exakt als Ganzzahl. So entstehen die
@@ -21,7 +22,7 @@ pub enum Wert {
     Text(String),
     /// Indizes der Elemente
     Feld(Vec<u32>),
-    /// (Schlüssel, Index des Werts) in Quellreihenfolge
+    /// (Schlüssel, Index des Werts) nach Schlüssel sortiert, gleiche Schlüssel in Quellreihenfolge
     Objekt(Vec<(String, u32)>),
 }
 
@@ -86,6 +87,7 @@ impl<'a> Leser<'a> {
                         }
                     }
                 }
+                felder.sort_by(|a: &(String, u32), b| a.0.cmp(&b.0));
                 self.werte[id as usize] = Wert::Objekt(felder);
                 Some(id)
             }
@@ -275,13 +277,21 @@ impl<'a> W<'a> {
     /// Feld `k` eines Objekts (erstes Vorkommen).
     pub fn feld(&self, k: &str) -> Option<W<'a>> {
         match self.wert() {
-            Wert::Objekt(f) => f.iter().find(|(s, _)| s == k).map(|(_, i)| W { d: self.d, i: *i }),
+            Wert::Objekt(f) => {
+                let (s, i) = f.get(f.partition_point(|(s, _)| s.as_str() < k))?;
+                if s == k {
+                    Some(W { d: self.d, i: *i })
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }
     pub fn ist_objekt(&self) -> bool {
         matches!(self.wert(), Wert::Objekt(_))
     }
+    /// Schlüssel eines Objekts in sortierter Folge.
     pub fn schluessel(&self) -> Vec<&'a str> {
         match self.wert() {
             Wert::Objekt(f) => f.iter().map(|(s, _)| s.as_str()).collect(),
@@ -360,7 +370,7 @@ mod tests {
         assert_eq!(a.el(1).unwrap().ganz(), None);
         assert_eq!(a.el(2).unwrap().bool(), Some(true));
         assert_eq!(w.feld("b").unwrap().feld("c").unwrap().text(), Some("xä🍕\n"));
-        assert_eq!(w.schluessel(), alloc::vec!["a", "b", "a"]);
+        assert_eq!(w.schluessel(), alloc::vec!["a", "a", "b"]);
         assert_eq!(lies(b"1.0").map(|d| W::wurzel(&d).ganz()), Some(Some(1)));
         assert_eq!(lies(b"0.1").map(|d| W::wurzel(&d).f32()), Some(Some(0.1f32)));
         for kaputt in [&b"{"[..], b"[1,]", b"{\"a\" 1}", b"01", b"1.", b"-", b"\"\\x\"", b"\"\\ud800\"", b"[1] 2", b"\"\x01\"", b"nul", b"\xff"] {

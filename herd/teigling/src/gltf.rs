@@ -12,6 +12,8 @@
 //! `tests.rs`). **Determinismus:** f32-Werte werden kopiert; gerechnet wird nur mit + − × ÷ (IEEE, feste Reihenfolge), Farben
 //! linear → sRGB über eine feste Tabelle (`srgb.rs`).
 
+use alloc::borrow::Cow;
+use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -35,6 +37,13 @@ pub mod grenze {
     pub const ACCESSOR: u64 = 1 << 24;
     /// Stützstellen aller Folgen zusammen
     pub const STUETZEN: u64 = 1 << 22;
+    /// Netze, je Knoten gezählt, der sie zeigt (so viele Teile mit `Koerper` legt `herd.modell` je Aufruf an)
+    pub const NETZE: u64 = 65_535;
+    /// Bildpunkte aller dekodierten Bilder und – getrennt gezählt – aller Bilder im Modellteig (8 × 2048², vorgebacken
+    /// mehr als das Doppelte der Teigmenge P0020; so reicht der Speicher von wasm32 sicher)
+    pub const BILDPUNKTE: u64 = 1 << 25;
+    /// Matrizen im Accessor einer Haut (gebraucht werden höchstens [`GELENKE`])
+    pub const MATRIZEN: u64 = 1 << 16;
 }
 
 /// Unterstützte Erweiterungen (dürfen in `extensionsRequired` stehen).
@@ -347,11 +356,12 @@ pub fn braucht(pfad: &str, haupt: &[u8]) -> Vec<(String, String)> {
     let Some((j, _)) = hauptdatei(haupt) else { return aus };
     let Some(d) = json::lies(j) else { return aus };
     let w = W::wurzel(&d);
+    let mut gesehen: BTreeSet<&str> = BTreeSet::new();
     for liste in ["buffers", "images"] {
         let Some(l) = w.feld(liste) else { continue };
         for i in 0..l.laenge().unwrap_or(0) {
             let Some(u) = l.el(i).and_then(|e| e.feld("uri")).and_then(|u| u.text()) else { continue };
-            if u.starts_with("data:") || aus.iter().any(|(a, _)| a == u) {
+            if u.starts_with("data:") || !gesehen.insert(u) {
                 continue;
             }
             if let Some(p) = loese(pfad, u) {
@@ -420,8 +430,8 @@ fn data_uri(u: &str) -> Option<Vec<u8>> {
 
 struct Leser<'a> {
     w: W<'a>,
-    puffer: Vec<Vec<u8>>,
-    /// Bin-Chunk für Puffer 0 ohne URI
+    /// Dateien und Bin-Chunk nur geliehen: viele Puffer dürfen dieselbe Datei nennen
+    puffer: Vec<Cow<'a, [u8]>>,
     quelle: &'a Quelle<'a>,
 }
 
@@ -433,6 +443,19 @@ fn opt_idx(w: Option<W>) -> Erg<Option<usize>> {
             _ => kein(),
         },
     }
+}
+
+/// Länge oder Abstand in Bytes, höchstens `u32::MAX` – nativ und in wasm32 gleich (dort schnitte `as usize` größere Werte ab).
+fn bytes(w: W) -> Erg<usize> {
+    w.ganz().and_then(|x| u32::try_from(x).ok()).map(|x| x as usize).ok_or(MFehler::KeinModell)
+}
+
+fn abstand(w: Option<W>) -> Erg<usize> {
+    w.map(bytes).transpose().map(|x| x.unwrap_or(0))
+}
+
+fn komp_typ(w: W) -> Erg<u32> {
+    w.feld("componentType").and_then(|t| t.ganz()).and_then(|t| u32::try_from(t).ok()).ok_or(MFehler::KeinModell)
 }
 
 fn opt_f32(w: Option<W>, standard: f32) -> Erg<f32> {
@@ -533,24 +556,24 @@ impl<'a> Leser<'a> {
         self.w.feld(k).and_then(|l| l.el(i)).ok_or(MFehler::KeinModell)
     }
 
-    fn datei(&self, uri: &str) -> Erg<Vec<u8>> {
+    fn datei(&self, uri: &str) -> Erg<Cow<'a, [u8]>> {
         if uri.starts_with("data:") {
-            return data_uri(uri).ok_or(MFehler::KeinModell);
+            return data_uri(uri).map(Cow::Owned).ok_or(MFehler::KeinModell);
         }
         match self.quelle.dateien.iter().find(|(u, _)| *u == uri) {
-            Some((_, b)) => Ok(b.to_vec()),
+            Some((_, b)) => Ok(Cow::Borrowed(*b)),
             None => Err(MFehler::DateiFehlt(uri.to_string())),
         }
     }
 
-    fn lade_puffer(&mut self, bin: Option<&[u8]>) -> Erg<()> {
+    fn lade_puffer(&mut self, bin: Option<&'a [u8]>) -> Erg<()> {
         for i in 0..self.liste("buffers") {
             let b = self.el("buffers", i)?;
-            let laenge = b.feld("byteLength").and_then(|l| l.ganz()).ok_or(MFehler::KeinModell)? as usize;
-            let daten = match b.feld("uri") {
-                Some(u) => self.datei(u.text().ok_or(MFehler::KeinModell)?)?,
-                None if i == 0 && bin.is_some() => bin.unwrap_or(&[]).to_vec(),
-                None => return kein(),
+            let laenge = bytes(b.feld("byteLength").ok_or(MFehler::KeinModell)?)?;
+            let daten = match (b.feld("uri"), bin) {
+                (Some(u), _) => self.datei(u.text().ok_or(MFehler::KeinModell)?)?,
+                (None, Some(bin)) if i == 0 => Cow::Borrowed(bin),
+                _ => return kein(),
             };
             if daten.len() < laenge {
                 return kein();
@@ -564,9 +587,9 @@ impl<'a> Leser<'a> {
     fn ansicht(&self, i: usize) -> Erg<(&[u8], Option<usize>)> {
         let v = self.el("bufferViews", i)?;
         let p = opt_idx(v.feld("buffer"))?.ok_or(MFehler::KeinModell)?;
-        let off = v.feld("byteOffset").map(|o| o.ganz().ok_or(MFehler::KeinModell)).transpose()?.unwrap_or(0) as usize;
-        let len = v.feld("byteLength").and_then(|l| l.ganz()).ok_or(MFehler::KeinModell)? as usize;
-        let schritt = v.feld("byteStride").map(|s| s.ganz().ok_or(MFehler::KeinModell)).transpose()?.map(|s| s as usize);
+        let off = abstand(v.feld("byteOffset"))?;
+        let len = bytes(v.feld("byteLength").ok_or(MFehler::KeinModell)?)?;
+        let schritt = v.feld("byteStride").map(bytes).transpose()?;
         if let Some(s) = schritt {
             if !(4..=252).contains(&s) {
                 return kein();
@@ -607,18 +630,31 @@ impl<'a> Leser<'a> {
         Ok(())
     }
 
-    fn accessor(&self, i: usize) -> Erg<Acc> {
+    /// Zahl der Elemente laut Datei – zum Prüfen der Grenzen, bevor [`Leser::accessor`] Speicher anlegt.
+    fn anzahl(&self, i: usize) -> Erg<u64> {
+        match self.el("accessors", i)?.feld("count").and_then(|c| c.ganz()) {
+            Some(n) if n > 0 && n <= grenze::ACCESSOR => Ok(n),
+            _ => kein(),
+        }
+    }
+
+    /// Accessor lesen; nur die Komponentenzahlen aus `erlaubt` gelten. `genau`: verlangte Zahl der Elemente. Beides wird vor
+    /// dem Anlegen geprüft – ein Sparse-Accessor ohne Puffer behauptet sonst mit wenigen Bytes 16 Millionen Matrizen.
+    fn accessor(&self, i: usize, erlaubt: &[usize], genau: u64) -> Erg<Acc> {
         let a = self.el("accessors", i)?;
-        let typ = a.feld("componentType").and_then(|t| t.ganz()).ok_or(MFehler::KeinModell)? as u32;
+        let typ = komp_typ(a)?;
         typ_groesse(typ).ok_or(MFehler::KeinModell)?;
         let normiert = a.feld("normalized").map(|n| n.bool().ok_or(MFehler::KeinModell)).transpose()?.unwrap_or(false);
-        let anzahl = a.feld("count").and_then(|c| c.ganz()).ok_or(MFehler::KeinModell)?;
-        if anzahl == 0 || anzahl > grenze::ACCESSOR {
+        let anzahl = self.anzahl(i)?;
+        if anzahl != genau {
             return kein();
         }
         let anzahl = anzahl as usize;
         let komp = komp_anzahl(a.feld("type").and_then(|t| t.text()).ok_or(MFehler::KeinModell)?).ok_or(MFehler::KeinModell)?;
-        let off = a.feld("byteOffset").map(|o| o.ganz().ok_or(MFehler::KeinModell)).transpose()?.unwrap_or(0) as usize;
+        if !erlaubt.contains(&komp) {
+            return kein();
+        }
+        let off = abstand(a.feld("byteOffset"))?;
         let mut f = Vec::new();
         let mut u = Vec::new();
         match opt_idx(a.feld("bufferView"))? {
@@ -632,22 +668,22 @@ impl<'a> Leser<'a> {
             }
         }
         if let Some(sp) = a.feld("sparse") {
-            let n = sp.feld("count").and_then(|c| c.ganz()).ok_or(MFehler::KeinModell)? as usize;
+            let n = bytes(sp.feld("count").ok_or(MFehler::KeinModell)?)?;
             if n == 0 || n > anzahl {
                 return kein();
             }
             let ix = sp.feld("indices").ok_or(MFehler::KeinModell)?;
             let (d, _) = self.ansicht(opt_idx(ix.feld("bufferView"))?.ok_or(MFehler::KeinModell)?)?;
-            let it = ix.feld("componentType").and_then(|t| t.ganz()).ok_or(MFehler::KeinModell)? as u32;
+            let it = komp_typ(ix)?;
             if !matches!(it, 5121 | 5123 | 5125) {
                 return kein();
             }
-            let io = ix.feld("byteOffset").map(|o| o.ganz().ok_or(MFehler::KeinModell)).transpose()?.unwrap_or(0) as usize;
+            let io = abstand(ix.feld("byteOffset"))?;
             let (mut _f, mut iu) = (Vec::new(), Vec::new());
             Self::lies_roh(d, io, None, n, 1, it, false, &mut _f, &mut iu)?;
             let vw = sp.feld("values").ok_or(MFehler::KeinModell)?;
             let (d, _) = self.ansicht(opt_idx(vw.feld("bufferView"))?.ok_or(MFehler::KeinModell)?)?;
-            let vo = vw.feld("byteOffset").map(|o| o.ganz().ok_or(MFehler::KeinModell)).transpose()?.unwrap_or(0) as usize;
+            let vo = abstand(vw.feld("byteOffset"))?;
             let (mut vf, mut vu) = (Vec::new(), Vec::new());
             Self::lies_roh(d, vo, None, n, komp, typ, normiert, &mut vf, &mut vu)?;
             for (k, &ziel) in iu.iter().enumerate() {
@@ -829,6 +865,15 @@ fn dekodiere_bild(b: &[u8], nr: u32) -> Erg<ModellBild> {
     }
 }
 
+/// Bildpunkte mitzählen und die Grenze prüfen.
+fn bildpunkte(summe: &mut u64, breite: u32, hoehe: u32) -> Erg<()> {
+    *summe += breite as u64 * hoehe as u64;
+    if *summe > grenze::BILDPUNKTE {
+        return Err(MFehler::ZuGross(*summe, grenze::BILDPUNKTE, "Bildpunkte"));
+    }
+    Ok(())
+}
+
 /// Bild aus RGBA-Pixeln (abgeleitete Bilder: Relief, Stoff, Palette); SHA-256 über die Pixel.
 fn eigenes_bild(breite: u32, hoehe: u32, rgba: Vec<u8>) -> ModellBild {
     let sha = crate::sha256(&rgba);
@@ -877,14 +922,22 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
     let mut ersatz: Option<u32> = None;
     let mut prim_farbig: Vec<bool> = Vec::new(); // je Netz: hat COLOR_0
     let mut prim_farben: Vec<Vec<[u8; 4]>> = Vec::new();
-    let (mut ecken, mut drei) = (0u64, 0u64);
+    let (mut ecken, mut drei, mut gezeigt) = (0u64, 0u64, 0u64);
+    let zeige = |summe: &mut u64, n: usize| -> Erg<()> {
+        *summe += n as u64;
+        if *summe > grenze::NETZE {
+            return Err(MFehler::ZuGross(*summe, grenze::NETZE, "Netze"));
+        }
+        Ok(())
+    };
     for &k in &folge {
         let kn = l.el("nodes", k)?;
         let Some(mi) = opt_idx(kn.feld("mesh"))? else { continue };
         if mi >= mesh_von.len() {
             return kein();
         }
-        if mesh_von[mi].is_some() {
+        if let Some(me) = mesh_von[mi] {
+            zeige(&mut gezeigt, m.meshes[me as usize].len())?;
             continue;
         }
         let mesh = l.el("meshes", mi)?;
@@ -900,39 +953,30 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 continue; // Punkte und Linien entfallen
             }
             let at = p.feld("attributes").ok_or(MFehler::KeinModell)?;
-            let pa = l.accessor(opt_idx(at.feld("POSITION"))?.ok_or(MFehler::KeinModell)?)?;
-            if pa.komp != 3 || (pa.typ != 5126 && !matches!(pa.typ, 5120..=5123)) {
-                return kein();
-            }
-            let n = pa.anzahl;
-            ecken += n as u64;
+            zeige(&mut gezeigt, 1)?;
+            let pos = opt_idx(at.feld("POSITION"))?.ok_or(MFehler::KeinModell)?;
+            let zahl = l.anzahl(pos)?;
+            ecken += zahl;
             if ecken > grenze::ECKEN {
                 return Err(MFehler::ZuGross(ecken, grenze::ECKEN, "Ecken"));
             }
+            let pa = l.accessor(pos, &[3], zahl)?;
+            if pa.typ != 5126 && !matches!(pa.typ, 5120..=5123) {
+                return kein();
+            }
+            let n = pa.anzahl;
             let nor = match opt_idx(at.feld("NORMAL"))? {
-                Some(a) => {
-                    let x = l.accessor(a)?;
-                    if x.komp != 3 || x.anzahl != n {
-                        return kein();
-                    }
-                    Some(x.f)
-                }
+                Some(a) => Some(l.accessor(a, &[3], zahl)?.f),
                 None => None,
             };
-            let mut uv = match opt_idx(at.feld("TEXCOORD_0"))? {
-                Some(a) => {
-                    let x = l.accessor(a)?;
-                    if x.komp != 2 || x.anzahl != n {
-                        return kein();
-                    }
-                    x.f
-                }
+            let uv = match opt_idx(at.feld("TEXCOORD_0"))? {
+                Some(a) => l.accessor(a, &[2], zahl)?.f,
                 None => vec![0.0; n * 2],
             };
             let farben = match opt_idx(at.feld("COLOR_0"))? {
                 Some(a) => {
-                    let x = l.accessor(a)?;
-                    if !(x.komp == 3 || x.komp == 4) || x.anzahl != n || !(x.typ == 5126 || (x.normiert && matches!(x.typ, 5121 | 5123))) {
+                    let x = l.accessor(a, &[3, 4], zahl)?;
+                    if !(x.typ == 5126 || (x.normiert && matches!(x.typ, 5121 | 5123))) {
                         return kein();
                     }
                     let mut v = Vec::with_capacity(n);
@@ -946,9 +990,9 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
             };
             let (gelenke, gewichte) = match (opt_idx(at.feld("JOINTS_0"))?, opt_idx(at.feld("WEIGHTS_0"))?) {
                 (Some(ja), Some(wa)) => {
-                    let jx = l.accessor(ja)?;
-                    let wx = l.accessor(wa)?;
-                    if jx.komp != 4 || wx.komp != 4 || jx.anzahl != n || wx.anzahl != n || !matches!(jx.typ, 5121 | 5123) {
+                    let jx = l.accessor(ja, &[4], zahl)?;
+                    let wx = l.accessor(wa, &[4], zahl)?;
+                    if !matches!(jx.typ, 5121 | 5123) {
                         return kein();
                     }
                     let mut g = Vec::with_capacity(n * 4);
@@ -963,10 +1007,19 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 }
                 _ => (None, None),
             };
-            let idx = match opt_idx(p.feld("indices"))? {
+            let indizes = opt_idx(p.feld("indices"))?;
+            let zi = match indizes {
+                Some(a) => l.anzahl(a)?,
+                None => zahl,
+            };
+            drei += if modus == 4 { zi / 3 } else { zi.saturating_sub(2) };
+            if drei > grenze::DREIECKE {
+                return Err(MFehler::ZuGross(drei, grenze::DREIECKE, "Dreiecke"));
+            }
+            let idx = match indizes {
                 Some(a) => {
-                    let x = l.accessor(a)?;
-                    if x.komp != 1 || !matches!(x.typ, 5121 | 5123 | 5125) {
+                    let x = l.accessor(a, &[1], zi)?;
+                    if !matches!(x.typ, 5121 | 5123 | 5125) {
                         return kein();
                     }
                     x.u
@@ -977,10 +1030,6 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 return kein();
             }
             let idx = dreiecke(modus, idx)?;
-            drei += idx.len() as u64 / 3;
-            if drei > grenze::DREIECKE {
-                return Err(MFehler::ZuGross(drei, grenze::DREIECKE, "Dreiecke"));
-            }
             let material = match opt_idx(p.feld("material"))? {
                 None if farben.is_some() => {
                     // Eckfarben ohne Material: ein gemeinsames Ersatz-Material (weiß, nicht metallisch, Rauheit 0.7)
@@ -1008,9 +1057,6 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 }
                 None => None,
             };
-            if uv.len() != n * 2 {
-                uv = vec![0.0; n * 2];
-            }
             prim_farbig.push(farben.is_some());
             prim_farben.push(farben.unwrap_or_default());
             liste.push(m.netze.len() as u32);
@@ -1024,6 +1070,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
     let n_bilder = l.liste("images");
     let mut dekodiert: Vec<Option<ModellBild>> = vec![None; n_bilder];
     let mut benutzte_bilder = 0u64;
+    let mut punkte_dekodiert = 0u64;
     let textur_bild = |t: Option<W>| -> Erg<Option<(usize, bool)>> {
         let Some(ti) = t else { return Ok(None) };
         if opt_idx(ti.feld("texCoord"))?.unwrap_or(0) != 0 {
@@ -1062,10 +1109,12 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 Err(MFehler::KeinModell) => return Err(MFehler::Bild(nr, crate::Fehler::KeinBild)),
                 Err(e) => return Err(e),
             },
-            (None, Some(v)) => l.ansicht(v)?.0.to_vec(),
+            (None, Some(v)) => Cow::Borrowed(l.ansicht(v)?.0),
             _ => return kein(),
         };
-        d[src] = Some(dekodiere_bild(&bytes, nr)?);
+        let b = dekodiere_bild(&bytes, nr)?;
+        bildpunkte(&mut punkte_dekodiert, b.bild.breite, b.bild.hoehe)?;
+        d[src] = Some(b);
         Ok(())
     };
 
@@ -1078,13 +1127,15 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         Palette(u32),
     }
     let mut herkunft: Vec<Herkunft> = Vec::new();
-    let mut nimm = |h: Herkunft, bilder: &mut Vec<ModellBild>, mach: &mut dyn FnMut() -> ModellBild| -> u32 {
+    let mut punkte_teig = 0u64;
+    let mut nimm = |h: Herkunft, bilder: &mut Vec<ModellBild>, (breite, hoehe): (u32, u32), mach: &mut dyn FnMut() -> ModellBild| -> Erg<u32> {
         if let Some(i) = herkunft.iter().position(|x| *x == h) {
-            return i as u32;
+            return Ok(i as u32);
         }
+        bildpunkte(&mut punkte_teig, breite, hoehe)?;
         herkunft.push(h);
         bilder.push(mach());
-        (herkunft.len() - 1) as u32
+        Ok((herkunft.len() - 1) as u32)
     };
 
     for (mi, &g) in mat_quelle.iter().enumerate() {
@@ -1120,8 +1171,8 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         let mut wiederholen = false;
         let farbig = netze_mit.iter().any(|&i| prim_farbig[i]);
         if let Some((s, wd)) = grund {
-            let b = dekodiert[s].clone().ok_or(MFehler::KeinModell)?;
-            bild_farbe = Some(nimm(Herkunft::Direkt(s), &mut m.bilder, &mut || b.clone()));
+            let b = dekodiert[s].as_ref().ok_or(MFehler::KeinModell)?;
+            bild_farbe = Some(nimm(Herkunft::Direkt(s), &mut m.bilder, (b.bild.breite, b.bild.hoehe), &mut || b.clone())?);
             wiederholen = wd && netze_mit.iter().any(|&i| m.netze[i].uv.iter().any(|&x| !(0.0..=1.0).contains(&x)));
         } else if farbig {
             // Palette: weiß zuerst, dann alle Farben sortiert (Bytefolge), jede einmal; uv = Texelmitte
@@ -1163,7 +1214,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
             }
             let bild = eigenes_bild(breite, hoehe, rgba);
             m.palette = true;
-            bild_farbe = Some(nimm(Herkunft::Palette(mi as u32), &mut m.bilder, &mut || bild.clone()));
+            bild_farbe = Some(nimm(Herkunft::Palette(mi as u32), &mut m.bilder, (breite, hoehe), &mut || bild.clone())?);
         }
         // Relief (Normale x, y + Rauheit) – nicht, wenn die UV der Palette gehört
         let bild_relief = if (nt.is_some() || mr.is_some()) && !(grund.is_none() && farbig) {
@@ -1190,7 +1241,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 }
                 eigenes_bild(zb, zh, rgba)
             };
-            Some(nimm(Herkunft::Relief(nt, mr), &mut m.bilder, &mut mach))
+            Some(nimm(Herkunft::Relief(nt, mr), &mut m.bilder, (zb, zh), &mut mach)?)
         } else {
             None
         };
@@ -1213,14 +1264,14 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 }
                 eigenes_bild(zb, zh, rgba)
             };
-            Some(nimm(Herkunft::Stoff(ot, mr), &mut m.bilder, &mut mach))
+            Some(nimm(Herkunft::Stoff(ot, mr), &mut m.bilder, (zb, zh), &mut mach)?)
         } else {
             None
         };
         let bild_leucht = match et {
             Some(s) => {
-                let b = dekodiert[s].clone().ok_or(MFehler::KeinModell)?;
-                Some(nimm(Herkunft::Direkt(s), &mut m.bilder, &mut || b.clone()))
+                let b = dekodiert[s].as_ref().ok_or(MFehler::KeinModell)?;
+                Some(nimm(Herkunft::Direkt(s), &mut m.bilder, (b.bild.breite, b.bild.hoehe), &mut || b.clone())?)
             }
             None => None,
         };
@@ -1322,8 +1373,12 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                     };
                     let ibm = match opt_idx(sk.feld("inverseBindMatrices"))? {
                         Some(a) => {
-                            let x = l.accessor(a)?;
-                            if x.komp != 16 || x.typ != 5126 || x.anzahl < n {
+                            let zahl = l.anzahl(a)?;
+                            if zahl < n as u64 || zahl > grenze::MATRIZEN {
+                                return kein();
+                            }
+                            let x = l.accessor(a, &[16], zahl)?;
+                            if x.typ != 5126 {
                                 return kein();
                             }
                             x.f[..n * 16].to_vec()
@@ -1393,21 +1448,20 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 "CUBICSPLINE" => (0, true),
                 _ => return kein(),
             };
-            let ein = l.accessor(opt_idx(s.feld("input"))?.ok_or(MFehler::KeinModell)?)?;
-            let aus = l.accessor(opt_idx(s.feld("output"))?.ok_or(MFehler::KeinModell)?)?;
-            let k = if pfad == 1 { 4 } else { 3 };
-            if ein.komp != 1 || ein.typ != 5126 || aus.komp != k {
-                return kein();
-            }
-            let n = ein.anzahl;
-            let faktor = if kubisch { 3 } else { 1 };
-            if aus.anzahl != n * faktor {
-                return kein();
-            }
-            stuetzen += n as u64;
+            let ei = opt_idx(s.feld("input"))?.ok_or(MFehler::KeinModell)?;
+            let ai = opt_idx(s.feld("output"))?.ok_or(MFehler::KeinModell)?;
+            let zahl = l.anzahl(ei)?;
+            stuetzen += zahl;
             if stuetzen > grenze::STUETZEN {
                 return Err(MFehler::ZuGross(stuetzen, grenze::STUETZEN, "Stützstellen"));
             }
+            let k = if pfad == 1 { 4 } else { 3 };
+            let ein = l.accessor(ei, &[1], zahl)?;
+            let aus = l.accessor(ai, &[k], zahl * if kubisch { 3 } else { 1 })?;
+            if ein.typ != 5126 {
+                return kein();
+            }
+            let n = ein.anzahl;
             let werte = if kubisch {
                 let mut v = Vec::with_capacity(n * k);
                 for i in 0..n {

@@ -243,6 +243,52 @@ fn uri_aufloesen() {
     assert!(gltf::ist_gltf(tm!("wuerfel.glb")) && gltf::ist_gltf(tm!("textur.gltf")) && !gltf::ist_gltf(b"\x89PNG"));
 }
 
+/// `.gltf` mit einem Dreieck in `x.bin`; `ersatz`: Teile des Texts tauschen.
+fn dreieck_mit(ersatz: &[(&str, &str)]) -> Result<gltf::Modell, MFehler> {
+    let mut j = String::from(
+        r#"{"asset":{"version":"2.0"},"buffers":[{"uri":"x.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"#,
+    );
+    for (a, b) in ersatz {
+        assert!(j.contains(a), "{}", a);
+        j = j.replacen(a, b, 1);
+    }
+    let bin: Vec<u8> = [0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].iter().flat_map(|x| x.to_le_bytes()).collect();
+    gltf::lies(&gltf::quellpaket(j.as_bytes(), &[("x.bin", &bin)]))
+}
+
+/// Grenzen gelten, bevor Speicher angelegt wird, und Zahlen über 32 Bit sind nativ und in wasm32 gleich ungültig (die vollen
+/// feindlichen Dateien mit Speichergrenze laufen in `herd/test-teigling.js`).
+#[test]
+fn feindliche_zahlen() {
+    assert_eq!(dreieck_mit(&[]).unwrap().netze[0].idx, [0, 1, 2]);
+    let acc = r#""componentType":5126,"count":3,"type":"VEC3""#;
+    assert_eq!(dreieck_mit(&[(acc, r#""componentType":5126,"count":16777216,"type":"MAT4""#)]), Err(MFehler::ZuGross(1 << 24, 500_000, "Ecken")));
+    for (a, b) in [
+        (acc, r#""componentType":5126,"count":3,"type":"VEC4""#),
+        (acc, r#""componentType":4294972422,"count":3,"type":"VEC3""#),
+        (acc, r#""byteOffset":4294967296,"componentType":5126,"count":3,"type":"VEC3""#),
+        (r#""buffer":0,"byteLength":36"#, r#""buffer":0,"byteLength":4294967332"#),
+        (r#""buffer":0,"byteLength":36"#, r#""buffer":0,"byteOffset":4294967296,"byteLength":36"#),
+        (r#""uri":"x.bin","byteLength":36"#, r#""uri":"x.bin","byteLength":4294967332"#),
+        // über 32 Bit zählt vor der fehlenden Datei – in beiden Bauarten dieselbe Meldung
+        (r#""uri":"x.bin","byteLength":36"#, r#""uri":"y.bin","byteLength":4294967296"#),
+    ] {
+        assert_eq!(dreieck_mit(&[(a, b)]), Err(MFehler::KeinModell), "{}", b);
+    }
+}
+
+/// Netze zählen je Knoten, der sie zeigt (so viele Teile legt `herd.modell` an).
+#[test]
+fn netze_je_knoten() {
+    let prims = |n: usize| alloc::vec![r#"{"attributes":{"POSITION":0}}"#; n].join(",");
+    let knoten = |n: usize| alloc::vec![r#"{"mesh":0}"#; n].join(",");
+    let mit = |k: usize, p: usize| dreieck_mit(&[(r#"{"mesh":0}"#, &knoten(k)), (r#"{"attributes":{"POSITION":0}}"#, &prims(p))]);
+    let m = mit(3, 21_845).unwrap();
+    assert_eq!((m.netze.len(), m.knoten.len()), (21_845, 3));
+    assert_eq!(mit(1024, 64), Err(MFehler::ZuGross(65_536, 65_535, "Netze")));
+    assert_eq!(mit(1, 65_536), Err(MFehler::ZuGross(65_536, 65_535, "Netze")));
+}
+
 const GOLDEN: &str = include_str!("../golden-modelle.txt");
 
 /// Goldene Modellteige (Name, SHA-256, Länge) – `SCHREIBE_GOLDEN=1 cargo test -p herd-teigling` schreibt die Liste neu.

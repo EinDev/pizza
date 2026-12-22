@@ -950,7 +950,7 @@ vorgebacken) sowie ohne Wasm `kopf`, `stufe` (Vorschau), `teigmenge` (verschiede
   Meshes/Materialien/Bilder (in Reihenfolge der ersten Benutzung). Der Graph muss ein Wald sein.
 - **Untrusted:** jede Länge/jeder Index geprüft (geprüfte Arithmetik, keine Panik-Pfade), Grenzen vor dem Anlegen: Quellpaket 32 MiB,
   Accessor 2^24 Elemente, 500 000 Ecken, 1 000 000 Dreiecke, 1 024 Knoten, 64 Materialien, 32 Bilder (je ≤ 2048²), 4 Häute à 256
-  Gelenke, 64 Folgen, 2^22 Stützstellen. Fuzz-Test: 14 Testmodelle × 400 Verderbnisse (Bits, Kürzen, JSON-Zeichen, Längenfelder,
+  Gelenke, 64 Folgen, 2^22 Stützstellen, 65 535 Netze (je Knoten gezählt), 2^25 Bildpunkte (dekodiert bzw. im Teig). Fuzz-Test: 14 Testmodelle × 400 Verderbnisse (Bits, Kürzen, JSON-Zeichen, Längenfelder,
   Doppelungen) → immer ein lesbarer (Fehler-)Teig.
 - **Rechnen:** f32 werden kopiert (JSON-Zahlen über das korrekt gerundete `str::parse::<f32>`), sonst nur + − × ÷ in f32;
   Gewichte auf 65 535 normiert (Rest an das größte); Eckfarben (`COLOR_0`, linear) über eine feste 12-bit-Tabelle `srgb.rs` nach sRGB und
