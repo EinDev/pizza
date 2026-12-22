@@ -4,6 +4,7 @@
  *       canvas und port übertragen; über den Port kommen die Bildpakete direkt vom Programm-Worker
  *   { typ: "eingabe", ereignis }   – Tastatur/Maus/Touch (den Zustand führt der Zeichner)
  *   { typ: "groesse", breite, hoehe } – Gerätepixel
+ *   { typ: "pause", an }           – Seite verdeckt / wieder da
  *   { typ: "stopp" }                 → { typ: "gestoppt", port } (Port übertragen), dann Ende
  * Worker → Seite: { typ: "bereit", schnittstelle, adapter, msaa } · { typ: "statistik", … } ·
  *   { typ: "fehler", art, text, port? } – beim Anlegen (art "kein-raf" | "kein-kontext") kommt der Port zurück (übertragen),
@@ -17,6 +18,7 @@ var zeichner = null, port = null, bereit = false, wartend = [];
 function anwenden(d) {
   if (d.typ === "eingabe") zeichner.eingabe(d.ereignis);
   else if (d.typ === "groesse") zeichner.groesse(d.breite, d.hoehe);
+  else if (d.typ === "pause") zeichner.pause(d.an === true);
   else if (d.typ === "stopp") {
     // Port zurück an die Seite: ein neues Fenster desselben Laufs (schliesse → backe) zeichnet weiter über ihn
     zeichner.stopp();

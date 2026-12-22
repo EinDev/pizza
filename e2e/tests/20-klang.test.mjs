@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, setzeCode, strg, warteLaufEnde, ereignisseLeeren, VORSCHAU } from "../hilfen.mjs";
+import { e2e, setzeCode, strg, warteLaufEnde, ereignisseLeeren, schlafe, VORSCHAU } from "../hilfen.mjs";
 
 const require = createRequire(import.meta.url);
 const P = require(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "site", "js", "pizza.js"));
@@ -120,4 +120,68 @@ e2e("Klang: Wiedergabe über OfflineAudioContext – Panorama links, Raum rechts
   assert.ok(r.raumRechts.rechts > r.raumRechts.links * 3, "Quelle rechts vom Hörer: " + JSON.stringify(r.raumRechts));
   assert.ok(r.raumRechts.rechts < r.mitte.rechts, "3 m entfernt leiser");
   assert.ok(r.zuWeit.links < 1e-3 && r.zuWeit.rechts < 1e-3, "jenseits der Reichweite still: " + JSON.stringify(r.zuWeit));
+});
+
+e2e("Klang: bewegte Quelle – Tonhöhe folgt 60 Meldungen je Sekunde ohne Knacken, sofort richtig beim Start, Stopp blendet aus, Ausklang höchstens 10 s", { timeout: 60_000 }, async ({ page, oeffne }) => {
+  await oeffne();
+  const r = await page.evaluate(async () => {
+    // 1 s Sinus 480 Hz, volle Schwingungen (nahtlose Schleife), halb laut
+    const n = 48000, i16 = new Int16Array(n);
+    for (let i = 0; i < n; i++) i16[i] = Math.round(16000 * Math.sin(2 * Math.PI * 480 * i / n));
+    const pcm = new Uint8Array(i16.buffer);
+    const start = { art: "spiele", spur: 1, lautstaerke: 1, tonhoehe: 1.5, panorama: 0, schleife: true };
+    // Vorbeifahrt: 1.5 → 0.75 in 2 s, in Bildern gemeldet, Pegel und Panorama wandern mit
+    const fahrt = [];
+    for (let b = 1; b <= 120; b++) fahrt.push({ art: "raum", spur: 1, t: b / 60, lautstaerke: 1 - Math.abs(b - 60) / 120, tonhoehe: 1.5 - 0.75 * b / 120, panorama: b / 60 - 1 });
+    const mono = (x) => x.pcm[0].map((v, i) => Math.hypot(v, x.pcm[1][i]) * Math.sign(v || x.pcm[1][i]));
+    const hz = (d, von, bis) => {   // Nulldurchgänge aufwärts
+      let k = 0, a = -1, z = -1;
+      for (let i = Math.round(von * 48000) + 1; i < bis * 48000; i++) if (d[i - 1] < 0 && d[i] >= 0) { if (a < 0) a = i; else k++; z = i; }
+      return k ? k * 48000 / (z - a) : 0;
+    };
+    const sprung = (d, von, bis) => { let m = 0; for (let i = Math.round(von * 48000) + 1; i < bis * 48000; i++) m = Math.max(m, Math.abs(d[i] - d[i - 1])); return m; };
+    const rms = (d, von, bis) => { let s = 0, k = 0; for (let i = Math.round(von * 48000); i < bis * 48000; i++, k++) s += d[i] * d[i]; return Math.sqrt(s / k); };
+    const f = await window.__klangOffline(pcm, [start, ...fahrt], null, 48000, 1, 2.5, true);
+    const fm = mono(f);
+    const stopp = [start, { art: "stoppe", spur: 1, t: 0.2005 }];
+    const s = await window.__klangOffline(pcm, stopp, null, 48000, 1, 0.5, true);
+    const einmal = await window.__klangOffline(pcm, [{ ...start, tonhoehe: 0.05, schleife: false }, { ...start, spur: 2 }, { art: "ende", t: 0.5 }], null, 48000, 1, 12, true);
+    return {
+      hz: [0.0, 0.5, 1.0, 1.5, 2.2].map((t) => hz(fm, t, t + 0.05)), fahrtSprung: sprung(f.pcm[0], 0.01, 2.5),
+      stoppSprung: sprung(s.pcm[0], 0.01, 0.5), stoppVorher: rms(s.pcm[0], 0.1, 0.2), stoppNachher: rms(s.pcm[0], 0.25, 0.5),
+      ausklang: [rms(einmal.pcm[0], 9, 10), rms(einmal.pcm[0], 10.6, 12)], schleifeWeg: hz(einmal.pcm[0], 1, 2),
+    };
+  });
+  // Soll: 480 Hz · Tonhöhe, höchstens etwa 40 ms hinterher (Gleiten 20 ms)
+  const soll = [1.5, 1.5 - 0.75 * 0.25, 1.5 - 0.75 * 0.5, 1.5 - 0.75 * 0.75, 0.75].map((x) => 480 * x);
+  r.hz.forEach((x, i) => assert.ok(Math.abs(x - soll[i]) < 18, `Tonhöhe ${i}: ${x.toFixed(1)} statt ${soll[i]} Hz`));
+  assert.ok(r.fahrtSprung < 0.05, "Vorbeifahrt ohne Knacken: " + r.fahrtSprung);
+  assert.ok(r.stoppVorher > 0.15 && r.stoppNachher === 0, "Stopp: still – " + JSON.stringify(r));
+  assert.ok(r.stoppSprung < 0.05, "Stopp blendet aus statt abzureißen: " + r.stoppSprung);
+  assert.ok(r.ausklang[0] > 0.1 && r.ausklang[1] === 0, "einzelner Klang klingt höchstens 10 s aus: " + JSON.stringify(r.ausklang));
+  assert.ok(r.schleifeWeg < 60, "Schleife am Programmende weg: " + r.schleifeWeg);
+});
+
+e2e("Klang + Herd: verdeckte Seite hält Ton und Spiel an, danach läuft beides weiter; Abbruch ist sofort still", { timeout: 90_000 }, async ({ page, kontext, oeffne }) => {
+  await oeffne();
+  await ereignisseLeeren(page);
+  await setzeCode(page, MIT_HERD.replace("Klang.ton(880, 0.1)", "Klang.ton(880, 60)"));
+  await strg(page, "Enter");
+  await page.waitForFunction(() => window.__klangStand().spuren.filter((s) => s.laeuft).length === 2, { timeout: 30_000, polling: 50 });
+  assert.equal(await page.evaluate(() => window.__klangStand().kontext), "running");
+  const bilder = () => page.evaluate(() => window.__ereignisse.filter((e) => e.typ === "klang-hoerer").length);
+  const andere = await kontext.newPage();
+  await andere.bringToFront();
+  await page.waitForFunction(() => document.visibilityState === "hidden" && window.__klangStand().kontext === "suspended", { timeout: 10_000, polling: 50 });
+  let steht = -1;
+  for (let i = 0; i < 20; i++) { const n = await bilder(); if (n === steht) break; steht = n; await schlafe(700); }   // Bilder unterwegs kommen noch an
+  assert.equal(await bilder(), steht, "das Spiel steht");
+  await page.bringToFront();
+  await page.waitForFunction(() => window.__klangStand().kontext === "running", { timeout: 10_000, polling: 50 });
+  await page.waitForFunction((n) => window.__ereignisse.filter((e) => e.typ === "klang-hoerer").length > n + 5, { timeout: 20_000, polling: 50 }, steht);
+  assert.equal(await page.evaluate(() => window.__klangStand().spuren.filter((s) => s.laeuft).length), 2, "beide Spuren noch da");
+  await andere.close();
+  await page.evaluate(() => document.getElementById("knopf-abbrechen").click());
+  await warteLaufEnde(page, 20_000);
+  assert.deepEqual(await page.evaluate(() => window.__klangStand().spuren), [], "nach dem Abbruch klingt nichts nach");
 });

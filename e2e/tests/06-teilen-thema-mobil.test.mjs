@@ -222,6 +222,25 @@ e2e("Schmaler Viewport 390×844: Panel als Sheet, keine horizontale Scrollbar", 
   assert.deepEqual(befunde, [], "keine horizontale Scrollbar");
 });
 
+e2e("Handybreiten 320 … 480: Knöpfe im Kopf liegen nicht übereinander, auch während eines Laufs", { viewport: SCHMAL }, async ({ page, oeffne }) => {
+  await oeffne();
+  for (const breite of [320, 340, 360, 375, 390, 412, 430, 460, 480]) {
+    await page.setViewport({ ...SCHMAL, width: breite });
+    for (const laeuft of [false, true]) {
+      const r = await page.evaluate((an) => {
+        document.body.classList.toggle("laeuft", an);
+        document.getElementById("knopf-backen").hidden = an;
+        document.getElementById("knopf-abbrechen").hidden = !an;
+        const da = [...document.querySelectorAll(".kopf button, .kopf a, .kopf .motor-wahl")].map((e) => ({ id: e.id || e.className, b: e.getBoundingClientRect() }))
+          .filter((x) => x.b.width).map((x) => ({ id: x.id, l: x.b.left, r: x.b.right })).sort((a, b) => a.l - b.l);
+        return { da, fehler: da.filter((x, i) => x.r > innerWidth || (i && x.l < da[i - 1].r - 0.5)).map((x) => x.id), seite: document.documentElement.scrollWidth };
+      }, laeuft);
+      assert.deepEqual(r.fehler, [], `${breite} px${laeuft ? ", Lauf" : ""}: ` + JSON.stringify(r.da));
+      assert.equal(r.seite, breite, "keine Seiten-Scrollbar");
+    }
+  }
+});
+
 e2e("Schmaler Viewport: viele Tabs und lange Ausgabezeilen erzeugen keine Seiten-Scrollbar", { viewport: SCHMAL }, async ({ page, oeffne }) => {
   const befunde = [];
   await oeffne();

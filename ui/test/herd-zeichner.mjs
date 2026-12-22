@@ -13,8 +13,9 @@ const JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."
 const QUELLE = fs.readFileSync(path.join(JS, "herd", "zeichner.js"), "utf8");
 const KOPF = 16, FACH_KOPF = 16;
 
-/** Ein Lauf: hz = Bildschirmtakt, zittern = ± ms je rAF, latenz = Programm-Worker je Takt, fach = Bildfach benutzen. */
-async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, saat = 7, gpuMs = 0 }) {
+/** Ein Lauf: hz = Bildschirmtakt, zittern = ± ms je rAF, latenz = Programm-Worker je Takt, fach = Bildfach benutzen,
+ *  pause = [von, bis] ms verdeckte Seite. */
+async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, saat = 7, gpuMs = 0, pause = null }) {
   let jetzt = 0, seq = 0, r = saat;
   const zufall = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
   const warteschlange = [];   // {t, n, fn}
@@ -53,7 +54,7 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
     console, Math, JSON, Object, Array, Set, Map, Uint8Array, Int32Array, ArrayBuffer, SharedArrayBuffer, Atomics, TextEncoder, Promise, Error, isFinite,
     performance: { now: () => jetzt },
     requestAnimationFrame: (fn) => { rafWartend.push(fn); return rafWartend.length; },
-    cancelAnimationFrame: () => {},
+    cancelAnimationFrame: (id) => { rafWartend[id - 1] = () => {}; },
     setTimeout: (fn, ms) => plane(jetzt + Math.max(0, ms || 0), fn),
     clearTimeout: (e) => { if (e) e.fn = () => {}; },
     wasm_bindgen: Object.assign(() => Promise.resolve(), { GlutWeb: { erzeuge: () => Promise.resolve(glut) } }),
@@ -63,7 +64,7 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   vm.runInContext(QUELLE, ctx, { filename: "zeichner.js" });
   const puffer = new SharedArrayBuffer(KOPF + 8192);
   const ctrl = new Int32Array(puffer, 0, 4);
-  await ctx.HerdZeichner.starte({ canvas: { width: 0, height: 0, getContext: () => gl }, puffer, port, breite: 320, hoehe: 180, wasmUrl: "x", melde: () => {} });
+  const zeichner = await ctx.HerdZeichner.starte({ canvas: { width: 0, height: 0, getContext: () => gl }, puffer, port, breite: 320, hoehe: 180, wasmUrl: "x", melde: () => {} });
 
   // Programm-Worker: Takt lesen, nach `latenz` ms ein Paket (Bildnummer an Byte 8) ins Fach oder übertragen
   let bildnr = 0, gelesen = 0, fachSab = null, fachBelegt = null, fachDaten = null, ueberFach = 0, uebertragen = 0;
@@ -84,6 +85,11 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
     });
   };
   const ende = sekunden * 1000;
+  const nummern = [];   // Bildnummer zu Beginn und Ende der Pause und eine Sekunde danach
+  if (pause) {
+    plane(pause[0], () => { zeichner.pause(true); plane(jetzt + 100, () => nummern.push(letzteNr)); });
+    plane(pause[1], () => { nummern.push(letzteNr); zeichner.pause(false); plane(jetzt + 1000, () => nummern.push(letzteNr)); });
+  }
   while (warteschlange.length) {
     warteschlange.sort((a, b) => a.t - b.t || a.n - b.n);
     const e = warteschlange.shift();
@@ -94,7 +100,7 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   }
   const h = {};
   for (const z of gezeigt) h[z] = (h[z] || 0) + 1;
-  return { haeufigkeit: h, ueberFach, uebertragen, belegtBeimZeichnen, maxUnfertig, bildAufrufe };
+  return { haeufigkeit: h, ueberFach, uebertragen, belegtBeimZeichnen, maxUnfertig, bildAufrufe, nummern };
 }
 
 // 60,000 Hz mit Zittern: immer genau ein Takt je Bild
@@ -131,6 +137,12 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   assert.ok(r.bildAufrufe >= 110 && r.bildAufrufe <= 130, "so viele Bilder, wie die Grafik schafft: " + r.bildAufrufe);
   const s = await lauf({ hz: 60, zittern: 1, gpuMs: 6 });
   assert.deepEqual(Object.keys(s.haeufigkeit), ["1"], "schnelle Grafik: weiter jedes Bild ein Takt " + JSON.stringify(s.haeufigkeit));
+}
+// Verdeckte Seite (Chrome ruft rAF im Worker trotzdem weiter auf): kein Takt, kein Bild; danach im selben Takt weiter, nichts nachgeholt
+{
+  const { nummern: [a, b, c] } = await lauf({ hz: 60, zittern: 1, sekunden: 8, pause: [2000, 5000] });
+  assert.ok(a > 110 && a === b, "in der Pause steht das Spiel: " + [a, b]);
+  assert.ok(c - b >= 58 && c - b <= 62, "danach 60 Takte je Sekunde: " + (c - b));
 }
 // ohne Fach (übertragene ArrayBuffer) unverändert gleichmäßig
 {

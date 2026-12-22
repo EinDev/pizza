@@ -2214,7 +2214,9 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   WASAPI-COM ohne Crates, gleiche Wirkung), Linux ALSA `libasound.so.2` per `dlopen` (keine NEEDED-Bibliothek); fehlt das Gerät:
   „Kein Ton: … – das Programm läuft stumm weiter.“, kein Abbruch. Nie ein Gerät im JSON-Modus, mit `--ui-ereignisse`, `--herd-bilder`
   oder `PIZZA_KLANG=0`; `--klang-datei=x.wav` mischt in eine Datei (mit Herd im Takt der Bilder: je Takt 800 Frames). Am Programmende
-  klingen Spuren ohne Schleife aus (höchstens 10 s), Schleifen enden.
+  klingen Spuren ohne Schleife aus (höchstens 10 s, auch im Browser), Schleifen enden; „Abbrechen“ im Playground ist sofort still.
+  Gestoppte Spuren blenden kurz aus (kein Knacken). Ist die Seite verdeckt (anderer Reiter, andere App, Bildschirm aus), hält ein
+  Herd-Programm im Browser an – keine Takte, kein Ton – und läuft danach an derselben Stelle weiter, ohne nachzuholen.
 - **Erzeuger fehlt:** `PizzaFehler HOST: Der Klang-Erzeuger fehlt (klang.wasm).`, Exit 2 vor dem Start (wie K-128). Gruppe `klang`:
   Modul `klang` (= Exporte von `klang.wasm`) und `pizza.klang_kern/klang_schreibe/klang_lies/klang_senden` (HOST-ABI §2, additiv in v2);
   in Klonen der Küchenbrigade Trap, die Laufzeit wirft vorher `KüchenAnanas: Den Klang gibt es nur in der Hauptküche.`.

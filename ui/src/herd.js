@@ -375,6 +375,14 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       sende({ typ: "gefangen", an });
     });
 
+    // Seite verdeckt (anderer Reiter, andere App, Bildschirm aus): das Spiel hält an, der Ton mit ihm (klang.js)
+    const pausiere = () => {
+      const an = document.visibilityState === "hidden";
+      if (rr.worker) rr.worker.postMessage({ typ: "pause", an });
+      else if (rr.zeichner) rr.zeichner.pause(an);
+    };
+    hoere(document, "visibilitychange", pausiere);
+
     if (typeof ResizeObserver === "function") {
       rr.beobachter = new ResizeObserver((eintraege) => {
         if (rr.aus) return;
@@ -396,6 +404,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
         const off = canvas.transferControlToOffscreen();
         portDa = null;
         w.postMessage({ typ: "start", canvas: off, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam }, [off, port]);
+        if (document.visibilityState === "hidden") pausiere();   // schon beim Öffnen verdeckt
         return;
       }
     }
@@ -406,6 +415,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       melde: (n) => melde(rr, n),
     });
     if (rr.aus) rr.zeichner.stopp();
+    else if (document.visibilityState === "hidden") pausiere();
   }
 
   /** Programme mit Mausfang (Ich-Perspektive) bekommen auf Touch-Geräten Laufknüppel und Umsehen per Wischen. */

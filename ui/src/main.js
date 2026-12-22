@@ -224,7 +224,7 @@ async function start() {
   });
   const herd = erstelleHerdAnzeige({ vorschau, beiMeldung: (text) => konsole.system(text, "fehler") });
   // Klang (K-153): Wiedergabe mit WebAudio, Stummschalter im Kopf des Vorschaufensters
-  const klang = klangAnbinden($("vorschau-ton"));
+  const klang = klangAnbinden($("vorschau-ton"), () => herd.aktiv);
 
   const ausfuehrung = erstelleAusfuehrung({
     beiUi(n) { vorschau.nachricht(n); },
@@ -248,7 +248,7 @@ async function start() {
       konsole.sofortZeichnen();
       konsole.versteckeEingabe();
       herd.beenden();
-      klang.ende();
+      klang.ende(info.abgebrochen === true);
       vorschau.beenden();
       knopfBacken.hidden = false;
       knopfAbbr.hidden = true;

@@ -907,6 +907,13 @@ button.k-meldung:hover { border-color: currentColor; }
   .motor-wahl svg { left: 8px; }
   .lauf-info { display: none; }
 }
+/* Kopf auf Handys: Backen/Abbrechen, Motor und Werkzeuge passen nicht mehr nebeneinander und lagen übereinander (Tippen auf
+   „Backen“ traf den Nachbarn). Es weichen: Programm-Download und – während eines Laufs – der Motor, dann das Logo, dann GitHub. */
+@media (max-width: 460px) {
+  #knopf-exe, body.laeuft .motor-wahl { display: none; }
+}
+@media (max-width: 388px) { .kopf .marke { display: none; } }
+@media (max-width: 354px) { #link-github { display: none; } }
 .motor-badge.wasm-fehler { color: var(--fehler); border-color: color-mix(in srgb, var(--fehler) 40%, transparent); background: var(--fehler-weich); }
 #dialog-text { white-space: pre-line; }
 

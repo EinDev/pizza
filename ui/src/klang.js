@@ -6,18 +6,22 @@
 // Ton: je Spur AudioBufferSource → Tiefpass → Gain → StereoPanner → Gesamt-Gain → Ausgang. Raum wie nativ (herd_klang::raum).
 // Autoplay: der AudioContext startet erst mit der ersten Nutzeraktion (Klick/Taste); vorher Gespieltes entfällt still,
 // laufende Schleifen (Regen, Brummen) setzen dann ein. Stummschalter (gemerkt in localStorage „pizza.stumm“). In
-// automatisierten Browsern (navigator.webdriver, E2E) ist der Ton immer stumm.
+// automatisierten Browsern (navigator.webdriver, E2E) ist der Ton immer stumm. Ist die Seite verdeckt (anderer Reiter, andere App,
+// Bildschirm aus), steht das Spiel (herd.js) – der Ton hält mit an und läuft danach an derselben Stelle weiter.
 
 import { iconSvg } from "./icons.js";
 
 const RATE = 48000;
+const AUSBLENDEN = 0.03;       // s: gestoppte Spuren blenden aus (nativ: ein Block) – hart abgeschnitten knackt es
+const AUSKLANG = 10;           // s: so lange klingen Spuren ohne Schleife nach dem Programmende höchstens aus (K-153, wie nativ)
 let modulVersprechen = null;
 
 /**
  * Seite anbinden: Wiedergabe + Stummschalter (Knopf im Kopf des Vorschaufensters) + Entsperren bei der ersten Nutzeraktion.
- * → { klang, ereignis(ev) für ausfuehrung.beiKlang, start(), ende() }; window.__klangStand für E2E.
+ * stehtVerdeckt(): Steht das Programm, solange die Seite verdeckt ist (Herd-Lauf)? Dann hält auch der Ton an.
+ * → { klang, ereignis(ev) für ausfuehrung.beiKlang, start(), ende(abgebrochen) }; window.__klangStand für E2E.
  */
-export function klangAnbinden(knopf) {
+export function klangAnbinden(knopf, stehtVerdeckt = () => false) {
   const klang = erstelleKlang();
   const male = () => {
     if (!knopf) return;
@@ -31,11 +35,16 @@ export function klangAnbinden(knopf) {
     male();
   }
   // Autoplay-Regel: AudioContext erst mit einer Nutzeraktion (Backen-Klick, Taste, Klick ins Spiel)
-  for (const art of ["pointerdown", "keydown", "touchstart"]) document.addEventListener(art, () => klang.entsperren(), { capture: true, passive: true });
+  // (beim Tippen zählt erst das Loslassen als Nutzeraktion, deshalb auch pointerup/touchend/click)
+  for (const art of ["pointerdown", "pointerup", "keydown", "touchstart", "touchend", "click"]) document.addEventListener(art, () => klang.entsperren(), { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") klang.weiter();
+    else if (stehtVerdeckt()) klang.anhalten();
+  });
   if (typeof window !== "undefined") {
     window.__klangStand = () => klang.stand();
     // Prüfhilfe (E2E): PCM über dieselbe Wiedergabe in einen OfflineAudioContext rendern – nie hörbar
-    window.__klangOffline = (bytes, ereignisse, hoerer, rate, kanaele) => klangOffline(bytes, ereignisse, hoerer, rate, kanaele);
+    window.__klangOffline = (...a) => klangOffline(...a);
   }
   return {
     klang,
@@ -44,8 +53,9 @@ export function klangAnbinden(knopf) {
       else if (ev.typ === "klang-hoerer") klang.hoerer(ev.h);
       else { klang.ereignis(ev); if (knopf) knopf.hidden = false; }
     },
-    start() { klang.ende(true); if (knopf) knopf.hidden = true; },
-    ende() { klang.ende(false); },
+    start() { klang.ende(true); klang.vergiss(); if (knopf) knopf.hidden = true; },
+    /** Lauf vorbei; abgebrochen (Nutzer): sofort still, sonst klingen einzelne Klänge aus. */
+    ende(abgebrochen = false) { klang.ende(abgebrochen); },
   };
 }
 
@@ -121,12 +131,13 @@ function automatisiert() {
  */
 export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
   let ctx = kontext, gesamt = null;
-  const roh = new Map();         // Hash → { p: Int16Array (PCM, verschachtelt), rate, kanaele }
+  const roh = new Map();         // Hash → { p: Int16Array (PCM, verschachtelt; null, sobald der AudioBuffer da ist), rate, kanaele }
   const puffer = new Map();      // Hash → AudioBuffer
   const spuren = new Map();      // Nummer → Zustand { klang, laut, ton, pan, lage, reichweite, schleife, knoten }
   let hoerer = { x: 0, y: 0, z: 0, rx: 1, ry: 0, rz: 0 };
   let stumm = gemerktStumm();
   let gespielt = 0;
+  let angehalten = false;        // Seite verdeckt: Kontext ausgesetzt, Spuren bleiben stehen
 
   function knotenBauen() {
     if (gesamt || !ctx) return;
@@ -138,7 +149,7 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
     let b = puffer.get(hash);
     if (b) return b;
     const r = roh.get(hash);
-    if (!r || !ctx) return null;
+    if (!r || !r.p || !ctx) return null;
     const { p, rate, kanaele } = r, n = Math.floor(p.length / kanaele);
     b = ctx.createBuffer(kanaele, Math.max(1, n), rate);
     for (let k = 0; k < kanaele; k++) {
@@ -146,6 +157,7 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
       for (let i = 0; i < n; i++) d[i] = p[i * kanaele + k] / 32767;
     }
     puffer.set(hash, b);
+    r.p = null;   // im AudioBuffer liegt alles noch einmal – bei langer Musik viele MB
     return b;
   }
   function werte(s) {
@@ -157,7 +169,7 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
     return { g, pan, fc };
   }
   function anwenden(s, sofort) {
-    if (!s.knoten || !ctx) return;
+    if (!s.knoten || !laeuftCtx()) return;   // ausgesetzter Kontext: nichts anhäufen, frisch() holt es nach
     const w = werte(s), t = ctx.currentTime, k = s.knoten;
     if (t - k.beginn < 0.01) sofort = true;   // gleich nach dem Start (z. B. spiele + setzeLage im selben Takt): ohne Gleiten
     if (sofort) {
@@ -182,7 +194,10 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
     quelle.connect(tief).connect(gain).connect(pan).connect(gesamt);
     s.knoten = { quelle, tief, gain, pan, beginn: ctx.currentTime };
     anwenden(s, true);
-    quelle.onended = () => { if (s.knoten && s.knoten.quelle === quelle) { trenne(s); if (!s.schleife) spuren.delete(s.nr); } };
+    quelle.onended = () => {   // von selbst aus
+      try { pan.disconnect(); } catch (e) { /* egal */ }
+      if (s.knoten && s.knoten.quelle === quelle) { s.knoten = null; if (!s.schleife) spuren.delete(s.nr); }
+    };
     quelle.start();
     gespielt++;
   }
@@ -190,10 +205,19 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
     if (!s.knoten) return;
     const k = s.knoten;
     s.knoten = null;
-    try { k.quelle.onended = null; k.quelle.stop(); } catch (e) { /* schon aus */ }
-    try { k.pan.disconnect(); } catch (e) { /* egal */ }
+    const weg = () => { try { k.pan.disconnect(); } catch (e) { /* egal */ } };
+    k.quelle.onended = weg;
+    if (!laeuftCtx()) { try { k.quelle.stop(); } catch (e) { /* schon aus */ } weg(); return; }
+    const t = ctx.currentTime;
+    try { k.gain.gain.setTargetAtTime(0, t, AUSBLENDEN / 5); k.quelle.stop(t + AUSBLENDEN); } catch (e) { weg(); }
   }
-  const laeuftCtx = () => ctx && ctx.state !== "closed" && (ctx.state === "running" || typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext);
+  const laeuftCtx = () => ctx && ctx.state !== "closed" && (!angehalten && ctx.state === "running" || typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext);
+
+  /** Der Kontext läuft (wieder): wartende Schleifen setzen ein, laufende Spuren bekommen ihren jetzigen Stand. */
+  function frisch(nurWartende = false) {
+    if (!laeuftCtx()) return;
+    for (const s of spuren.values()) if (!s.knoten) { if (s.schleife) starte(s); } else if (!nurWartende) anwenden(s, false);
+  }
 
   return {
     /** Erste Nutzeraktion: AudioContext anlegen/fortsetzen; laufende Schleifen setzen ein. */
@@ -204,9 +228,10 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
         if (!AC) return;
         try { ctx = new AC({ latencyHint: "interactive" }); } catch (e) { try { ctx = new AC(); } catch (e2) { return; } }
       }
-      if (ctx.state === "suspended" && typeof ctx.resume === "function") {
-        ctx.resume().then(() => { for (const s of spuren.values()) if (s.schleife && !s.knoten) starte(s); }).catch(() => {});
-      } else if (laeuftCtx()) for (const s of spuren.values()) if (s.schleife && !s.knoten) starte(s);
+      // auch „interrupted“ (Safari nach einem Anruf)
+      if (ctx.state !== "running" && ctx.state !== "closed" && typeof ctx.resume === "function") {
+        ctx.resume().then(() => frisch()).catch(() => {});
+      } else frisch(true);
     },
     /** PCM eines Klangs (einmal je Hash); rate/kanaele fehlen bei erzeugten Klängen (48 kHz mono). */
     pcm(hash, bytes, rate, kanaele) {
@@ -250,9 +275,27 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
       hoerer = h;
       for (const s of spuren.values()) if (s.lage) anwenden(s, false);
     },
-    /** Lauf vorbei: Schleifen aus, einzelne Klänge klingen aus. alles: auch diese (neuer Lauf). */
+    /** Lauf vorbei: Schleifen aus, einzelne Klänge klingen aus (höchstens 10 s). alles: auch diese sofort (neuer Lauf, Abbruch). */
     ende(alles = false) {
-      for (const s of [...spuren.values()]) if (alles || s.schleife) { trenne(s); spuren.delete(s.nr); }
+      for (const s of [...spuren.values()]) {
+        if (alles || s.schleife || !s.knoten) { trenne(s); spuren.delete(s.nr); continue; }
+        const t = ctx.currentTime + AUSKLANG, k = s.knoten;
+        try { k.gain.gain.setTargetAtTime(0, t, AUSBLENDEN / 5); k.quelle.stop(t + AUSBLENDEN); } catch (e) { /* schon aus */ }
+      }
+    },
+    /** Neuer Lauf: Klänge des vorigen freigeben (der Worker schickt die PCM je Lauf neu). */
+    vergiss() { roh.clear(); puffer.clear(); },
+    /** Seite verdeckt, das Spiel steht: Ton anhalten (alle Spuren behalten ihre Stelle). */
+    anhalten() {
+      if (!ctx || typeof ctx.suspend !== "function" || ctx.state === "closed") return;
+      angehalten = true;
+      ctx.suspend().catch(() => {});
+    },
+    /** Seite wieder da. */
+    weiter() {
+      if (!angehalten) return;
+      angehalten = false;
+      ctx.resume().then(() => frisch()).catch(() => {});
     },
     setzeStumm(b) {
       stumm = !!b;
@@ -271,19 +314,23 @@ export function erstelleKlang({ kontext = null, hoerbar = false } = {}) {
 
 /**
  * Rendert Klang-Ereignisse mit der Wiedergabe in einen OfflineAudioContext (stumm, für Tests): bytes = PCM (Hash "probe"),
- * ereignisse = [{ art: "spiele"|"setze"|…, … }] (klang wird auf "probe" gesetzt), hoerer optional. → { links, rechts } (RMS je Kanal).
+ * ereignisse = [{ art: "spiele"|"setze"|"ende"|…, … }] (klang wird auf "probe" gesetzt; `t` = Zeitpunkt in s, sonst 0), hoerer
+ * optional. → { links, rechts } (RMS je Kanal), mit mitPcm dazu pcm = [Float32Array links, rechts].
  */
-export async function klangOffline(bytes, ereignisse, hoerer, rate, kanaele) {
+export async function klangOffline(bytes, ereignisse, hoerer, rate, kanaele, dauer = 0.5, mitPcm = false) {
   const OAC = typeof window !== "undefined" && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
   if (!OAC) return null;
-  const ctx = new OAC(2, RATE / 2, RATE);
+  const ctx = new OAC(2, Math.round(RATE * dauer), RATE);
   const k = erstelleKlang({ kontext: ctx, hoerbar: true });
   k.pcm("probe", bytes, rate, kanaele);
   if (hoerer) k.hoerer(hoerer);
-  for (const e of ereignisse) k.ereignis(Object.assign({}, e, e.art === "spiele" ? { klang: "probe" } : {}));
+  const tue = (e) => (e.art === "ende" ? k.ende(e.alles === true) : k.ereignis(Object.assign({}, e, e.art === "spiele" ? { klang: "probe" } : {})));
+  const spaeter = new Map();
+  for (const e of ereignisse) { if (!(e.t > 0)) tue(e); else spaeter.set(e.t, [...(spaeter.get(e.t) || []), e]); }
+  for (const [t, liste] of spaeter) ctx.suspend(t).then(() => { liste.forEach(tue); return ctx.resume(); });
   const b = await ctx.startRendering();
   const rms = (d) => { let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; return Math.sqrt(s / d.length); };
-  return { links: rms(b.getChannelData(0)), rechts: rms(b.getChannelData(1)) };
+  return { links: rms(b.getChannelData(0)), rechts: rms(b.getChannelData(1)), ...(mitPcm ? { pcm: [b.getChannelData(0), b.getChannelData(1)] } : {}) };
 }
 
 /** Hörer aus einem Bildpaket (Abschnitt SZENE = 10: ansicht_proj spaltenweise, kamera ab Byte 128); null ohne SZENE. */

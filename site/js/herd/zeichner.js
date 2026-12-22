@@ -17,7 +17,9 @@
  *              {typ:"statistik", fps, bild, drawCalls, instanzen, schnittstelle} ·
  *              {typ:"anlauf", bereitMs, bilder:[{t, abstand, bild, ms}]} – einmal nach den ersten 30 Bildern (Messung wie
  *              `--herd-messung` nativ: t/abstand ab dem Start bzw. vorigen Bild, bild = Bildnummer, ms = Zeit in g.bild)
- *   Zeichner: eingabe(ereignis) · groesse(b, h) · stopp()
+ *   Zeichner: eingabe(ereignis) · groesse(b, h) · pause(an) · stopp()
+ *     pause: Seite verdeckt (anderer Reiter, andere App) – keine Takte, kein Zeichnen. requestAnimationFrame im Worker allein genügt
+ *     nicht: Chrome ruft es auch bei verdeckter Seite weiter auf, das Spiel liefe ungesehen weiter und leerte den Akku.
  *   Eingabe-Ereignisse (von der Seite): {typ:"taste", name, unten} · {typ:"maus", x, y} · {typ:"knopf", bit, unten, x?, y?} ·
  *     {typ:"bewegung", dx, dy} (Rohbewegung, summiert bis zum nächsten Takt) · {typ:"rad", wert} · {typ:"gefangen", an} ·
  *     {typ:"loslassen"} (Fokusverlust)
@@ -111,7 +113,7 @@
     var ctrl = new Int32Array(o.puffer, 0, 4);
     var daten = new Uint8Array(o.puffer, KOPF);
     var kodierer = new TextEncoder();
-    var g = null, aus = false, rafId = 0;
+    var g = null, aus = false, rafId = 0, pausiert = false;
     var regler = o.sparsam ? erstelleRegler() : null;
     function setzeSkala() {
       if (regler && g && typeof g.skala3d === "function") g.skala3d(Math.min(1, Math.sqrt(regler.pixel / Math.max(1, o.canvas.width * o.canvas.height))));
@@ -178,7 +180,7 @@
      *  60,000 Hz (59,94 Hz, 60,02 Hz …), wandert der rAF-Zeitpunkt langsam über eine Taktgrenze, und dort fiel bei jedem
      *  kleinen Zittern ein Bild aus (0 Takte) und das nächste holte 2 nach – Ruckler „hier und da“, alle 10–20 s. */
     function fordereAn() {
-      if (aus || o.manuell || ausstehend || paket || Atomics.load(ctrl, 1) !== 0) return;
+      if (aus || pausiert || o.manuell || ausstehend || paket || Atomics.load(ctrl, 1) !== 0) return;
       if (taktAnfordern() || weckId) return;
       var bis = t0 + gesendet * SCHRITT_MS - jetzt();
       weckId = setTimeout(wecke, bis > 0 ? Math.ceil(bis) : 0);
@@ -258,7 +260,7 @@
     }
 
     function plane() {
-      if (aus || rafId || !g) return;
+      if (aus || pausiert || rafId || !g) return;
       // weiter schlagen, solange ein Bild zu zeichnen ist oder ein Takt angefordert werden kann
       if (paket || (!ausstehend && !o.manuell)) rafId = raf(schlag);
     }
@@ -312,6 +314,22 @@
       setzeSkala();
     }
 
+    /** Verdeckte Seite: anhalten; danach weiter, ohne die Zwischenzeit nachzuholen (auch nicht in der Bildraten-Statistik). */
+    function pause(an) {
+      if (aus || o.manuell || pausiert === !!an) return;
+      pausiert = !!an;
+      if (pausiert) {
+        if (rafId) caf(rafId);
+        rafId = 0;
+        if (weckId) clearTimeout(weckId);
+        weckId = 0;
+        return;
+      }
+      if (angesetzt) { t0 = jetzt() - 1.5 * SCHRITT_MS; gesendet = 1; }
+      statT = jetzt(); statBilder = 0;
+      plane();
+    }
+
     function stopp() {
       if (aus) return;
       aus = true;
@@ -324,7 +342,7 @@
       if (g) { try { g.free(); } catch (e) { /* egal */ } g = null; }
     }
 
-    var zeichner = { eingabe: eingabe, groesse: groesse, stopp: stopp, get statistik() { return letzteStat; } };
+    var zeichner = { eingabe: eingabe, groesse: groesse, pause: pause, stopp: stopp, get statistik() { return letzteStat; } };
     if (!raf) { fehler("kein-raf", "requestAnimationFrame fehlt"); return Promise.resolve(zeichner); }
     return ladeGlue(o.wasmUrl).then(function () {
       if (aus) return zeichner;

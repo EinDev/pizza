@@ -113,7 +113,7 @@ export function startApp(wert) {
   // Herd (H6): Spielfeld bildschirmfüllend, seitentreu (die Glut passt ein); ohne Statuszeile
   const herd = erstelleHerdAnzeige({ vorschau, vollbild: true, status: false, beiMeldung: (text) => { konsole.system(text, "fehler"); hatAusgabe = true; } });
   // Klang (K-153): Wiedergabe mit WebAudio, Stummschalter im Kopf
-  const klang = klangAnbinden($("vorschau-ton"));
+  const klang = klangAnbinden($("vorschau-ton"), () => herd.aktiv);
   function setzeMeta() {
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", html.dataset.theme === "dark" ? "#16171a" : "#fbf7f0"));
   }
@@ -179,7 +179,7 @@ export function startApp(wert) {
       konsole.sofortZeichnen();
       konsole.versteckeEingabe();
       herd.beenden();
-      klang.ende();
+      klang.ende(info.abgebrochen === true);
       vorschau.beenden();
       konsoleEl.hidden = !(hatAusgabe || !(istTheke || istHerd));
       const c = info.exitCode;
