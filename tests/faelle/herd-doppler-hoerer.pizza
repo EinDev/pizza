@@ -1,0 +1,30 @@
+// Herd §18.4 (K-170): Doppler am Rand – was kein Tempo ist, verschiebt nichts. Eine Verfolgerkamera am lenkenden Wagen hört ihren
+// eigenen Motor immer mit Tonhöhe 1 (bei Stärke 5, bis zu vier Takte je Bild); Kamerawechsel und Umhängen des Schalls sind kein
+// Weg; hinter `weite` meldet der Doppler nichts. Tonhöhen in .klang-erwartet: Spur 1 Motor, Spur 2 Sirene, Spur 3 ferner Laster.
+Herd herd = neu Herd("Doppler am Hörer", breite: 160, hoehe: 90);
+Klang brumm = Klang.ton(110, 0.5, welle: "saege", lautstaerke: 0.3).tiefpass(800).nahtlos(0.05);
+Teil wagen = herd.koerper(Form.wuerfel(), 0, 0, 0, farbe: "tomate");
+Schall motor = wagen.mit(neu Schall(klang: brumm, weite: 60, nah: 2, doppler: 5));
+herd.kamera().haenge(wagen).setzeLage(0, 3, 8);
+// zweite Kamera zwei Einheiten daneben, erst aus
+Teil zweite = herd.raum(2, 3, 8).haenge(wagen);
+Kamera k2 = zweite.mit(neu Kamera(aktiv: nein));
+// die Sirene fährt vorbei und wechselt in Bild 12 auf ein Teil eine Einheit weiter
+Teil polizei = herd.raum(-6, 0, -30);
+Teil anhaenger = herd.raum(-6, 0, -30);
+Schall sirene = polizei.mit(neu Schall(klang: brumm, weite: 80, nah: 2, tonhoehe: 1.5, doppler: 1));
+Teil laster = herd.raum(0, 0, -200);
+laster.mit(neu Schall(klang: brumm, weite: 20, doppler: 1));
+herd.backe(() -> {
+    salami b = herd.bildnummer();
+    // der Wagen fährt und lenkt
+    wagen.setzeDrehung(b * 2).verschiebe(0.2, 0, -0.1);
+    polizei.verschiebe(0, 0, 0.5);
+    anhaenger.setzeLage(-6, 0, polizei.z() - 1);
+    laster.verschiebe(0, 0, 0.4);
+    falls (b == 6) { k2.setzeAktiv(ja); herd.kamera().kamera().setzeAktiv(nein); }
+    falls (b == 9) { herd.kamera().kamera().setzeAktiv(ja); k2.setzeAktiv(nein); }
+    falls (b == 12) { polizei.ohne("Schall"); anhaenger.mit(sirene); }
+    falls (b == 24) { herd.schliesse(); }
+});
+Bote.sage(("fertig"));

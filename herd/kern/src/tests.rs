@@ -7997,8 +7997,8 @@ mod hk22 {
         assert!(fahrt(0.0, 0.5, 2).iter().all(|t| *t == 1.0), "aus: die Tonhöhe bleibt");
         let echt = fahrt(1.0, 0.5, 2);
         assert_eq!(echt[0], 1.0, "im ersten Bild ist kein Tempo bekannt");
-        // Quelle nach dem ersten Schritt bei x = −19: vq = 30 · 19 / √(19² + 3²)
-        let vq = 30.0 * 19.0 / libm::sqrt(19.0f64 * 19.0 + 9.0);
+        // Mitte des ersten Schritts bei x = −19.5: vq = 30 · 19.5 / √(19.5² + 3²)
+        let vq = 30.0 * 19.5 / libm::sqrt(19.5f64 * 19.5 + 9.0);
         assert_eq!(echt[1], r(343.0 / (343.0 - vq)));
         assert!(echt[1] > 1.09 && *echt.last().unwrap() < 0.93, "heran höher, weg tiefer: {:?}", echt);
         assert!(echt[1..].windows(2).all(|w| w[1] <= w[0]), "fällt gleichmäßig: {:?}", echt);
@@ -8027,6 +8027,242 @@ mod hk22 {
         k.teil_lage(kt, 0.0, 0.0, -30.0);
         k.takt();
         assert_eq!(klangbild(&mut k, 3)[0][5], 1.0);
+    }
+
+    /// Kern mit einer eigenen Kamera (die Standard-Kamera ist aus) → (Kern, Kamera-Teil, Kamera, Feld `aktiv`).
+    fn kamera(k: &mut Kern, x: f64, y: f64, z: f64) -> (i32, i32, i32) {
+        let tk = typ(k, "Kamera");
+        let fa = feld(k, tk, "aktiv");
+        let k1 = k.komp_von(1, tk);
+        assert_eq!(k.setze_zahl(k1, fa, 0.0), 0);
+        let t = k.teil_neu(3);
+        k.teil_lage(t, x, y, z);
+        let c = k.komp_neu(tk);
+        assert_eq!(k.komp_haenge(c, t), 0);
+        (t, c, fa)
+    }
+
+    #[test]
+    fn doppler_kamerawechsel_ist_kein_tempo() {
+        // zwei Kameras 2 Einheiten auseinander: umschalten ist kein Weg des Hörers (2 je Takt wären 120 Einheiten/s)
+        let (mut k, t, s) = aufbau(true, 0.0, 0.0, -20.0, 7.0);
+        zahl(&mut k, s, "doppler", 1.0);
+        zahl(&mut k, s, "weite", 100.0);
+        let (_, c1, fa) = kamera(&mut k, 0.0, 0.0, 0.0);
+        kamera(&mut k, 0.0, 0.0, 2.0);
+        assert_eq!(klangbild(&mut k, 0)[0][5], 1.0);
+        assert_eq!(k.setze_zahl(c1, fa, 0.0), 0);
+        k.takt();
+        let e = klangbild(&mut k, 1);
+        assert_eq!((e[0][0], e[0][5]), (2.0, 1.0), "nur der Pegel ändert sich");
+        // zurück, während die Quelle fährt: im Bild des Wechsels bleibt der Faktor stehen, danach zählt wieder ihr Tempo
+        let mut toene = Vec::new();
+        for (b, aktiv) in [(2, 0.0), (3, 0.0), (4, 1.0), (5, 1.0)] {
+            assert_eq!(k.setze_zahl(c1, fa, aktiv), 0);
+            k.teil_lage(t, 0.0, 0.0, -20.0 + (b - 1) as f64 * 0.5);
+            k.takt();
+            toene.push(klangbild(&mut k, b)[0][5]);
+        }
+        assert_eq!(toene, [r(343.0 / (343.0 - 30.0)); 4]);
+        // ohne aktive Kamera hört die Standardsicht (0, 3, 8): auch dieser Wechsel ist kein Weg
+        let (mut k, _, s) = aufbau(true, 0.0, 3.0, -20.0, 7.0);
+        zahl(&mut k, s, "doppler", 1.0);
+        zahl(&mut k, s, "weite", 100.0);
+        let (_, c, fa) = kamera(&mut k, 0.0, 3.0, 7.0);
+        klangbild(&mut k, 0);
+        assert_eq!(k.setze_zahl(c, fa, 0.0), 0);
+        k.takt();
+        assert_eq!(klangbild(&mut k, 1)[0][5], 1.0);
+    }
+
+    #[test]
+    fn doppler_gleicher_abstand_bleibt_eins() {
+        // Verfolgerkamera am selben Wagen, der fährt und lenkt: der Abstand ist fest, also keine Verschiebung – auch bei Stärke 5
+        // und vier Takten je Bild
+        let (mut k, t, s) = aufbau(true, 0.0, 0.0, -2.0, 7.0);
+        zahl(&mut k, s, "doppler", 5.0);
+        zahl(&mut k, s, "weite", 100.0);
+        let wagen = k.teil_neu(3);
+        let (kt, _, _) = kamera(&mut k, 0.0, 3.0, 8.0);
+        assert_eq!((k.teil_haenge(t, wagen), k.teil_haenge(kt, wagen)), (0, 0));
+        assert_eq!(klangbild(&mut k, 0)[0][5], 1.0);
+        for b in 1..=30 {
+            k.teil_setze(wagen, tf::DREHUNG, b as f64 * 12.0);
+            k.teil_lage(wagen, b as f64, 0.0, b as f64 * 0.5);
+            for _ in 0..4 {
+                k.takt();
+            }
+            for e in klangbild(&mut k, b) {
+                assert_eq!(e[5], 1.0, "Bild {}", b);
+            }
+        }
+        // Quelle kreist um den Hörer
+        let (mut k, t, s) = aufbau(true, 5.0, 3.0, 8.0, 7.0);
+        zahl(&mut k, s, "doppler", 5.0);
+        klangbild(&mut k, 0);
+        for b in 1..=30 {
+            let w = b as f64 * 0.1;
+            k.teil_lage(t, 5.0 * libm::cos(w), 3.0, 8.0 + 5.0 * libm::sin(w));
+            k.takt();
+            for e in klangbild(&mut k, b) {
+                assert_eq!(e[5], 1.0, "Bild {}", b);
+            }
+        }
+    }
+
+    #[test]
+    fn doppler_umgehaengter_schall_faengt_neu_an() {
+        // derselbe Schall an einem anderen Teil 1 Einheit weiter: kein Tempo; danach zählt die Bewegung des neuen Teils
+        let (mut k, _, s) = aufbau(true, 0.0, 3.0, -20.0, 7.0);
+        zahl(&mut k, s, "doppler", 1.0);
+        zahl(&mut k, s, "weite", 100.0);
+        klangbild(&mut k, 0);
+        let t2 = k.teil_neu(3);
+        k.teil_lage(t2, 0.0, 3.0, -19.0);
+        assert_eq!((k.komp_loese(s), k.komp_haenge(s, t2)), (0, 0));
+        k.takt();
+        assert_eq!(klangbild(&mut k, 1)[0][5], 1.0);
+        k.teil_lage(t2, 0.0, 3.0, -18.5);
+        k.takt();
+        assert_eq!(klangbild(&mut k, 2)[0][5], r(343.0 / (343.0 - 30.0)));
+    }
+
+    #[test]
+    fn doppler_bild_ohne_takt_verliert_keinen_weg() {
+        // je Takt zwei Bilder, die Quelle rückt vor jedem Bild vor: gemessen wird von Takt zu Takt, 2 · 0.25 je Takt
+        let (mut k, t, s) = aufbau(true, 0.0, 3.0, -40.0, 7.0);
+        zahl(&mut k, s, "doppler", 1.0);
+        zahl(&mut k, s, "weite", 100.0);
+        klangbild(&mut k, 0);
+        for b in 1..=10 {
+            k.teil_lage(t, 0.0, 3.0, -40.0 + b as f64 * 0.25);
+            if b % 2 == 0 {
+                k.takt();
+            }
+            let ton = klangbild(&mut k, b)[0][5];
+            assert_eq!(ton, if b == 1 { 1.0 } else { r(343.0 / (343.0 - 30.0)) }, "Bild {}", b);
+        }
+    }
+
+    #[test]
+    fn doppler_stumm_hinter_weite_ohne_raum() {
+        // hinter weite meldet auch die Doppler-Tonhöhe nichts; eine gesetzte Tonhöhe schon, und hörbar kommt die aktuelle
+        let (mut k, t, s) = aufbau(true, 0.0, 3.0, -60.0, 7.0);
+        zahl(&mut k, s, "doppler", 1.0);
+        klangbild(&mut k, 0);
+        for b in 1..=5 {
+            k.teil_lage(t, 0.0, 3.0, -60.0 + b as f64 * b as f64 * 0.1);
+            k.takt();
+            assert!(klangbild(&mut k, b).is_empty(), "Bild {}", b);
+        }
+        zahl(&mut k, s, "tonhoehe", 2.0);
+        k.takt();
+        let e = klangbild(&mut k, 6);
+        assert_eq!((e.len(), e[0][0], e[0][3], e[0][5]), (1, 2.0, 0.0, 2.0));
+        k.teil_lage(t, 0.0, 3.0, -10.5);
+        k.takt();
+        assert_eq!(klangbild(&mut k, 7)[0][5], 2.0, "versetzt");
+        k.teil_lage(t, 0.0, 3.0, -10.0);
+        k.takt();
+        assert_eq!(klangbild(&mut k, 8)[0][5], r(2.0 * 343.0 / (343.0 - 30.0)));
+    }
+
+    #[test]
+    fn doppler_grenzen_und_riesige_lagen() {
+        // Stärke 5 und Tonhöhe am Rand: 0.25 … 4 hält; im Hörer selbst: 1
+        for (ton, dz) in [(4.0, 2.0), (0.25, -2.0), (0.25, 2.0), (4.0, -2.0)] {
+            let (mut k, t, s) = aufbau(true, 0.0, 3.0, -40.0, 7.0);
+            zahl(&mut k, s, "doppler", 5.0);
+            zahl(&mut k, s, "weite", 100.0);
+            zahl(&mut k, s, "tonhoehe", ton);
+            klangbild(&mut k, 0);
+            k.teil_lage(t, 0.0, 3.0, -40.0 + dz);
+            k.takt();
+            let e = klangbild(&mut k, 1)[0][5];
+            let soll = if dz > 0.0 { ton * 2.0 } else { ton * 343.0 / 514.5 };
+            assert_eq!(e, r(soll.clamp(0.25, 4.0)));
+        }
+        // riesige und durch Überlauf unendliche Lagen: stumm in der Mitte, nie NaN
+        for x in [1e160, 1.7e308, f64::INFINITY] {
+            let (mut k, t, s) = aufbau(true, 0.0, 3.0, 0.0, 7.0);
+            zahl(&mut k, s, "doppler", 1.0);
+            let (kt, _, _) = kamera(&mut k, 0.0, 0.0, 0.0);
+            klangbild(&mut k, 0);
+            if x.is_finite() {
+                k.teil_lage(t, x, 0.0, 0.0);
+            } else {
+                k.teil_lage(t, 1.7e308, 0.0, 0.0);
+                k.teil_verschiebe(t, 1.7e308, 0.0, 0.0);
+            }
+            for b in 1..=3 {
+                k.teil_lage(kt, b as f64 * 0.5, 0.0, 0.0);
+                k.takt();
+                for e in klangbild(&mut k, b) {
+                    assert_eq!(e[3..6], [0.0, 0.0, 1.0], "x = {}, Bild {}", x, b);
+                }
+                assert_eq!((lies(&mut k, s, "pegel"), lies(&mut k, s, "panorama")), (0.0, 0.0));
+            }
+        }
+    }
+
+    #[test]
+    fn doppler_folgt_dem_schall_wenn_andere_verschwinden() {
+        // viele Schalle, jeder mit eigenem Tempo; entfernte rücken die Zeilen um (zeile_weg) – jeder behält seine eigene Bahn
+        let (mut k, t0, _) = aufbau(true, 0.0, 3.0, 0.0, 7.0);
+        let mut v = Vec::new();
+        let ts = typ(&mut k, "Schall");
+        for i in 0..40 {
+            let t = k.teil_neu(3);
+            k.teil_lage(t, 0.0, 3.0, -50.0);
+            let s = k.komp_neu(ts);
+            for (f, w) in [("klang", 7.0), ("doppler", 1.0), ("weite", 200.0)] {
+                zahl(&mut k, s, f, w);
+            }
+            k.komp_haenge(s, t);
+            v.push((t, s, (i + 1) as f64 * 0.02));
+        }
+        let mut puffer = vec![0.0; 1024];
+        k.bild(0);
+        k.teil_entferne(t0);
+        for b in 1..=8 {
+            for (t, _, dz) in &v {
+                k.teil_lage(*t, 0.0, 3.0, -50.0 + b as f64 * dz);
+            }
+            k.takt();
+            k.bild(b);
+            let n = k.klangbild(&mut puffer) as usize;
+            for e in puffer[..n].chunks(7).filter(|e| e[0] == 2.0) {
+                let dz = v.iter().find(|(_, s, _)| *s as f64 == e[1]).unwrap().2;
+                assert_eq!(e[5], r(343.0 / (343.0 - dz * 60.0)), "Bild {}", b);
+            }
+            let (t, _, _) = v.remove(b as usize * 2);
+            k.teil_entferne(t);
+        }
+    }
+
+    /// Messung (kein Test): `cargo test -p herd-kern doppler_messung -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn doppler_messung() {
+        for (n, d) in [(50, 0.0), (50, 1.0), (2000, 0.0), (2000, 1.0), (8000, 0.0), (8000, 1.0)] {
+            let (mut k, _, _) = aufbau(true, 0.0, 3.0, 0.0, 7.0);
+            let ts = typ(&mut k, "Schall");
+            for i in 0..n {
+                let t = k.teil_neu(3);
+                k.teil_lage(t, i as f64 * 0.01, 3.0, -5.0);
+                let s = k.komp_neu(ts);
+                zahl(&mut k, s, "klang", 7.0);
+                zahl(&mut k, s, "doppler", d);
+                k.komp_haenge(s, t);
+            }
+            k.bild(0);
+            let beginn = std::time::Instant::now();
+            for b in 1..=50 {
+                k.takt();
+                k.bild(b);
+            }
+            println!("{} Schalle, doppler {}: {:.1} µs je Bild", n, d, beginn.elapsed().as_secs_f64() * 1e6 / 50.0);
+        }
     }
 
     #[test]

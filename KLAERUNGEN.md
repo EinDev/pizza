@@ -2551,13 +2551,17 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - Tonhöhe = `tonhoehe · (c + D·vh) / (c − D·vq)`; vq, vh sind die Anteile der Tempi von Quelle und Hörer auf der Verbindungslinie. Die Tempi
   kommen aus den Weltlagen zweier aufeinanderfolgender **Bilder** und den **Takten** dazwischen: es ist egal, was das Teil bewegt (`setzeLage`,
   `Ablauf`, `Schwung`, `Figur`, ein Elternteil), und Pausen oder verschieden viele Takte je Bild verfälschen nichts.
+- Die Verbindungslinie gilt in der **Mitte des Wegs** zwischen den Bildern: bleibt der Abstand gleich (Verfolgerkamera am lenkenden Wagen, Kreis um
+  den Hörer), ist die Verschiebung genau 0, nicht nur ungefähr. Ein **Kamerawechsel** ist kein Weg des Hörers (der letzte Faktor bleibt ein Bild lang
+  stehen), ein an ein anderes Teil gehängter Schall fängt neu an, ein Bild ohne Takt verschiebt den Messpunkt nicht. Hinter `weite` (stumm) meldet
+  der Doppler wie das Panorama nichts; übergelaufene Lagen sind stumm mit Faktor 1.
 - Begrenzt: `D·v` auf ±c/2 (der Nenner bleibt positiv), das Ergebnis auf 0.25 … 4, gerastet auf 1/1024. Im ersten Bild und bei einem Sprung
   (über 170 Einheiten/s, z. B. `setzeLage` ans andere Ende) gibt es keine Verschiebung.
 - Nur in 3D; in 2D sind die Einheiten Pixel, das Feld wirkt dort nicht.
 - Die Lagen des letzten Bilds stehen im Klangbild des Kerns (nicht in der Welt): kein Einfluss auf Szenen-Hash oder Takt. Kein neues Ereignis und
   keine ABI-Änderung – die Tonhöhe steht schon im `raum`-Eintrag, alle Laufzeiten gleiten sie bereits an.
 
-**Belege:** `tests::hk22::doppler_aus_tempo_von_quelle_und_hoerer`, Fall `herd-doppler`, Beispiel Neon-Napoli (`welt/verkehr.pizza`).
+**Belege:** `tests::hk22::doppler_*`, Fälle `herd-doppler` und `herd-doppler-hoerer`, Szene `schall.herd`, Beispiel Neon-Napoli (`welt/verkehr.pizza`).
 
 ### K-168 Herd: `Wind` und `Streu` – Wiegen im Vertex-Shader, Streu-Instanzen als Ressource (H-K27)
 - **Frage:** Wie bekommt Herd Gras im Wind und viel Kleinzeug (Unity Terrain-Details, WindZone, Instancing großer Mengen), ohne

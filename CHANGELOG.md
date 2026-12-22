@@ -96,6 +96,7 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
   Klang-Ereignis `raum`. Beispiel Brunnenplatz.
 - **Doppler-Effekt (`Schall.doppler`, K-170):** heranfahrend höher, wegfahrend tiefer – gerechnet aus der Bewegung von Teil und Kamera, nicht
   aus der Aufnahme. 0 = aus (Standard), 1 = wie in echt, mehr übertreibt. In Neon-Napoli fahren damit Autos vorbei.
+  Eine mitfahrende Kamera hört den eigenen Motor unverändert, ein Kamerawechsel verstellt keine Tonhöhe.
 - **Eingabe:** Mausfang (Pointer Lock) mit relativer Bewegung, Mausrad und Modifikatortasten (K-155) – Steuerung wie in einem
   Ego-Shooter. Im Browser kommt die Mausbewegung aus `pointerrawupdate`, der Mausblick wackelt nicht mehr.
 - **Gleichmäßige Bilder:** VSync (Fifo), Pipelines vorab, Takt-Uhr ab dem ersten gezeigten Bild; im Browser kommt der Takt zum

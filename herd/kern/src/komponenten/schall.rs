@@ -4,7 +4,8 @@
 //!
 //! **Doppler** (`doppler`, 0 = aus, 1 = echt, nur 3D): die gemeldete Tonhöhe ist `tonhoehe` × `(c + D·vh) / (c − D·vq)` mit
 //! c = 343 Einheiten/s; vq/vh = Tempo der Quelle zum Hörer hin bzw. des Hörers zur Quelle hin. Die Tempi kommen aus den Weltlagen
-//! zweier Bilder und den Takten dazwischen (egal, ob Bewegung, Physik oder `setzeLage` das Teil bewegt).
+//! zweier Bilder und den Takten dazwischen (egal, ob Bewegung, Physik oder `setzeLage` das Teil bewegt), die Verbindungslinie aus der
+//! Mitte des Wegs – fester Abstand (Verfolgerkamera, Kreis um den Hörer) ergibt so genau 1. Ein Kamerawechsel ist kein Tempo des Hörers.
 //!
 //! Pegel = `lautstaerke` × Abfall: bis `nah` voll, ab `weite` stumm, dazwischen `((weite − d) / (weite − nah))²`. Panorama =
 //! Anteil der Richtung zur Quelle an der Rechts-Achse des Hörers, `rechts · (q − h) / max(d, nah)` (innerhalb von `nah` läuft
@@ -12,7 +13,7 @@
 //!
 //! Das **Klangbild** (Kern-Export `klangbild`) entsteht in `Kern::bild` neben dem Bildpaket: Vergleich der laufenden Schalle
 //! (wach, `klang` ≠ 0, `spielt`) mit dem zuletzt gemeldeten Stand → je Schall `start`, `raum` (Pegel, Panorama oder Tonhöhe
-//! geändert; ein stumm bleibender Schall meldet kein neues Panorama) oder `stopp`, nach Komponenten-Handle. Der gemeldete Stand liegt im Kern, nicht in der Welt – nicht im
+//! geändert; ein stumm bleibender Schall meldet kein neues Panorama und keinen neuen Doppler) oder `stopp`, nach Komponenten-Handle. Der gemeldete Stand liegt im Kern, nicht in der Welt – nicht im
 //! Szenen-Hash, Bildpakete bleiben byte-gleich. Das Nachlauf-System merkt sich nur `spielt` nein → ja (Neustart von vorn).
 
 use super::*;
@@ -94,6 +95,8 @@ fn nachlauf(w: &mut Welt, s: &mut Speicher) {
 pub struct Hoerer {
     pub lage: [f64; 3],
     pub rechts: [f64; 3],
+    /// Teil der hörenden Kamera (0 = Standardsicht, 2D)
+    pub teil: u32,
 }
 
 /// 3D-Hörer: aktive Kamera mit der kleinsten Teil-ID (wie das Bildpaket), sonst die Standardsicht.
@@ -113,15 +116,15 @@ pub fn hoerer_3d(w: &mut Welt) -> Hoerer {
             }
         }
     }
-    let Some((_, tz)) = best else {
-        return Hoerer { lage: [0.0, 3.0, 8.0], rechts: [1.0, 0.0, 0.0] };
+    let Some((teil, tz)) = best else {
+        return Hoerer { lage: [0.0, 3.0, 8.0], rechts: [1.0, 0.0, 0.0], teil: 0 };
     };
     w.aktualisiere(tz);
     let m = w.teile.welt[tz];
     let r = [m[0], m[4], m[8]];
     let l = libm::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
     let rechts = if l > 0.0 && l.is_finite() { [r[0] / l, r[1] / l, r[2] / l] } else { [1.0, 0.0, 0.0] };
-    Hoerer { lage: [m[3], m[7], m[11]], rechts }
+    Hoerer { lage: [m[3], m[7], m[11]], rechts, teil }
 }
 
 /// 2D-Hörer: Mitte des aktiven Blicks (Rechts-Achse = Bildschirm-Rechts in Weltlage), sonst Mitte des Spielfelds.
@@ -137,17 +140,20 @@ pub fn hoerer_2d(w: &mut Welt) -> Hoerer {
                 let (dx, dy) = (r[0] - c[0], r[1] - c[1]);
                 let l = libm::sqrt(dx * dx + dy * dy);
                 let rechts = if l > 0.0 && l.is_finite() { [dx / l, dy / l, 0.0] } else { [1.0, 0.0, 0.0] };
-                return Hoerer { lage: [c[0], c[1], 0.0], rechts };
+                return Hoerer { lage: [c[0], c[1], 0.0], rechts, teil: 0 };
             }
         }
     }
-    Hoerer { lage: [mitte[0], mitte[1], 0.0], rechts: [1.0, 0.0, 0.0] }
+    Hoerer { lage: [mitte[0], mitte[1], 0.0], rechts: [1.0, 0.0, 0.0], teil: 0 }
 }
 
 /// Pegel (gerastet, ohne Lautstärke-Faktor) und Panorama eines Punkts `q` mit `nah`/`weite` am Hörer `h`.
 pub fn raum(h: &Hoerer, q: [f64; 3], nah: f64, weite: f64) -> (f64, f64) {
     let d3 = [q[0] - h.lage[0], q[1] - h.lage[1], q[2] - h.lage[2]];
     let d = libm::sqrt(d3[0] * d3[0] + d3[1] * d3[1] + d3[2] * d3[2]);
+    if !d.is_finite() {
+        return (0.0, 0.0); // übergelaufene Lagen: unendlich weit weg, nie NaN
+    }
     let abfall = if d <= nah {
         1.0
     } else if d >= weite {
@@ -217,12 +223,13 @@ pub const SCHALLTEMPO: f64 = 343.0;
 /// Schneller bewegt sich nichts: ein größerer Schritt zwischen zwei Bildern ist ein Versetzen (`setzeLage`) – ohne Doppler
 const SPRUNG: f64 = 170.0;
 
-/// Doppler-Faktor der Tonhöhe: Quelle `q` mit Tempo `vq`, Hörer `h` mit Tempo `vh` (je Sekunde), Stärke `d`.
+/// Doppler-Faktor der Tonhöhe: Quelle `q` mit Tempo `vq`, Hörer `h` mit Tempo `vh` (je Sekunde), Stärke `d`. `q` und `h` sind die
+/// Mitten der Wege: (Δq − Δh) · (Mitte q − Mitte h) = ½ (Abstand² jetzt − Abstand² vorher), also 0 bei festem Abstand.
 pub fn doppler(q: [f64; 3], vq: [f64; 3], h: [f64; 3], vh: [f64; 3], d: f64) -> f64 {
     let punkt = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let zum = [h[0] - q[0], h[1] - q[1], h[2] - q[2]];
     let l = libm::sqrt(punkt(zum, zum));
-    if !(l > 1e-6) || punkt(vq, vq) > SPRUNG * SPRUNG || punkt(vh, vh) > SPRUNG * SPRUNG {
+    if !(l > 1e-6 && l.is_finite()) || punkt(vq, vq) > SPRUNG * SPRUNG || punkt(vh, vh) > SPRUNG * SPRUNG {
         return 1.0;
     }
     // höchstens halbes Schalltempo, auch bei übertriebener Stärke – der Nenner bleibt positiv
@@ -233,10 +240,11 @@ pub fn doppler(q: [f64; 3], vq: [f64; 3], h: [f64; 3], vh: [f64; 3], d: f64) -> 
     (SCHALLTEMPO + hoerer) / (SCHALLTEMPO - quelle)
 }
 
-/// Weltlage einer Quelle im letzten Bild und der dort gemeldete Faktor (nur für Schalle mit `doppler` > 0).
+/// Weltlage einer Quelle (am Teil `teil`) im letzten Bild und der dort gemeldete Faktor (nur für Schalle mit `doppler` > 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bahn {
     komp: u32,
+    teil: u32,
     lage: [f64; 3],
     faktor: f64,
 }
@@ -250,15 +258,17 @@ struct Gemeldet {
     pegel: f64,
     pan: f64,
     ton: f64,
+    /// `tonhoehe` ohne Doppler
+    grund: f64,
 }
 
 /// Klangbild-Zustand des Kerns: gemeldeter Stand (nach Handle) und die Einträge des letzten Bilds.
 #[derive(Clone, Debug, Default)]
 pub struct Klangbild {
     gemeldet: Vec<Gemeldet>,
-    /// Doppler: Quellen (nach Zeile), Hörer und Takt des letzten Bilds
+    /// Doppler: Quellen (nach Handle), Hörer (Kamera-Teil, Lage) und Takt des letzten Bilds
     bahnen: Vec<Bahn>,
-    hoerer: Option<[f64; 3]>,
+    hoerer: Option<(u32, [f64; 3])>,
     takte: u64,
     /// je Eintrag [`EINTRAG`] Zahlen
     pub daten: Vec<f64>,
@@ -290,32 +300,43 @@ impl Klangbild {
                 if teil == 0 || klang == 0.0 || spielt == 0.0 || wach(w, teil).is_none() {
                     continue;
                 }
-                let (komp, neu, ton, schleife) = (s.komp[z], s.zahl(NEU)[z], s.zahl(TONHOEHE)[z], s.zahl(SCHLEIFE)[z]);
+                let (komp, neu, grund, schleife) = (s.komp[z], s.zahl(NEU)[z], s.zahl(TONHOEHE)[z], s.zahl(SCHLEIFE)[z]);
                 let (pegel, pan) = zeile_raum(w, a, z, &mut h3, &mut h2);
                 let staerke = w.speicher[a].zahl(DOPPLER)[z];
-                let mut ton = ton;
+                let mut ton = grund;
                 if let (true, Some(h), Some(tz)) = (staerke > 0.0, h3, w.zeile_opt(teil)) {
                     if w.teile.drei_d[tz] {
                         let m = w.teile.welt[tz];
                         let lage = [m[3], m[7], m[11]];
-                        let vor = bahnen.iter().find(|b| b.komp == komp);
-                        let faktor = match (vor, self.hoerer) {
-                            // zweimal dasselbe Bild (kein Takt dazwischen): Faktor bleibt
-                            (Some(b), _) if dt == 0.0 => b.faktor,
+                        // derselbe Hörer im letzten Bild (sonst hat die Kamera gewechselt)
+                        let hv = self.hoerer.filter(|(t, _)| *t == h.teil).map(|(_, l)| l);
+                        // eigene Bahn; an ein anderes Teil gehängt fängt der Schall neu an
+                        let vor = bahnen.binary_search_by_key(&komp, |b| b.komp).ok().map(|i| bahnen[i]).filter(|b| b.teil == teil);
+                        let bahn = match (vor, hv) {
+                            // noch ein Bild ohne Takt dazwischen: Faktor und Messpunkt bleiben, der Weg zählt zum nächsten Takt
+                            (Some(b), _) if dt == 0.0 => b,
+                            // Kamerawechsel ist kein Weg: der Faktor bleibt ein Bild lang stehen
+                            (Some(b), None) => Bahn { lage, ..b },
                             (Some(b), Some(hv)) => {
                                 let tempo = |x: [f64; 3], y: [f64; 3]| [(x[0] - y[0]) / dt, (x[1] - y[1]) / dt, (x[2] - y[2]) / dt];
-                                doppler(lage, tempo(lage, b.lage), h.lage, tempo(h.lage, hv), staerke)
+                                let mitte = |x: [f64; 3], y: [f64; 3]| [(x[0] + y[0]) * 0.5, (x[1] + y[1]) * 0.5, (x[2] + y[2]) * 0.5];
+                                let faktor = doppler(mitte(lage, b.lage), tempo(lage, b.lage), mitte(h.lage, hv), tempo(h.lage, hv), staerke);
+                                Bahn { komp, teil, lage, faktor }
                             }
-                            _ => 1.0,
+                            (None, _) => Bahn { komp, teil, lage, faktor: 1.0 },
                         };
-                        self.bahnen.push(Bahn { komp, lage, faktor });
-                        hoerer = Some(h.lage);
-                        ton = raste((ton * faktor).clamp(0.25, 4.0));
+                        self.bahnen.push(bahn);
+                        hoerer = Some((h.teil, match hv {
+                            Some(l) if dt == 0.0 => l,
+                            _ => h.lage,
+                        }));
+                        ton = raste((grund * bahn.faktor).clamp(0.25, 4.0));
                     }
                 }
-                jetzt.push((Gemeldet { komp, klang, neu, pegel, pan, ton }, schleife));
+                jetzt.push((Gemeldet { komp, klang, neu, pegel, pan, ton, grund }, schleife));
             }
         }
+        self.bahnen.sort_unstable_by_key(|b| b.komp);
         self.hoerer = hoerer;
         self.takte = w.takte;
         jetzt.sort_by_key(|(g, _)| g.komp);
@@ -338,8 +359,8 @@ impl Klangbild {
                 if a.klang != g.klang || a.neu != g.neu {
                     self.eintrag(STOPP, &a, 0.0);
                     self.eintrag(START, &g, sch);
-                } else if a.pegel != g.pegel || a.ton != g.ton || (a.pan != g.pan && g.pegel != 0.0) {
-                    // stumm bleibende Schalle (hinter `weite`) melden ein neues Panorama erst, wenn sie wieder hörbar werden
+                } else if a.pegel != g.pegel || if g.pegel != 0.0 { a.ton != g.ton || a.pan != g.pan } else { a.grund != g.grund } {
+                    // stumm bleibende Schalle (hinter `weite`) melden Panorama und Doppler erst, wenn sie wieder hörbar werden
                     self.eintrag(RAUM, &g, sch);
                 } else {
                     self.gemeldet.push(a);
