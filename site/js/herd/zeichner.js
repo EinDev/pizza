@@ -37,6 +37,7 @@
 (function (global) {
   "use strict";
   var SCHRITT_MS = 1000 / 60;
+  var MAX_UNFERTIG = 2;          // höchstens so viele Bilder bei der Grafik in Arbeit (WebGL2)
   var MAX_NACHHOLEN = 4;
   var ANLAUF_BILDER = 30;
   var KOPF = 16;
@@ -118,6 +119,7 @@
     var paket = null;            // empfangenes, noch nicht gezeichnetes Bildpaket (Uint8Array)
     var paketImFach = false;     // paket ist eine Ansicht ins Bildfach (nach g.bild freigeben)
     var fachBelegt = null, fachDaten = null;   // Bildfach des Programm-Workers (SharedArrayBuffer, worker.js herdBruecke)
+    var gl = null, zaeune = [];  // WebGL2-Kontext der Glut und je unfertigem Bild ein Zaun (grafikVoll)
     var weckId = 0;              // Wecker: Takt war beim rAF noch nicht fällig → zum fälligen Zeitpunkt anfordern
     var ausstehend = false;      // Takt angefordert, Bild noch nicht da
     var t0 = 0, gesendet = 0;    // Nachholrechnung: Takte seit t0
@@ -189,9 +191,24 @@
       paketImFach = false;
     }
 
+    /** Rückstau (WebGL2): Sind noch so viele abgegebene Bilder unfertig, wie höchstens erlaubt? Chrome bremst rAF selbst, wenn
+     *  die Grafik nicht nachkommt; Firefox ruft im Worker ungebremst weiter – dann wächst die Warteschlange der GPU ohne Grenze
+     *  (Bild hinkt Sekunden hinterher, Speicher läuft voll, Handys stürzen ab), und die Bildrate sieht dabei gut aus. */
+    function grafikVoll() {
+      while (zaeune.length && gl.getSyncParameter(zaeune[0], gl.SYNC_STATUS) !== gl.UNSIGNALED) gl.deleteSync(zaeune.shift());
+      return zaeune.length >= MAX_UNFERTIG;
+    }
+    function setzeZaun() {
+      if (!gl) return;
+      var z = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      if (z) zaeune.push(z);   // null: Kontext verloren
+    }
+
     function schlag(rafT) {
       rafId = 0;
       if (aus) return;
+      if (paket && grafikVoll()) { plane(); return; }   // Bild behalten, im nächsten rAF wieder nachsehen
       var gezeichnet = !!paket;
       var tSchlag = mess ? jetzt() : 0, msBild = 0, warteMs = -1, nrVor = letzteBildnr, bytesJetzt = paketBytes, ausFach = paketImFach;
       if (mess && gezeichnet) warteMs = tEmpfang - tAnfrage;
@@ -203,6 +220,7 @@
         catch (e) { fachFrei(); fehler("zeichnen", "Der Herd konnte nicht zeichnen: " + (e && e.message ? e.message : String(e)), true); return; }
         // Bildnummer (u32 LE ab Byte 8) vor dem Freigeben lesen: danach darf der Programm-Worker das Fach überschreiben
         if (p.length >= 12) letzteBildnr = (p[8] | (p[9] << 8) | (p[10] << 16) | (p[11] << 24)) >>> 0;
+        setzeZaun();
         fachFrei();
         if (mess) msBild = jetzt() - tb;
         statBilder++;
@@ -302,6 +320,7 @@
       if (weckId) clearTimeout(weckId);
       weckId = 0;
       try { o.port.onmessage = null; } catch (e) { /* egal */ }   // schließen tut der Besitzer (Port ggf. zurück an die Seite)
+      gl = null; zaeune = [];
       if (g) { try { g.free(); } catch (e) { /* egal */ } g = null; }
     }
 
@@ -314,6 +333,8 @@
       return wasm_bindgen.GlutWeb.erzeuge(o.canvas, o.canvas.width, o.canvas.height, o.sparsam ? 1 : 4, !!o.sparsam).then(function (glut) {
         if (aus) { glut.free(); return zeichner; }
         g = glut;
+        // derselbe Kontext, den die Glut benutzt (getContext liefert ihn noch einmal)
+        if (!o.manuell && g.schnittstelle() === "WebGL2") gl = o.canvas.getContext("webgl2");
         // Grafikspeicher voll oder Treiber zurückgesetzt (vor allem auf Handys): sauber aufhören statt weiter ins Leere zu zeichnen
         if (typeof o.canvas.addEventListener === "function") o.canvas.addEventListener("webglcontextlost", function () {
           fehler("zeichnen", "Die Grafik dieses Geräts ist ausgefallen (zu wenig Speicher oder zu langsam). Seite neu laden und noch einmal backen.", true);

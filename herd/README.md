@@ -573,6 +573,8 @@ glut.groesse(neue_breite, neue_hoehe);        // bei WindowEvent::Resized
   Außerdem übersetzt sie Pipelines erst beim ersten Gebrauch statt alle vorab, zeichnet keine Lampenschatten (nur Sonne) und
   rechnet im Shader (`const SPARSAM`) mit höchstens 24 wirksamen Lichtern je Fragment, einfacherem Glanz und ohne Regenringe; ein Tiefen-Vorlauf (`fs_vorab`) sorgt dafür, dass Verdecktes nicht beleuchtet wird. Der Regler
   beginnt klein (230 000 Pixel, mindestens 90 000) und wächst, solange es flüssig ist.
+  Unter WebGL2 wartet `zeichner.js` (`grafikVoll`, auf allen Geräten), bis weniger als zwei Bilder bei der Grafik in Arbeit sind: Firefox bremst rAF
+  im Worker nicht, wenn die Grafik nicht nachkommt – die Warteschlange wuchs dort um über 40 Bilder je Sekunde, bis Handys abstürzten.
   Programme mit `herd.mausFangen()` bekommen dort Laufknüppel, Umsehen per Wischen und Sprungknopf (`ui/src/herd-touch.js`).
   Neon-Napoli, Handy quer (WebGL2, 915 × 412, 2,6-fach): große Texturen und Ziele 329 MB → 105 MB. Ansehen: `herd-bild … --sparsam`.
 - **`Optionen`**: `adapter` (`Software` = Standard: WARP/lavapipe/llvmpipe; `Gpu` nur auf ausdrücklichen Wunsch), `msaa` (4, fällt

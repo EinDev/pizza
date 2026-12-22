@@ -14,7 +14,7 @@ const QUELLE = fs.readFileSync(path.join(JS, "herd", "zeichner.js"), "utf8");
 const KOPF = 16, FACH_KOPF = 16;
 
 /** Ein Lauf: hz = Bildschirmtakt, zittern = ± ms je rAF, latenz = Programm-Worker je Takt, fach = Bildfach benutzen. */
-async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, saat = 7 }) {
+async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, saat = 7, gpuMs = 0 }) {
   let jetzt = 0, seq = 0, r = saat;
   const zufall = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
   const warteschlange = [];   // {t, n, fn}
@@ -37,9 +37,17 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   vsync();
   const glut = {
     bild(p) { bildAufrufe++; const nr = (p[8] | (p[9] << 8) | (p[10] << 16) | (p[11] << 24)) >>> 0; neuInDiesemBild = nr - letzteNr; letzteNr = nr; if (fachBelegt) belegtBeimZeichnen.push(Atomics.load(fachBelegt, 0)); },
-    statistik: () => [0, 0, 0, 0, 0, 0], schnittstelle: () => "Test", adapter: () => "Test", msaa: () => 1, groesse() {}, free() {},
+    statistik: () => [0, 0, 0, 0, 0, 0], schnittstelle: () => (gpuMs ? "WebGL2" : "Test"), adapter: () => "Test", msaa: () => 1, groesse() {}, free() {},
   };
   const belegtBeimZeichnen = [];
+  // Grafik, die je Bild gpuMs braucht und eins nach dem anderen abarbeitet; rAF läuft ungebremst weiter (Firefox im Worker)
+  let gpuFrei = 0, maxUnfertig = 0;
+  const offen = [];
+  const gl = {
+    SYNC_STATUS: 1, UNSIGNALED: 2, SIGNALED: 3, SYNC_GPU_COMMANDS_COMPLETE: 4, flush() {}, deleteSync() {},
+    fenceSync() { gpuFrei = Math.max(gpuFrei, jetzt) + gpuMs; offen.push(gpuFrei); maxUnfertig = Math.max(maxUnfertig, offen.filter((t) => t > jetzt).length); return { t: gpuFrei }; },
+    getSyncParameter: (z) => (z.t <= jetzt ? 3 : 2),
+  };
   const port = { onmessage: null };
   const ctx = {
     console, Math, JSON, Object, Array, Set, Map, Uint8Array, Int32Array, ArrayBuffer, SharedArrayBuffer, Atomics, TextEncoder, Promise, Error, isFinite,
@@ -55,7 +63,7 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   vm.runInContext(QUELLE, ctx, { filename: "zeichner.js" });
   const puffer = new SharedArrayBuffer(KOPF + 8192);
   const ctrl = new Int32Array(puffer, 0, 4);
-  await ctx.HerdZeichner.starte({ canvas: { width: 0, height: 0 }, puffer, port, breite: 320, hoehe: 180, wasmUrl: "x", melde: () => {} });
+  await ctx.HerdZeichner.starte({ canvas: { width: 0, height: 0, getContext: () => gl }, puffer, port, breite: 320, hoehe: 180, wasmUrl: "x", melde: () => {} });
 
   // Programm-Worker: Takt lesen, nach `latenz` ms ein Paket (Bildnummer an Byte 8) ins Fach oder übertragen
   let bildnr = 0, gelesen = 0, fachSab = null, fachBelegt = null, fachDaten = null, ueberFach = 0, uebertragen = 0;
@@ -86,7 +94,7 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   }
   const h = {};
   for (const z of gezeigt) h[z] = (h[z] || 0) + 1;
-  return { haeufigkeit: h, ueberFach, uebertragen, belegtBeimZeichnen };
+  return { haeufigkeit: h, ueberFach, uebertragen, belegtBeimZeichnen, maxUnfertig, bildAufrufe };
 }
 
 // 60,000 Hz mit Zittern: immer genau ein Takt je Bild
@@ -115,6 +123,14 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   assert.equal(r.uebertragen, 0, "kein Paket musste übertragen werden");
   assert.ok(r.ueberFach > 250, "Pakete über das Fach: " + r.ueberFach);
   assert.ok(r.belegtBeimZeichnen.every((b) => b === 1), "g.bild liest das Fach, solange es belegt ist");
+}
+// Rückstau: braucht die Grafik 80 ms je Bild, dürfen sich die Bilder nicht stauen (Firefox bremst rAF im Worker nicht)
+{
+  const r = await lauf({ hz: 60, sekunden: 10, gpuMs: 80 });
+  assert.ok(r.maxUnfertig <= 2, "höchstens 2 unfertige Bilder: " + r.maxUnfertig);
+  assert.ok(r.bildAufrufe >= 110 && r.bildAufrufe <= 130, "so viele Bilder, wie die Grafik schafft: " + r.bildAufrufe);
+  const s = await lauf({ hz: 60, zittern: 1, gpuMs: 6 });
+  assert.deepEqual(Object.keys(s.haeufigkeit), ["1"], "schnelle Grafik: weiter jedes Bild ein Takt " + JSON.stringify(s.haeufigkeit));
 }
 // ohne Fach (übertragene ArrayBuffer) unverändert gleichmäßig
 {

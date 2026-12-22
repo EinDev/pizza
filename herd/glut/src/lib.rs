@@ -2583,9 +2583,9 @@ impl Glut {
         let (zb, zh) = (self.breite as f32, self.hoehe as f32);
         let s = (zb / feld_b.max(1) as f32).min(zh / feld_h.max(1) as f32);
         let (mut vb, mut vh) = (feld_b as f32 * s, feld_h as f32 * s);
-        // Sparstufe: das Canvas hat schon das Seitenverhältnis des Spielfelds – ein Rundungsrest unter einem Pixel wird gefüllt
-        // (sonst bliebe unter WebGL2, das Viewports auf ganze Pixel abschneidet, eine Randzeile frei)
-        if self.opt.sparsam && zb - vb < 1.0 && zh - vh < 1.0 {
+        // Sparstufe: das Canvas hat schon das Seitenverhältnis des Spielfelds – der Rundungsrest wird gefüllt
+        // (ganze CSS-Pixel mal Pixeldichte: bis knapp 3 Pixel; sonst bliebe am Rand ein heller Streifen)
+        if self.opt.sparsam && zb - vb < 4.0 && zh - vh < 4.0 {
             (vb, vh) = (zb, zh);
         }
         let (vx, vy) = ((zb - vb) * 0.5, (zh - vh) * 0.5);
@@ -2594,7 +2594,12 @@ impl Glut {
         let (zb3, zh3) = (b3 as f32, h3 as f32);
         let (kx, ky) = (zb3 / zb, zh3 / zh);
         let (vx3, vy3) = (vx * kx, vy * ky);
-        let (vb3, vh3) = if (b3, h3) == (self.breite, self.hoehe) { (vb, vh) } else { ((vb * kx).min(zb3 - vx3), (vh * ky).min(zh3 - vy3)) };
+        // volle Breite/Höhe genau übernehmen: vb · kx kann knapp darunter liegen, und WebGL2 schnitte die letzte Spalte ab
+        let (vb3, vh3) = if (b3, h3) == (self.breite, self.hoehe) {
+            (vb, vh)
+        } else {
+            (if vb == zb { zb3 } else { (vb * kx).min(zb3 - vx3) }, if vh == zh { zh3 } else { (vh * ky).min(zh3 - vy3) })
+        };
         let ansicht = [s, ATLAS_SEITE as f32, self.schrift.2 as f32, self.schrift.3 as f32];
         let ab: Vec<u8> = ansicht.iter().flat_map(|f| f.to_le_bytes()).collect();
         self.queue.write_buffer(&self.ansicht, 0, &ab);
