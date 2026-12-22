@@ -2,7 +2,7 @@
 // Titelleiste verschiebt, Ecke ändert die Größe. Größe (K-123): jeder Lauf übernimmt breite/hoehe des Programms (nie größer
 // als der Viewport) – außer der Nutzer hat das Fenster in diesem Lauf schon selbst verschoben oder in der Größe geändert.
 // Position: zentriert, bis der Nutzer das Fenster einmal verschiebt; danach bleibt die gemerkte Stelle (pro Sitzung). Kein Abdunkeln – Editor/Konsole bleiben bedienbar. Esc schließt NICHT.
-// Mobil (< 600px): Vollbild-Sheet. Renderer (js/theke/theke.js + theke.css) wird erst bei Bedarf geladen.
+// Mobil (< 600px oder Handy im Querformat): Vollbild-Sheet (dieselbe Bedingung in css/app.css). Renderer (js/theke/theke.js + theke.css) wird erst bei Bedarf geladen.
 import { iconSvg } from "./icons.js";
 
 const MERKER = "pizza.vorschau";
@@ -49,7 +49,7 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
   // K-123: je Lauf – Programmgröße schon übernommen? Nutzer hat in diesem Lauf verschoben/gezogen?
   let groesseUebernommen = false, nutzerGeaendert = false;
 
-  const mobil = () => window.matchMedia("(max-width: 599.98px)").matches;
+  const mobil = () => window.matchMedia("(max-width: 599.98px), (max-height: 499.98px) and (pointer: coarse)").matches;
   const themaJetzt = () => (document.documentElement.dataset.theme === "dark" ? "dunkel" : "hell");
   function merke() { if (vollbild) return; try { sessionStorage.setItem(MERKER, JSON.stringify(geo)); } catch (e) { /* egal */ } }
 

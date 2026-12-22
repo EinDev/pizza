@@ -215,3 +215,27 @@ teil_neu 3 -> w\nteil_lage w 0 0.5 0\nkomp_neu T -> k\nsetze_zahl k 1 W\nkomp_ha
     let (m, inn) = vergleiche(&a.last().unwrap().1, &b.last().unwrap().1);
     assert!(m < 0.05 && inn > 99.9, "Bild 2 hängt vom Vorgänger ab: {} {}", m, inn);
 }
+
+#[test]
+fn sparstufe_und_kleinere_3d_aufloesung_zeichnen_dieselbe_szene() {
+    // Handy-Stufe: ohne Bildschirmraum, einfaches Spiegelbild, 3D in halber Auflösung – dieselbe Szene, nur weicher
+    let p = ordner().join("3d-spiegel-voll.herd");
+    let text = std::fs::read_to_string(&p).unwrap();
+    let auf = Aufruf { bilder: None, groesse: (640, 360), glut: Optionen { msaa: 1, ..software() }, vorgaben: Vec::new() };
+    let Ok(mut voll) = neue_glut(&auf) else {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    };
+    let a = rendere(&mut voll, &text, &auf).unwrap().pop().unwrap().1;
+    let spar = Aufruf { glut: Optionen { sparsam: true, ..auf.glut.clone() }, ..auf.clone() };
+    let mut g = neue_glut(&spar).unwrap();
+    g.setze_skala3d(0.5);
+    assert_eq!(g.groesse3d(), (320, 180));
+    let b = rendere(&mut g, &text, &spar).unwrap().pop().unwrap().1;
+    let (mittel, _) = vergleiche(&a, &b);
+    assert!(mittel > 0.0 && mittel < 6.0, "mittlere Abweichung {:.3} %", mittel);
+    // zurück auf volle Auflösung: die Ziele wachsen wieder mit
+    g.setze_skala3d(1.0);
+    assert_eq!(g.groesse3d(), (640, 360));
+    rendere(&mut g, &text, &spar).unwrap();
+}

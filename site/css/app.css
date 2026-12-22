@@ -1144,16 +1144,34 @@ button.k-meldung:hover { border-color: currentColor; }
 .vorschau.herd .vorschau-inhalt { position: relative; overflow: hidden; background: #000; }
 .herd-canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; cursor: default; }
 .herd-canvas:focus-visible { outline: 2px solid var(--fokus); outline-offset: -2px; }
+/* Handy: Canvas = eingepasstes Spielfeld (Seitenverhältnis --herd-seiten), Rest schwarz und frei für die Touch-Steuerung */
+.vorschau.herd .vorschau-inhalt.herd-spar { container-type: size; display: grid; place-items: center; }
+.herd-spar .herd-canvas { width: min(100cqw, 100cqh * var(--herd-seiten)); height: auto; aspect-ratio: var(--herd-seiten); }
+.vorschau.herd { background: #000; }
+.herd-touch { position: absolute; inset: 0; z-index: 1; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.herd-knueppel, .herd-sprung { position: absolute; border-radius: 50%; border: 2px solid rgb(255 255 255 / .45); background: rgb(0 0 0 / .28); }
+.herd-knueppel { left: calc(20px + env(safe-area-inset-left)); bottom: calc(24px + env(safe-area-inset-bottom)); width: 120px; height: 120px; pointer-events: none; }
+.herd-knueppel.sprint { border-color: #ffd23a; }
+.herd-knauf { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgb(255 255 255 / .55); }
+.herd-sprung { right: calc(24px + env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom)); width: 76px; height: 76px; padding: 0; color: #fff; font-family: inherit; font-size: 13px; font-weight: 600; touch-action: none; }
+.herd-sprung.unten { background: rgb(255 255 255 / .35); }
+.herd-touch-hilfe {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 6px 12px; border-radius: 8px;
+  font-size: 13px; line-height: 1.4; text-align: center; color: #fff; background: rgb(0 0 0 / .6); pointer-events: none;
+}
+.herd-touch-quer { display: none; }
+@media (orientation: portrait) { .herd-touch-quer { display: inline; } }
 .herd-status {
   position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 6px; pointer-events: none;
   font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #fff; background: rgb(0 0 0 / .35); opacity: .75;
 }
 .herd-status:empty { display: none; }
 .vorschau.herd .vorschau-hinweis { color: #ddd; }
-@media (max-width: 599.98px) {
+@media (max-width: 599.98px), (max-height: 499.98px) and (pointer: coarse) {
   .vorschau { inset: 0 !important; width: auto !important; height: auto !important; max-width: none; max-height: none; border-radius: 0; border: 0; resize: none; }
   .vorschau-kopf { cursor: default; height: 48px; }
 }
+@media (max-height: 499.98px) and (pointer: coarse) { .vorschau.herd .vorschau-kopf { height: 40px; } }
 
 /* U-45: Ort gehört zum Text („ (Zeile Z, Spalte S)“) – nur dezent abgesetzt, kein Chip */
 .k-ort { padding: 0; border-radius: 0; background: none; font: inherit; font-weight: inherit; opacity: .8; white-space: nowrap; }

@@ -4,7 +4,7 @@
 //!
 //! JS (Render-Worker oder Hauptthread-Rückfall):
 //! ```js
-//! const g = await wasm_bindgen.GlutWeb.erzeuge(offscreenCanvas, breite, hoehe, 4);   // wirft bei Fehler (Text)
+//! const g = await wasm_bindgen.GlutWeb.erzeuge(offscreenCanvas, breite, hoehe, 4, false);   // wirft bei Fehler (Text)
 //! g.bild(paketBytes);              // Uint8Array – Ressourcen-Deltas + Instanzen, zeichnet und präsentiert
 //! g.groesse(b, h);                 // neue Gerätepixel-Größe (setzt auch canvas.width/height)
 //! g.schnittstelle();               // "WebGPU" | "WebGL2"
@@ -33,9 +33,9 @@ fn js_fehler(text: impl AsRef<str>) -> JsValue {
 #[wasm_bindgen]
 impl GlutWeb {
     /// Legt die Glut für ein `OffscreenCanvas` (Render-Worker) oder ein `HTMLCanvasElement` (Hauptthread) an.
-    /// `breite`/`hoehe` in Gerätepixeln, `msaa` 1 oder 4. Fehler: Text (z. B. kein WebGPU/WebGL2).
-    pub async fn erzeuge(canvas: JsValue, breite: u32, hoehe: u32, msaa: u32) -> Result<GlutWeb, JsValue> {
-        let opt = Optionen { adapter: Adapter::Gpu, msaa: if msaa >= 4 { 4 } else { 1 }, instancing: true, vsync: true };
+    /// `breite`/`hoehe` in Gerätepixeln, `msaa` 1 oder 4, `sparsam` = Sparstufe für Handys. Fehler: Text (z. B. kein WebGPU/WebGL2).
+    pub async fn erzeuge(canvas: JsValue, breite: u32, hoehe: u32, msaa: u32, sparsam: Option<bool>) -> Result<GlutWeb, JsValue> {
+        let opt = Optionen { adapter: Adapter::Gpu, msaa: if msaa >= 4 { 4 } else { 1 }, instancing: true, vsync: true, sparsam: sparsam.unwrap_or(false) };
         let ziel = match canvas.dyn_into::<web_sys::OffscreenCanvas>() {
             Ok(c) => Ziel::OffscreenCanvas { canvas: c, breite, hoehe },
             Err(v) => match v.dyn_into::<web_sys::HtmlCanvasElement>() {
@@ -68,6 +68,11 @@ impl GlutWeb {
     /// Neue Zielgröße in Gerätepixeln (Canvas wird von wgpu beim Einrichten angepasst).
     pub fn groesse(&mut self, breite: u32, hoehe: u32) {
         self.glut.groesse(breite, hoehe);
+    }
+
+    /// Auflösung der 3D-Szene (nur mit `Stimmung`) im Verhältnis zum Canvas, 0.1 … 1; Text und 2D bleiben scharf.
+    pub fn skala3d(&mut self, skala: f32) {
+        self.glut.setze_skala3d(skala);
     }
 
     /// "WebGPU" oder "WebGL2".

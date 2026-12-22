@@ -566,6 +566,12 @@ glut.groesse(neue_breite, neue_hoehe);        // bei WindowEvent::Resized
 - **`Ziel`**: `Offscreen { breite, hoehe }` oder `Fenster { fenster: Arc<dyn FensterHandle>, breite, hoehe }` (`FensterHandle` =
   `HasWindowHandle + HasDisplayHandle + Debug + Send + Sync`, z. B. `winit::window::Window`). Größen in Gerätepixeln; das Spielfeld
   wird seitentreu eingepasst, Ränder in `hintergrund`.
+- **Sparstufe (Handys):** `Optionen::sparsam` lässt den Bildschirmraum (Verdeckung, Bildspiegel) weg und zeichnet das Spiegelbild
+  immer „einfach“; `setze_skala3d(0.1 … 1)` rechnet die 3D-Szene des HDR-Wegs (nur mit `Stimmung`) kleiner, der Abschluss vergrößert
+  sie, 2D und Text bleiben in voller Auflösung. Im Browser schaltet `ui/src/herd.js` sie auf Touch-Geräten ein (Canvas = Spielfeld,
+  höchstens 2 Gerätepixel je CSS-Pixel, ohne MSAA); `zeichner.js` (`erstelleRegler`) regelt die Auflösung nach der Bildrate.
+  Programme mit `herd.mausFangen()` bekommen dort Laufknüppel, Umsehen per Wischen und Sprungknopf (`ui/src/herd-touch.js`).
+  Neon-Napoli, Handy quer (WebGL2, 915 × 412, 2,6-fach): große Texturen und Ziele 329 MB → 105 MB. Ansehen: `herd-bild … --sparsam`.
 - **`Optionen`**: `adapter` (`Software` = Standard: WARP/lavapipe/llvmpipe; `Gpu` nur auf ausdrücklichen Wunsch), `msaa` (4, fällt
   auf 1 zurück), `instancing` (`false` = Grundlinie, ein Draw-Call je Objekt), `vsync` (Fenster: `true` = `PresentMode::Fifo`,
   nie Tearing; `false` = `AutoNoVsync`). `Glut::neu` übersetzt **alle Pipelines fürs Zielformat vorab** (Warm-up: FXC/ANGLE kosten

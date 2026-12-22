@@ -379,3 +379,51 @@ e2e("Herd: Render-Worker scheitert beim Anlegen → Port zurück, dieselbe Glut 
   await warteLaufEnde(page);
   assert.match(await konsolenAusgabe(page), /Ende\n$/);
 });
+
+// Handy: Sparstufe, Canvas nur so groß wie das Spielfeld, Laufknüppel und Umsehen per Wischen (Programme mit Mausfang)
+const TOUCH_PROG = [
+  'Herd herd = neu Herd("Touch", breite: 640, hoehe: 360);',
+  'Teil ball = herd.kreis(320, 180, 20, farbe: "tomate");',
+  'herd.mausFangen();',
+  'herd.backe(() -> {',
+  '    falls (herd.gedrueckt("w")) { Bote.sage("vor"); }',
+  '    falls (herd.gedrueckt("Umschalt")) { Bote.sage("sprint"); }',
+  '    falls (herd.gedrueckt("Leertaste")) { Bote.sage("sprung"); }',
+  '    falls (herd.mausGefangen() && herd.mausDX() != 0) { Bote.sage("blick " + herd.mausDX()); }',
+  '});',
+].join("\n");
+for (const [name, b, h] of [["hoch", 412, 915], ["quer", 915, 412]]) {
+  e2e(`Herd: Touch-Steuerung und Sparstufe auf dem Handy (${name})`, { timeout: 90_000 }, async ({ page, oeffne }) => {
+    await page.setViewport({ width: b, height: h, isMobile: true, hasTouch: true, deviceScaleFactor: 3, isLandscape: b > h });
+    await oeffne();
+    await setzeCode(page, TOUCH_PROG);
+    await strg(page, "Enter");
+    await page.waitForSelector('[data-testid="herd-touch"]', { timeout: 20_000 });
+    await page.waitForFunction((sel) => Number(document.querySelector(sel).dataset.bild || 0) > 5, { timeout: 20_000, polling: 100 }, CANVAS);
+    const m = await page.$eval(CANVAS, (c) => {
+      const r = c.getBoundingClientRect(), i = c.parentElement.getBoundingClientRect();
+      return { b: r.width, h: r.height, ib: i.width, ih: i.height, vw: innerWidth, links: i.left, oben: i.top };
+    });
+    assert.ok(Math.abs(m.b / m.h - 640 / 360) < 0.02, "Canvas im Seitenverhältnis des Spielfelds: " + JSON.stringify(m));
+    assert.ok(Math.abs(m.b - m.ib) < 1.5 || Math.abs(m.h - m.ih) < 1.5, "so groß wie möglich: " + JSON.stringify(m));
+    assert.ok(Math.abs(m.ib - m.vw) < 1.5, "Fenster füllt die Breite: " + JSON.stringify(m));
+    const konsole = (muster) => page.waitForFunction((q) => new RegExp(q).test(document.getElementById("konsole-inhalt").textContent), { timeout: 15_000, polling: 50 }, muster);
+    const y = m.oben + m.ih * 0.7;
+    const links = await page.touchscreen.touchStart(m.links + 90, y);
+    await links.move(m.links + 90, y - 80);
+    await konsole("vor");
+    await konsole("sprint");
+    // zweiter Finger: umsehen, während der erste weiterläuft
+    const rechts = await page.touchscreen.touchStart(m.links + m.ib * 0.6, m.oben + 60);
+    await rechts.move(m.links + m.ib * 0.6 + 20, m.oben + 60);
+    await konsole("blick \\d");
+    await rechts.end();
+    await links.end();
+    const s = await page.$eval('[data-testid="herd-sprung"]', (k) => { const r = k.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    const t = await page.touchscreen.touchStart(...s);
+    await konsole("sprung");
+    await t.end();
+    await page.click(VORSCHAU_ZU);
+    await warteLaufEnde(page);
+  });
+}

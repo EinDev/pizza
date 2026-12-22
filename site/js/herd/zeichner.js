@@ -8,6 +8,8 @@
  *              Paket ab Byte 16), Zahl n = Bildpaket mit n Bytes im Fach (nach g.bild gibt der Zeichner es frei), ArrayBuffer =
  *              Bildpaket übertragen (zu groß fürs Fach oder Fach noch belegt)
  *     breite/hoehe  Gerätepixel
+ *     sparsam  Handy-Stufe: ohne Kantenglättung und Bildschirmraum, die 3D-Szene in kleinerer Auflösung, die sich nach der
+ *              erreichten Bildrate richtet (Text und 2D bleiben scharf)
  *     manuell  (nur E2E) keine Takte anfordern – die Seite schreibt sie selbst (window.__herdTakt), z. B. aus .ereignisse
  *     messung  (nur Messläufe, window.__herdMessung) je rAF Zeitpunkt, Zeit in g.bild, nachgeholte Takte, Wartezeit auf das
  *              Paket – gemeldet etwa jede Sekunde als {typ:"messung", bilder:[{raf, t, ms, dauer, bild, takte, warte, bytes, fach}]}
@@ -40,6 +42,8 @@
   var KOPF = 16;
   var FACH_KOPF = 16;          // Bildfach: Int32 [0] belegt, Paket ab Byte 16 (worker.js FACH_KOPF)
   var KEIN_KONTEXT = "Dieser Browser kann weder WebGPU noch WebGL2 – der Herd braucht eines davon.";
+  // Sparstufe (Handys): Pixel der 3D-Szene – Start, kleinste und größte Stufe
+  var SPAR_START = 520000, SPAR_MIN = 200000, SPAR_MAX = 1000000;
   var glueBereit = null;
 
   function ladeGlue(wasmUrl) {
@@ -60,12 +64,57 @@
     Atomics.notify(c, 0);
   }
 
+  /**
+   * Regelt die Auflösung der 3D-Szene (Pixelzahl) nach der Bildrate, einmal je Sekunde: unter 45 fps kleiner, nach 5 Sekunden
+   * mit mindestens 57 fps wieder größer. Bringt eine Verkleinerung nichts (dann bremst nicht die Grafik, sondern z. B. der
+   * Prozessor oder ein 30-Hz-Stromsparmodus), nimmt sie sie zurück und lässt es dabei. Nach einer Vergrößerung, die sofort
+   * wieder ruckelte, bleibt es bei der kleineren Stufe.
+   */
+  function erstelleRegler() {
+    var pixel = SPAR_START, deckel = SPAR_MAX, vorher = 0, vorherFps = 0, gut = 0, ruhe = 2, fest = false, hoch = false;
+    return {
+      get pixel() { return pixel; },
+      /** fps der letzten Sekunde → true, wenn sich die Pixelzahl geändert hat */
+      sekunde: function (fps) {
+        if (ruhe > 0) { ruhe--; return false; }          // Anlauf bzw. eine Sekunde nach jedem Wechsel nicht werten
+        if (vorher) {                                     // Wirkung der letzten Verkleinerung
+          var alt = vorher;
+          vorher = 0;
+          if (fps < 45 && fps < vorherFps * 1.08) { fest = true; pixel = alt; ruhe = 1; return true; }
+        }
+        if (fest) return false;
+        if (fps < 45) {
+          gut = 0;
+          if (hoch) deckel = pixel * 0.7;
+          hoch = false;
+          if (pixel <= SPAR_MIN) return false;
+          vorher = pixel; vorherFps = fps;
+          pixel = Math.max(SPAR_MIN, pixel * (fps < 25 ? 0.5 : 0.7));
+          ruhe = 1;
+          return true;
+        }
+        gut = fps >= 57 ? gut + 1 : 0;
+        if (gut >= 5) {
+          gut = 0;
+          hoch = false;
+          var neu = Math.min(deckel, pixel * 1.3);
+          if (neu > pixel * 1.05) { pixel = neu; hoch = true; ruhe = 1; return true; }
+        }
+        return false;
+      },
+    };
+  }
+
   function starte(o) {
     var melde = typeof o.melde === "function" ? o.melde : function () {};
     var ctrl = new Int32Array(o.puffer, 0, 4);
     var daten = new Uint8Array(o.puffer, KOPF);
     var kodierer = new TextEncoder();
     var g = null, aus = false, rafId = 0;
+    var regler = o.sparsam ? erstelleRegler() : null;
+    function setzeSkala() {
+      if (regler && g && typeof g.skala3d === "function") g.skala3d(Math.min(1, Math.sqrt(regler.pixel / Math.max(1, o.canvas.width * o.canvas.height))));
+    }
     var paket = null;            // empfangenes, noch nicht gezeichnetes Bildpaket (Uint8Array)
     var paketImFach = false;     // paket ist eine Ansicht ins Bildfach (nach g.bild freigeben)
     var fachBelegt = null, fachDaten = null;   // Bildfach des Programm-Workers (SharedArrayBuffer, worker.js herdBruecke)
@@ -183,6 +232,8 @@
         var s = g.statistik();
         letzteStat = { typ: "statistik", fps: Math.round(statBilder * 1000 / (t - statT)), bild: letzteBildnr, drawCalls: s[0], instanzen: s[2] + s[3], schnittstelle: g.schnittstelle() };
         melde(letzteStat);
+        // sehr lange Lücken (Reiter im Hintergrund, Bildschirm aus) sagen nichts über die Bildrate
+        if (regler && !o.manuell && t - statT < 3000 && regler.sekunde(letzteStat.fps)) setzeSkala();
         statT = t; statBilder = 0;
       }
       plane();
@@ -240,6 +291,7 @@
       if (o.canvas.width !== b) o.canvas.width = b;
       if (o.canvas.height !== h) o.canvas.height = h;
       g.groesse(b, h);
+      setzeSkala();
     }
 
     function stopp() {
@@ -259,9 +311,10 @@
       if (aus) return zeichner;
       o.canvas.width = Math.max(1, o.breite | 0);
       o.canvas.height = Math.max(1, o.hoehe | 0);
-      return wasm_bindgen.GlutWeb.erzeuge(o.canvas, o.canvas.width, o.canvas.height, 4).then(function (glut) {
+      return wasm_bindgen.GlutWeb.erzeuge(o.canvas, o.canvas.width, o.canvas.height, o.sparsam ? 1 : 4, !!o.sparsam).then(function (glut) {
         if (aus) { glut.free(); return zeichner; }
         g = glut;
+        setzeSkala();
         // erst jetzt zustellen lassen: vorher fordert niemand einen Takt an, also kommt auch kein Paket
         o.port.onmessage = empfange;
         anlauf.bereitMs = jetzt() - tStart;
@@ -276,5 +329,5 @@
     });
   }
 
-  global.HerdZeichner = { starte: starte, setzeGeschlossen: setzeGeschlossen, KEIN_KONTEXT: KEIN_KONTEXT, KOPF: KOPF };
+  global.HerdZeichner = { starte: starte, erstelleRegler: erstelleRegler, setzeGeschlossen: setzeGeschlossen, KEIN_KONTEXT: KEIN_KONTEXT, KOPF: KOPF };
 })(typeof self !== "undefined" ? self : this);

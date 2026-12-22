@@ -1,5 +1,5 @@
 // Nachbild (Abschnitt STIMMUNG): Bloom-Kette und Abschluss. Eigenständig (ohne gemeinsam.wgsl), eigenes Bind-Layout:
-// 0 = Quelle (HDR bzw. Bloom-Stufe), 1 = Sampler linear (Rand geklemmt), 2 = Stimmung (64 B), 3 = Bloom-Stufe 0 (nur Abschluss).
+// 0 = Quelle (HDR bzw. Bloom-Stufe), 1 = Sampler linear (Rand geklemmt), 2 = Stimmung (96 B), 3 = Bloom-Stufe 0 (nur Abschluss).
 // Bloom nach Jimenez („Next Generation Post Processing in Call of Duty: Advanced Warfare“, 2014): Vorfilter mit weicher
 // Schwelle und Karis-Mittel (keine Glühwürmchen), 13-Abtastungen-Verkleinern, Zelt-Vergrößern additiv. Abschluss:
 // Belichtung, ACES (Hill-Anpassung von RRT + ODT), Sättigung, Vignette, Filmkorn, sRGB, Rauschen gegen Farbstufen.
@@ -10,6 +10,7 @@ struct Stimmung {
     farbe: vec4<f32>,   // nebelFarbe linear, saettigung
     b: vec4<f32>,       // vignette, koernung, zeit, an
     spiegel: vec4<f32>, // spiegelung, spiegelHoehe, regen, spiegelGuete
+    ziel: vec4<f32>,    // Zielgröße in Pixeln (xy)
 }
 
 @group(0) @binding(0) var quelle: texture_2d<f32>;
@@ -132,10 +133,10 @@ fn hash2(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
-// Abschluss: Pixel des HDR-Bilds 1 : 1 (gleiche Größe wie das Ziel), Bloom-Stufe 0 bilinear
+// Abschluss: Pixel des HDR-Bilds 1 : 1 bzw. bei kleinerer 3D-Auflösung (skala3d) bilinear vergrößert, Bloom-Stufe 0 bilinear
 @fragment
 fn fs_abschluss(a: AusVoll) -> @location(0) vec4<f32> {
-    let groesse = vec2<f32>(textureDimensions(quelle));
+    let groesse = st.ziel.xy;
     let uv = a.pos.xy / groesse;
     let hdr = textureSampleLevel(quelle, s_lin, uv, 0.0).rgb;
     let bl = textureSampleLevel(bloom_t, s_lin, uv, 0.0).rgb;

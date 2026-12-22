@@ -2,7 +2,7 @@
 //! (WARP/lavapipe); die echte GPU nur mit `--gpu` bzw. `HERD_GPU=1` (vom Nutzer selbst zu starten). `HERD_SOFTWARE=1`
 //! erzwingt immer Software.
 //!
-//!   herd-bild bild <skript.herd> <ordner> [--bilder=1,60] [--groesse=1280x720] [--ohne-instancing] [--msaa=1] [--gpu] [VAR=zahl …]
+//!   herd-bild bild <skript.herd> <ordner> [--bilder=1,60] [--groesse=1280x720] [--ohne-instancing] [--msaa=1] [--sparsam] [--gpu] [VAR=zahl …]
 //!       spielt das Skript (herd/README.md §7.1) und schreibt die gewählten Bilder (Standard: das letzte) als PNG
 //!   herd-bild bench <skript.herd> [--groesse=640x360] [--ohne-instancing] [--gpu] [VAR=zahl …]
 //!       Glut-Zeit je Bild (Hochladen + Zeichnen + Warten, ohne Auslesen), Draw-Calls, Instanzen – JSON
@@ -61,6 +61,7 @@ impl Aufruf {
                 msaa: wert("msaa").and_then(|s| s.parse().ok()).unwrap_or(herd_glut::MSAA_STANDARD),
                 instancing: !a.iter().any(|x| x == "--ohne-instancing"),
                 vsync: false,
+                sparsam: a.iter().any(|x| x == "--sparsam"),
             },
             vorgaben: a
                 .iter()

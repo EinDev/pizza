@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { knueppelTasten } from "../src/herd-touch.js";
 
 const JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "site", "js");
 const QUELLE = fs.readFileSync(path.join(JS, "herd", "zeichner.js"), "utf8");
@@ -121,4 +122,37 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   assert.deepEqual(Object.keys(r.haeufigkeit), ["1"]);
   assert.equal(r.ueberFach, 0);
 }
-console.log("herd-zeichner: Takt je Bild und Bildfach ok");
+// Laufknüppel der Touch-Steuerung → Tasten
+{
+  const t = (x, y) => [...knueppelTasten(x, y)].sort().join("+");
+  assert.equal(t(0.1, -0.1), "", "kleine Auslenkung: nichts");
+  assert.equal(t(0, -0.6), "w");
+  assert.equal(t(0, -1), "Umschalt+w", "ganz nach vorn: Sprint");
+  assert.equal(t(0, 1), "s", "rückwärts kein Sprint");
+  assert.equal(t(0.6, -0.6), "d+w");
+  assert.equal(t(-0.7, 0), "a");
+}
+// Sparstufe (Handys): Regler der 3D-Auflösung – fps(pixel) beschreibt das Gerät
+{
+  const ctx = { performance: { now: () => 0 } };
+  ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(QUELLE, ctx, { filename: "zeichner.js" });
+  const regle = (fps, sekunden = 120) => {
+    const g = ctx.HerdZeichner.erstelleRegler(), verlauf = [g.pixel];
+    let wechselSpaet = 0;
+    for (let s = 0; s < sekunden; s++) if (g.sekunde(fps(g.pixel))) { verlauf.push(Math.round(g.pixel)); if (s > 60) wechselSpaet++; }
+    return { pixel: g.pixel, verlauf, wechselSpaet };
+  };
+  const start = ctx.HerdZeichner.erstelleRegler().pixel;
+  const schnell = regle(() => 60);
+  assert.equal(schnell.pixel, 1000000, "schnelles Handy: größte Stufe");
+  const langsam = regle((p) => Math.min(60, 60 * 260000 / p));
+  assert.ok(langsam.pixel < 0.7 * start && 60 * 260000 / langsam.pixel >= 45, "langsames Handy: kleiner, bis es flüssig ist " + langsam.verlauf);
+  assert.ok(langsam.wechselSpaet === 0, "kein Hin und Her " + langsam.verlauf);
+  const mittel = regle((p) => Math.min(60, 60 * 600000 / p));
+  assert.ok(60 * 600000 / mittel.pixel >= 45 && mittel.wechselSpaet === 0, "mittleres Handy pendelt nicht " + mittel.verlauf);
+  const prozessor = regle(() => 30);
+  assert.equal(prozessor.pixel, start, "30 fps unabhängig von der Auflösung: zurück auf den Start " + prozessor.verlauf);
+}
+console.log("herd-zeichner: Takt je Bild, Bildfach und Sparstufe ok");

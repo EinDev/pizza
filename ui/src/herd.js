@@ -7,6 +7,8 @@
 // herd/fenster, überträgt das Canvas und reicht Eingaben weiter. Rückfall ohne OffscreenCanvas/rAF im Worker: dieselbe Glut
 // (js/herd/zeichner.js) im Hauptthread. Kein WebGPU und kein WebGL2 → Meldung, das Programm bekommt „geschlossen“.
 
+import { erstelleTouchSteuerung } from "./herd-touch.js";
+
 const KEIN_KONTEXT = "Dieser Browser kann weder WebGPU noch WebGL2 – der Herd braucht eines davon.";
 const PUFFER_BYTES = 16 + 8192;
 const HERD_KLASSEN = ["Herd", "Teil", "Form", "Bildchen", "Modell"];
@@ -83,9 +85,10 @@ export async function herdLaufVorbereiten(code) {
   const manuell = typeof window !== "undefined" && window.__herdManuell === true;
   // Messlauf (window.__herdMessung, e2e 15 / Nutzer in der Konsole): der Zeichner meldet je rAF Bildabstand, Takte, Wartezeit
   const messung = typeof window !== "undefined" && window.__herdMessung === true;
+  const springen = /"Leertaste"/.test(code);   // Touch-Steuerung mit Sprungknopf
   const extra = { herdKern: kern, herdPort: kanal.port1, herdPuffer: puffer };
   if (manuell) extra.herdBilderMelden = true;
-  return { extra, kontext: { port: kanal.port2, puffer, manuell, messung } };
+  return { extra, kontext: { port: kanal.port2, puffer, manuell, messung, springen } };
 }
 
 /** Schreibt einen Takt in den Herd-Puffer (nur E2E im Modus __herdManuell; sonst ist der Zeichner der einzige Schreiber). */
@@ -127,6 +130,12 @@ async function grafikDa() {
   try { return !!document.createElement("canvas").getContext("webgl2"); } catch (e) { return false; }
 }
 
+/** Handy oder Tablet (Finger statt Maus): Sparstufe der Glut, Canvas nur so groß wie das Spielfeld, Touch-Steuerung. */
+export function istTouchGeraet() {
+  return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+const SPAR_DICHTE = 2;   // höchstens 2 Gerätepixel je CSS-Pixel (feiner sieht man auf dem Handy nicht, kostet aber doppelt)
+
 /** Tastenname nach K-110 (wie js/theke/theke.js tastenName); null = nicht senden. Anders als die Theke meldet der Herd die
  *  Modifikatoren Umschalt, Strg und Alt als eigene Tasten (SPEC §18.3: Spiele rennen mit Umschalt). */
 const TASTEN_DEUTSCH = { " ": "Leertaste", Spacebar: "Leertaste", ArrowLeft: "Links", ArrowRight: "Rechts", ArrowUp: "Hoch",
@@ -160,6 +169,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     alt.aus = true;
     gibMausFrei(alt.canvas);
     if (alt.beobachter) alt.beobachter.disconnect();
+    if (alt.touch) alt.touch.entferne();
     for (const [el, typ, fn] of alt.hoerer) el.removeEventListener(typ, fn);
     if (alt.worker) {
       // Port kommt mit „gestoppt“ zurück; bis dahin wartet ein neues Fenster
@@ -229,6 +239,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       rr.aus = true;
       for (const [el, typ, fn] of rr.hoerer) el.removeEventListener(typ, fn);
       if (rr.beobachter) rr.beobachter.disconnect();
+      if (rr.touch) rr.touch.entferne();
       starteRenderer(inhalt, { hauptthread: true });
       return;
     }
@@ -240,7 +251,11 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
   }
 
   /** Gerätepixel des Canvas (HiDPI scharf). */
-  function geraetePixel(canvas, eintrag) {
+  function geraetePixel(canvas, eintrag, sparsam) {
+    if (sparsam) {
+      const d = Math.min(window.devicePixelRatio || 1, SPAR_DICHTE);
+      return [Math.round(canvas.clientWidth * d), Math.round(canvas.clientHeight * d)];
+    }
     if (eintrag && eintrag.devicePixelContentBoxSize && eintrag.devicePixelContentBoxSize[0]) {
       const s = eintrag.devicePixelContentBoxSize[0];
       return [s.inlineSize, s.blockSize];
@@ -268,6 +283,10 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     canvas.dataset.testid = "herd-canvas";
     canvas.tabIndex = 0;
     canvas.setAttribute("aria-label", "Herd-Spielfeld");
+    // Handy: das Canvas ist nur so groß wie das eingepasste Spielfeld (leere Ränder kosten sonst Speicher und Rechenzeit)
+    const sparsam = istTouchGeraet() && !kontext.manuell;
+    inhalt.classList.toggle("herd-spar", sparsam);
+    canvas.style.setProperty("--herd-seiten", String(feld.breite / feld.hoehe));
     inhalt.appendChild(canvas);
     let statusEl = null;
     if (status && !vollbild) {
@@ -276,14 +295,16 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       statusEl.dataset.testid = "herd-status";
       inhalt.appendChild(statusEl);
     }
-    const rr = { canvas, inhalt, statusEl, hoerer: [], aus: false, worker: null, zeichner: null, beobachter: null, schnittstelle: null };
+    const rr = { canvas, inhalt, statusEl, hoerer: [], aus: false, worker: null, zeichner: null, beobachter: null, schnittstelle: null, touch: null, sende: null };
     r = rr;
-    const [b, h] = geraetePixel(canvas);
+    const [b, h] = geraetePixel(canvas, null, sparsam);
     const sende = (ereignis) => {
       if (rr.aus) return;
       if (rr.worker) rr.worker.postMessage({ typ: "eingabe", ereignis });
       else if (rr.zeichner) rr.zeichner.eingabe(ereignis);
     };
+    rr.sende = sende;
+    zeigeTouch();
     const hoere = (el, typ, fn, opt) => { el.addEventListener(typ, fn, opt); rr.hoerer.push([el, typ, fn]); };
 
     // Eingabe nur bei Fokus (Canvas fokussierbar); ohne Wiederholungen; Fokusverlust = alles losgelassen. Losgelassen wird
@@ -357,7 +378,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     if (typeof ResizeObserver === "function") {
       rr.beobachter = new ResizeObserver((eintraege) => {
         if (rr.aus) return;
-        const [nb, nh] = geraetePixel(canvas, eintraege[0]);
+        const [nb, nh] = geraetePixel(canvas, eintraege[0], sparsam);
         if (rr.worker) rr.worker.postMessage({ typ: "groesse", breite: nb, hoehe: nh });
         else if (rr.zeichner) rr.zeichner.groesse(nb, nh);
       });
@@ -374,17 +395,23 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
         w.onerror = (e) => { e.preventDefault && e.preventDefault(); melde(rr, { typ: "fehler", art: "zeichnen", text: "Der Herd ist ausgefallen: " + (e.message || "Fehler im Render-Worker") }); };
         const off = canvas.transferControlToOffscreen();
         portDa = null;
-        w.postMessage({ typ: "start", canvas: off, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), manuell: !!kontext.manuell, messung: !!kontext.messung }, [off, port]);
+        w.postMessage({ typ: "start", canvas: off, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam }, [off, port]);
         return;
       }
     }
     try { await ladeZeichnerSkripte(); } catch (e) { melde(rr, { typ: "fehler", art: "kein-kontext", text: e.message }); return; }
     if (rr.aus) return;
     rr.zeichner = await window.HerdZeichner.starte({
-      canvas, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), wasmUrl: "js/herd/glut_bg.wasm", manuell: !!kontext.manuell, messung: !!kontext.messung,
+      canvas, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), wasmUrl: "js/herd/glut_bg.wasm", manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam,
       melde: (n) => melde(rr, n),
     });
     if (rr.aus) rr.zeichner.stopp();
+  }
+
+  /** Programme mit Mausfang (Ich-Perspektive) bekommen auf Touch-Geräten Laufknüppel und Umsehen per Wischen. */
+  function zeigeTouch() {
+    if (!r || r.aus || r.touch || !fangWunsch || !r.sende || !istTouchGeraet()) return;
+    r.touch = erstelleTouchSteuerung({ inhalt: r.inhalt, sende: r.sende, springen: !!(kontext && kontext.springen) });
   }
 
   function oeffne(info) {
@@ -414,7 +441,11 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       if (!ev || !kontext) return;
       if (ev.art === "mausfang") {
         fangWunsch = ev.an === true;
-        if (!fangWunsch && r) gibMausFrei(r.canvas);
+        if (fangWunsch) zeigeTouch();
+        else if (r) {
+          gibMausFrei(r.canvas);
+          if (r.touch) { r.touch.entferne(); r.touch = null; }
+        }
       } else if (ev.art === "fenster") oeffne(ev);
       else if (ev.art === "schliesse") { nr++; stoppeRenderer(); vorschau.beenden(); }
     },

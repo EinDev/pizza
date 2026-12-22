@@ -71,6 +71,8 @@ const VERDECKUNG: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const FARBSTUFEN: usize = 5;
 /// Stimmung: Uniform-Block (Bindung 17 im Haupt-Layout, 2 im Nachbild-Layout) und Zahl der Bloom-Stufen (wie nachbild.wgsl)
 const STIMMUNG_BYTES: usize = herd_kern::komponenten::stimmung::STIMMUNG_BYTES;
+/// Uniform-Block der Stimmung: der Abschnitt und dahinter die Zielgröße in Pixeln (vec4, nur Abschluss in nachbild.wgsl)
+const STIMMUNG_BLOCK: usize = STIMMUNG_BYTES + 16;
 /// Wind (H-K27): Uniform-Block an Bindung 24 (Haupt- und Schatten-Layout, nur Vertex)
 const WIND_BYTES: usize = herd_kern::komponenten::wind::WIND_BYTES;
 /// Streu (H-K27): Bytes je Instanz in der Ressource STREU (INST3D + ZUSATZ3D + KARTEN3D)
@@ -95,11 +97,14 @@ pub struct Optionen {
     pub instancing: bool,
     /// Fenster: auf Bildwiederholung warten
     pub vsync: bool,
+    /// Sparstufe für Handys: ohne Bildschirmraum (Verdeckung, Bildspiegel), Spiegelbild immer „einfach“ (halbe Größe). Die
+    /// Auflösung der 3D-Szene regelt `Glut::setze_skala3d`, die Kantenglättung `msaa`.
+    pub sparsam: bool,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Optionen { adapter: Adapter::Software, msaa: MSAA_STANDARD, instancing: true, vsync: true }
+        Optionen { adapter: Adapter::Software, msaa: MSAA_STANDARD, instancing: true, vsync: true, sparsam: false }
     }
 }
 
@@ -394,6 +399,8 @@ pub struct Glut {
     stimmung_an: bool,
     hdr_format: wgpu::TextureFormat,
     hdr_msaa: u32,
+    /// Auflösung der 3D-Szene im HDR-Weg im Verhältnis zum Ziel (`setze_skala3d`)
+    skala3d: f32,
     lay_nach: wgpu::BindGroupLayout,
     pl_nach: wgpu::PipelineLayout,
     mod_nach: wgpu::ShaderModule,
@@ -1065,7 +1072,7 @@ impl Glut {
                 texture_binding_view_dimension: None,
             })
             .create_view(&Default::default());
-        let stimmung = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd stimmung"), size: STIMMUNG_BYTES as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let stimmung = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd stimmung"), size: STIMMUNG_BLOCK as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let lichter_kopf = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd lichter"), size: LICHTER_KOPF_BYTES as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let lichter_kopf_spiegel = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd lichter spiegel"), size: LICHTER_KOPF_BYTES as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let lichter_t = Glut::daten_textur(dev, "herd lichter", wgpu::TextureFormat::Rgba32Float, 3 * LICHTER_JE_ZEILE, 1);
@@ -1120,6 +1127,7 @@ impl Glut {
             stimmung_an: false,
             hdr_format,
             hdr_msaa,
+            skala3d: 1.0,
             lay_nach,
             pl_nach,
             mod_nach,
@@ -1244,7 +1252,7 @@ impl Glut {
 
     /// Ziele des Bildschirmraums für die aktuelle Zielgröße (neu bei Größenänderung; die Haupt-Bindegruppen werden dann neu gebaut).
     fn bildraum_bereit(&mut self) {
-        let (b, h) = (self.breite.max(1), self.hoehe.max(1));
+        let (b, h) = self.groesse3d();
         if matches!(&self.bild, Some(z) if z.breite == b && z.hoehe == h) {
             return;
         }
@@ -1618,6 +1626,19 @@ impl Glut {
         self.opt.instancing = an;
     }
 
+    /// Auflösung der 3D-Szene mit Stimmung (HDR-Weg) im Verhältnis zum Ziel, 0.1 … 1: der Abschluss vergrößert sie, die
+    /// 2D-Ebene (Anzeigen, Text) bleibt in voller Auflösung. Ohne Stimmung ohne Wirkung.
+    pub fn setze_skala3d(&mut self, skala: f32) {
+        if skala.is_finite() {
+            self.skala3d = skala.clamp(0.1, 1.0);
+        }
+    }
+    /// Größe der 3D-Ziele im HDR-Weg (Zielgröße × `skala3d`).
+    pub fn groesse3d(&self) -> (u32, u32) {
+        let f = |x: u32| if self.skala3d >= 1.0 { x.max(1) } else { ((x as f32 * self.skala3d).round() as u32).max(1) };
+        (f(self.breite), f(self.hoehe))
+    }
+
     /// Neue Zielgröße (Gerätepixel): Fenster-Größenänderung bzw. andere Offscreen-Auflösung.
     pub fn groesse(&mut self, breite: u32, hoehe: u32) {
         let (b, h) = (breite.max(1), hoehe.max(1));
@@ -1766,7 +1787,8 @@ impl Glut {
     /// Nachbild (Stimmung): Pipelines einmal, Ziele für die aktuelle Zielgröße (neu bei Größenänderung).
     fn nachbild_bereit(&mut self) {
         self.nach_pipelines_bereit();
-        if matches!(&self.nach, Some(n) if n.breite == self.breite && n.hoehe == self.hoehe) {
+        let (b, h) = self.groesse3d();
+        if matches!(&self.nach, Some(n) if n.breite == b && n.hoehe == h && (n.tiefe.is_some() || (b, h) == (self.breite, self.hoehe))) {
             return;
         }
         self.nachbild_ziele();
@@ -1805,7 +1827,7 @@ impl Glut {
     /// HDR-Ziele und Bloom-Stufen für die aktuelle Zielgröße.
     fn nachbild_ziele(&mut self) {
         let dev = &self.device;
-        let (b, h) = (self.breite, self.hoehe);
+        let (b, h) = self.groesse3d();
         let textur = |name: &str, b: u32, h: u32, proben: u32| {
             dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(name),
@@ -1834,7 +1856,7 @@ impl Glut {
             texture_binding_view_dimension: None,
         });
         let hdr = hdr_textur.create_view(&Default::default());
-        let tiefe = (self.hdr_msaa != self.msaa).then(|| Glut::tiefen_textur(dev, "herd hdr tiefe", b, h, self.hdr_msaa));
+        let tiefe = (self.hdr_msaa != self.msaa || (b, h) != (self.breite, self.hoehe)).then(|| Glut::tiefen_textur(dev, "herd hdr tiefe", b, h, self.hdr_msaa));
         let stufen: Vec<wgpu::TextureView> = (0..BLOOM_STUFEN).map(|i| textur("herd bloom", (b >> (i + 1)).max(1), (h >> (i + 1)).max(1), 1)).collect();
         let gruppe = |quelle: &wgpu::TextureView, zweite: &wgpu::TextureView| {
             dev.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2234,7 +2256,8 @@ impl Glut {
     /// Spiegelziel in halber Zielgröße bzw. bei `voll` (H-K21) in voller (neu bei Größenänderung; die Bindegruppen werden dann
     /// neu gebaut).
     fn spiegel_bereit(&mut self, voll: bool) {
-        let (b, h) = if voll { (self.breite.max(1), self.hoehe.max(1)) } else { ((self.breite / 2).max(1), (self.hoehe / 2).max(1)) };
+        let (b, h) = self.groesse3d();
+        let (b, h) = if voll { (b, h) } else { ((b / 2).max(1), (h / 2).max(1)) };
         if matches!(&self.spiegel, Some(s) if s.breite == b && s.hoehe == h) {
             return;
         }
@@ -2273,7 +2296,7 @@ impl Glut {
         let mut lichter_da = false;
         let mut lichter_d: Option<&[u8]> = None;
         let mut lichter_sp: Option<&[u8]> = None;
-        let mut stimmung: Option<&[u8]> = None;
+        let mut stimmung: Option<[u8; STIMMUNG_BYTES]> = None;
         let mut bildraum_d: Option<&[u8]> = None;
         let mut wasser_d: Option<&[u8]> = None;
         let mut zusatz: Option<&[u8]> = None;
@@ -2334,7 +2357,13 @@ impl Glut {
                     if d.len() != STIMMUNG_BYTES {
                         return Err(Fehler::Paket(format!("STIMMUNG hat {} Bytes", d.len())));
                     }
-                    stimmung = Some(d);
+                    // Sparstufe: Spiegelbild immer einfach (spiegelGuete = 0)
+                    let mut b = [0u8; STIMMUNG_BYTES];
+                    b.copy_from_slice(d);
+                    if self.opt.sparsam {
+                        b[76..80].fill(0);
+                    }
+                    stimmung = Some(b);
                 }
                 abschnitt::WASSER => {
                     let n = if d.len() >= 4 { u32_at(d, 0) as usize } else { usize::MAX };
@@ -2350,7 +2379,7 @@ impl Glut {
                     bildraum_d = Some(d);
                 }
                 abschnitt::LICHTER => lichter_d = Some(d),
-                abschnitt::LICHTER_SPIEGEL => lichter_sp = Some(d),
+                abschnitt::LICHTER_SPIEGEL => lichter_sp = Some(d).filter(|_| !self.opt.sparsam),
                 abschnitt::ZUEGE3D => {
                     for z in d.chunks_exact(ZUG_BYTES) {
                         self.zuege.push([u32_at(z, 0), u32_at(z, 4), u32_at(z, 8), u32_at(z, 12)]);
@@ -2384,9 +2413,11 @@ impl Glut {
             self.lichter_an = false;
         }
         // Stimmung: Block hochladen bzw. ohne Abschnitt auf 0 (Shader wieder sRGB-Ausgabe wie v1)
-        let bloom = match stimmung {
+        let bloom = match &stimmung {
             Some(d) => {
                 self.queue.write_buffer(&self.stimmung, 0, d);
+                let ziel: Vec<u8> = [self.breite as f32, self.hoehe as f32, 0.0, 0.0].iter().flat_map(|f| f.to_le_bytes()).collect();
+                self.queue.write_buffer(&self.stimmung, STIMMUNG_BYTES as u64, &ziel);
                 self.stimmung_an = true;
                 stat.hochgeladen += d.len() as u64;
                 f32::from_le_bytes([d[4], d[5], d[6], d[7]])
@@ -2511,8 +2542,19 @@ impl Glut {
         // Spielfeld seitentreu einpassen
         let (zb, zh) = (self.breite as f32, self.hoehe as f32);
         let s = (zb / feld_b.max(1) as f32).min(zh / feld_h.max(1) as f32);
-        let (vb, vh) = (feld_b as f32 * s, feld_h as f32 * s);
+        let (mut vb, mut vh) = (feld_b as f32 * s, feld_h as f32 * s);
+        // Sparstufe: das Canvas hat schon das Seitenverhältnis des Spielfelds – ein Rundungsrest unter einem Pixel wird gefüllt
+        // (sonst bliebe unter WebGL2, das Viewports auf ganze Pixel abschneidet, eine Randzeile frei)
+        if self.opt.sparsam && zb - vb < 1.0 && zh - vh < 1.0 {
+            (vb, vh) = (zb, zh);
+        }
         let (vx, vy) = ((zb - vb) * 0.5, (zh - vh) * 0.5);
+        // dieselbe Einpassung in den 3D-Zielen des HDR-Wegs (`skala3d`; bei 1 genau die des Ziels)
+        let (b3, h3) = self.groesse3d();
+        let (zb3, zh3) = (b3 as f32, h3 as f32);
+        let (kx, ky) = (zb3 / zb, zh3 / zh);
+        let (vx3, vy3) = (vx * kx, vy * ky);
+        let (vb3, vh3) = if (b3, h3) == (self.breite, self.hoehe) { (vb, vh) } else { ((vb * kx).min(zb3 - vx3), (vh * ky).min(zh3 - vy3)) };
         let ansicht = [s, ATLAS_SEITE as f32, self.schrift.2 as f32, self.schrift.3 as f32];
         let ab: Vec<u8> = ansicht.iter().flat_map(|f| f.to_le_bytes()).collect();
         self.queue.write_buffer(&self.ansicht, 0, &ab);
@@ -2593,9 +2635,9 @@ impl Glut {
             self.nachbild_bereit();
         }
         // Spiegelung: gespiegelte SZENE (Ebene y = h): Ansicht·Projektion × Spiegelmatrix, Kamera gespiegelt, zahlen.y = 1, zahlen.z = h
-        let spiegel_h = stimmung.filter(|d| f32::from_le_bytes([d[64], d[65], d[66], d[67]]) > 0.0).map(|d| f32::from_le_bytes([d[68], d[69], d[70], d[71]]));
+        let spiegel_h = stimmung.as_ref().filter(|d| f32::from_le_bytes([d[64], d[65], d[66], d[67]]) > 0.0).map(|d| f32::from_le_bytes([d[68], d[69], d[70], d[71]]));
         // H-K21: spiegelGuete voll (STIMMUNG spiegel.w) → volle Größe, Durchsichtiges und Teilchen im Spiegel
-        let spiegel_voll = spiegel_h.is_some() && stimmung.is_some_and(|d| f32::from_le_bytes([d[76], d[77], d[78], d[79]]) > 0.5);
+        let spiegel_voll = spiegel_h.is_some() && stimmung.as_ref().is_some_and(|d| f32::from_le_bytes([d[76], d[77], d[78], d[79]]) > 0.5);
         if let Some(hh) = spiegel_h {
             self.spiegel_bereit(spiegel_voll);
             self.bindegruppen(schichten);
@@ -2613,7 +2655,7 @@ impl Glut {
             self.queue.write_buffer(&self.szene_spiegel, 0, &s);
         }
         // Bildschirmraum (H-K24): nur mit Stimmung (HDR); SSR nur mit Rgba16Float (ohne EXT_color_buffer_float fällt nur sie aus)
-        let bildraum_kern = bildraum_d.filter(|_| hdr);
+        let bildraum_kern = bildraum_d.filter(|_| hdr && !self.opt.sparsam);
         let fk = |d: &[u8], i: usize| f32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]);
         let ssao = bildraum_kern.is_some_and(|d| fk(d, 0) > 0.0);
         let ssr = bildraum_kern.is_some_and(|d| fk(d, 8) > 0.0) && self.bild_pipes.bildspiegel.is_some();
@@ -2634,7 +2676,7 @@ impl Glut {
                 for x in invers4(&m) {
                     b.extend_from_slice(&(x as f32).to_le_bytes());
                 }
-                for x in [vx, vy, vb.max(1.0), vh.max(1.0), zb, zh, 1.0 / zb, 1.0 / zh] {
+                for x in [vx3, vy3, vb3.max(1.0), vh3.max(1.0), zb3, zh3, 1.0 / zb3, 1.0 / zh3] {
                     b.extend_from_slice(&x.to_le_bytes());
                 }
                 debug_assert_eq!(b.len(), BILDRAUM_BLOCK);
@@ -2663,7 +2705,7 @@ impl Glut {
                     self.bildraum_bereit();
                     self.bindegruppen(schichten);
                 }
-                let (b, h) = (self.breite.max(1), self.hoehe.max(1));
+                let (b, h) = self.groesse3d();
                 if !matches!(&self.wasser_kopie, Some((t, _)) if t.width() == b && t.height() == h) {
                     let t = self.device.create_texture(&wgpu::TextureDescriptor {
                         label: Some("herd wasser kopie"),
@@ -2798,7 +2840,7 @@ impl Glut {
                 ..Default::default()
             });
             let k = if spiegel_voll { 1.0 } else { 0.5 };
-            p.set_viewport(vx * k, vy * k, (vb * k).max(1.0), (vh * k).max(1.0), 0.0, 1.0);
+            p.set_viewport(vx3 * k, vy3 * k, (vb3 * k).max(1.0), (vh3 * k).max(1.0), 0.0, 1.0);
             p.set_bind_group(0, self.bg_spiegel.as_ref(), &[]);
             let (st, sl) = if spiegel_voll { (nt, n_leuchtend) } else { (0, 0) };
             Glut::zeichne_3d(&mut p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, st, sl, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, !spiegel_voll, false, true, (&self.streu_zuege, &self.streu), &mut stat);
@@ -2822,7 +2864,7 @@ impl Glut {
                     }),
                     ..Default::default()
                 });
-                p.set_viewport(vx, vy, vb.max(1.0), vh.max(1.0), 0.0, 1.0);
+                p.set_viewport(vx3, vy3, vb3.max(1.0), vh3.max(1.0), 0.0, 1.0);
                 p.set_bind_group(0, self.bg_haupt.as_ref(), &[]);
                 for z in self.zuege.iter().filter(|z| z[0] & zug::ART == zug::FEST) {
                     let Some(Some(n)) = self.netze.get(z[1] as usize) else { continue };
@@ -2846,14 +2888,14 @@ impl Glut {
             if ssao {
                 // halbe Größe (abgerundet): Viewport darf nicht über das Ziel hinaus
                 let (hb, hh) = ((bz.breite / 2).max(1) as f32, (bz.hoehe / 2).max(1) as f32);
-                let (hx, hy) = ((vx * 0.5).min(hb - 1.0), (vy * 0.5).min(hh - 1.0));
+                let (hx, hy) = ((vx3 * 0.5).min(hb - 1.0), (vy3 * 0.5).min(hh - 1.0));
                 for (k, ziel, pipe) in [(0, &bz.ao_roh, &bp.verdeckung), (1, &bz.ao_quer, &bp.weich_x), (2, &bz.ao, &bp.weich_y)] {
                     let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("herd verdeckung"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: ziel, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })],
                         ..Default::default()
                     });
-                    p.set_viewport(hx, hy, (vb * 0.5).min(hb - hx).max(1.0), (vh * 0.5).min(hh - hy).max(1.0), 0.0, 1.0);
+                    p.set_viewport(hx, hy, (vb3 * 0.5).min(hb - hx).max(1.0), (vh3 * 0.5).min(hh - hy).max(1.0), 0.0, 1.0);
                     p.set_pipeline(pipe);
                     p.set_bind_group(0, &bz.bg[k], &[]);
                     p.draw(0..3, 0..1);
@@ -2891,7 +2933,7 @@ impl Glut {
                     }),
                     ..Default::default()
                 });
-                p.set_viewport(vx, vy, vb.max(1.0), vh.max(1.0), 0.0, 1.0);
+                p.set_viewport(vx3, vy3, vb3.max(1.0), vh3.max(1.0), 0.0, 1.0);
                 p.set_bind_group(0, self.bg_haupt.as_ref(), &[]);
                 let (st, sl) = if teilen { (0, 0) } else { (nt, n_leuchtend) };
                 Glut::zeichne_3d(&mut p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, st, sl, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, teilen, false, false, (&self.streu_zuege, &self.streu), &mut stat);
@@ -2933,7 +2975,7 @@ impl Glut {
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: ansicht, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
                         ..Default::default()
                     });
-                    p.set_viewport(vx, vy, vb.max(1.0), vh.max(1.0), 0.0, 1.0);
+                    p.set_viewport(vx3, vy3, vb3.max(1.0), vh3.max(1.0), 0.0, 1.0);
                     p.set_pipeline(sp);
                     p.set_bind_group(0, &bz.bg[3], &[]);
                     p.draw(0..3, 0..1);
@@ -2954,7 +2996,7 @@ impl Glut {
                     }),
                     ..Default::default()
                 });
-                p.set_viewport(vx, vy, vb.max(1.0), vh.max(1.0), 0.0, 1.0);
+                p.set_viewport(vx3, vy3, vb3.max(1.0), vh3.max(1.0), 0.0, 1.0);
                 if let Some(g) = &bg_wasser {
                     Glut::zeichne_wasser(&mut p, pl, g, wasser_n, &mut stat);
                 }
