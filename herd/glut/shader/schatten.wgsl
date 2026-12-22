@@ -23,7 +23,7 @@ struct AusSchatten {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) uvbox: vec4<f32>,
-    @location(2) @interpolate(flat) textur: u32,
+    @location(2) @interpolate(flat) textur: vec2<u32>,   // untere und obere Hälfte (nie mehr als 16 Bit, s. licht.wgsl)
     @location(3) @interpolate(flat) schwelle: u32,
 }
 
@@ -46,7 +46,7 @@ fn vs_schatten(e: EinSchatten, @location(12) merkmale: u32) -> AusSchatten {
     let box = vec4<f32>(e.uvbox);
     a.uv = e.uv * (box.zw - box.xy);
     a.uvbox = box;
-    a.textur = e.textur;
+    a.textur = vec2<u32>(e.textur & 65535u, e.textur >> 16u);
     a.schwelle = e.karten.w & 255u;
     return a;
 }
@@ -86,22 +86,22 @@ fn vs_schatten_haut(e: EinSchatten, h: EinHaut, @location(12) merkmale: u32) -> 
     let box = vec4<f32>(e.uvbox);
     a.uv = e.uv * (box.zw - box.xy);
     a.uvbox = box;
-    a.textur = e.textur;
+    a.textur = vec2<u32>(e.textur & 65535u, e.textur >> 16u);
     a.schwelle = e.karten.w & 255u;
     return a;
 }
 
 @fragment
 fn fs_schatten(a: AusSchatten) {
-    if ((a.textur & 65536u) != 0u) {
+    if ((a.textur.y & 1u) != 0u) {
         let groesse = a.uvbox.zw - a.uvbox.xy;
         let texel = a.uvbox.xy + clamp(a.uv, vec2<f32>(0.5), max(groesse - vec2<f32>(0.5), vec2<f32>(0.5)));
         // Bit 17 = eigene Textur (PD3): Kennung Klasse << 13 | Schicht, Stufe 0 (Klasse 7 = unbekannt → wirft Schatten)
-        let eigen = (a.textur & 131072u) != 0u;
-        let klasse = (a.textur >> 13u) & 7u;
-        var tex = textureLoad(atlas, vec2<i32>(floor(texel)), select(i32(a.textur & 65535u), 0, eigen), 0);
+        let eigen = (a.textur.y & 2u) != 0u;
+        let klasse = (a.textur.x >> 13u) & 7u;
+        var tex = textureLoad(atlas, vec2<i32>(floor(texel)), select(i32(a.textur.x), 0, eigen), 0);
         if (eigen) {
-            tex = select(vec4<f32>(1.0), eigen_lade(klasse, vec2<i32>(floor(texel)), i32(a.textur & 8191u)), klasse <= 4u);
+            tex = select(vec4<f32>(1.0), eigen_lade(klasse, vec2<i32>(floor(texel)), i32(a.textur.x & 8191u)), klasse <= 4u);
         }
         // Ausschnitt (H-K26): mit Schwelle gilt sie, sonst ½
         if (tex.a < select(0.5, f32(a.schwelle) / 255.0, a.schwelle != 0u)) {

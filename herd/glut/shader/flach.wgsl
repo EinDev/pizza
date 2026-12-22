@@ -26,7 +26,7 @@ struct AusFlach {
     @location(2) @interpolate(flat) h: vec2<f32>,
     @location(3) @interpolate(flat) p: vec2<f32>,
     @location(4) @interpolate(flat) farbe: vec4<f32>,
-    @location(5) @interpolate(flat) art: u32,
+    @location(5) @interpolate(flat) art: vec3<u32>,   // art, seite Bits 0–15, Bits 16–23 (nie mehr als 16 Bit, s. licht.wgsl)
     @location(6) @interpolate(flat) uvbox: vec4<f32>,
 }
 
@@ -62,7 +62,7 @@ fn vs_flach(e: EinFlach) -> AusFlach {
     a.h = e.h;
     a.p = e.p;
     a.farbe = e.farbe;
-    a.art = e.art;
+    a.art = vec3<u32>(e.art & 255u, (e.art >> 8u) & 65535u, e.art >> 24u);
     a.uvbox = uvbox;
     return a;
 }
@@ -128,8 +128,8 @@ fn abstand_rechteck(q: vec2<f32>, h: vec2<f32>, r: f32) -> f32 {
 
 @fragment
 fn fs_flach(a: AusFlach) -> @location(0) vec4<f32> {
-    let art = a.art & 255u;
-    let seite = i32(a.art >> 8u);
+    let art = a.art.x;
+    let seite = i32(a.art.y);
     // Abstand zur Form (Spielfeld… lokale Einheiten); Ableitungen nur hier oben (gleichförmiger Kontrollfluss)
     let rund = clamp(a.p.x, 0.0, min(a.h.x, a.h.y));
     let d_rechteck = abstand_rechteck(a.lokal, a.h, rund);
@@ -160,11 +160,11 @@ fn fs_flach(a: AusFlach) -> @location(0) vec4<f32> {
     if (art == 3u) {
         f = f * bild;
     } else if (art == 6u) {
-        let k = u32(seite) >> 21u;
+        let k = a.art.z >> 5u;
         if (k > 4u) {
             discard;
         }
-        f = f * eigen_abtasten(k, seite & 0x1FFFFF, a.uv, a.uvbox, lambda);
+        f = f * eigen_abtasten(k, seite, a.uv, a.uvbox, lambda);
     } else if (art == 4u) {
         f.a = f.a * deck_glyphe;
     } else {

@@ -219,7 +219,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     } else if (n.typ === "statistik") {
       if (rr.statusEl) {
         rr.statusEl.textContent = n.schnittstelle + " · " + n.fps + " fps · " + n.drawCalls + " Draw-Call" + (n.drawCalls === 1 ? "" : "s") + " · " +
-          n.instanzen.toLocaleString("de-DE") + " Instanzen";
+          n.instanzen.toLocaleString("de-DE") + " Instanzen" + (n.texturen === undefined ? "" : " · " + n.texturen + " Texturen");
       }
       rr.canvas.dataset.bild = String(n.bild);
     } else if (n.typ === "fehler") {

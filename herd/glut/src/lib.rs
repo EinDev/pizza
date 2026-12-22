@@ -1991,6 +1991,11 @@ impl Glut {
         }
     }
 
+    /// Zahl der geladenen eigenen Texturen (Statuszeile auf Handys: 0 = es kamen keine an).
+    pub fn texturen(&self) -> usize {
+        self.eigen.karte.len()
+    }
+
     /// TEXTUR: Stufen in die nächste freie Schicht der Klasse laden – **vormultipliziert** (bilineare Mischung an
     /// durchsichtigen Rändern ohne dunkle Säume; der Shader teilt nach dem Abtasten wieder durch Alpha).
     fn textur(&mut self, d: &[u8]) -> Result<u64, Fehler> {

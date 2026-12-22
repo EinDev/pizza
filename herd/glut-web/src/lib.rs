@@ -97,6 +97,6 @@ impl GlutWeb {
     /// Zahlen des letzten Bildes: [Draw-Calls, davon Schatten, Instanzen 2D, Instanzen 3D, Dreiecke, hochgeladene Bytes].
     pub fn statistik(&self) -> Vec<f64> {
         let s = self.glut.statistik();
-        vec![s.draw_calls as f64, s.schatten_draw_calls as f64, s.instanzen_2d as f64, s.instanzen_3d as f64, s.dreiecke as f64, s.hochgeladen as f64]
+        vec![s.draw_calls as f64, s.schatten_draw_calls as f64, s.instanzen_2d as f64, s.instanzen_3d as f64, s.dreiecke as f64, s.hochgeladen as f64, self.glut.texturen() as f64]
     }
 }

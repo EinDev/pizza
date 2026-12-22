@@ -248,7 +248,7 @@
       }
       if (t - statT >= 1000) {
         var s = g.statistik();
-        letzteStat = { typ: "statistik", fps: Math.round(statBilder * 1000 / (t - statT)), bild: letzteBildnr, drawCalls: s[0], instanzen: s[2] + s[3], schnittstelle: g.schnittstelle() };
+        letzteStat = { typ: "statistik", fps: Math.round(statBilder * 1000 / (t - statT)), bild: letzteBildnr, drawCalls: s[0], instanzen: s[2] + s[3], texturen: regler ? s[6] : undefined, schnittstelle: g.schnittstelle() };
         melde(letzteStat);
         // sehr lange Lücken (Reiter im Hintergrund, Bildschirm aus) sagen nichts über die Bildrate
         if (regler && !o.manuell && t - statT < 3000 && regler.sekunde(letzteStat.fps)) setzeSkala();

@@ -196,6 +196,12 @@ struct EinNetz {
     @location(13) karten: vec4<u32>,  // KARTEN3D (H-K26): normal, stoff, leucht (Kennwörter wie relief), leuchtfarbe|schwelle
 }
 
+// Ganzzahlen gehen nur in Hälften zu 16 Bit an den Fragment-Shader: Auf Handys (Adreno 619 unter Firefox) kamen die Merker ab
+// Bit 16 – „hat Textur“, „eigene Textur“ – nicht an, alles war weiß. Kennwort = (Klasse << 13 | Schicht bzw. Seite, Merker).
+fn haelften(k: u32) -> vec2<u32> {
+    return vec2<u32>(k & 65535u, k >> 16u);
+}
+
 struct AusNetz {
     @builtin(position) @invariant pos: vec4<f32>,
     @location(0) welt: vec3<f32>,
@@ -204,10 +210,12 @@ struct AusNetz {
     @location(3) @interpolate(flat) farbe: vec4<f32>,   // linear rgb, a
     @location(4) @interpolate(flat) material: vec2<f32>,
     @location(5) @interpolate(flat) uvbox: vec4<f32>,
-    @location(6) @interpolate(flat) textur: u32,
+    @location(6) @interpolate(flat) textur: vec2<u32>,  // haelften: x Seite/Kennung, y Bit 0 = hat Textur, Bit 1 = eigene
     @location(7) roh: vec2<f32>,                        // Netz-UV 0 … 1
-    @location(8) @interpolate(flat) zus: vec4<u32>,     // relief, kachel (Bits), metall (Bits), merkmale
-    @location(9) @interpolate(flat) karten: vec4<u32>,  // KARTEN3D (H-K26)
+    @location(8) @interpolate(flat) zus: vec3<u32>,     // relief (haelften), merkmale (Bits 0–15)
+    @location(9) @interpolate(flat) karten: vec4<u32>,  // KARTEN3D (H-K26), untere Hälften
+    @location(10) @interpolate(flat) km: vec2<f32>,     // kachel, metall
+    @location(11) @interpolate(flat) karten_h: vec4<u32>,   // KARTEN3D, obere Hälften
 }
 
 // Wind (H-K27): nur Vertex, ohne Abschnitt WIND Nullen (a.w = 0 → kein Ausschlag, Ecken wie vorher)
@@ -238,10 +246,12 @@ fn vs_licht(e: EinNetz) -> AusNetz {
     a.farbe = vec4<f32>(zu_linear(e.farbe.rgb), e.farbe.a);
     a.material = e.material;
     a.uvbox = box;
-    a.textur = e.textur;
+    a.textur = haelften(e.textur);
     a.roh = e.uv;
-    a.zus = vec4<u32>(e.relief, bitcast<u32>(e.km.x), bitcast<u32>(e.km.y), e.merkmale);
-    a.karten = e.karten;
+    a.zus = vec3<u32>(haelften(e.relief), e.merkmale & 65535u);
+    a.km = e.km;
+    a.karten = e.karten & vec4<u32>(65535u);
+    a.karten_h = e.karten >> vec4<u32>(16u);
     return a;
 }
 
@@ -310,10 +320,12 @@ fn vs_haut(e: EinNetz, h: EinHaut) -> AusNetz {
     a.farbe = vec4<f32>(zu_linear(e.farbe.rgb), e.farbe.a);
     a.material = e.material;
     a.uvbox = box;
-    a.textur = e.textur;
+    a.textur = haelften(e.textur);
     a.roh = e.uv;
-    a.zus = vec4<u32>(e.relief, bitcast<u32>(e.km.x), bitcast<u32>(e.km.y), e.merkmale);
-    a.karten = e.karten;
+    a.zus = vec3<u32>(haelften(e.relief), e.merkmale & 65535u);
+    a.km = e.km;
+    a.karten = e.karten & vec4<u32>(65535u);
+    a.karten_h = e.karten >> vec4<u32>(16u);
     return a;
 }
 
@@ -671,20 +683,20 @@ struct Oberflaeche {
 }
 
 // Kennwort einer Karte (Relief, KARTEN3D): eigene Textur einer bekannten Klasse
-fn karte_da(k: u32) -> bool {
-    return (k & 65536u) != 0u && (k & 131072u) != 0u && ((k >> 13u) & 7u) <= 4u;
+fn karte_da(k: u32, merker: u32) -> bool {
+    return (merker & 3u) == 3u && ((k >> 13u) & 7u) <= 4u;
 }
 
 fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
     // Bit 17 = eigene Textur (PD3): Bits 0–15 = Glut-Kennung Klasse << 13 | Schicht (Klasse 7 = unbekannt → ohne Textur)
-    let eigen = (a.textur & 131072u) != 0u;
-    let klasse = (a.textur >> 13u) & 7u;
-    let hat_textur = (a.textur & 65536u) != 0u && (!eigen || klasse <= 4u);
+    let eigen = (a.textur.y & 2u) != 0u;
+    let klasse = (a.textur.x >> 13u) & 7u;
+    let hat_textur = (a.textur.y & 1u) != 0u && (!eigen || klasse <= 4u);
     let lambda = eigen_lambda(a.uv);
     // Material-Zusatz: Kachelkoordinate und Ableitungen im gleichförmigen Kontrollfluss (vor jedem discard)
-    let kachel = bitcast<f32>(a.zus.y);
-    var metall = bitcast<f32>(a.zus.z);
-    let merkmale = a.zus.w;
+    let kachel = a.km.x;
+    var metall = a.km.y;
+    let merkmale = a.zus.z;
     let pbr = (merkmale & 1u) != 0u;
     let welt_modus = (merkmale & 2u) != 0u;
     let nass = f32((merkmale >> 8u) & 255u) / 255.0;
@@ -713,17 +725,17 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
     }
     let groesse = a.uvbox.zw - a.uvbox.xy;
     let texel = a.uvbox.xy + clamp(a.uv, vec2<f32>(0.5), max(groesse - vec2<f32>(0.5), vec2<f32>(0.5)));
-    var tex = textureLoad(atlas, vec2<i32>(floor(texel)), select(i32(a.textur & 65535u), 0, eigen), 0);
+    var tex = textureLoad(atlas, vec2<i32>(floor(texel)), select(i32(a.textur.x), 0, eigen), 0);
     if (eigen && klasse <= 4u) {
-        tex = eigen_abtasten(klasse, i32(a.textur & 8191u), a.uvbox.xy + a.uv, a.uvbox, lambda);
+        tex = eigen_abtasten(klasse, i32(a.textur.x & 8191u), a.uvbox.xy + a.uv, a.uvbox, lambda);
     }
     if (kacheln && hat_textur) {
         if (eigen) {
             // eigene Textur wiederholt (das Bild füllt seine Schicht: quadratische Zweierpotenz), trilinear + anisotrop
-            tex = eigen_kachel(klasse, i32(a.textur & 8191u), uvs, gx, gy);
+            tex = eigen_kachel(klasse, i32(a.textur.x & 8191u), uvs, gx, gy);
         } else {
             let tk = a.uvbox.xy + clamp(fract(uvs) * groesse, vec2<f32>(0.5), max(groesse - vec2<f32>(0.5), vec2<f32>(0.5)));
-            tex = textureLoad(atlas, vec2<i32>(floor(tk)), i32(a.textur & 65535u), 0);
+            tex = textureLoad(atlas, vec2<i32>(floor(tk)), i32(a.textur.x), 0);
         }
     }
     // Ausschnitt (H-K26, `schwelle` > 0; der Kern hat sie schon durch die Deckkraft der Farbe geteilt): Bild-Deckkraft darunter
@@ -743,9 +755,9 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
     // Relief (eigene Textur, Glut-Kennung wie textur): Normale aus R, G (OpenGL: G = Bild-oben), Rauheit aus B;
     // Normal-Karte (H-K26): Normale aus R, G, B (Tangentenraum wie glTF), hat Vorrang vor der Normale des Reliefs;
     // normalStaerke (KARTEN3D Wort 0, Bits 24–31 / 64; ohne Abschnitt 1) wirkt auf beide
-    let hat_relief = karte_da(a.zus.x);
-    let hat_normal = karte_da(a.karten.x);
-    let staerke = select(1.0, f32(a.karten.x >> 24u) / 64.0, any(a.karten != vec4<u32>(0u)));
+    let hat_relief = karte_da(a.zus.x, a.zus.y);
+    let hat_normal = karte_da(a.karten.x, a.karten_h.x);
+    let staerke = select(1.0, f32(a.karten_h.x >> 8u) / 64.0, any((a.karten | a.karten_h) != vec4<u32>(0u)));
     var rauh_karte = 1.0;
     if (hat_relief || hat_normal) {
         var tt = welt_t(ng);
@@ -776,7 +788,7 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
         }
     }
     // Stoff-Karte (H-K26): R Verdeckung (Umgebungslicht), G Rauheit (Vorrang vor dem Relief), B Metall – mal glanz/metall
-    let hat_stoff = karte_da(a.karten.y);
+    let hat_stoff = karte_da(a.karten.y, a.karten_h.y);
     var stoff = vec4<f32>(1.0);
     if (hat_stoff) {
         stoff = eigen_kachel((a.karten.y >> 13u) & 7u, i32(a.karten.y & 8191u), uvs, gx, gy);
@@ -784,12 +796,12 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
         metall = metall * stoff.b;
     }
     // Leucht-Karte (H-K26): Eigenleuchten = Karte (sRGB) · leuchtFarbe (KARTEN3D Wort 3, Bits 8–31)
-    let hat_leucht = karte_da(a.karten.z);
+    let hat_leucht = karte_da(a.karten.z, a.karten_h.z);
     var leucht = vec3<f32>(0.0);
     if (hat_leucht) {
         let lk = eigen_kachel((a.karten.z >> 13u) & 7u, i32(a.karten.z & 8191u), uvs, gx, gy);
-        let w = a.karten.w;
-        let lf = vec3<f32>(f32((w >> 24u) & 255u), f32((w >> 16u) & 255u), f32((w >> 8u) & 255u)) / 255.0;
+        let wh = a.karten_h.w;
+        let lf = vec3<f32>(f32(wh >> 8u), f32(wh & 255u), f32((a.karten.w >> 8u) & 255u)) / 255.0;
         leucht = zu_linear(lk.rgb) * zu_linear(lf);
     }
     return Oberflaeche(n, ng, tex, hat_textur, rauh_karte, hat_relief || hat_stoff, pbr, metall, nass, stoff, hat_stoff, leucht, hat_leucht);
@@ -845,25 +857,25 @@ fn fs_vorlauf(a: AusNetz, @builtin(front_facing) vorne: bool) -> AusVorlauf {
 @fragment
 fn fs_vorab(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4<f32> {
     let lambda = eigen_lambda(a.uv);
-    let kachel = bitcast<f32>(a.zus.y);
+    let kachel = a.km.x;
     var ng = normalize(a.normale);
     if (!vorne) {
         ng = -ng;
     }
-    let uvs = select(a.roh * kachel, welt_uv(a.welt, ng) / max(kachel, 1e-4), (a.zus.w & 2u) != 0u);
+    let uvs = select(a.roh * kachel, welt_uv(a.welt, ng) / max(kachel, 1e-4), (a.zus.z & 2u) != 0u);
     let gx = dpdx(uvs);
     let gy = dpdy(uvs);
-    if ((a.textur & 65536u) != 0u) {
-        let klasse = (a.textur >> 13u) & 7u;
+    if ((a.textur.y & 1u) != 0u) {
+        let klasse = (a.textur.x >> 13u) & 7u;
         var deck = 0.0;
-        if ((a.textur & 131072u) == 0u) {
+        if ((a.textur.y & 2u) == 0u) {
             deck = 0.0;
         } else if (klasse > 4u) {
             deck = 1.0;
         } else if (kachel > 0.0) {
-            deck = eigen_kachel(klasse, i32(a.textur & 8191u), uvs, gx, gy).a;
+            deck = eigen_kachel(klasse, i32(a.textur.x & 8191u), uvs, gx, gy).a;
         } else {
-            deck = eigen_abtasten(klasse, i32(a.textur & 8191u), a.uvbox.xy + a.uv, a.uvbox, lambda).a;
+            deck = eigen_abtasten(klasse, i32(a.textur.x & 8191u), a.uvbox.xy + a.uv, a.uvbox, lambda).a;
         }
         if (deck < 0.99) {
             discard;
