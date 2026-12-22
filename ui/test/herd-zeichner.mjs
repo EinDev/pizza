@@ -147,11 +147,13 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   const start = ctx.HerdZeichner.erstelleRegler().pixel;
   const schnell = regle(() => 60);
   assert.equal(schnell.pixel, 1000000, "schnelles Handy: größte Stufe");
-  const langsam = regle((p) => Math.min(60, 60 * 260000 / p));
-  assert.ok(langsam.pixel < 0.7 * start && 60 * 260000 / langsam.pixel >= 45, "langsames Handy: kleiner, bis es flüssig ist " + langsam.verlauf);
+  const langsam = regle((p) => Math.min(60, 60 * 110000 / p));
+  assert.ok(langsam.pixel < 0.7 * start && 60 * 110000 / langsam.pixel >= 45, "langsames Handy: kleiner, bis es flüssig ist " + langsam.verlauf);
   assert.ok(langsam.wechselSpaet === 0, "kein Hin und Her " + langsam.verlauf);
   const mittel = regle((p) => Math.min(60, 60 * 600000 / p));
   assert.ok(60 * 600000 / mittel.pixel >= 45 && mittel.wechselSpaet === 0, "mittleres Handy pendelt nicht " + mittel.verlauf);
+  const lahm = regle(() => 3, 4);
+  assert.ok(lahm.verlauf[1] <= start / 2, "sehr langsames Handy: schon nach zwei Sekunden halbiert " + lahm.verlauf);
   const prozessor = regle(() => 30);
   assert.equal(prozessor.pixel, start, "30 fps unabhängig von der Auflösung: zurück auf den Start " + prozessor.verlauf);
 }

@@ -9,7 +9,7 @@
 //! `MAX_TEXTURE_SLOTS` = 16), ebenso jeder Sampler (≤ 16); Uniform-Puffer ≤ 12 je Stufe (wgpu-Grenze). Jeder Einstiegspunkt
 //! darf nur Bindungen seines Layouts in dessen Sichtbarkeit benutzen.
 
-use super::{layout_bildraum, layout_haupt, layout_nachbild, layout_schatten, layout_wasser, BILDRAUM, FLACH, FUNKEN, GEMEINSAM, HIMMEL, LICHT, NACHBILD, SCHATTEN, WASSER};
+use super::{layout_bildraum, layout_haupt, layout_nachbild, layout_schatten, layout_wasser, quelltext, BILDRAUM, FLACH, FUNKEN, HIMMEL, LICHT, NACHBILD, SCHATTEN, WASSER};
 use naga::back::glsl;
 
 const EINHEITEN_STUFE: usize = 16;
@@ -85,15 +85,17 @@ fn bindungswaechter() {
     let bild = layout_bildraum();
     let wasser = layout_wasser();
     let layouts: [(&str, &[wgpu::BindGroupLayoutEntry]); 5] = [("haupt", &haupt), ("schatten", &schatten), ("nachbild", &nach), ("bildraum", &bild), ("wasser", &wasser)];
-    let programme: [(&str, String, &[wgpu::BindGroupLayoutEntry]); 8] = [
-        ("flach", format!("{GEMEINSAM}\n{FLACH}"), &haupt),
-        ("himmel", format!("{GEMEINSAM}\n{HIMMEL}"), &haupt),
-        ("licht", format!("{GEMEINSAM}\n{LICHT}"), &haupt),
-        ("schatten", format!("{GEMEINSAM}\n{SCHATTEN}"), &schatten),
-        ("funken", format!("{GEMEINSAM}\n{FUNKEN}"), &haupt),
+    let programme: [(&str, String, &[wgpu::BindGroupLayoutEntry]); 10] = [
+        ("flach", quelltext(false, FLACH), &haupt),
+        ("himmel", quelltext(false, HIMMEL), &haupt),
+        ("licht", quelltext(false, LICHT), &haupt),
+        ("licht-spar", quelltext(true, LICHT), &haupt),
+        ("schatten", quelltext(false, SCHATTEN), &schatten),
+        ("funken", quelltext(false, FUNKEN), &haupt),
+        ("funken-spar", quelltext(true, FUNKEN), &haupt),
         ("nachbild", NACHBILD.to_string(), &nach),
-        ("bildraum", format!("{GEMEINSAM}\n{BILDRAUM}"), &bild),
-        ("wasser", format!("{GEMEINSAM}\n{WASSER}"), &wasser),
+        ("bildraum", quelltext(false, BILDRAUM), &bild),
+        ("wasser", quelltext(false, WASSER), &wasser),
     ];
     let mut fehler = Vec::new();
     println!("{:<10} {:>9} {:>8}  Uniform-Puffer VS/FS", "Layout", "Texturen", "Sampler");

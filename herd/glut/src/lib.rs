@@ -263,27 +263,47 @@ fn textur_kopf(d: &[u8]) -> Option<(u32, u8, u8, u32, u32)> {
     (d.len() >= 10).then(|| (u32_at(d, 0), d[4], d[5], u16_at(d, 6), u16_at(d, 8)))
 }
 
+/// Shader-Quelltext eines Programms: Sparstufe als Konstante (der Übersetzer wirft den anderen Zweig weg), gemeinsamer Teil, Programm.
+fn quelltext(sparsam: bool, programm: &str) -> String {
+    format!("const SPARSAM: bool = {sparsam};\n{GEMEINSAM}\n{programm}")
+}
+
+/// Pipeline, die erst beim ersten Zeichnen übersetzt wird. Ohne `sparsam` wärmt die Glut alle vor (kein Ruckeln mitten im Spiel);
+/// Handys übersetzen nur, was das Programm wirklich zeichnet – Dutzende große Shader auf Vorrat dauern dort viele Sekunden.
+type Faul = std::cell::LazyCell<wgpu::RenderPipeline, Bauer>;
+/// Im Browser sind die wgpu-Griffe nicht `Send`, nativ bleibt die Glut es.
+#[cfg(not(target_arch = "wasm32"))]
+type Bauer = Box<dyn FnOnce() -> wgpu::RenderPipeline + Send>;
+#[cfg(target_arch = "wasm32")]
+type Bauer = Box<dyn FnOnce() -> wgpu::RenderPipeline>;
+fn faul(f: impl FnOnce() -> wgpu::RenderPipeline + wgpu::WasmNotSend + 'static) -> Faul {
+    Faul::new(Box::new(f))
+}
+
 struct Pipelines {
     format: wgpu::TextureFormat,
     /// Mehrfachabtastung dieser Pipelines (Ziel: `msaa`, HDR-Ziel der Stimmung: `hdr_msaa`)
     proben: u32,
     /// Abschluss der Stimmung (Tonkurve) in dieses Format
-    abschluss: wgpu::RenderPipeline,
-    flach: wgpu::RenderPipeline,
-    himmel: wgpu::RenderPipeline,
+    abschluss: Faul,
+    flach: Faul,
+    himmel: Faul,
     /// je [starr, Haut (H-K23b, `vs_haut`)]
-    fest: [wgpu::RenderPipeline; 2],
+    fest: [Faul; 2],
     /// einseitige FEST-Züge (H-K26): ohne Rückseiten bzw. – Umlaufsinn gedreht – ohne Vorderseiten
-    fest_ohne_hinten: [wgpu::RenderPipeline; 2],
-    fest_ohne_vorn: [wgpu::RenderPipeline; 2],
-    durch_hinten: [wgpu::RenderPipeline; 2],
-    durch_vorn: [wgpu::RenderPipeline; 2],
-    funken_leuchtend: wgpu::RenderPipeline,
-    funken_deckend: wgpu::RenderPipeline,
+    fest_ohne_hinten: [Faul; 2],
+    fest_ohne_vorn: [Faul; 2],
+    /// Sparstufe: Tiefen-Vorlauf der starren FEST-Züge [beidseitig, ohne hinten, ohne vorn] – danach rechnet `fs_licht` jeden
+    /// Pixel nur einmal (wegen `discard` sortieren Handy-GPUs Verdecktes sonst nicht vorher aus)
+    vorab: Option<[Faul; 3]>,
+    durch_hinten: [Faul; 2],
+    durch_vorn: [Faul; 2],
+    funken_leuchtend: Faul,
+    funken_deckend: Faul,
     /// Himmelszelt (H-K11b): `vs_himmel` + `fs_zelt`
-    zelt: wgpu::RenderPipeline,
+    zelt: Faul,
     /// Wasser (H-K28, Layout `wasser`): `vs_wasser` + `fs_wasser`, deckend, schreibt Tiefe
-    wasser: wgpu::RenderPipeline,
+    wasser: Faul,
 }
 
 /// HDR-Ziele der Stimmung für die aktuelle Zielgröße (angelegt beim ersten Paket mit STIMMUNG).
@@ -331,16 +351,16 @@ struct BildraumZiele {
 /// Pipelines des Bildschirmraums (beim Anlegen der Glut vorab erzeugt).
 struct BildraumPipelines {
     /// je [starr, Haut (H-K23b)]
-    vorlauf: [wgpu::RenderPipeline; 2],
+    vorlauf: [Faul; 2],
     /// einseitige FEST-Züge (H-K26) wie `Pipelines::fest_ohne_*`
-    vorlauf_ohne_hinten: [wgpu::RenderPipeline; 2],
-    vorlauf_ohne_vorn: [wgpu::RenderPipeline; 2],
-    verdeckung: wgpu::RenderPipeline,
-    weich_x: wgpu::RenderPipeline,
-    weich_y: wgpu::RenderPipeline,
+    vorlauf_ohne_hinten: [Faul; 2],
+    vorlauf_ohne_vorn: [Faul; 2],
+    verdeckung: Faul,
+    weich_x: Faul,
+    weich_y: Faul,
     /// nur wenn das HDR-Format Rgba16Float ist (sonst fällt SSR still aus)
-    verkleinern: Option<wgpu::RenderPipeline>,
-    bildspiegel: Option<wgpu::RenderPipeline>,
+    verkleinern: Option<Faul>,
+    bildspiegel: Option<Faul>,
 }
 
 /// Pipelines des Nachbilds (HDR-Format, einfach abgetastet).
@@ -976,7 +996,7 @@ impl Glut {
             }
         };
         let pl_schatten = pl("herd schatten", &lay_schatten);
-        let modul = |name: &str, q: &str| dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", GEMEINSAM, q).into()) });
+        let modul = |name: &str, q: &str| dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(quelltext(opt.sparsam, q).into()) });
         let mod_flach = modul("herd flach", FLACH);
         let mod_himmel = modul("herd himmel", HIMMEL);
         let mod_licht = modul("herd licht", LICHT);
@@ -987,7 +1007,7 @@ impl Glut {
         let lay_bild = lay("herd bildraum", &layout_bildraum());
         let pl_bild = pl("herd bildraum", &lay_bild);
         let mod_bild = modul("herd bildraum", BILDRAUM);
-        let bild_pipes = Glut::bildraum_pipelines(dev, &pl_haupt, &mod_licht, &pl_bild, &mod_bild, hdr_format, hdr_msaa);
+        let bild_pipes = Glut::bildraum_pipelines(dev, &pl_haupt, &mod_licht, &pl_bild, &mod_bild, hdr_format, hdr_msaa, opt.sparsam);
         let bildraum = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd bildraum"), size: BILDRAUM_BLOCK as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         // Wasser (H-K28): eigenes Layout, Pipelines vorab je Zielformat in `pipelines`
         let lay_wasser = lay("herd wasser", &layout_wasser());
@@ -1196,22 +1216,22 @@ impl Glut {
     /// Pipelines des Bildschirmraums (H-K24): Vorlauf (Haupt-Layout, `vs_licht` + `fs_vorlauf`, ohne MSAA), Verdeckung und
     /// Weichzeichnen (R8), Farbstufen und SSR (HDR-Format; SSR additiv mit der Abtastung des HDR-Ziels) – nur mit Rgba16Float.
     #[allow(clippy::too_many_arguments)]
-    fn bildraum_pipelines(dev: &wgpu::Device, pl_haupt: &wgpu::PipelineLayout, mod_licht: &wgpu::ShaderModule, pl_bild: &wgpu::PipelineLayout, mod_bild: &wgpu::ShaderModule, hdr_format: wgpu::TextureFormat, hdr_msaa: u32) -> BildraumPipelines {
-        let layouts = licht_layouts();
-        let layouts_haut = licht_haut_layouts();
-        let vorlauf1 = |name: &str, cull: Option<wgpu::Face>, haut: bool| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(name),
-            layout: Some(pl_haupt),
+    fn bildraum_pipelines(dev: &wgpu::Device, pl_haupt: &wgpu::PipelineLayout, mod_licht: &wgpu::ShaderModule, pl_bild: &wgpu::PipelineLayout, mod_bild: &wgpu::ShaderModule, hdr_format: wgpu::TextureFormat, hdr_msaa: u32, sparsam: bool) -> BildraumPipelines {
+        let vorlauf1 = |name: &str, cull: Option<wgpu::Face>, haut: bool| {
+            let (dev, pl_haupt, mod_licht, name, layouts, layouts_haut) = (dev.clone(), pl_haupt.clone(), mod_licht.clone(), name.to_string(), licht_layouts(), licht_haut_layouts());
+            faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(&name),
+            layout: Some(&pl_haupt),
             vertex: if haut {
-                wgpu::VertexState { module: mod_licht, entry_point: Some("vs_haut"), compilation_options: Default::default(), buffers: &layouts_haut }
+                wgpu::VertexState { module: &mod_licht, entry_point: Some("vs_haut"), compilation_options: Default::default(), buffers: &layouts_haut }
             } else {
-                wgpu::VertexState { module: mod_licht, entry_point: Some("vs_licht"), compilation_options: Default::default(), buffers: &layouts }
+                wgpu::VertexState { module: &mod_licht, entry_point: Some("vs_licht"), compilation_options: Default::default(), buffers: &layouts }
             },
             primitive: wgpu::PrimitiveState { cull_mode: cull, front_face: wgpu::FrontFace::Ccw, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState { format: TIEFE, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::Less), stencil: Default::default(), bias: Default::default() }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
-                module: mod_licht,
+                module: &mod_licht,
                 entry_point: Some("fs_vorlauf"),
                 compilation_options: Default::default(),
                 targets: &[
@@ -1221,23 +1241,25 @@ impl Glut {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        }))
+        };
         let vorlauf = |name: &str, cull: Option<wgpu::Face>| [vorlauf1(name, cull, false), vorlauf1(&format!("{name} haut"), cull, true)];
-        let voll = |name: &str, fs: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, proben: u32| {
-            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let voll = |name: &'static str, fs: &'static str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, proben: u32| {
+            let (dev, pl_bild, mod_bild) = (dev.clone(), pl_bild.clone(), mod_bild.clone());
+            faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
-                layout: Some(pl_bild),
-                vertex: wgpu::VertexState { module: mod_bild, entry_point: Some("vs_bildraum"), compilation_options: Default::default(), buffers: &[] },
+                layout: Some(&pl_bild),
+                vertex: wgpu::VertexState { module: &mod_bild, entry_point: Some("vs_bildraum"), compilation_options: Default::default(), buffers: &[] },
                 primitive: Default::default(),
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState { count: proben, ..Default::default() },
-                fragment: Some(wgpu::FragmentState { module: mod_bild, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })] }),
+                fragment: Some(wgpu::FragmentState { module: &mod_bild, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })] }),
                 multiview_mask: None,
                 cache: None,
-            })
+            }))
         };
         let ssr = hdr_format == wgpu::TextureFormat::Rgba16Float;
-        BildraumPipelines {
+        let p = BildraumPipelines {
             vorlauf: vorlauf("herd vorlauf", None),
             vorlauf_ohne_hinten: vorlauf("herd vorlauf einseitig", Some(wgpu::Face::Back)),
             vorlauf_ohne_vorn: vorlauf("herd vorlauf einseitig gedreht", Some(wgpu::Face::Front)),
@@ -1247,7 +1269,13 @@ impl Glut {
             verkleinern: ssr.then(|| voll("herd farbstufe", "fs_verkleinern", hdr_format, None, 1)),
             // SSR: (Treffer − Umgebung) × Gewicht addieren (auch negativ, Float-Ziel), Deckkraft des Ziels behalten
             bildspiegel: ssr.then(|| voll("herd bildspiegel", "fs_bildspiegel", hdr_format, Some(ADDIEREN), hdr_msaa)),
+        };
+        if !sparsam {
+            for x in [&p.verdeckung, &p.weich_x, &p.weich_y].into_iter().chain(&p.verkleinern).chain(&p.bildspiegel).chain([&p.vorlauf, &p.vorlauf_ohne_hinten, &p.vorlauf_ohne_vorn].into_iter().flatten()) {
+                std::cell::LazyCell::force(x);
+            }
         }
+        p
     }
 
     /// Ziele des Bildschirmraums für die aktuelle Zielgröße (neu bei Größenänderung; die Haupt-Bindegruppen werden dann neu gebaut).
@@ -1668,119 +1696,131 @@ impl Glut {
         if let Some(i) = self.pipelines.iter().position(|p| p.format == format && p.proben == proben) {
             return i;
         }
-        let dev = &self.device;
+        let dev = self.device.clone();
+        let (pl_haupt, pl_nach, pl_wasser) = (self.pl_haupt.clone(), self.pl_nach.clone(), self.pl_wasser.clone());
+        let (mod_flach, mod_himmel, mod_licht, mod_funken, mod_nach, mod_wasser) = (self.mod_flach.clone(), self.mod_himmel.clone(), self.mod_licht.clone(), self.mod_funken.clone(), self.mod_nach.clone(), self.mod_wasser.clone());
         let ms = wgpu::MultisampleState { count: proben, ..Default::default() };
-        let tiefe = |schreiben: bool, vergleich: wgpu::CompareFunction| {
+        let tiefe = move |schreiben: bool, vergleich: wgpu::CompareFunction| {
             Some(wgpu::DepthStencilState { format: TIEFE, depth_write_enabled: Some(schreiben), depth_compare: Some(vergleich), stencil: Default::default(), bias: Default::default() })
         };
         let ziel = |blend: wgpu::BlendState| [Some(wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })];
         let z_misch = ziel(MISCHEN);
         let z_ersetz = ziel(ERSETZEN);
         let flach_layout = [Some(wgpu::VertexBufferLayout { array_stride: INST2D_BYTES as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST2D_ATTR })];
-        let flach = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let flach = { let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_flach = mod_flach.clone(); let flach_layout = flach_layout.clone(); let z_misch = z_misch.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd flach"),
-            layout: Some(&self.pl_haupt),
-            vertex: wgpu::VertexState { module: &self.mod_flach, entry_point: Some("vs_flach"), compilation_options: Default::default(), buffers: &flach_layout },
+            layout: Some(&pl_haupt),
+            vertex: wgpu::VertexState { module: &mod_flach, entry_point: Some("vs_flach"), compilation_options: Default::default(), buffers: &flach_layout },
             primitive: Default::default(),
             depth_stencil: tiefe(false, wgpu::CompareFunction::Always),
             multisample: ms,
-            fragment: Some(wgpu::FragmentState { module: &self.mod_flach, entry_point: Some("fs_flach"), compilation_options: Default::default(), targets: &z_misch }),
+            fragment: Some(wgpu::FragmentState { module: &mod_flach, entry_point: Some("fs_flach"), compilation_options: Default::default(), targets: &z_misch }),
             multiview_mask: None,
             cache: None,
-        });
-        let himmel = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        })) };
+        let himmel = { let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_himmel = mod_himmel.clone(); let z_ersetz = z_ersetz.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd himmel"),
-            layout: Some(&self.pl_haupt),
-            vertex: wgpu::VertexState { module: &self.mod_himmel, entry_point: Some("vs_himmel"), compilation_options: Default::default(), buffers: &[] },
+            layout: Some(&pl_haupt),
+            vertex: wgpu::VertexState { module: &mod_himmel, entry_point: Some("vs_himmel"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: tiefe(false, wgpu::CompareFunction::Always),
             multisample: ms,
-            fragment: Some(wgpu::FragmentState { module: &self.mod_himmel, entry_point: Some("fs_himmel"), compilation_options: Default::default(), targets: &z_ersetz }),
+            fragment: Some(wgpu::FragmentState { module: &mod_himmel, entry_point: Some("fs_himmel"), compilation_options: Default::default(), targets: &z_ersetz }),
             multiview_mask: None,
             cache: None,
-        });
-        let zelt = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        })) };
+        let zelt = { let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_himmel = mod_himmel.clone(); let z_ersetz = z_ersetz.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd himmelszelt"),
-            layout: Some(&self.pl_haupt),
-            vertex: wgpu::VertexState { module: &self.mod_himmel, entry_point: Some("vs_himmel"), compilation_options: Default::default(), buffers: &[] },
+            layout: Some(&pl_haupt),
+            vertex: wgpu::VertexState { module: &mod_himmel, entry_point: Some("vs_himmel"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: tiefe(false, wgpu::CompareFunction::Always),
             multisample: ms,
-            fragment: Some(wgpu::FragmentState { module: &self.mod_himmel, entry_point: Some("fs_zelt"), compilation_options: Default::default(), targets: &z_ersetz }),
+            fragment: Some(wgpu::FragmentState { module: &mod_himmel, entry_point: Some("fs_zelt"), compilation_options: Default::default(), targets: &z_ersetz }),
             multiview_mask: None,
             cache: None,
-        });
-        let layouts = licht_layouts();
-        let layouts_haut = licht_haut_layouts();
-        let licht1 = |name: &str, cull: Option<wgpu::Face>, schreiben: bool, ziele: &[Option<wgpu::ColorTargetState>], haut: bool| {
-            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(name),
-                layout: Some(&self.pl_haupt),
+        })) };
+        // mit Tiefen-Vorlauf steht die eigene Tiefe schon im Ziel
+        let fest_vergleich = if self.opt.sparsam { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Less };
+        let licht1 = |name: &str, fs: &'static str, cull: Option<wgpu::Face>, schreiben: bool, ziele: &[Option<wgpu::ColorTargetState>], haut: bool| {
+            let (name, layouts, layouts_haut) = (name.to_string(), licht_layouts(), licht_haut_layouts());
+            let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_licht = mod_licht.clone(); let ziele = ziele.to_vec();
+            faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(&name),
+                layout: Some(&pl_haupt),
                 vertex: if haut {
-                    wgpu::VertexState { module: &self.mod_licht, entry_point: Some("vs_haut"), compilation_options: Default::default(), buffers: &layouts_haut }
+                    wgpu::VertexState { module: &mod_licht, entry_point: Some("vs_haut"), compilation_options: Default::default(), buffers: &layouts_haut }
                 } else {
-                    wgpu::VertexState { module: &self.mod_licht, entry_point: Some("vs_licht"), compilation_options: Default::default(), buffers: &layouts }
+                    wgpu::VertexState { module: &mod_licht, entry_point: Some("vs_licht"), compilation_options: Default::default(), buffers: &layouts }
                 },
                 primitive: wgpu::PrimitiveState { cull_mode: cull, front_face: wgpu::FrontFace::Ccw, ..Default::default() },
-                depth_stencil: tiefe(schreiben, wgpu::CompareFunction::Less),
+                depth_stencil: tiefe(schreiben, if schreiben { fest_vergleich } else { wgpu::CompareFunction::Less }),
                 multisample: ms,
-                fragment: Some(wgpu::FragmentState { module: &self.mod_licht, entry_point: Some("fs_licht"), compilation_options: Default::default(), targets: ziele }),
+                fragment: Some(wgpu::FragmentState { module: &mod_licht, entry_point: Some(fs), compilation_options: Default::default(), targets: &ziele }),
                 multiview_mask: None,
                 cache: None,
-            })
+            }))
         };
         let licht = |name: &str, cull: Option<wgpu::Face>, schreiben: bool, ziele: &[Option<wgpu::ColorTargetState>]| {
-            [licht1(name, cull, schreiben, ziele, false), licht1(&format!("{name} haut"), cull, schreiben, ziele, true)]
+            [licht1(name, "fs_licht", cull, schreiben, ziele, false), licht1(&format!("{name} haut"), "fs_licht", cull, schreiben, ziele, true)]
         };
         let fest = licht("herd fest", None, true, &z_ersetz);
         let fest_ohne_hinten = licht("herd fest einseitig", Some(wgpu::Face::Back), true, &z_ersetz);
         let fest_ohne_vorn = licht("herd fest einseitig gedreht", Some(wgpu::Face::Front), true, &z_ersetz);
         let durch_hinten = licht("herd durch hinten", Some(wgpu::Face::Front), false, &z_misch);
         let durch_vorn = licht("herd durch vorn", Some(wgpu::Face::Back), false, &z_misch);
+        let z_nichts = [Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::empty() })];
+        let vorab = self.opt.sparsam.then(|| [None, Some(wgpu::Face::Back), Some(wgpu::Face::Front)].map(|cull| licht1("herd tiefe vorab", "fs_vorab", cull, true, &z_nichts, false)));
         let z_addier = ziel(ADDIEREN);
         let funken_layout = [
             Some(wgpu::VertexBufferLayout { array_stride: TEILCHEN3D_BYTES as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &TEILCHEN3D_ATTR }),
             Some(wgpu::VertexBufferLayout { array_stride: ZUSATZ_TEILCHEN_BYTES as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ZUSATZ_TEILCHEN_ATTR }),
         ];
-        let funken = |name: &str, fs: &str, ziele: &[Option<wgpu::ColorTargetState>]| {
-            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let funken = |name: &'static str, fs: &'static str, ziele: &[Option<wgpu::ColorTargetState>]| {
+            let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_funken = mod_funken.clone(); let funken_layout = funken_layout.clone(); let ziele = ziele.to_vec();
+            faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
-                layout: Some(&self.pl_haupt),
-                vertex: wgpu::VertexState { module: &self.mod_funken, entry_point: Some("vs_funke"), compilation_options: Default::default(), buffers: &funken_layout },
+                layout: Some(&pl_haupt),
+                vertex: wgpu::VertexState { module: &mod_funken, entry_point: Some("vs_funke"), compilation_options: Default::default(), buffers: &funken_layout },
                 primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
                 depth_stencil: tiefe(false, wgpu::CompareFunction::Less),
                 multisample: ms,
-                fragment: Some(wgpu::FragmentState { module: &self.mod_funken, entry_point: Some(fs), compilation_options: Default::default(), targets: ziele }),
+                fragment: Some(wgpu::FragmentState { module: &mod_funken, entry_point: Some(fs), compilation_options: Default::default(), targets: &ziele }),
                 multiview_mask: None,
                 cache: None,
-            })
+            }))
         };
         let funken_leuchtend = funken("herd funken leuchtend", "fs_leuchtend", &z_addier);
         let funken_deckend = funken("herd funken deckend", "fs_deckend", &z_misch);
         let z_voll = [Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })];
-        let abschluss = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let abschluss = { let dev = dev.clone(); let pl_nach = pl_nach.clone(); let mod_nach = mod_nach.clone(); let z_voll = z_voll.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd abschluss"),
-            layout: Some(&self.pl_nach),
-            vertex: wgpu::VertexState { module: &self.mod_nach, entry_point: Some("vs_voll"), compilation_options: Default::default(), buffers: &[] },
+            layout: Some(&pl_nach),
+            vertex: wgpu::VertexState { module: &mod_nach, entry_point: Some("vs_voll"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: tiefe(false, wgpu::CompareFunction::Always),
             multisample: ms,
-            fragment: Some(wgpu::FragmentState { module: &self.mod_nach, entry_point: Some("fs_abschluss"), compilation_options: Default::default(), targets: &z_voll }),
+            fragment: Some(wgpu::FragmentState { module: &mod_nach, entry_point: Some("fs_abschluss"), compilation_options: Default::default(), targets: &z_voll }),
             multiview_mask: None,
             cache: None,
-        });
-        let wasser = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        })) };
+        let wasser = { let dev = dev.clone(); let pl_wasser = pl_wasser.clone(); let mod_wasser = mod_wasser.clone(); let z_ersetz = z_ersetz.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd wasser"),
-            layout: Some(&self.pl_wasser),
-            vertex: wgpu::VertexState { module: &self.mod_wasser, entry_point: Some("vs_wasser"), compilation_options: Default::default(), buffers: &[] },
+            layout: Some(&pl_wasser),
+            vertex: wgpu::VertexState { module: &mod_wasser, entry_point: Some("vs_wasser"), compilation_options: Default::default(), buffers: &[] },
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: tiefe(true, wgpu::CompareFunction::Less),
             multisample: ms,
-            fragment: Some(wgpu::FragmentState { module: &self.mod_wasser, entry_point: Some("fs_wasser"), compilation_options: Default::default(), targets: &z_ersetz }),
+            fragment: Some(wgpu::FragmentState { module: &mod_wasser, entry_point: Some("fs_wasser"), compilation_options: Default::default(), targets: &z_ersetz }),
             multiview_mask: None,
             cache: None,
-        });
-        self.pipelines.push(Pipelines { format, proben, abschluss, flach, himmel, fest, fest_ohne_hinten, fest_ohne_vorn, durch_hinten, durch_vorn, funken_leuchtend, funken_deckend, zelt, wasser });
+        })) };
+        if !self.opt.sparsam {
+            for p in [&flach, &himmel, &zelt, &funken_leuchtend, &funken_deckend, &abschluss, &wasser].into_iter().chain([&fest, &fest_ohne_hinten, &fest_ohne_vorn, &durch_hinten, &durch_vorn].into_iter().flatten()) {
+                std::cell::LazyCell::force(p);
+            }
+        }
+        self.pipelines.push(Pipelines { format, proben, abschluss, flach, himmel, fest, fest_ohne_hinten, fest_ohne_vorn, vorab, durch_hinten, durch_vorn, funken_leuchtend, funken_deckend, zelt, wasser });
         self.pipelines.len() - 1
     }
 
@@ -2559,6 +2599,11 @@ impl Glut {
         let ab: Vec<u8> = ansicht.iter().flat_map(|f| f.to_le_bytes()).collect();
         self.queue.write_buffer(&self.ansicht, 0, &ab);
 
+        // Sparstufe: nur Sonnenschatten (licht_proj und Kaskaden), keine Lampenschatten (bis zu 48 Kacheln je Bild)
+        let ansichten_an = match schatten_d {
+            Some(d) if self.opt.sparsam => f32::from_le_bytes([d[4], d[5], d[6], d[7]]) as usize,
+            _ => ansichten.len(),
+        };
         // Schatten-Züge: (Zug, Schicht, Ansicht + 1 bzw. 0 = licht_proj); Schichten der Tiefentextur
         let schatten_zuege: Vec<(usize, u32, u32)> = if flags & flag::SCHATTEN != 0 {
             self.zuege
@@ -2569,7 +2614,7 @@ impl Glut {
                         Some((i, 0, 0))
                     } else if z[0] & 0xFF == zug::ANSICHT {
                         let a = ((z[0] >> 8) & 0xFF) as usize;
-                        ansichten.get(a).map(|v| (i, v.0, a as u32 + 1))
+                        ansichten.get(a).filter(|_| a < ansichten_an).map(|v| (i, v.0, a as u32 + 1))
                     } else {
                         None
                     }
@@ -3144,10 +3189,21 @@ impl Glut {
                 p.draw(0..3, 0..1);
                 stat.draw_calls += 1;
             }
+            // Tiefen-Vorlauf (Sparstufe): nur starre FEST-Züge; Haut und Streu prüfen danach gegen diese Tiefe
+            if let (Some(vorab), false, false) = (&pl.vorab, nur_durch, gespiegelt) {
+                for z in zuege.iter().filter(|z| z[0] & zug::ART == zug::FEST && z[0] & zug::HAUT == 0 && z[2] + z[3] <= n3) {
+                    let Some(Some(n)) = netze.get(z[1] as usize) else { continue };
+                    p.set_vertex_buffer(0, n.ecken.slice(..));
+                    p.set_index_buffer(n.indizes.slice(..), wgpu::IndexFormat::Uint32);
+                    p.set_pipeline(&vorab[if z[0] & zug::EINSEITIG == 0 { 0 } else if z[0] & zug::GEDREHT == 0 { 1 } else { 2 }]);
+                    stat.draw_calls += Glut::zeichne_netz(p, inst3d, &[(2, zusatz.0), (3, zusatz.1)], n.anzahl, z[2], z[3], instancing);
+                    stat.dreiecke += (n.anzahl / 3) as u64 * z[3] as u64;
+                }
+            }
             // Streu (H-K27) nach FEST, vor DURCH
             let mut streu_offen = !nur_durch;
             for z in zuege.iter().filter(|z| (z[0] & zug::ART == zug::FEST && !nur_durch) || (z[0] & zug::ART == zug::DURCH && !nur_fest)) {
-                if streu_offen && z[0] & zug::ART == zug::DURCH {
+                if streu_offen && !streu.0.is_empty() && z[0] & zug::ART == zug::DURCH {
                     Glut::zeichne_streu(p, [&pl.fest[0], &pl.fest_ohne_hinten[0], &pl.fest_ohne_vorn[0]], streu, netze, gespiegelt, instancing, stat);
                     streu_offen = false;
                 }
@@ -3188,7 +3244,7 @@ impl Glut {
                     stat.dreiecke += (n.anzahl / 3) as u64 * z[3] as u64;
                 }
             }
-            if streu_offen {
+            if streu_offen && !streu.0.is_empty() {
                 Glut::zeichne_streu(p, [&pl.fest[0], &pl.fest_ohne_hinten[0], &pl.fest_ohne_vorn[0]], streu, netze, gespiegelt, instancing, stat);
             }
             // 3D-Teilchen: erst leuchtende (additiv), dann deckende (von hinten nach vorn) – je ein instanzierter Draw-Call

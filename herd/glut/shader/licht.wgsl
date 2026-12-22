@@ -135,6 +135,15 @@ fn regenringe(p: vec2<f32>, zeit: f32, regen: f32) -> vec2<f32> {
 
 // GGX-Glanz (Smith-Sichtbarkeit nach Heitz, Fresnel nach Schlick), schon × π × N·L (Lambert ohne 1/π wie die Engine)
 fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rauh: f32, f0: vec3<f32>) -> vec3<f32> {
+    if (SPARSAM) {
+        // Näherung für Handys (Karis 2014): D · V · F ohne Wurzeln und Potenzen
+        let hs = normalize(l + v);
+        let nh = max(dot(n, hs), 0.0);
+        let lh = max(dot(l, hs), 0.0);
+        let as2 = rauh * rauh * rauh * rauh;
+        let ds = nh * nh * (as2 - 1.0) + 1.0;
+        return f0 * min(as2 / (ds * ds * max(lh * lh, 0.1) * (rauh * rauh * 4.0 + 2.0)), 64.0) * max(dot(n, l), 0.0);
+    }
     let h = normalize(l + v);
     let ndl = max(dot(n, l), 0.0);
     let ndv = max(dot(n, v), 1e-4);
@@ -148,6 +157,9 @@ fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rauh: f32, f0: vec3<f32>) -> ve
     let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdh, 5.0);
     return f * (d * sicht * PI * ndl);
 }
+
+// Sparstufe: höchstens so viele Lichter je Fragment, die es auch erreichen (die nächsten zur Kamera zuerst)
+const SPAR_LICHTER: u32 = 24u;
 
 fn zellwort(i: u32) -> u32 {
     return textureLoad(zellen_t, vec2<i32>(i32(i & 1023u), i32(i >> 10u)), 0).x;
@@ -185,7 +197,7 @@ struct EinNetz {
 }
 
 struct AusNetz {
-    @builtin(position) pos: vec4<f32>,
+    @builtin(position) @invariant pos: vec4<f32>,
     @location(0) welt: vec3<f32>,
     @location(1) normale: vec3<f32>,
     @location(2) uv: vec2<f32>,                         // Atlas-Pixel relativ zu (u0, v0)
@@ -444,7 +456,7 @@ fn punktschatten(platz: u32, welt: vec3<f32>, n: vec3<f32>, lpos: vec3<f32>) -> 
 // Schatten-Faktor eines Zellen-Eintrags (Bits 16 … 19 = Platz + 1, 0 = ohne Schatten)
 fn zellschatten(wort: u32, welt: vec3<f32>, n: vec3<f32>, lpos: vec3<f32>) -> f32 {
     let platz = wort >> 16u;
-    if (platz == 0u) {
+    if (SPARSAM || platz == 0u) {
         return 1.0;
     }
     return punktschatten(platz - 1u, welt, n, lpos);
@@ -496,7 +508,7 @@ fn pbr_flaeche(welt: vec3<f32>, n0: vec3<f32>, ng: vec3<f32>, albedo0: vec3<f32>
     n = normalize(mix(n, ng, pfuetze));
     // Regen (Stimmung.regen): Ringe auf nassen Flächen nach oben (in Pfützen voll, auf feuchtem Belag schwächer),
     // Rinnsale an nassen Wänden (glatter, etwas dunkler, laufen nach unten)
-    let regen = select(0.0, stimmung.spiegel.z, hdr_an() && !im_spiegel());
+    let regen = select(0.0, stimmung.spiegel.z, !SPARSAM && hdr_an() && !im_spiegel());
     if (regen > 0.0 && nass > 0.0) {
         let oben = smoothstep(0.75, 0.9, ng.y);
         if (oben > 0.0) {
@@ -562,10 +574,14 @@ fn pbr_licht(welt: vec3<f32>, n0: vec3<f32>, ng: vec3<f32>, v: vec3<f32>, albedo
         let uv = pos / dim + (n.xz - ng.xz) * vec2<f32>(0.05, -0.05);
         let r = rauh * rauh * 0.035;
         var bild = textureSampleLevel(spiegel_t, eigen_s, uv, 0.0).rgb * 0.4;
+        if (SPARSAM) {
+            bild = bild * 2.5;
+        } else {
         bild = bild + (textureSampleLevel(spiegel_t, eigen_s, uv + vec2<f32>(r, 0.0), 0.0).rgb
                      + textureSampleLevel(spiegel_t, eigen_s, uv - vec2<f32>(r, 0.0), 0.0).rgb
                      + textureSampleLevel(spiegel_t, eigen_s, uv + vec2<f32>(0.0, r * 2.0), 0.0).rgb
                      + textureSampleLevel(spiegel_t, eigen_s, uv - vec2<f32>(0.0, r * 2.0), 0.0).rgb) * 0.15;
+        }
         let glatt = (1.0 - rauh) * (1.0 - rauh);
         c = c + bild * fu * glatt * auf_ebene * stimmung.spiegel.x;
     }
@@ -580,10 +596,21 @@ fn pbr_licht(welt: vec3<f32>, n0: vec3<f32>, ng: vec3<f32>, v: vec3<f32>, albedo
         let kopf = zellwort(zelle(welt));
         let erstes = kopf >> 8u;
         let zahl = kopf & 255u;
+        var wirksam = 0u;
         for (var j = 0u; j < zahl; j = j + 1u) {
             let wort = zellwort(erstes + j);
             let li = wort & 65535u;
             let lp = licht_texel(li, 0u);
+            if (SPARSAM) {
+                let fern = lp.xyz - welt;
+                if (dot(fern, fern) >= lp.w * lp.w) {
+                    continue;
+                }
+                wirksam = wirksam + 1u;
+                if (wirksam > SPAR_LICHTER) {
+                    break;
+                }
+            }
             let lf = licht_texel(li, 1u);
             let lr = licht_texel(li, 2u);
             let d = lp.xyz - welt;
@@ -591,7 +618,10 @@ fn pbr_licht(welt: vec3<f32>, n0: vec3<f32>, ng: vec3<f32>, v: vec3<f32>, albedo
             let ld = d / max(abst, 0.0001);
             let x = clamp(1.0 - abst / max(lp.w, 0.0001), 0.0, 1.0);
             var daempf = x * x * smoothstep(lf.w, lr.w, dot(-ld, lr.xyz));
-            if ((wort >> 16u) != 0u && daempf > 0.0) {
+            if (SPARSAM && daempf <= 0.0) {
+                continue;
+            }
+            if (!SPARSAM && (wort >> 16u) != 0u && daempf > 0.0) {
                 daempf = daempf * zellschatten(wort, welt, n, lp.xyz);
             }
             // Lichtgröße: Glanzpunkte nie schärfer als eine kleine Leuchte (Rauheit ≥ 0.1 für Punktlichter)
@@ -810,6 +840,38 @@ fn fs_vorlauf(a: AusNetz, @builtin(front_facing) vorne: bool) -> AusVorlauf {
     return aus;
 }
 
+// Tiefen-Vorlauf der Sparstufe: schreibt nur die Tiefe, und nur wo die Fläche sicher deckt (volle Deckkraft der Textur, wie in
+// `oberflaeche` abgetastet); Ausschnitte und Atlas-Bilder überlässt er fs_licht
+@fragment
+fn fs_vorab(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4<f32> {
+    let lambda = eigen_lambda(a.uv);
+    let kachel = bitcast<f32>(a.zus.y);
+    var ng = normalize(a.normale);
+    if (!vorne) {
+        ng = -ng;
+    }
+    let uvs = select(a.roh * kachel, welt_uv(a.welt, ng) / max(kachel, 1e-4), (a.zus.w & 2u) != 0u);
+    let gx = dpdx(uvs);
+    let gy = dpdy(uvs);
+    if ((a.textur & 65536u) != 0u) {
+        let klasse = (a.textur >> 13u) & 7u;
+        var deck = 0.0;
+        if ((a.textur & 131072u) == 0u) {
+            deck = 0.0;
+        } else if (klasse > 4u) {
+            deck = 1.0;
+        } else if (kachel > 0.0) {
+            deck = eigen_kachel(klasse, i32(a.textur & 8191u), uvs, gx, gy).a;
+        } else {
+            deck = eigen_abtasten(klasse, i32(a.textur & 8191u), a.uvbox.xy + a.uv, a.uvbox, lambda).a;
+        }
+        if (deck < 0.99) {
+            discard;
+        }
+    }
+    return vec4<f32>(0.0);
+}
+
 @fragment
 fn fs_licht(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4<f32> {
     let o = oberflaeche(a, vorne);
@@ -866,10 +928,21 @@ fn fs_licht(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4
         let kopf = zellwort(zelle(a.welt));
         let erstes = kopf >> 8u;
         let zahl = kopf & 255u;
+        var wirksam = 0u;
         for (var j = 0u; j < zahl; j = j + 1u) {
             let wort = zellwort(erstes + j);
             let li = wort & 65535u;
             let lp = licht_texel(li, 0u);
+            if (SPARSAM) {
+                let fern = lp.xyz - a.welt;
+                if (dot(fern, fern) >= lp.w * lp.w) {
+                    continue;
+                }
+                wirksam = wirksam + 1u;
+                if (wirksam > SPAR_LICHTER) {
+                    break;
+                }
+            }
             let lf = licht_texel(li, 1u);
             let lr = licht_texel(li, 2u);
             let d = lp.xyz - a.welt;
@@ -879,7 +952,10 @@ fn fs_licht(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4
             // Spot: weicher Rand zwischen cos(außen) und cos(innen); Punktlicht: außen −2, innen −1.5 → immer 1
             let kegel = smoothstep(lf.w, lr.w, dot(-ld, lr.xyz));
             var daempf = x * x * kegel;
-            if ((wort >> 16u) != 0u && daempf > 0.0) {
+            if (SPARSAM && daempf <= 0.0) {
+                continue;
+            }
+            if (!SPARSAM && (wort >> 16u) != 0u && daempf > 0.0) {
                 daempf = daempf * zellschatten(wort, a.welt, n, lp.xyz);
             }
             let nl = max(dot(n, ld), 0.0);

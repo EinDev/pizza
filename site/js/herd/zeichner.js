@@ -43,7 +43,7 @@
   var FACH_KOPF = 16;          // Bildfach: Int32 [0] belegt, Paket ab Byte 16 (worker.js FACH_KOPF)
   var KEIN_KONTEXT = "Dieser Browser kann weder WebGPU noch WebGL2 – der Herd braucht eines davon.";
   // Sparstufe (Handys): Pixel der 3D-Szene – Start, kleinste und größte Stufe
-  var SPAR_START = 520000, SPAR_MIN = 200000, SPAR_MAX = 1000000;
+  var SPAR_START = 230000, SPAR_MIN = 90000, SPAR_MAX = 1000000;
   var glueBereit = null;
 
   function ladeGlue(wasmUrl) {
@@ -71,7 +71,7 @@
    * wieder ruckelte, bleibt es bei der kleineren Stufe.
    */
   function erstelleRegler() {
-    var pixel = SPAR_START, deckel = SPAR_MAX, vorher = 0, vorherFps = 0, gut = 0, ruhe = 2, fest = false, hoch = false;
+    var pixel = SPAR_START, deckel = SPAR_MAX, vorher = 0, vorherFps = 0, gut = 0, ruhe = 1, fest = false, hoch = false;
     return {
       get pixel() { return pixel; },
       /** fps der letzten Sekunde → true, wenn sich die Pixelzahl geändert hat */
@@ -314,6 +314,10 @@
       return wasm_bindgen.GlutWeb.erzeuge(o.canvas, o.canvas.width, o.canvas.height, o.sparsam ? 1 : 4, !!o.sparsam).then(function (glut) {
         if (aus) { glut.free(); return zeichner; }
         g = glut;
+        // Grafikspeicher voll oder Treiber zurückgesetzt (vor allem auf Handys): sauber aufhören statt weiter ins Leere zu zeichnen
+        if (typeof o.canvas.addEventListener === "function") o.canvas.addEventListener("webglcontextlost", function () {
+          fehler("zeichnen", "Die Grafik dieses Geräts ist ausgefallen (zu wenig Speicher oder zu langsam). Seite neu laden und noch einmal backen.", true);
+        });
         setzeSkala();
         // erst jetzt zustellen lassen: vorher fordert niemand einen Takt an, also kommt auch kein Paket
         o.port.onmessage = empfange;

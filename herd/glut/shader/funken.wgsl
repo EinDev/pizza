@@ -78,7 +78,7 @@ fn teilchen_licht(p: vec3<f32>) -> vec3<f32> {
     if (lichter.raster.w > 0.5) {
         let kopf = zellwort(zelle(p));
         let erstes = kopf >> 8u;
-        let zahl = kopf & 255u;
+        let zahl = select(kopf & 255u, min(kopf & 255u, 4u), SPARSAM);   // läuft je Ecke: Handys nur die 4 nächsten
         for (var j = 0u; j < zahl; j = j + 1u) {
             let li = zellwort(erstes + j) & 65535u;
             let lp = licht_texel(li, 0u);
