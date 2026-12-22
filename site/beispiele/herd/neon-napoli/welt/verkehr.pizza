@@ -1,0 +1,163 @@
+// Verkehr: Autos fahren aus dem Hafentunnel und dem Tunnel am anderen Ende durch die Straße (Rechtsverkehr), am Steuer sitzt jemand;
+// geparkte Autos sind aus – kein Motor, kein Licht, niemand drin. Die Modelle baut scripts/autos-neon.js.
+// Der Motorklang ist eine gleichmäßige Schleife am Auto (Schall, H-K22), mehr nicht: Laut und leise, links und rechts macht die Lage,
+// die Drehzahl folgt dem Tempo, und den Doppler-Effekt rechnet die Engine aus der Bewegung von Auto und Bote (`doppler`).
+// Steht der Bote im Weg, bremst das Auto, hupt und wartet, bis die Fahrbahn frei ist.
+bestellt "zustand.pizza";
+bestellt "welt/stoffe.pizza";
+bestellt "welt/strasse.pizza";
+bestellt "welt/kram.pizza";
+bestellt "spieler.pizza";
+
+funghi DOPPLER = 2;            // Stärke des Doppler-Effekts: 0 = aus, 1 = wie in echt, 2 = etwas übertrieben wie im Film
+funghi SPUR = 2;               // Abstand der Fahrspur von der Straßenmitte
+funghi ROEHRE = 13;            // so weit hinter der Tunnelöffnung wendet der Verkehr ungesehen
+funghi GAS = 3.5;              // m/s²
+funghi BREMSE = 9;             // m/s², damit rechnet der Fahrer; im Notfall bremst er stärker
+
+Modell FLITZER = Modell.laden("modelle/auto-flitzer.glb");
+Modell STROMER = Modell.laden("modelle/auto-strom.glb");
+Modell LIEFERWAGEN = Modell.laden("modelle/auto-lieferwagen.glb");
+Klang BENZIN_K = Klang.laden("klaenge/motor-benzin.ogg");
+Klang STROM_K = Klang.laden("klaenge/motor-strom.ogg");
+Klang DIESEL_K = Klang.laden("klaenge/motor-diesel.ogg");
+Klang HUPE_K = Klang.laden("klaenge/hupe.ogg");
+
+// die Farbe des Lacks je Auto (die übrigen Beläge teilen sich alle Kopien eines Modells)
+leer lackiere(Teil auto, margherita farbe, funghi metall) {
+    auto.finde("lack").koerper().setzeBelag(glatt(farbe, 0.75, metall));
+}
+
+klasse Auto {
+    Teil wagen;
+    Teil vorn;
+    Teil hinten;
+    Schall motor;
+    salami richtung;     // −1 vom Hafen weg (rechts, x = 2), 1 zum Hafen (links, x = −2)
+    funghi laenge;
+    funghi radius;       // der Räder
+    funghi rollen;       // Drehwinkel der Räder in Grad
+    funghi z;
+    funghi tempo;        // m/s
+    funghi wunsch;       // so schnell möchte der Fahrer
+    salami pause;        // Takte bis zur nächsten Fahrt (> 0 = im Tunnel)
+    salami hupt;         // Takte bis zum nächsten Hupen
+    diavolo faehrt;
+
+    Auto(Modell m, Klang k, margherita farbe, salami r, funghi l, funghi rad, salami p) {
+        richtung = r;
+        laenge = l;
+        radius = rad;
+        rollen = 0;
+        pause = p;
+        hupt = 0;
+        tempo = 0;
+        wunsch = 14;
+        faehrt = nein;
+        z = 0;
+        wagen = herd.modell(m, -r * SPUR, 0, 60).setzeDrehung(r > 0 ? 180 : 0);
+        lackiere(wagen, farbe, 0.3);
+        // bewegte Schatten kosten je Laterne ein neues Schattenbild – bei Nacht und Regen fehlen sie niemandem
+        für (margherita t : ["lack", "dunkel", "chrom", "glas", "leuchten", "licht", "fahrer", "achse-vorn", "achse-hinten"]) { ohneSchatten(wagen.finde(t)); }
+        vorn = wagen.finde("achse-vorn");
+        hinten = wagen.finde("achse-hinten");
+        // Scheinwerfer: ein Kegel für beide, nach vorn auf die Straße
+        Teil s = herd.licht(0, 0.75, -l / 2 - 0.1, farbe: m == STROMER ? "#c8e4ff" : "#ffe2b0", reichweite: 17).haenge(wagen);
+        s.setzeNeigung(-7);
+        s.licht().setzeKegel(58).setzeKegelRand(0.7).setzeStaerke(9);
+        // der Bote läuft nicht durchs Auto
+        herd.raum(0, 0.8, 0).haenge(wagen).mit(neu Fuehler(form: "kasten", breite: 1.75, hoehe: 1.5, tiefe: l, ausloeser: nein));
+        motor = wagen.mit(neu Schall(klang: k, spielt: nein, lautstaerke: 1, nah: 3, weite: 75, doppler: DOPPLER));
+        wagen.sichtbar(nein);
+    }
+
+    // freie Strecke vor der Stoßstange bis zum Boten auf der Fahrspur
+    funghi bisBote(Spieler s) {
+        falls (Mathe.abs(s.x + richtung * SPUR) > 1.3) { serviere (999); }
+        funghi d = (s.z - z) * richtung;
+        serviere (d < 0 ? 999 : d - laenge / 2);
+    }
+    funghi bisAuto(Auto a) {
+        falls (a.richtung != richtung || !a.faehrt || a.z == z) { serviere (999); }
+        funghi d = (a.z - z) * richtung;
+        serviere (d < 0 ? 999 : d - (laenge + a.laenge) / 2);
+    }
+
+    leer takt(Spieler s) {
+        hupt = Mathe.max(0, hupt - 1);
+        falls (!faehrt) {
+            pause--;
+            falls (pause > 0) { serviere; }
+            // Losfahren erst, wenn die Ausfahrt frei ist (kein Bote und kein anderes Auto auf den ersten Metern)
+            z = richtung < 0 ? STRASSE_ANFANG + ROEHRE : STRASSE_ENDE - ROEHRE;
+            funghi frei = bisBote(s);
+            für (Auto a : AUTOS) { frei = Mathe.min(frei, bisAuto(a)); }
+            falls (frei < 32) { serviere; }
+            faehrt = ja;
+            wunsch = 13 + wuerfle() * 6;
+            tempo = wunsch;
+            wagen.sichtbar(ja);
+            motor.setzeSpielt(ja);
+        }
+        // Tempo: so schnell, dass der Wagen vor dem nächsten Hindernis noch zum Stehen kommt
+        funghi bote = bisBote(s);
+        funghi frei = bote - 1.2;
+        für (Auto a : AUTOS) { frei = Mathe.min(frei, bisAuto(a) - 2.5); }
+        funghi ziel = Mathe.min(wunsch, Mathe.wurzel(2 * BREMSE * Mathe.max(0, frei)));
+        funghi hart = frei < tempo * tempo / (2 * BREMSE) - 0.5 ? 40 : BREMSE * 1.2;
+        tempo = tempo + Mathe.max(-hart * DT, Mathe.min(GAS * DT, ziel - tempo));
+        falls (bote < 14 && hupt == 0) {
+            HUPE_K.spiele(lautstaerke: 0.8, tonhoehe: 0.92 + laenge * 0.03 - radius * 0.1).setzeLage(wagen.x(), 0.8, z).setzeReichweite(45);
+            hupt = 260;
+        }
+        z = z + richtung * tempo * DT;
+        wagen.setzeLage(-richtung * SPUR, 0, z);
+        rollen = rollen - Mathe.grad(tempo * DT / radius);
+        falls (rollen < -360) { rollen = rollen + 360; }
+        vorn.setzeNeigung(rollen);
+        hinten.setzeNeigung(rollen);
+        // Drehzahl: im Stand tief und leise, mit dem Tempo höher und lauter (Doppler kommt von der Engine dazu)
+        funghi last = Mathe.min(1, tempo / 16);
+        // im Tunnel dämpft der Berg den Klang, bis hinten nichts mehr zu hören ist
+        funghi drin = Mathe.max(0, Mathe.max(z - STRASSE_ANFANG, STRASSE_ENDE - z)) / ROEHRE;
+        funghi offen = Mathe.max(0, 1 - drin);
+        motor.setzeTonhoehe(0.55 + 0.5 * last).setzeLautstaerke((0.45 + 0.75 * last) * offen * offen);
+        falls (richtung < 0 ? z < STRASSE_ENDE - ROEHRE : z > STRASSE_ANFANG + ROEHRE) {
+            faehrt = nein;
+            pause = 200 + (wuerfle() * 700).ganz();
+            wagen.sichtbar(nein);
+            motor.setzeSpielt(nein);
+        }
+    }
+}
+
+// Schatten aus für ein Modellteil samt Kindern (je Belag ein Kind)
+leer ohneSchatten(Teil t) {
+    falls (t.koerper() != karton) { t.koerper().setzeSchatten(nein); }
+    für (Teil k : t.kinder()) { ohneSchatten(k); }
+}
+
+Blech<Auto> AUTOS = [];
+
+// Geparkt: auf dem Gehweg, wie es sich in Neapel gehört – ohne Fahrer, Leuchten aus
+leer parke(Modell m, margherita farbe, funghi x, funghi z, funghi drehung, funghi laenge) {
+    Teil w = herd.modell(m, x, 0.15, z).setzeDrehung(drehung);
+    lackiere(w, farbe, 0.3);
+    w.finde("fahrer").entferne();
+    w.finde("licht").entferne();
+    hindernis(x, 0.15, z, 1.75, 1.5, laenge);
+}
+
+leer baueVerkehr() {
+    AUTOS.hinzu(neu Auto(FLITZER, BENZIN_K, "#c8281e", 1, 3.5, 0.3, 60));
+    AUTOS.hinzu(neu Auto(LIEFERWAGEN, DIESEL_K, "#e2d6b4", -1, 4.6, 0.33, 240));
+    AUTOS.hinzu(neu Auto(STROMER, STROM_K, "#1c6f8c", 1, 4.6, 0.34, 420));
+    AUTOS.hinzu(neu Auto(FLITZER, BENZIN_K, "#d9b21f", -1, 3.5, 0.3, 700));
+    parke(FLITZER, "#7fb8a4", -5.0, -19.5, 183, 3.5);
+    parke(STROMER, "#4a2f6b", 4.95, -45, 1, 4.6);
+    parke(FLITZER, "#8d9096", -5.0, -88, -2, 3.5);
+}
+
+leer verkehrTakt(Spieler s) {
+    für (Auto a : AUTOS) { a.takt(s); }
+}

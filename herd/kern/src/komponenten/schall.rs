@@ -1,7 +1,10 @@
 //! `Schall` (beide, H-K22, K-164): Raumklang wie Unity AudioSource – ein Klang (Feldtyp `klang`, die Klang-ID des Erzeugers)
 //! spielt am Teil und folgt dessen Lage. Hörer ist die aktive Kamera mit der kleinsten Teil-ID (3D; ohne sie die Standardsicht
-//! von (0, 3, 8) auf (0, 0, 0)) bzw. die Mitte des aktiven Blicks oder des Spielfelds (2D) – **kein eigener Hörer-Baustein**,
-//! kein Doppler.
+//! von (0, 3, 8) auf (0, 0, 0)) bzw. die Mitte des aktiven Blicks oder des Spielfelds (2D) – **kein eigener Hörer-Baustein**.
+//!
+//! **Doppler** (`doppler`, 0 = aus, 1 = echt, nur 3D): die gemeldete Tonhöhe ist `tonhoehe` × `(c + D·vh) / (c − D·vq)` mit
+//! c = 343 Einheiten/s; vq/vh = Tempo der Quelle zum Hörer hin bzw. des Hörers zur Quelle hin. Die Tempi kommen aus den Weltlagen
+//! zweier Bilder und den Takten dazwischen (egal, ob Bewegung, Physik oder `setzeLage` das Teil bewegt).
 //!
 //! Pegel = `lautstaerke` × Abfall: bis `nah` voll, ab `weite` stumm, dazwischen `((weite − d) / (weite − nah))²`. Panorama =
 //! Anteil der Richtung zur Quelle an der Rechts-Achse des Hörers, `rechts · (q − h) / max(d, nah)` (innerhalb von `nah` läuft
@@ -23,12 +26,14 @@ pub const SPIELT: usize = 3;
 pub const NAH: usize = 4;
 pub const WEITE: usize = 5;
 pub const TONHOEHE: usize = 6;
-pub const PEGEL: usize = 7;
-pub const PANORAMA: usize = 8;
+/// Stärke der Tonhöhenverschiebung (0 = aus)
+pub const DOPPLER: usize = 7;
+pub const PEGEL: usize = 8;
+pub const PANORAMA: usize = 9;
 /// verborgen: `spielt` im letzten Nachlauf (Standard 1 – ein neuer Schall mit `spielt: ja` ist kein Neustart)
-pub const LIEF: usize = 9;
+pub const LIEF: usize = 10;
 /// verborgen: Zähler der Neustarts (`spielt` nein → ja)
-pub const NEU: usize = 10;
+pub const NEU: usize = 11;
 
 pub static ART: Art = Art {
     schema: Schema {
@@ -44,6 +49,7 @@ pub static ART: Art = Art {
             Feld::zahl("nah", 1.0).min(0.0),
             Feld::zahl("weite", 30.0).min(0.0),
             Feld::zahl("tonhoehe", 1.0).bereich(0.25, 4.0),
+            Feld::zahl("doppler", 0.0).bereich(0.0, 5.0),
             Feld::zahl("pegel", 0.0).lesen(),
             Feld::zahl("panorama", 0.0).lesen(),
             Feld::intern("lief", 1.0),
@@ -206,6 +212,35 @@ fn lies(w: &mut Welt, a: usize, z: usize, feld: usize) -> Option<f64> {
     Some(if feld == PEGEL { p } else { pan })
 }
 
+/// Schallgeschwindigkeit in Einheiten (Metern) je Sekunde
+pub const SCHALLTEMPO: f64 = 343.0;
+/// Schneller bewegt sich nichts: ein größerer Schritt zwischen zwei Bildern ist ein Versetzen (`setzeLage`) – ohne Doppler
+const SPRUNG: f64 = 170.0;
+
+/// Doppler-Faktor der Tonhöhe: Quelle `q` mit Tempo `vq`, Hörer `h` mit Tempo `vh` (je Sekunde), Stärke `d`.
+pub fn doppler(q: [f64; 3], vq: [f64; 3], h: [f64; 3], vh: [f64; 3], d: f64) -> f64 {
+    let punkt = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let zum = [h[0] - q[0], h[1] - q[1], h[2] - q[2]];
+    let l = libm::sqrt(punkt(zum, zum));
+    if !(l > 1e-6) || punkt(vq, vq) > SPRUNG * SPRUNG || punkt(vh, vh) > SPRUNG * SPRUNG {
+        return 1.0;
+    }
+    // höchstens halbes Schalltempo, auch bei übertriebener Stärke – der Nenner bleibt positiv
+    let grenze = SCHALLTEMPO * 0.5;
+    let begrenze = |v: f64| if v > grenze { grenze } else if v < -grenze { -grenze } else { v };
+    let quelle = begrenze(d * punkt(vq, zum) / l);
+    let hoerer = begrenze(-d * punkt(vh, zum) / l);
+    (SCHALLTEMPO + hoerer) / (SCHALLTEMPO - quelle)
+}
+
+/// Weltlage einer Quelle im letzten Bild und der dort gemeldete Faktor (nur für Schalle mit `doppler` > 0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Bahn {
+    komp: u32,
+    lage: [f64; 3],
+    faktor: f64,
+}
+
 /// Zuletzt gemeldeter Stand eines Schalls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Gemeldet {
@@ -221,6 +256,10 @@ struct Gemeldet {
 #[derive(Clone, Debug, Default)]
 pub struct Klangbild {
     gemeldet: Vec<Gemeldet>,
+    /// Doppler: Quellen (nach Zeile), Hörer und Takt des letzten Bilds
+    bahnen: Vec<Bahn>,
+    hoerer: Option<[f64; 3]>,
+    takte: u64,
     /// je Eintrag [`EINTRAG`] Zahlen
     pub daten: Vec<f64>,
 }
@@ -240,6 +279,9 @@ impl Klangbild {
         }
         // laufende Schalle jetzt (nach Handle)
         let mut jetzt: Vec<(Gemeldet, f64)> = Vec::new();
+        let dt = w.takte.saturating_sub(self.takte) as f64 * DT;
+        let bahnen = core::mem::take(&mut self.bahnen);
+        let mut hoerer = None;
         if let Some(a) = a {
             let (mut h3, mut h2) = (None, None);
             for z in 0..n {
@@ -250,9 +292,32 @@ impl Klangbild {
                 }
                 let (komp, neu, ton, schleife) = (s.komp[z], s.zahl(NEU)[z], s.zahl(TONHOEHE)[z], s.zahl(SCHLEIFE)[z]);
                 let (pegel, pan) = zeile_raum(w, a, z, &mut h3, &mut h2);
+                let staerke = w.speicher[a].zahl(DOPPLER)[z];
+                let mut ton = ton;
+                if let (true, Some(h), Some(tz)) = (staerke > 0.0, h3, w.zeile_opt(teil)) {
+                    if w.teile.drei_d[tz] {
+                        let m = w.teile.welt[tz];
+                        let lage = [m[3], m[7], m[11]];
+                        let vor = bahnen.iter().find(|b| b.komp == komp);
+                        let faktor = match (vor, self.hoerer) {
+                            // zweimal dasselbe Bild (kein Takt dazwischen): Faktor bleibt
+                            (Some(b), _) if dt == 0.0 => b.faktor,
+                            (Some(b), Some(hv)) => {
+                                let tempo = |x: [f64; 3], y: [f64; 3]| [(x[0] - y[0]) / dt, (x[1] - y[1]) / dt, (x[2] - y[2]) / dt];
+                                doppler(lage, tempo(lage, b.lage), h.lage, tempo(h.lage, hv), staerke)
+                            }
+                            _ => 1.0,
+                        };
+                        self.bahnen.push(Bahn { komp, lage, faktor });
+                        hoerer = Some(h.lage);
+                        ton = raste((ton * faktor).clamp(0.25, 4.0));
+                    }
+                }
                 jetzt.push((Gemeldet { komp, klang, neu, pegel, pan, ton }, schleife));
             }
         }
+        self.hoerer = hoerer;
+        self.takte = w.takte;
         jetzt.sort_by_key(|(g, _)| g.komp);
         let alt = core::mem::take(&mut self.gemeldet);
         let (mut i, mut j) = (0, 0);

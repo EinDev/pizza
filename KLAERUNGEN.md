@@ -2523,7 +2523,7 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   Kern die Klang-ID des Erzeugers, geprüft nur „ganz ≥ 0“, den Sprachtyp prüft die Laufzeit): `klang` karton, `lautstaerke` 1 (0 … 2),
   `schleife` ja, `spielt` ja, `nah` 1, `weite` 30, `tonhoehe` 1 (0.25 … 4); Lesefelder `pegel`, `panorama` (beim Lesen berechnet).
   **Hörer** = aktive Kamera mit der kleinsten Teil-ID (sonst die Standardsicht) bzw. in 2D die Mitte des aktiven Blicks oder des
-  Spielfelds – kein Hörer-Baustein, kein Doppler, kein Hall.
+  Spielfelds – kein Hörer-Baustein, kein Hall; Doppler: K-170.
 - **Formel:** Abfall bis `nah` 1, ab `weite` 0, dazwischen `((weite − d) / (weite − nah))²`; Pegel = `lautstaerke` × Abfall; Panorama
   = `rechts · (q − h) / max(d, nah)` (innerhalb von `nah` weich zur Mitte), beide auf 1/1024 gerastet (`libm::floor`). In 2D zählen
   Spielfeld-Einheiten (Pixel), `weite` also passend größer wählen.
@@ -2540,6 +2540,24 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Betroffen:** HERD.md §11.1/§12.2/§13.1/§13.3/§13.4, SPEC §18.4/§18.6/§18.8, HOST-ABI §2, `herd/README.md` §2/§3, Kern (`schema.rs`,
   `abi.rs`, `komponenten/schall.rs`), `kern-wasm`, Szenen-Skript, Interpreter, Laufzeit, nativer Host (Bindung, Mischer), Playground-
   Wiedergabe, Doku `herd-ausbau`, Beispiel `brunnenplatz`. **Status:** fest.
+
+### K-170 Herd: Doppler-Effekt – `Schall.doppler`
+
+**Frage:** Ein Auto, das vorbeifährt, soll heran höher und hinweg tiefer klingen – aus der Bewegung, nicht aus der Aufnahme.
+
+**Entscheidung:**
+- Neues Feld `doppler` am `Schall` (Zahl 0 … 5, **Standard 0 = aus**): bestehende Programme klingen wie zuvor, und wer ihn nicht braucht, zahlt
+  nichts. 1 ist die echte Formel mit 343 Einheiten/s, größere Werte übertreiben (wie `dopplerLevel` in Unity).
+- Tonhöhe = `tonhoehe · (c + D·vh) / (c − D·vq)`; vq, vh sind die Anteile der Tempi von Quelle und Hörer auf der Verbindungslinie. Die Tempi
+  kommen aus den Weltlagen zweier aufeinanderfolgender **Bilder** und den **Takten** dazwischen: es ist egal, was das Teil bewegt (`setzeLage`,
+  `Ablauf`, `Schwung`, `Figur`, ein Elternteil), und Pausen oder verschieden viele Takte je Bild verfälschen nichts.
+- Begrenzt: `D·v` auf ±c/2 (der Nenner bleibt positiv), das Ergebnis auf 0.25 … 4, gerastet auf 1/1024. Im ersten Bild und bei einem Sprung
+  (über 170 Einheiten/s, z. B. `setzeLage` ans andere Ende) gibt es keine Verschiebung.
+- Nur in 3D; in 2D sind die Einheiten Pixel, das Feld wirkt dort nicht.
+- Die Lagen des letzten Bilds stehen im Klangbild des Kerns (nicht in der Welt): kein Einfluss auf Szenen-Hash oder Takt. Kein neues Ereignis und
+  keine ABI-Änderung – die Tonhöhe steht schon im `raum`-Eintrag, alle Laufzeiten gleiten sie bereits an.
+
+**Belege:** `tests::hk22::doppler_aus_tempo_von_quelle_und_hoerer`, Fall `herd-doppler`, Beispiel Neon-Napoli (`welt/verkehr.pizza`).
 
 ### K-168 Herd: `Wind` und `Streu` – Wiegen im Vertex-Shader, Streu-Instanzen als Ressource (H-K27)
 - **Frage:** Wie bekommt Herd Gras im Wind und viel Kleinzeug (Unity Terrain-Details, WindZone, Instancing großer Mengen), ohne

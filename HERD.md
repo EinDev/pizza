@@ -923,7 +923,7 @@ Regen (gestreckte Teilchen, Pfützenringe) · Web-Ruckler. Welle W8 beginnt nach
    Bildpaket-`abschnitt` ab **30** (29 = `WASSER` (H-K28); 26 = `STREU`, 27 = `STREU3D`, 28 = `WIND` (H-K27); 19 = `ZUSATZ_TEILCHEN` (Regen), 20 = `SCHATTENLICHTER` (H-K18), 21 = `LICHTER_SPIEGEL` (H-K21), 22 = `BILDRAUM` (H-K24), 23 = `KARTEN3D` (H-K26), 24 = `HAUT`, 25 = `GELENKE` (H-K23b); Zug-Merkmale ab Bit 19 (16/17 = H-K26, 18 = `HAUT`)), `flach_art` ab **7**, `zug` ab
    **6** (5 = `WASSER`, H-K28; 4 = `ANSICHT`, H-K18), Flag-Bits ab **8**, Kern-Fehlercodes ab **68** (63 … 67 = H-K16), PizzaFehler ab **P0022** (P0021 = Klangmenge, H-K19a), Glut-Bindungen ab **25**
    im Haupt-Layout (25 … 28 im eigenen Layout `wasser` (H-K28); 24 = WIND (H-K27) im Haupt- und Schatten-Layout; 18, 20 = H-K18; 21, 22 = H-K24 im Haupt-Layout, 23 = Gelenk-Palette (H-K23b) im Haupt- und Schatten-Layout, 23 … 33 im eigenen Layout `bildraum` – das Programm `bildraum` enthält `gemeinsam.wgsl`, neue Bindungen dort also erst ab 34; Einheiten-Planung in `herd/README.md` §9), Benchmarks ab **B22** (B21 = H-K28, B20 = H-K27, B11 = Regen, B12 = H-K17, B13 = H-K18, B14 = H-K20, B15 = H-K25, B16 = H-K24, B17 = H-K23a, B18 = H-K26, B19 = H-K23b), K-Einträge ab
-   **K-170** (K-169 = H-K28, K-168 = H-K27, K-164 = H-K22, K-163 = H-K19a, K-160 = H-K18, K-161 = H-K16, K-162 = H-K17, K-165 = H-K20, K-167 = H-K25; K-156 … K-159 sind für die laufenden Stufen frei gehalten; beim Umsetzen gilt die nächste freie Nummer)
+   **K-171** (K-170 = `Schall.doppler`, K-169 = H-K28, K-168 = H-K27, K-164 = H-K22, K-163 = H-K19a, K-160 = H-K18, K-161 = H-K16, K-162 = H-K17, K-165 = H-K20, K-167 = H-K25; K-156 … K-159 sind für die laufenden Stufen frei gehalten; beim Umsetzen gilt die nächste freie Nummer)
    (K-153 ist für H-K14 reserviert, K-154 belegt).
 2. **Kein Format-Bruch** (**Entscheidung**): `VERSION` bleibt 1, `ECKE_BYTES` 32. Was Netze zusätzlich brauchen (Gelenke und Gewichte
    der Haut), kommt als eigener Ressourcen-Abschnitt und eigener Vertex-Strom neben `NETZ`; Tangenten werden nicht gespeichert, sondern
@@ -1261,7 +1261,7 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
 - **Sprachfläche:** neuer Feldtyp **`klang`** (Nummer 13, ein `Klang`-Objekt). `Schall` (beide): `klang` karton, `lautstaerke` 1,
   `schleife` ja, `spielt` ja (ja → nein stoppt, nein → ja startet von vorn), `nah` 1 (bis hier volle Lautstärke), `weite` 30 (ab hier
   stumm; dazwischen quadratisch fallend), `tonhoehe` 1 (0.25 … 4). Es hört die aktive Kamera (3D) bzw. die Mitte des aktiven Blicks
-  oder Spielfelds (2D) (**Entscheidung**: kein eigener Hörer-Baustein). Doppler, Hall, Verdeckung → später.
+  oder Spielfelds (2D) (**Entscheidung**: kein eigener Hörer-Baustein). Doppler → Feld `doppler` (K-170); Hall, Verdeckung → später.
 - **Kern:** Nachlauf-System rechnet je Schall Lautstärke und Panorama (−1 … 1 aus der Richtung im Hörer-Raum), auf 1/1024 gerastet;
   Änderungen gegen den Vortakt sowie Start/Stopp ergeben je Bild ein **Klangbild** (neuer Kern-Export `klangbild(ptr, kap)` neben dem
   Bildpaket, nicht im Bildpaket). Die Laufzeiten machen daraus Ereignisse `{typ:"klang", art:"raum", spur, lautstaerke, panorama}`
@@ -1544,7 +1544,7 @@ Nur Vorschlag – geschrieben werden sie in `KLAERUNGEN.md` mit der jeweiligen S
   (Gehwege über ein breiteres Höhenfenster statt eines zweiten Durchgangs), Spiegel-Zellen ohne neue Einheit.
 - SSAO/SSR mit eigenem Vorlauf auf allen Backends; WebGL2 ohne Float-Farbpuffer verliert nur SSR.
 - Klänge: WAV + FLAC zuerst, Vorbis als eigene Vorbacker-Stufe, Opus/MP3 später; Rate bleibt, die Wiedergabe rechnet um.
-- Raumklang hört an der aktiven Kamera bzw. am Blick; kein Hörer-Baustein, kein Doppler.
+- Raumklang hört an der aktiven Kamera bzw. am Blick; kein Hörer-Baustein; Doppler über `Schall.doppler` (K-170, Standard aus, nur 3D).
 - Gehäutete Netze: Culling-Hülle aus den Gelenken, `trifft`/Fühler mit der Ruhelage-Hülle.
 - Streu und Wind rein sichtbar (keine Kollision); Streu-Instanzen als Ressource, je Bild nur sichtbare Zellen.
 - Kein Pfützen-Objekt (Pfützen = `Belag.nass` + Regen); `Wasser` mit Auftrieb, aber ohne Schwimmen.
@@ -1557,6 +1557,6 @@ Nur Vorschlag – geschrieben werden sie in `KLAERUNGEN.md` mit der jeweiligen S
 - **Abziehbilder (Decals):** über den Cluster-Weg und die PD3-Klassen später billig, aber kein Plan-Beispiel braucht sie.
 - Navigation (NavMesh/Wegsuche), LOD und Verdeckungs-Culling, Gelenke/Federn/Fahrzeuge in der Physik, Stoff und Fahnen,
   Morph-Ziele, Animations-Ebenen/Masken, IK, Root Motion, Clip-Ereignisse, Schatten-Cache für ruhende Lichter, Reflexionsproben,
-  vorberechnete Beleuchtung (Lightmaps/GI), Gelände-Texturmischung und Eckfarben, Opus/MP3 und Musik-Streaming, Doppler/Hall/Verdeckung,
+  vorberechnete Beleuchtung (Lightmaps/GI), Gelände-Texturmischung und Eckfarben, Opus/MP3 und Musik-Streaming, Hall/Verdeckung,
   generisches Abfrage-ABI, GPU-Kompression (PROJEKTE §5.7), eigene Shader, Editor/Szenenansicht, Netzwerk, Theke und Herd zugleich
   (K-133). Jede davon wird vor Beginn als eigene Stufe in §13 nachgetragen (Format-Brüche ausdrücklich markieren).

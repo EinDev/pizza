@@ -15,11 +15,18 @@ Lautstärke angeglichen, Metadaten entfernt, **OGG Vorbis** (libvorbis, Qualitä
 | `klaenge/neon.ogg` | Neon tube electrical hum, steady low buzz with faint crackle | 5,7 s, mono, 32 kHz, −26 LUFS |
 | `klaenge/drohne.ogg` | Delivery drone hovering, steady smooth electric rotor whir | 5,7 s, mono, 44,1 kHz, −21 LUFS |
 | `klaenge/gully.ogg` | Rainwater gurgling and trickling down a street storm drain | 7,6 s, mono, 44,1 kHz, −21 LUFS |
+| `klaenge/motor-benzin.ogg` | Small petrol car driving at speed under load, engine revving at 3500 rpm (dazu die Reifen, s. u.) | 2,8 s, mono, 32 kHz, −19 LUFS |
+| `klaenge/motor-diesel.ogg` | Delivery van diesel engine driving at speed under load, gritty turbo whine (dazu die Reifen) | 2,7 s, mono, 32 kHz, −19 LUFS |
+| `klaenge/motor-strom.ogg` | Futuristic electric car motor whine with soft tire noise (dazu die Reifen) | 2,8 s, mono, 32 kHz, −19 LUFS |
+| `klaenge/hupe.ogg` | Small Italian car horn, two short friendly honks | 0,6 s, mono, 32 kHz |
 | `klaenge/schritt-1.ogg` … `schritt-4.ogg` | One single footstep, boot on wet pavement, soft thud with a small water splash | je 0,42 s, mono |
 | `klaenge/tropfen-1.ogg` … `tropfen-3.ogg` | One single water drop falling into a shallow puddle, crisp plip | je 0,2 s, mono |
 | `klaenge/theke.ogg` | Restaurant counter service bell, one single bright ding | 1,7 s, mono |
 | `klaenge/tuer.ogg` | Old wooden shop door opening with latch click and a small brass door bell jingling | 2,2 s, mono |
 | `klaenge/fanfare.ogg` | Short happy success jingle, mandolin and warm analog synth, rising notes | 3 s, stereo |
+
+In jede Motorschleife ist ein gleichmäßiges Stück „Car tires rolling fast on wet asphalt, continuous hissing water spray“ gemischt. Die Dateien
+enthalten **keine** Vorbeifahrt: Lautstärke, Richtung, Drehzahl und Doppler-Effekt entstehen im Spiel (`welt/verkehr.pizza`).
 
 Alle Fototexturen stammen von **Poly Haven** (https://polyhaven.com) und stehen unter **CC0** (gemeinfrei, keine Namensnennung
 nötig – wir nennen sie trotzdem). Geladen wurden je Material die 1k-JPEGs „Diffuse“, „nor_gl“ (Normalen im OpenGL-Sinn) und „arm“
@@ -51,6 +58,7 @@ im Paket; Nennung nicht nötig, wir nennen ihn trotzdem). Aus dem Paketordner `M
 
 | Datei | Original im Paket | Quelle | Lizenz | Bearbeitung |
 |---|---|---|---|---|
+| `modelle/auto-flitzer.glb`, `auto-strom.glb`, `auto-lieferwagen.glb` | – | selbst gebaut: `scripts/autos-neon.js` (eigener Code, keine Vorlagen) | wie dieses Projekt | – |
 | `modelle/muelltonne.glb` | `trashcan.glb` | https://kenney.nl/assets/furniture-kit | CC0 | umbenannt |
 | `modelle/schachtel-zu.glb` | `cardboardBoxClosed.glb` | https://kenney.nl/assets/furniture-kit | CC0 | umbenannt |
 | `modelle/schachtel-auf.glb` | `cardboardBoxOpen.glb` | https://kenney.nl/assets/furniture-kit | CC0 | umbenannt |

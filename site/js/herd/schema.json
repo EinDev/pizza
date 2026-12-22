@@ -366,8 +366,9 @@
       {"nummer": 5, "name": "nah", "typ": "zahl", "standard": 1, "min": 0, "max": null},
       {"nummer": 6, "name": "weite", "typ": "zahl", "standard": 30, "min": 0, "max": null},
       {"nummer": 7, "name": "tonhoehe", "typ": "zahl", "standard": 1, "min": 0.25, "max": 4},
-      {"nummer": 8, "name": "pegel", "typ": "zahl", "standard": 0, "min": null, "max": null, "lesen": true},
-      {"nummer": 9, "name": "panorama", "typ": "zahl", "standard": 0, "min": null, "max": null, "lesen": true}]},
+      {"nummer": 8, "name": "doppler", "typ": "zahl", "standard": 0, "min": 0, "max": 5},
+      {"nummer": 9, "name": "pegel", "typ": "zahl", "standard": 0, "min": null, "max": null, "lesen": true},
+      {"nummer": 10, "name": "panorama", "typ": "zahl", "standard": 0, "min": null, "max": null, "lesen": true}]},
     {"name": "Wind", "nummer": 38, "genus": "m", "raum": "3D", "braucht": [], "system": false, "felder": [
       {"nummer": 1, "name": "staerke", "typ": "zahl", "standard": 0, "min": 0, "max": 5},
       {"nummer": 2, "name": "richtungX", "typ": "zahl", "standard": 1, "min": null, "max": null},

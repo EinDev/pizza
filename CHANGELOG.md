@@ -94,6 +94,8 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Raumklang `Schall` (H-K22, K-164):** ein Klang am Teil (neuer Feldtyp `klang`) folgt dessen Lage von selbst; gehört wird an der
   aktiven Kamera bzw. am Blick, Pegel und Panorama rechnet der Herd (gerastet, in allen Motoren gleich) und meldet sie als
   Klang-Ereignis `raum`. Beispiel Brunnenplatz.
+- **Doppler-Effekt (`Schall.doppler`, K-170):** heranfahrend höher, wegfahrend tiefer – gerechnet aus der Bewegung von Teil und Kamera, nicht
+  aus der Aufnahme. 0 = aus (Standard), 1 = wie in echt, mehr übertreibt. In Neon-Napoli fahren damit Autos vorbei.
 - **Eingabe:** Mausfang (Pointer Lock) mit relativer Bewegung, Mausrad und Modifikatortasten (K-155) – Steuerung wie in einem
   Ego-Shooter. Im Browser kommt die Mausbewegung aus `pointerrawupdate`, der Mausblick wackelt nicht mehr.
 - **Gleichmäßige Bilder:** VSync (Fifo), Pipelines vorab, Takt-Uhr ab dem ersten gezeigten Bild; im Browser kommt der Takt zum

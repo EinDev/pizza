@@ -10,6 +10,7 @@
 // mit Bloom, Höhennebel und Filmkorn. Das Programm baut nur die Welt und bewegt Kamera, Regen und Marke.
 // Klangkulisse (welt/klangkulisse.pizza): Musik, Regen, ferne Stadt, Donner, summende Neonschilder, surrende Drohnen, Schritte,
 // Tropfen, Klingel und Tür – OGG-Dateien (Klang.laden), räumlich zur Kamera;
+// Autos fahren vorbei (welt/verkehr.pizza), ihr Doppler-Effekt entsteht aus der Bewegung;
 // der erste Klick ins Bild schaltet im Browser den Ton frei.
 bestellt "zustand.pizza";
 bestellt "welt/stoffe.pizza";
@@ -22,6 +23,7 @@ bestellt "auftraege.pizza";
 bestellt "hud.pizza";
 bestellt "welt/klangkulisse.pizza";
 bestellt "welt/kram.pizza";
+bestellt "welt/verkehr.pizza";
 
 baueStrasse();
 baueHaeuser();
@@ -30,6 +32,7 @@ baueKram();
 baueNeon();
 baueDrohnen();
 baueKlangkulisse();
+baueVerkehr();
 
 Spieler spieler = neu Spieler(1.5, 10, 20);
 Lieferung lieferung = neu Lieferung();
@@ -42,6 +45,7 @@ herd.backe(() -> {
     neonTakt(bild);
     wetterTakt(spieler.x, spieler.z, spieler.blick);
     anzeige.takt(spieler, lieferung, bild);
+    verkehrTakt(spieler);
     klangTakt(spieler, lieferung, bild);
 });
 Bote.sage(("Neon-Napoli: " + lieferung.geliefert + " von 3 Pizzen geliefert, " + lieferung.trinkgeld + " € Trinkgeld, "

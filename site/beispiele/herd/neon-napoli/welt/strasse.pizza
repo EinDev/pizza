@@ -20,18 +20,34 @@ leer baueStrasse() {
     }
     // Gasse nach links: Boden
     begehbar(quader(ASPHALT, -14, -0.05, GASSE_Z, 16, 0.1, 6, nein));
-    // Ende der Straße: Mauer mit Tor (Kollision)
-    quader(BETON, 0, 4, STRASSE_ENDE - 0.5, 13, 8, 1, ja);
-    // Anfang: Kaimauer und Geländer zum Wasser
-    quader(BETON, 0, 0.5, STRASSE_ANFANG + 0.5, 13, 1, 1, ja);
-    für (salami i = 0; i < 7; i++) {
-        herd.koerper(ROHR, -6 + i * 2, 1.4, STRASSE_ANFANG + 0.4).setzeGroesse(0.06, 0.8, 0.06).koerper().setzeBelag(STAHL);
-    }
-    herd.koerper(WUERFEL, 0, 1.8, STRASSE_ANFANG + 0.4).setzeGroesse(13, 0.06, 0.06).koerper().setzeBelag(STAHL);
+    // An beiden Enden verschwindet die Fahrbahn in einem Tunnel; hinein dürfen nur die Autos (welt/verkehr.pizza)
+    tunnel(STRASSE_ENDE, -1);
+    tunnel(STRASSE_ANFANG, 1);
     // Mittellinie (gestrichelt, verblasst)
     für (funghi z = STRASSE_ANFANG - 2; z > STRASSE_ENDE + 2; z -= 6) {
         herd.koerper(EBENE, 0, 0.006, z, farbe: "#8f8a6a", glanz: 0.3).setzeGroesse(0.15, 1, 2.6).koerper().setzeSchatten(nein);
     }
+}
+
+// Tunnel hinter z, nach außen (aussen = 1 zum Hafen, −1 am anderen Ende): Portal aus Beton, dunkle Röhre, ganz hinten schwarz.
+// Die Fahrbahn ist offen, für den Boten steht dort eine unsichtbare Mauer.
+leer tunnel(funghi z, salami aussen) {
+    funghi m = z + aussen * 0.5;
+    quader(BETON, -5.35, 2.1, m, 2.7, 4.2, 1, nein);
+    quader(BETON, 5.35, 2.1, m, 2.7, 4.2, 1, nein);
+    quader(BETON, 0, 5.2, m, 13.4, 2, 1, nein);
+    quader(STAHL, 0, 4.15, z - aussen * 0.08, 8, 0.12, 0.16, nein);
+    mauer(-6.5, z, 6.5, z + aussen);
+    herd.raum(0, 4, m).mit(neu Fuehler(form: "kasten", breite: 13, hoehe: 8, tiefe: 1, ausloeser: nein));
+    funghi t = z + aussen * 6;
+    quader(ASPHALT, 0, -0.05, t, 8, 0.1, 12, nein);
+    quader(SCHWARZ, -4.1, 2.1, t, 0.2, 4.2, 11, nein);
+    quader(SCHWARZ, 4.1, 2.1, t, 0.2, 4.2, 11, nein);
+    quader(SCHWARZ, 0, 4.3, t, 8.4, 0.2, 11, nein);
+    // Rückwand ohne Licht: dahinter wenden die Autos ungesehen
+    herd.koerper(WUERFEL, 0, 2.1, z + aussen * 11.6, farbe: "schwarz", glanz: 0).setzeGroesse(8.4, 4.4, 0.1).koerper().setzeSchatten(nein);
+    // Leuchtband über der Einfahrt
+    herd.koerper(WUERFEL, 0, 4.5, z - aussen * 0.04, farbe: "#ff9a3a", leuchten: 1).setzeGroesse(7.6, 0.07, 0.06).koerper().setzeStrahlen(5).setzeSchatten(nein);
 }
 
 // Gullydeckel mit Dampf (Funken, deckend, langsam aufsteigend und wachsend)

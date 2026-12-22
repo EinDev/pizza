@@ -7974,6 +7974,62 @@ mod hk22 {
     }
 
     #[test]
+    fn doppler_aus_tempo_von_quelle_und_hoerer() {
+        // Vorbeifahrt auf x, Hörer (Standardsicht) bei (0, 3, 8), 30 Einheiten/s, zwei Takte je Bild
+        let fahrt = |staerke: f64, dx: f64, takte: i32| -> Vec<f64> {
+            let (mut k, t, s) = aufbau(true, -20.0, 3.0, 5.0, 7.0);
+            zahl(&mut k, s, "doppler", staerke);
+            zahl(&mut k, s, "weite", 100.0);
+            let mut toene = vec![klangbild(&mut k, 0)[0][5]];
+            let mut x = -20.0;
+            for b in 1..=40 {
+                x += dx * takte as f64;
+                k.teil_lage(t, x, 3.0, 5.0);
+                for _ in 0..takte {
+                    k.takt();
+                }
+                if let Some(e) = klangbild(&mut k, b).last() {
+                    toene.push(e[5]);
+                }
+            }
+            toene
+        };
+        assert!(fahrt(0.0, 0.5, 2).iter().all(|t| *t == 1.0), "aus: die Tonhöhe bleibt");
+        let echt = fahrt(1.0, 0.5, 2);
+        assert_eq!(echt[0], 1.0, "im ersten Bild ist kein Tempo bekannt");
+        // Quelle nach dem ersten Schritt bei x = −19: vq = 30 · 19 / √(19² + 3²)
+        let vq = 30.0 * 19.0 / libm::sqrt(19.0f64 * 19.0 + 9.0);
+        assert_eq!(echt[1], r(343.0 / (343.0 - vq)));
+        assert!(echt[1] > 1.09 && *echt.last().unwrap() < 0.93, "heran höher, weg tiefer: {:?}", echt);
+        assert!(echt[1..].windows(2).all(|w| w[1] <= w[0]), "fällt gleichmäßig: {:?}", echt);
+        // schneller = stärker, langsamer = schwächer; doppelte Stärke übertreibt; Zahl der Takte je Bild ist egal
+        assert!(fahrt(1.0, 0.25, 2)[1] < echt[1] && fahrt(2.0, 0.5, 2)[1] > echt[1]);
+        assert_eq!(fahrt(1.0, 0.5, 1)[2], echt[1]);
+        // der Hörer läuft auf eine ruhende Quelle zu: (c + v) / c
+        let (mut k, _, s) = aufbau(true, 0.0, 0.0, -50.0, 7.0);
+        zahl(&mut k, s, "doppler", 1.0);
+        zahl(&mut k, s, "weite", 100.0);
+        let kt = k.teil_neu(3);
+        let tk = typ(&mut k, "Kamera");
+        let ka = k.komp_neu(tk);
+        k.komp_haenge(ka, kt);
+        let (fa, k1) = (feld(&mut k, tk, "aktiv"), k.komp_von(1, tk));
+        k.setze_zahl(k1, fa, 0.0); // die Standard-Kamera hört nicht mit
+        assert_eq!(klangbild(&mut k, 0)[0][5], 1.0);
+        k.teil_lage(kt, 0.0, 0.0, -0.5);
+        k.takt();
+        assert_eq!(klangbild(&mut k, 1)[0][5], r((343.0 + 30.0) / 343.0));
+        // dasselbe Bild noch einmal (kein Takt): nichts Neues; dann steht alles: wieder 1
+        assert!(klangbild(&mut k, 1).is_empty());
+        k.takt();
+        assert_eq!(klangbild(&mut k, 2)[0][5], 1.0);
+        // Versetzen ist kein Tempo
+        k.teil_lage(kt, 0.0, 0.0, -30.0);
+        k.takt();
+        assert_eq!(klangbild(&mut k, 3)[0][5], 1.0);
+    }
+
+    #[test]
     fn stumm_hinter_weite_ohne_raum() {
         // hinter weite: Pegel 0 – ein wanderndes Panorama meldet nichts, bis der Schall wieder hörbar wird
         let (mut k, t, s) = aufbau(true, 0.0, 3.0, -40.0, 7.0);

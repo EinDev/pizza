@@ -1,0 +1,22 @@
+// Herd §18.4: Schall mit doppler – heranfahrend höher, wegfahrend tiefer. Das Tempo kommt aus der Bewegung selbst (Quelle und
+// Hörer), nicht aus der Datei; 0 = aus (Standard), im Lauf umschaltbar. Tonhöhen in .klang-erwartet (Ereignisse raum).
+Herd herd = neu Herd("Doppler", breite: 160, hoehe: 90);
+Klang motor = Klang.ton(220, 0.5, welle: "saege", lautstaerke: 0.3).tiefpass(900).nahtlos(0.05);
+Schall vorgabe = neu Schall();
+Bote.sage(("Standard: " + vorgabe.doppler()));
+probier { vorgabe.setzeDoppler(9); } verbrannt (Ananas a) { Bote.sage((a.typ() + ": " + a.nachricht())); }
+// ein Auto fährt mit 30 Einheiten/s an der Kamera (0, 3, 8) vorbei, daneben eins ohne Doppler
+Teil auto = herd.koerper(Form.kugel(), -5, 3, 5, farbe: "tomate");
+Schall s = auto.mit(neu Schall(klang: motor, weite: 60, nah: 2, doppler: 1));
+Teil stumpf = herd.koerper(Form.kugel(), -5, 3, 11, farbe: "senf");
+stumpf.mit(neu Schall(klang: motor, weite: 60, nah: 2));
+herd.backe(() -> {
+    salami b = herd.bildnummer();
+    falls (b <= 20) { auto.verschiebe(0.5, 0, 0); stumpf.verschiebe(0.5, 0, 0); }
+    falls (b == 14) { s.setzeDoppler(0); }
+    falls (b == 17) { s.setzeDoppler(2); }
+    // steht: wieder die eigene Tonhöhe; dann läuft der Hörer davon
+    falls (b > 23) { herd.kamera().verschiebe(-0.1, 0, 0); }
+    falls (b == 27) { herd.schliesse(); }
+});
+Bote.sage(("fertig"));
