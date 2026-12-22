@@ -137,37 +137,31 @@ abschalten (Cleanup nur über dem Platten-Schwellwert) oder einen Registry-Cache
 (`cache_from`/`cache_to` mit `type=registry,mode=max`) einrichten – Cache-Mounts
 (`--mount=type=cache`) werden dabei nicht mitgesichert, Layer schon.
 
-### Sicherheits-Updates der Basis-Images
+### Automatische Updates und Sicherheit
 
-Die Basis-Images sind auf eine Patch-Version gepinnt (`NODE_IMAGE`, das nginx-Image der
-Laufzeit-Stufe), damit Builds reproduzierbar bleiben. Dependabot hebt diese Pins nach.
+Grundsatz: **Aktualität vor Stabilität.** Updates landen ohne Handarbeit auf `master`, solange alle Tests grün sind.
 
-Das deckt aber nicht alles ab: Distributionen veröffentlichen Paket-Updates häufiger, als
-Basis-Images neu gebaut werden. Ein Scan kann also eine Lücke melden, für die es in Alpine
-oder Debian längst einen Fix gibt, während **kein** Tag des Basis-Images ihn bereits
-enthält — ein Pin-Bump hilft dann nicht, auch nicht auf die neueste Version.
+- **Dependabot** ([`.github/dependabot.yml`](.github/dependabot.yml)) prüft täglich npm, Cargo, GitHub Actions und die
+  Basis-Images. Neue Versionen werden nach 3 Tagen übernommen (Schutz vor gekaperten Paketen), Sicherheits-Updates und
+  Basis-Images sofort.
+- **Automerge** ([`dependabot-automerge.yml`](.github/workflows/dependabot-automerge.yml)) merged einen Dependabot-PR, sobald die
+  CI grün ist – auch Major-Updates. Scheitert die CI, werden die fehlgeschlagenen Jobs einmal wiederholt; bleibt sie rot, bleibt
+  der PR offen und braucht einen Menschen.
+- **Sicherheit** ([`sicherheit.yml`](.github/workflows/sicherheit.yml)) sucht täglich nach bekannten Lücken: `npm audit`,
+  `cargo audit`, Trivy über beide Images, CodeQL. Rot heißt: Es gibt eine Lücke, für die ein Update existiert.
+- **Basis-Images** sind auf Tag **und** Digest gepinnt; Dependabot hebt auch den Digest an, wenn ein Tag neu gebaut wurde.
+  Zusätzlich holt `apk upgrade` in den Laufzeit-Images Alpine-Updates, die noch in keinem Basis-Image stecken. Das wirkt erst
+  beim nächsten Image-Bau ohne Cache (Coolify: Redeploy).
+- **Von Hand** bleiben: `wasm-bindgen` (muss zum eingecheckten `glut_bg.wasm` passen, `herd/baue-web.js`) und `xwin` im
+  `Dockerfile`.
 
-Für diesen Fall wird das betroffene Paket in der jeweiligen Stufe explizit angehoben:
-
-```dockerfile
-RUN apk upgrade --no-cache <paket>
-```
-
-Regeln dafür:
-
-- **Nur das betroffene Paket**, kein pauschales `apk upgrade` — sonst wandert der Build
-  unkontrolliert mit und der Cache wird bei jedem Lauf ungültig.
-- **Mit Begründung und Entfernungsbedingung kommentieren**: welche Lücke, welche Version
-  behebt sie, und ab wann die Zeile wieder raus kann.
-- **Wieder entfernen**, sobald ein Basis-Image mit dem Fix erscheint. Die Zeile ist eine
-  Überbrückung, keine Dauerlösung.
-
-Ob die Überbrückung noch nötig ist, zeigt ein Vergleich der Paketversion im aktuellen
-Basis-Image mit der Version aus dem Distributions-Repository.
+Im Betrieb laufen beide Container ohne Root, ohne Linux-Capabilities, mit schreibgeschütztem Dateisystem und mit Grenzen für
+Speicher und Prozesse (`compose.yaml`). Das Durchreiche-Image enthält kein npm. Ob das alles zusammen funktioniert, prüft
+`scripts/ci/rauchtest.sh` in der CI (lokal: `docker compose build && sh scripts/ci/rauchtest.sh`).
 
 ## Lokale Entwicklung
 
-Voraussetzung: Node.js ≥ 22.12 (CI und Docker: Node 24 LTS).
+Voraussetzung: Node.js ≥ 22.12 (CI und Docker: aktuelle Node-LTS, derzeit 26).
 
 ```bash
 # UI bauen (CodeMirror 6 + esbuild) -> site/js/app.bundle.js
@@ -197,10 +191,11 @@ und werden automatisch aktiv, sobald Skript bzw. Ordner existieren.
 | Prüfstand | unabhängige Konformitätsprüfung gegen `SPEC.md` | `npm run test:pruefstand` |
 | Compiler | pizza → Wasm | `npm run test:wasm` |
 | Differenz & Fuzz | Interpreter vs. Wasm (vs. nativer Host); Fuzz mit `FUZZ_SEED=42`, `FUZZ_ANZAHL=500` | `npm run test:differenz`, `npm run test:fuzz` |
-| UI | `ui/`: `npm test` + `npm run build`; warnt, wenn das eingecheckte `site/js/app.bundle.js` vom Build abweicht | `cd ui && npm test && npm run build` |
+| UI | `ui/`: `npm test` + `npm run build`, Theke-Tests (jsdom); warnt, wenn das eingecheckte `site/js/app.bundle.js` vom Build abweicht | `cd ui && npm test && npm run build` |
 | Browser-E2E | Playground in Chrome (`CHROME_PFAD`), Artefakte aus `e2e/artefakte/` | `npm run test:e2e` |
+| Herd | `herd/`: `cargo test` | `cd herd && cargo test` |
 | Nativer Host | `host/`: `cargo test` + Release-Build (Linux & Windows), Artefakte `pizza-host-linux`/`-windows` | `cd host && cargo test` |
-| Docker | Image strikt bauen (`SKIP_TESTS=0`, `STRICT_BUILD=1`) + Rauchtest `/healthz` | `docker build .` |
+| Docker | Image strikt bauen (`SKIP_TESTS=0`, `STRICT_BUILD=1`) + Rauchtest beider Dienste im gehärteten Betrieb | `sh scripts/ci/rauchtest.sh` |
 
 Alles Vorhandene auf einmal (wie die CI, ohne Browser): `npm run test:alles` (mit `-- --mit-e2e` inkl. E2E).
 

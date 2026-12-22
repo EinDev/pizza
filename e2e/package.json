@@ -9,7 +9,7 @@
     "server": "node server.mjs"
   },
   "devDependencies": {
-    "puppeteer-core": "25.15.0"
+    "puppeteer-core": "26.3.0"
   },
   "engines": {
     "node": ">=22.12.0"

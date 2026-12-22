@@ -1,6 +1,6 @@
 # CI für pizza – das Sicherheitssignal.
-# master wird unabhängig davon automatisch deployed; ein roter Lauf blockiert nichts, zeigt aber,
-# dass etwas nicht stimmt. Jobs für Suiten, die es (noch) nicht gibt, überspringen ihre Schritte
+# master wird unabhängig davon automatisch deployed; ein roter Lauf blockiert das Deployment nicht, zeigt aber,
+# dass etwas nicht stimmt. Dependabot-PRs werden nur bei grünem Lauf gemerged (dependabot-automerge.yml). Jobs für Suiten, die es (noch) nicht gibt, überspringen ihre Schritte
 # und werden automatisch aktiv, sobald Skript/Ordner existieren.
 name: CI
 
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "24"
+  NODE_VERSION: "lts/*"   # immer die neueste LTS-Linie – muss niemand nachziehen
   FORCE_COLOR: "0"
 
 jobs:
@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -43,6 +45,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -64,6 +68,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: da
         run: |
           if [ -f pruefstand/run.js ]; then echo "ja=true" >> "$GITHUB_OUTPUT"
@@ -83,6 +89,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: da
         run: node scripts/ci/vorhanden.js --skript test:wasm
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -93,7 +101,7 @@ jobs:
       - name: Abhängigkeiten (falls tests/wasm/package.json)
         if: steps.da.outputs.ja == 'true' && hashFiles('tests/wasm/package-lock.json', 'tests/wasm/package.json') != ''
         working-directory: tests/wasm
-        run: if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+        run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi
       - if: steps.da.outputs.ja == 'true'
         run: npm run test:wasm
 
@@ -111,6 +119,8 @@ jobs:
       FUZZ_ROBUST: "500"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: diff
         run: node scripts/ci/vorhanden.js --skript test:differenz
       - id: fuzz
@@ -125,7 +135,7 @@ jobs:
         run: |
           for d in tests/differenz tests/fuzz; do
             if [ -f "$d/package.json" ]; then
-              (cd "$d" && if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi)
+              (cd "$d" && if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi)
             fi
           done
       - name: Differenztests
@@ -142,15 +152,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - working-directory: ui
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - working-directory: ui
         run: npm test
+      - name: Theke-Render-Engine (jsdom)
+        working-directory: tests/theke
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm test
       - working-directory: ui
         run: npm run build
       - name: Eingechecktes Bundle == Build?
@@ -172,11 +187,17 @@ jobs:
 
   # ---------------------------------------------------------------------------
   e2e:
-    name: Browser-E2E (Chrome)
+    name: Browser-E2E (Chrome, ${{ matrix.teil }}/4)
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: da
         run: node scripts/ci/vorhanden.js --skript test:e2e --datei e2e/lauf.mjs
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -200,10 +221,16 @@ jobs:
       - name: Abhängigkeiten
         if: steps.da.outputs.ja == 'true' && hashFiles('e2e/package.json') != ''
         working-directory: e2e
-        run: if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+        run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi
+      # Sonst liefen die Browsertests gegen das eingecheckte Bundle und Updates in ui/ wären ungeprüft.
+      - name: UI-Bundle frisch bauen
+        if: steps.da.outputs.ja == 'true'
+        working-directory: ui
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
       - name: E2E-Tests
         if: steps.da.outputs.ja == 'true'
         env:
+          E2E_TEIL: ${{ matrix.teil }}/4
           CHROME_PFAD: ${{ steps.chrome.outputs.pfad || steps.setup-chrome.outputs.chrome-path }}
         run: |
           echo "Chrome: $CHROME_PFAD ($("$CHROME_PFAD" --version))"
@@ -212,7 +239,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.da.outputs.ja == 'true'
         with:
-          name: e2e-artefakte
+          name: e2e-artefakte-${{ matrix.teil }}
           path: e2e/artefakte/
           if-no-files-found: ignore
 
@@ -230,6 +257,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: da
         run: node scripts/ci/vorhanden.js --datei host/Cargo.toml
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -248,17 +277,17 @@ jobs:
       - name: cargo test
         if: steps.da.outputs.ja == 'true'
         working-directory: host
-        run: cargo test
+        run: cargo test --locked
       - name: Theke-Fenster-Smoke-Test (Linux, xvfb)
         if: steps.da.outputs.ja == 'true' && runner.os == 'Linux'
         env:
           PIZZA_THEKE_SMOKE: "1"
           PIZZA_THEKE_UNSICHTBAR: "1"
-        run: xvfb-run -a cargo test --manifest-path host/Cargo.toml --test theke -- --ignored fenster
+        run: xvfb-run -a cargo test --locked --manifest-path host/Cargo.toml --test theke -- --ignored fenster
       - name: Release-Build
         if: steps.da.outputs.ja == 'true'
         working-directory: host
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: "Küchenbrigade-Smoke (--koeche=4, Chaos, --info „Köche: N“)"
         if: steps.da.outputs.ja == 'true'
         run: node host/smoke-koeche.js
@@ -284,12 +313,34 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
+  # Herd-Crates mit ihrem eigenen Cargo.lock (sonst wären Updates in herd/ ungeprüft). Ohne Vulkan-Treiber auf dem Runner
+  # überspringt sich der Pixelvergleich – das Ergebnis hängt dort vom Software-Renderer ab.
+  herd:
+    name: Herd (cargo test)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: herd
+      - working-directory: herd
+        run: cargo test --locked
+
+  # ---------------------------------------------------------------------------
   docker:
     name: Docker-Image
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: "Build (strikt: Tests + UI-Build müssen klappen)"
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -303,10 +354,18 @@ jobs:
             STRICT_BUILD=1
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Rauchtest (/healthz und Startseite)
+      - name: "Build Teilen-Dienst (Durchreiche)"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: durchreiche
+          push: false
+          load: true
+          tags: pizza-durchreiche:ci
+          cache-from: type=gha,scope=durchreiche
+          cache-to: type=gha,scope=durchreiche,mode=max
+      # Startet beide Images mit den Einstellungen aus compose.yaml (read_only, cap_drop, Limits, Rechtemodell)
+      - name: Rauchtest (Webserver, Header, Teilen)
         run: |
-          docker run -d --name pizza -p 8080:8080 pizza-playground:ci
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8080/ | grep -qi "<html" && echo "Startseite ok"
-          curl -fsS -o /dev/null http://127.0.0.1:8080/js/pizza.js && echo "pizza.js ok"
-          docker rm -f pizza
+          docker tag pizza-playground:ci pizza-playground:3.1
+          docker tag pizza-durchreiche:ci pizza-durchreiche:1
+          sh scripts/ci/rauchtest.sh

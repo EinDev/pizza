@@ -106,6 +106,22 @@ export function chromePfad() {
   return p;
 }
 
+// ---------------------------------------------------------------- Zeitlimits
+// CI-Runner zeichnen WebGL per Software (SwiftShader) und sind um ein Vielfaches langsamer als ein Entwicklerrechner: Dort
+// werden alle Zeitlimits gestreckt. Das ändert nur, wie lange auf ein Ergebnis gewartet wird, nicht, was geprüft wird.
+const ZEITFAKTOR = Number(process.env.E2E_ZEITFAKTOR) || (process.env.CI ? 4 : 1);
+export const zeit = (ms) => ms * ZEITFAKTOR;
+/** Streckt die Limits aller waitFor…-Aufrufe einer Seite (auch die in den Testdateien). */
+function strecke(page) {
+  if (ZEITFAKTOR === 1) return page;
+  page.setDefaultTimeout(zeit(30_000));
+  for (const name of ["waitForFunction", "waitForSelector"]) {
+    const orig = page[name].bind(page);
+    page[name] = (was, opt, ...rest) => orig(was, opt && opt.timeout ? { ...opt, timeout: zeit(opt.timeout) } : opt, ...rest);
+  }
+  return page;
+}
+
 // ---------------------------------------------------------------- Umgebung je Testdatei
 let umgebungP = null;
 export function umgebung() {
@@ -159,6 +175,7 @@ export async function seite({ viewport = DESKTOP, farbschema = "light", vorLaden
   const kontext = await browser.createBrowserContext();
   const probleme = [];
   const ueberwache = async (page) => {
+    strecke(page);
     await page.setViewport(viewport);
     await page.emulateMediaFeatures([
       { name: "prefers-color-scheme", value: farbschema },
@@ -208,7 +225,7 @@ export async function seite({ viewport = DESKTOP, farbschema = "light", vorLaden
 export function e2e(name, optionen, fn) {
   if (typeof optionen === "function") { fn = optionen; optionen = {}; }
   const { erlaubt = [], timeout = 60_000, skip, ...seitenOpt } = optionen;
-  test(name, { timeout, skip }, async (t) => {
+  test(name, { timeout: zeit(timeout), skip }, async (t) => {
     const s = await seite(seitenOpt);
     try {
       await fn(s, t);
@@ -577,7 +594,7 @@ export async function backenInteraktiv(page, zeilen, { timeout = 30_000, tippen 
   await ereignisseLeeren(page);
   await page.focus("#editor .cm-content");
   await strg(page, "Enter");
-  const bis = Date.now() + timeout;
+  const bis = Date.now() + timeout;   // warteEingabeOderEnde streckt je Aufruf (zeit)
   let gesendet = 0, eofs = 0;
   for (;;) {
     const z = await warteEingabeOderEnde(page, Math.max(1000, bis - Date.now()));
@@ -609,14 +626,15 @@ export function eingabeZeilen(b) {
  * ein langes Szenario (Pizza-Imperium, >1000 Ereignisse) verdrängt so nicht das Budget der übrigen Beispiele, und ein
  * hängendes Beispiel scheitert mit seinem eigenen Namen statt als Timeout des Sammeltests.
  */
-export function beispielZeitlimit(b) {
+export const beispielZeitlimit = (b) => zeit(grundLimit(b));
+function grundLimit(b) {
   const n = (thekeEreignisse(b)?.length || 0) + (eingabeZeilen(b)?.length || 0);
   return 15_000 + 50 * n;
 }
 
-/** Summe der Beispiel-Zeitlimits (für den umschließenden Sammeltest) zuzüglich Vorlauf. */
+/** Summe der Beispiel-Zeitlimits (für den umschließenden Sammeltest) zuzüglich Vorlauf; ungestreckt, das macht e2e(). */
 export function sammelZeitlimit(beispiele, laeufeJeBeispiel = 1) {
-  return 30_000 + laeufeJeBeispiel * beispiele.reduce((s, b) => s + beispielZeitlimit(b), 0);
+  return 30_000 + laeufeJeBeispiel * beispiele.reduce((s, b) => s + grundLimit(b), 0);
 }
 
 /** Unterstützen Interpreter und UI interaktive Eingabe? */
@@ -665,7 +683,7 @@ function bedieneStand(page, vorher, timeout) {
     if (wecker) wecker.add(pruefe);
     iv = setInterval(pruefe, 20);
     zeit = setTimeout(() => { fertig(); fehler(new Error(`Waiting failed: ${ms}ms exceeded – bediene() wartet nicht (ui-warte ≤ ${n})`)); }, ms);
-  }), vorher, timeout);
+  }), vorher, zeit(timeout));
 }
 
 /** Wartet, bis das Programm in bediene() auf das nächste Ereignis wartet (oder der Lauf vorbei ist). */

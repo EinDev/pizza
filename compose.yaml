@@ -28,9 +28,13 @@ services:
       TEILEN_URL: ${TEILEN_URL:-http://durchreiche:8291}
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 256m
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
       interval: 30s
@@ -64,9 +68,13 @@ services:
       - durchreiche-daten:/daten
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8291/healthz"]
       interval: 30s

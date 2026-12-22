@@ -1,55 +1,53 @@
 # Dependabot: hält Zutaten frisch, bevor sie im Kühlschrank matschig werden.
+#
+# Täglich; grüne PRs merged .github/workflows/dependabot-automerge.yml von selbst (auch Major-Updates).
+# Kleine Updates kommen gebündelt, Major-Updates einzeln – ein kaputtes Major hält so die übrigen nicht auf.
+# cooldown: Versionen erst nach 3 Tagen übernehmen. Gekaperte Pakete fliegen meist in dieser Zeit auf, und hier merged
+# niemand von Hand. Sicherheits-Updates sind davon ausgenommen und kommen sofort.
 version: 2
 
 updates:
   - package-ecosystem: "npm"
-    directory: "/ui"
-    schedule: { interval: "weekly", day: "monday" }
+    directories: ["/ui", "/e2e", "/tests/theke"]
+    schedule: { interval: "daily" }
+    cooldown: { default-days: 3 }
+    open-pull-requests-limit: 10
     groups:
-      codemirror:
-        patterns: ["@codemirror/*", "@lezer/*"]
-      build:
-        patterns: ["esbuild"]
-    commit-message: { prefix: "deps(ui)" }
-
-  - package-ecosystem: "npm"
-    directories: ["/e2e", "/tests/theke"]
-    schedule: { interval: "weekly", day: "monday" }
-    groups:
-      e2e:
-        patterns: ["*"]
-    commit-message: { prefix: "deps(e2e)" }
+      npm-klein:
+        update-types: ["minor", "patch"]
+    commit-message: { prefix: "deps(npm)" }
 
   - package-ecosystem: "cargo"
-    directories: ["/host", "/laufzeit"]
-    schedule: { interval: "weekly", day: "monday" }
+    directories: ["/host", "/herd", "/laufzeit"]
+    schedule: { interval: "daily" }
+    cooldown: { default-days: 3 }
+    open-pull-requests-limit: 10
     groups:
-      rust:
-        patterns: ["*"]
+      # Beide teilen sich die GTK-/WebKit-Bindings und passen nur zusammen
+      fenster:
+        patterns: ["wry", "tao"]
+      # wgpu und naga müssen dieselbe Version haben (herd/glut)
+      grafik:
+        patterns: ["wgpu", "naga"]
+      rust-klein:
+        update-types: ["minor", "patch"]
+    ignore:
+      # Muss exakt zum eingecheckten glut_bg.wasm und zur wasm-bindgen-cli passen (herd/baue-web.js) – nur von Hand
+      - dependency-name: "wasm-bindgen"
     commit-message: { prefix: "deps(rust)" }
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule: { interval: "weekly", day: "monday" }
+    schedule: { interval: "daily" }
+    cooldown: { default-days: 3 }
     groups:
       actions:
         patterns: ["*"]
     commit-message: { prefix: "deps(ci)" }
 
+  # Basis-Images: Tag und Digest (auch neu gebaute Tags). Kein cooldown – hier kommen die Alpine-/Debian-Fixes.
   - package-ecosystem: "docker"
     directories: ["/", "/durchreiche"]
-    schedule: { interval: "weekly", day: "monday" }
-    ignore:
-      # Node: nur LTS-Linien. Ungerade Majors werden nie LTS; 26.x ist bis zur
-      # LTS-Promotion (Ende Oktober 2026) noch "Current" – dann "26.x" hier streichen.
-      - dependency-name: "node"
-        versions: ["25.x", "26.x", "27.x", "29.x"]
-      # nginx: nur der stable-Zweig (gerade Minor); ungerade Minor = mainline.
-      - dependency-name: "nginxinc/nginx-unprivileged"
-        versions: ["1.31.x", "1.33.x"]
+    schedule: { interval: "daily" }
+    open-pull-requests-limit: 10
     commit-message: { prefix: "deps(docker)" }
-
-  - package-ecosystem: "docker-compose"
-    directory: "/"
-    schedule: { interval: "weekly", day: "monday" }
-    commit-message: { prefix: "deps(compose)" }

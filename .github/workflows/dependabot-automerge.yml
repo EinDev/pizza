@@ -1,0 +1,58 @@
+# Merged Dependabot-PRs automatisch, sobald die CI für genau den aktuellen Stand des PRs grün ist – auch Major-Updates
+# (Entscheidung: Aktualität vor Stabilität). Rote PRs bleiben offen; wackelige Läufe werden einmal wiederholt.
+#
+# Sicherheit: workflow_run läuft mit Schreibrechten und dem Stand von master. Deshalb wird hier nie Code aus dem PR
+# ausgecheckt oder ausgeführt, und gemerged wird nur, was ausschließlich Dependabot selbst (von GitHub signiert)
+# committet hat.
+name: Dependabot-Automerge
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] kein Checkout, nur API-Aufrufe
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    name: Mergen oder wiederholen
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write        # mergen, Branch löschen
+      pull-requests: write
+      actions: write         # CI wiederholen bzw. auf master starten
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      ZWEIG: ${{ github.event.workflow_run.head_branch }}
+      LAUF: ${{ github.event.workflow_run.id }}
+      VERSUCH: ${{ github.event.workflow_run.run_attempt }}
+      ERGEBNIS: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Fehlgeschlagene Jobs einmal wiederholen
+        if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+        run: gh run rerun "$LAUF" --failed
+      - name: Prüfen und mergen
+        if: github.event.workflow_run.conclusion == 'success'
+        run: |
+          nr=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f base=master -f head="${GH_REPO%%/*}:$ZWEIG" \
+            --jq ".[] | select(.user.login == \"dependabot[bot]\" and .head.sha == \"$SHA\") | .number")
+          if [ -z "$nr" ]; then echo "::notice::Kein offener Dependabot-PR mit Stand $SHA (überholt oder schon erledigt)."; exit 0; fi
+
+          fremd=$(gh api "repos/$GH_REPO/pulls/$nr/commits?per_page=100" \
+            --jq '[.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true)] | length')
+          if [ "$fremd" != 0 ]; then echo "::warning::PR #$nr enthält Commits, die nicht von Dependabot stammen – bitte von Hand mergen."; exit 0; fi
+
+          # --match-head-commit: scheitert, falls der PR sich seit dem grünen Lauf geändert hat
+          if ! gh pr merge "$nr" --squash --delete-branch --match-head-commit "$SHA"; then
+            echo "::error::PR #$nr ließ sich nicht mergen (Konflikt? Dann aktualisiert Dependabot ihn, und die CI läuft neu)."; exit 1
+          fi
+          echo "PR #$nr gemerged." >> "$GITHUB_STEP_SUMMARY"
+          # Pushes mit GITHUB_TOKEN lösen keine Workflows aus – den Gesamtstand auf master deshalb ausdrücklich prüfen
+          gh workflow run ci.yml --ref master

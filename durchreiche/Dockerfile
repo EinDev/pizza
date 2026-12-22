@@ -6,20 +6,16 @@
 #
 # Gleiches gepinntes Basis-Image wie der Haupt-Dockerfile (Dependabot hält beide frisch).
 
-ARG NODE_IMAGE=node:24.22.3-alpine3.24
-FROM ${NODE_IMAGE}
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 # Sicherheits-Update: Alpine-Pakete (libcrypto3, libssl3 u. a.) im gepinnten
-# Basis-Image können veraltet sein. apk upgrade hält sie auf dem aktuellen
-# Stand der Alpine-3.24-Paketquellen.
-RUN apk upgrade --no-cache
-
-# npm-Bundle-Update: Das gepinnte Node.js-Image enthält ein älteres npm, dessen
-# eigene Abhängigkeiten (undici, brace-expansion) verwundbar sind
-# (undici 6.28.0 → 6.29.1, brace-expansion 5.0.9 → 5.0.12).
-# Ein explizites npm-Upgrade schreibt /usr/local/lib/node_modules/npm mit der
-# gepatchten Version; root führt den Schritt aus.
-RUN npm install -g npm@12.2.3 --no-fund --no-audit
+# Basis-Image können veraltet sein. apk upgrade hält sie auf dem aktuellen Stand.
+# Paketmanager entfernen: Der Dienst braucht nur node. Ohne npm/npx/corepack/yarn entfallen auch die
+# Lücken in deren mitgelieferten Abhängigkeiten (undici, brace-expansion …) – kein npm-Upgrade nötig.
+RUN apk upgrade --no-cache && \
+    rm -rf /usr/local/lib/node_modules /opt/yarn-* /root/.npm \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 LABEL org.opencontainers.image.title="pizza-durchreiche" \
       org.opencontainers.image.description="Teilen-Dienst des pizza-Playgrounds (Blobs + Manifeste, Versionen)"
@@ -40,4 +36,5 @@ EXPOSE 8291
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD wget -q --spider http://127.0.0.1:8291/healthz || exit 1
 
+# Kein `node --permission`: Das Rechtemodell sperrt fsync, das lager.mjs für dauerhaftes Speichern braucht (Uploads → 400).
 CMD ["node", "server.mjs"]

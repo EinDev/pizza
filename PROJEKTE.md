@@ -567,7 +567,7 @@ Dateinamen.
 - `nginx-proxy.conf` (heute `proxy_pass_request_headers off`, reicht nur ausgewählte Köpfe weiter): zusätzlich
   `proxy_set_header Content-Type $content_type;` und – nur in der Location für `POST`/`DELETE /api/teilen/<id>` –
   `proxy_set_header Authorization $http_authorization;`. Ohne diese Zeilen käme der Schlüssel nie beim Dienst an.
-- Abhängigkeiten: `durchreiche/Dockerfile` nutzt dasselbe gepinnte Image wie der Haupt-Dockerfile (`ARG NODE_IMAGE=node:24.22.1-alpine3.24`);
+- Abhängigkeiten: `durchreiche/Dockerfile` nutzt dasselbe gepinnte Image wie der Haupt-Dockerfile (`node:…-alpine@sha256:…`);
   `.github/dependabot.yml` ersetzt `/hastebin` durch `/durchreiche` (Docker).
 - Coolify: weiterhin **eine** Domain nur für `pizza` (`SERVICE_URL_PIZZA_8080`), `durchreiche` ohne Domain. `compose.lokal.yaml`
   unverändert (nur `pizza` auf `127.0.0.1`). Hinweis im Betriebsabschnitt der README: altes Volume `hastebin-daten` nach dem Umzug von Hand

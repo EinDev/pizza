@@ -1,0 +1,98 @@
+# Sicherheits-Scans: bekannte Lücken in npm-, Cargo- und Image-Bestandteilen, Schwachstellen in Code und Workflows.
+# Läuft täglich, weil neue Lücken auch ohne Code-Änderung bekannt werden. Rot heißt: Es gibt eine Lücke, für die ein Update
+# existiert. Blockiert den Automerge bewusst nicht – sonst könnte eine Lücke das Update aufhalten, das eine andere schließt.
+name: Sicherheit
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sicherheit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm:
+    name: npm audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rot=0
+          for d in ui e2e tests/theke; do echo "── $d"; (cd "$d" && npm audit --package-lock-only --audit-level=moderate) || rot=1; done
+          exit $rot
+
+  cargo:
+    name: cargo audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo-audit installieren
+        run: cargo install --locked cargo-audit
+      - run: |
+          rot=0
+          for d in host herd laufzeit; do echo "── $d"; cargo audit --file "$d/Cargo.lock" || rot=1; done
+          exit $rot
+
+  images:
+    name: Image-Scan (${{ matrix.name }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: pizza, context: . }
+          - { name: durchreiche, context: durchreiche }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Ohne Cache, damit apk upgrade wirklich läuft; ohne EXE-Bau (die Crates prüft cargo audit)
+      - run: docker build --pull --no-cache --build-arg SKIP_EXE=1 -t "scan-$NAME" "$KONTEXT"
+        env:
+          NAME: ${{ matrix.name }}
+          KONTEXT: ${{ matrix.context }}
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan-${{ matrix.name }}
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    # Dependabot-PRs haben nur Leserechte und ändern keinen eigenen Code
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

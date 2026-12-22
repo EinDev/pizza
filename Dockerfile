@@ -14,7 +14,10 @@
 
 ARG SKIP_TESTS=1
 ARG SKIP_EXE=0
-ARG NODE_IMAGE=node:24.22.3-alpine3.24
+
+# Basis-Images: Tag + Digest. Der Digest macht den Build unveränderlich; Dependabot hebt ihn auch
+# dann an, wenn ein Tag (z. B. mit Alpine-Fixes) neu gebaut wurde.
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node-basis
 
 # ---------------------------------------------------------------------------
 # UI-Bundle bauen -> /app/site/js/app.bundle.js
@@ -22,11 +25,11 @@ ARG NODE_IMAGE=node:24.22.3-alpine3.24
 # bleibt); mit --build-arg STRICT_BUILD=1 bricht der Build ab. npm ci selbst muss
 # gelingen (sonst würde ein Netzwerkfehler als Layer im Cache landen).
 # ---------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS ui
+FROM node-basis AS ui
 WORKDIR /app/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN --mount=type=cache,id=pizza-npm,target=/root/.npm \
-    npm ci --no-audit --no-fund --prefer-offline
+    npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
 # Rückfall: eingechecktes Bundle (wird bei Erfolg überschrieben)
 COPY site/js/app.bundle.js /app/site/js/app.bundle.js
 COPY ui/build.mjs ./
@@ -40,7 +43,7 @@ RUN npm run build || { [ "$STRICT_BUILD" != "1" ] && \
 # Stage gar nicht gebaut. Strikt bauen (kaputter Interpreter => kein Image):
 #   docker compose build --build-arg SKIP_TESTS=0   bzw.   SKIP_TESTS=0 docker compose build
 # ---------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS tests-0
+FROM node-basis AS tests-0
 WORKDIR /app
 COPY . .
 COPY --from=ui /app/site/js/app.bundle.js site/js/app.bundle.js
@@ -61,7 +64,7 @@ FROM tests-${SKIP_TESTS} AS tests
 # /usr/share/nginx/html/bin/ bleibt leer). Schlägt das Skript fehl, wird
 # (Standard) gewarnt; STRICT_BUILD=1 bricht ab.
 # ---------------------------------------------------------------------------
-FROM rust:1.99.1-slim-bookworm AS exe-werkzeug
+FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS exe-werkzeug
 
 # Systempakete (Linux-Ziel: WebKitGTK 4.1) und Windows-Ziel – ändern sich praktisch nie.
 RUN apt-get update && \
@@ -130,7 +133,7 @@ FROM exe-${SKIP_EXE} AS exe
 # ---------------------------------------------------------------------------
 # Ausliefern – nur site/ über nginx (nicht-root, Port 8080)
 # ---------------------------------------------------------------------------
-FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24 AS runtime
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS runtime
 
 LABEL org.opencontainers.image.title="pizza-playground" \
       org.opencontainers.image.description="Playground für die Programmiersprache pizza v3.1" \
@@ -142,7 +145,7 @@ USER root
 RUN rm -rf /usr/share/nginx/html/*
 # Sicherheits-Update: das Basis-Image wird seltener neu gebaut als Alpine Pakete
 # veröffentlicht werden. Ein generelles apk upgrade hält nginx, curl, libxslt,
-# musl und alle weiteren Systempakete auf dem aktuellen Stand der Alpine-3.24-
+# musl und alle weiteren Systempakete auf dem aktuellen Stand der Alpine-
 # Paketquellen (schließt brotli-libs CVE-2026-111497 und weitere ein).
 RUN apk upgrade --no-cache
 # Setzt beim Start den (leeren) TEILEN_URL-Standard (siehe unten);

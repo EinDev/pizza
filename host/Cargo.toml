@@ -23,16 +23,16 @@ herd = ["dep:herd-glut", "dep:winit", "dep:png", "dep:pollster", "dep:serde_json
 starter = []
 
 [dependencies]
-wry = { version = "0.57.0", optional = true }
-tao = { version = "0.37.1", optional = true }
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
 serde_json = { version = "1", optional = true }
 herd-kern = { path = "../herd/kern" }
 # Klang (H-K14, K-153): Erzeuger immer dabei (bitgleich mit klang.wasm); Wiedergabe ohne Crates (winmm bzw. libasound per dlopen)
 herd-klang = { path = "../herd/klang" }
 herd-glut = { path = "../herd/glut", optional = true }
 png = { version = "0.18.1", optional = true }
-pollster = { version = "0.4", optional = true }
-wasmi = { version = "2.0.0", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
+pollster = { version = "1", optional = true }
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
 
 # winit 0.30: Linux X11/Wayland nur per dlopen (keine neue NEEDED-Bibliothek, K-130); Wayland mit eigener Titelleiste
 # (csd-adwaita, sonst fehlt unter GNOME der Schließen-Knopf).
