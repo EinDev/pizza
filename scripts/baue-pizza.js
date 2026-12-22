@@ -31,6 +31,7 @@ const ABSCHNITTE = [
   'laufzeit/namen.js',
   'laufzeit/aufrufe.js',
   'laufzeit/auswertung.js', // Ausdrücke, Anweisungen, Lieferung & Ofen
+  'std/sortieren.js',       // eigener TimSort (K-022)
   'std/basis.js',
   'std/mathe.js',
   'std/zufall.js',

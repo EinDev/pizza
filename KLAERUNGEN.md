@@ -202,6 +202,7 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
 - **Entscheidung:** stabil; Vergleichsfunktion muss eine Zahl liefern (sonst TypAnanas), nur das **Vorzeichen** zählt
   (inkonsistente Funktionen → Reihenfolge unspezifiziert). Ohne Funktion nur Zahlen, Texte (UTF-16-Codeeinheiten,
   §14.6), Dauern, Werte eines quattrostagioni; `diavolo`, Pizzen, Objekte → TypAnanas.
+  Die Folge der Vergleiche ist fest (eigener TimSort in Interpreter und Laufzeit), unabhängig von der JS-Engine.
 - **Status:** fest.
 
 ### K-023 Preisrundung und Sonderpreise *(abgelöst durch K-105)*

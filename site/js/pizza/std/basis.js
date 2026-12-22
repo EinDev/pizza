@@ -126,9 +126,9 @@ const BLECH_M = tabelle({
   'sortiere': function (b, pos, ben, node) {
     const f = pos[0];
     if (f !== undefined && f !== null) {
-      return b.slice().sort((x, y) => { const r = this.rufe(f, [x, y], null, node); if (typeof r !== 'number') throw this.ananas('TypAnanas', 'Die Sortierfunktion muss eine Zahl liefern.'); return r; });
+      return sortiereStabil(b.slice(), (x, y) => { const r = this.rufe(f, [x, y], null, node); if (typeof r !== 'number') throw this.ananas('TypAnanas', 'Die Sortierfunktion muss eine Zahl liefern.'); return r; });
     }
-    return b.slice().sort((x, y) => this.vergleiche(x, y));
+    return sortiereStabil(b.slice(), (x, y) => this.vergleiche(x, y));
   },
   'verbinde': function (b, pos) {
     const t = pos.length ? this.text(pos[0]) : '';
