@@ -1,18 +1,25 @@
 # Bild-, Modell- und Klangquellen – Neon-Napoli
 
-**Klänge:** Regen, Stadt, Schritte und die Ladenglocke sind Aufnahmen von **Freesound** (https://freesound.org) unter **CC0 1.0**
-(Creative Commons 0, gemeinfrei, https://creativecommons.org/publicdomain/zero/1.0/ – keine Namensnennung nötig, wir nennen die
-Urheber trotzdem); geladen mit `Klang.laden` und gemischt mit erzeugten Schichten. Neonsummen, Drohnen, Tropfen, Ping, Tür und Fanfare
-sowie das Prasseln und Platschen über den Aufnahmen erzeugt das Programm selbst mit `Klang` (`welt/klangkulisse.pizza`).
-Geladen wurde je Geräusch die öffentliche HQ-Vorschau (MP3, 128 kbit/s); umgewandelt mit ffmpeg nach **FLAC, mono, 22 050 Hz, 16 Bit**
-(`-ac 1 -ar 22050 -sample_fmt s16 -c:a flac -compression_level 8`, Metadaten entfernt).
+**Klänge:** erzeugt mit **ElevenLabs** (https://elevenlabs.io, kostenpflichtiger Tarif, Dezember 2026) – Musik mit Eleven Music v2.5, alles
+andere mit Sound Effects v3. **Nicht CC0:** Es gelten die Nutzungsbedingungen von ElevenLabs (Musik: https://elevenlabs.io/music-terms).
+Die Dateien gehören zu diesem Spiel; wer sie einzeln oder in eigenen, vor allem verkauften Projekten verwenden will, prüft diese Bedingungen vorher.
+Nachbearbeitung (numpy, ffmpeg): Schleifen mit gleicher Leistung in den Anfang geblendet, kurze Klänge am Einsatz geschnitten und ausgeblendet,
+Lautstärke angeglichen, Metadaten entfernt, **OGG Vorbis** (libvorbis, Qualität 2 … 4).
 
-| Datei | Freesound-Titel | Urheber | Seite | Lizenz | Bearbeitung |
-|---|---|---|---|---|---|
-| `klaenge/regen.flac` | rain medium on street pavement.flac | kyles | https://freesound.org/people/kyles/sounds/454143/ | CC0 | Ausschnitt 6 … 22 s, die folgende Sekunde mit gleicher Leistung in den Anfang geblendet (nahtlose Schleife), −18 LUFS, Spitzen auf −3 dBFS begrenzt |
-| `klaenge/stadt.flac` | XY_City hum_Night_River_ambience.wav | softwalls | https://freesound.org/people/softwalls/sounds/385104/ | CC0 | Ausschnitt 40 … 56 s, 1,5 s in den Anfang geblendet (nahtlos), −18 LUFS |
-| `klaenge/schritt-1.flac` … `schritt-3.flac` | footsteps pavement street (Lederschuhe auf nassem Pflaster) | Yuval | https://freesound.org/people/Yuval/sounds/205817/ | CC0 | drei einzelne Schritte (ab 3,138 / 4,360 / 5,005 s, je 0,42 s), 4 ms Einblendung, Ausblendung ab 0,27 s, Spitze −3 dBFS |
-| `klaenge/ladenglocke.flac` | shop_door_bell.wav | 3bagbrew | https://freesound.org/people/3bagbrew/sounds/57743/ | CC0 | 0 … 4 s, Ausblendung ab 2,8 s über 1,2 s, Spitze −3 dBFS |
+| Datei | Anweisung an das Modell (gekürzt) | Fassung |
+|---|---|---|
+| `klaenge/musik.ogg` | Slow, dark ambient synthwave, instrumental, 80 BPM, A minor, analog pads, electric piano, muted trumpet, mandolin | 60 s, stereo, 44,1 kHz, −20 LUFS, Tiefbass −7 dB |
+| `klaenge/regen.ogg` | Steady medium rain falling on wet asphalt street, soft detailed patter | 19,5 s, stereo, 44,1 kHz, −18 LUFS |
+| `klaenge/stadt.ogg` | Distant big city ambience at night, low rumble of far away traffic | 23,5 s, stereo, 32 kHz, −20 LUFS |
+| `klaenge/donner.ogg` | Very distant soft thunder rolling, deep low rumble slowly fading | 8 s, stereo, 32 kHz |
+| `klaenge/neon.ogg` | Neon tube electrical hum, steady low buzz with faint crackle | 5,7 s, mono, 32 kHz, −26 LUFS |
+| `klaenge/drohne.ogg` | Delivery drone hovering, steady smooth electric rotor whir | 5,7 s, mono, 44,1 kHz, −21 LUFS |
+| `klaenge/gully.ogg` | Rainwater gurgling and trickling down a street storm drain | 7,6 s, mono, 44,1 kHz, −21 LUFS |
+| `klaenge/schritt-1.ogg` … `schritt-4.ogg` | One single footstep, boot on wet pavement, soft thud with a small water splash | je 0,42 s, mono |
+| `klaenge/tropfen-1.ogg` … `tropfen-3.ogg` | One single water drop falling into a shallow puddle, crisp plip | je 0,2 s, mono |
+| `klaenge/theke.ogg` | Restaurant counter service bell, one single bright ding | 1,7 s, mono |
+| `klaenge/tuer.ogg` | Old wooden shop door opening with latch click and a small brass door bell jingling | 2,2 s, mono |
+| `klaenge/fanfare.ogg` | Short happy success jingle, mandolin and warm analog synth, rising notes | 3 s, stereo |
 
 Alle Fototexturen stammen von **Poly Haven** (https://polyhaven.com) und stehen unter **CC0** (gemeinfrei, keine Namensnennung
 nötig – wir nennen sie trotzdem). Geladen wurden je Material die 1k-JPEGs „Diffuse“, „nor_gl“ (Normalen im OpenGL-Sinn) und „arm“

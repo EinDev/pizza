@@ -8,8 +8,8 @@
 // Rauheit), gekachelt in Weltmaß und mit physikalischem Licht gerechnet; Pfützen entstehen aus `nass` und spiegeln. Über 100 farbige
 // Lichter (Neonschilder, Laternen-Spots, Schaufenster, Drohnen) wirken gleichzeitig, eine Stimmung macht daraus ein HDR-Bild
 // mit Bloom, Höhennebel und Filmkorn. Das Programm baut nur die Welt und bewegt Kamera, Regen und Marke.
-// Klangkulisse (welt/klangkulisse.pizza): Regen, ferne Stadt, summende Neonschilder, surrende Drohnen, Schritte, Tropfen, Ping
-// und Tür – CC0-Aufnahmen (Klang.laden: Regen, Stadt, Schritte, Ladenglocke) gemischt mit Erzeugtem (Klang), räumlich zur Kamera;
+// Klangkulisse (welt/klangkulisse.pizza): Musik, Regen, ferne Stadt, Donner, summende Neonschilder, surrende Drohnen, Schritte,
+// Tropfen, Klingel und Tür – OGG-Dateien (Klang.laden), räumlich zur Kamera;
 // der erste Klick ins Bild schaltet im Browser den Ton frei.
 bestellt "zustand.pizza";
 bestellt "welt/stoffe.pizza";
