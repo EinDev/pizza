@@ -793,6 +793,11 @@ function beispiele() {
     try { werkzeugTest(); } catch (e) { f = e.message; }
     ergebnis('beispiele', 'beispiele/werkzeug (--umziehen idempotent, --pruefe findet Abweichungen)', f);
   }
+  if (passt('beispiele/neon-verkehr')) {
+    let f = null;
+    try { neonVerkehrTest(); } catch (e) { f = e.message; }
+    ergebnis('beispiele', 'beispiele/neon-verkehr (Auto erwischt den Boten am Tunnelmund: bleibt in der Welt, Motor geht aus, höchstens dreimal hupen)', f);
+  }
   const { teile } = BSP.leseManifeste();
   for (const t of teile) console.log(grau('  ' + t.teil + ' – ' + (t.manifest.kategorie || '?') + ' (' + (t.manifest.beispiele || []).length + ')'));
   for (const b of BSP.leseBeispiele()) {
@@ -818,6 +823,30 @@ function beispiele() {
     } else gruppe('beispiele').notiz.push(name + ': erwartet fehlt');
     ergebnis('beispiele', name + grau(' (' + (Date.now() - t0) + ' ms)'), probleme.join('\n') || null);
   }
+}
+
+// Neon-Napoli (welt/verkehr.pizza): Der Bote sprintet am Tunnelmund vor den Lieferwagen und bleibt dort stehen – dasselbe Projekt mit
+// anderem Startplatz, der Lieferwagen fährt gleich los. Früher schob ihn das Auto durch die Tunnelmauer und er fiel endlos.
+function neonVerkehrTest() {
+  const b = BSP.leseBeispiele().find((x) => x.id === 'neon-napoli');
+  const { dateien, hauptdatei } = b.programm;
+  const ersetze = (pfad, alt, neu) => {
+    if (!dateien[pfad].includes(alt)) throw new Error(pfad + ': Textstelle fehlt: ' + alt);
+    dateien[pfad] = dateien[pfad].replace(alt, () => neu);
+  };
+  ersetze('hauptgang.pizza', 'neu Spieler(1.5, 10, 20)', 'neu Spieler(3.6, -117.6, -90)');
+  ersetze('hauptgang.pizza', 'Bote.sage(("Neon-Napoli: "', 'Auto wagen = AUTOS.stück(2);\nBote.sage((spieler.x + " " + spieler.bote.y() + " " + spieler.z + " " + wagen.z + " " + wagen.tempo + " " + wagen.motor.spielt()));\nBote.sage(("Neon-Napoli: "');
+  ersetze('welt/verkehr.pizza', '-1, 4.6, 0.33, 240', '-1, 4.6, 0.33, 1');
+  const takte = (n, tasten) => Array(n / 4).fill({ typ: 'takt', anzahl: 4, tasten });
+  const lauf = P.run({ dateien, hauptdatei }, Object.assign({}, b.optionen, { maxSchritte: 1e9,
+    uiEreignisse: [...takte(540, []), ...takte(20, ['Umschalt', 'W']), ...takte(1000, []), { typ: 'geschlossen' }] }));
+  if (lauf.exitCode !== 0) throw new Error('Exit-Code ' + lauf.exitCode + fehlerZusammenfassung(lauf));
+  const zeile = ausgabeText(lauf.ereignisse).split('\n')[0];
+  const [x, y, z, autoZ, tempo, motor] = zeile.split(' ');
+  if (!(Math.abs(x - 2) < 1 && y > 0.9 && y < 1.1 && z > -117.8 && z < -110)) throw new Error('Der Bote steht nicht mehr am Tunnelmund: ' + zeile);
+  if (!(autoZ > -117.6 && Math.abs(tempo) < 0.05 && motor === 'nein')) throw new Error('Der Lieferwagen wartet nicht mit Motor aus: ' + zeile);
+  const hupen = lauf.ereignisse.filter((e) => e.typ === 'klang' && e.art === 'setze' && e.reichweite === 45).length;
+  if (hupen < 1 || hupen > 6) throw new Error('Hupen: ' + hupen + ' (zwei Autos auf der Spur, je höchstens dreimal)');
 }
 
 // ---------------------------------------------------------------------

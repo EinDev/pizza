@@ -76,7 +76,7 @@ leer laterne(funghi x, funghi z, funghi seite) {
 leer baueStrassenmoebel() {
     für (funghi z = STRASSE_ANFANG - 8; z > STRASSE_ENDE + 4; z -= 17) {
         laterne(-4.3, z, -1);
-        laterne(4.3, z - 8.5, 1);
+        falls (z - 8.5 > STRASSE_ENDE) { laterne(4.3, z - 8.5, 1); }
     }
     gully(-1.8, -6);
     gully(2.2, -31);
