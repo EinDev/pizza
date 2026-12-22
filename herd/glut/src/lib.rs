@@ -861,7 +861,7 @@ impl Glut {
             return Err(Fehler::Flaeche("die Fläche bietet kein Format an".into()));
         }
         // Shader geben sRGB-kodierte Werte aus → Ansicht ohne automatische sRGB-Umwandlung
-        let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(caps.formats[0]);
+        let format = caps.formats.iter().copied().find(|f| !f.has_srgb_suffix()).unwrap_or(caps.formats[0]);
         let ansicht_format = format.remove_srgb_suffix();
         let alpha = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) { wgpu::CompositeAlphaMode::Opaque } else { caps.alpha_modes[0] };
         let einrichtung = wgpu::SurfaceConfiguration {
@@ -907,6 +907,7 @@ impl Glut {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let ansicht = textur.create_view(&Default::default());
         let zeile = (breite * 4).div_ceil(256) * 256;
@@ -1061,6 +1062,7 @@ impl Glut {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&Default::default());
         let stimmung = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd stimmung"), size: STIMMUNG_BYTES as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -1257,6 +1259,7 @@ impl Glut {
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | if kopie { wgpu::TextureUsages::COPY_DST } else { wgpu::TextureUsages::empty() },
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let ansicht = |t: wgpu::Texture| t.create_view(&Default::default());
@@ -1315,6 +1318,7 @@ impl Glut {
             format: TIEFE,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | if proben == 1 { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() },
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
     }
@@ -1330,6 +1334,8 @@ impl Glut {
             format: TIEFE,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            // Array auch bei nur einer Schicht (GL legt den Texturtyp beim Anlegen fest)
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let feld = t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let einzeln = (0..schichten)
@@ -1349,6 +1355,7 @@ impl Glut {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let v = t.create_view(&Default::default());
         (t, v)
@@ -1518,6 +1525,8 @@ impl Glut {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            // Array auch bei nur einer Schicht (GL legt den Texturtyp beim Anlegen fest)
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let v = t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         (t, v)
@@ -1535,6 +1544,8 @@ impl Glut {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            // Array auch bei nur einer Schicht (GL legt den Texturtyp beim Anlegen fest)
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let ansicht = textur.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         Klasse { textur, ansicht, schichten, belegt: 0, echt }
@@ -1550,6 +1561,7 @@ impl Glut {
             format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let v = t.create_view(&Default::default());
         (t, v)
@@ -1567,6 +1579,7 @@ impl Glut {
                     format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 })
                 .create_view(&Default::default()),
             )
@@ -1803,6 +1816,7 @@ impl Glut {
                 format: self.hdr_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | if proben == 1 { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() },
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&Default::default())
         };
@@ -1817,6 +1831,7 @@ impl Glut {
             format: self.hdr_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let hdr = hdr_textur.create_view(&Default::default());
         let tiefe = (self.hdr_msaa != self.msaa).then(|| Glut::tiefen_textur(dev, "herd hdr tiefe", b, h, self.hdr_msaa));
@@ -2234,6 +2249,7 @@ impl Glut {
                 format: self.hdr_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&Default::default());
         let tiefe = Glut::tiefen_textur(&self.device, "herd spiegel tiefe", b, h, 1);
@@ -2658,6 +2674,7 @@ impl Glut {
                         format: self.hdr_format,
                         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                         view_formats: &[],
+                        texture_binding_view_dimension: None,
                     });
                     let v = t.create_view(&Default::default());
                     self.wasser_kopie = Some((t, v));
