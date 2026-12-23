@@ -760,7 +760,13 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
     let reicht = auftrag.puffer.capacity() >= gesamt;
     if reicht || haupt {
         unsafe { crate::HEAP_TOP = auftrag.frozen0; }
-        if !reicht { auftrag.puffer = Vec::with_capacity(core::cmp::max(gesamt, 1 << 16)); }
+        if !reicht {
+            // mindestens verdoppeln (K-104/12: alte Puffer bleiben liegen), solange das
+            // höchstens ein Viertel des Restspeichers kostet
+            let doppelt = auftrag.puffer.capacity().saturating_mul(2).max(1 << 16);
+            let kap = if doppelt <= limit.saturating_sub(auftrag.frozen0) as usize / 4 { doppelt.max(gesamt) } else { gesamt };
+            auftrag.puffer = Vec::with_capacity(kap);
+        }
         let basis = auftrag.puffer.as_mut_ptr();
         let mut off = 0usize;
         for b in auftrag.berichte.iter_mut() {

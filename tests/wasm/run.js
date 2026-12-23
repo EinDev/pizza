@@ -228,6 +228,7 @@ console.log('▶ köche (P3: Pool mit Klon-Instanzen in worker_threads)');
     vergleichePool('Abbruch in Stück 2 von 8, spätere Stücke laufen lang', 'Blech<salami> r = [1, 2, 3, 4, 5, 6, 7, 8].brigade(x -> { falls (x == 2) { wirf neu LaufzeitAnanas("zwei"); } salami s = 0; für (salami i = 0; i < 20000; i++) { s = s + 1; } serviere (s); });', { schrittLimit: 1e8 });
     vergleichePool('mehrere Brigaden hintereinander, Speicher wächst dazwischen', 'Blech<salami> g = [];\nfür (salami runde = 0; runde < 5; runde++) {\n  für (salami i = 0; i < 50000; i++) { g.hinzu(i); }\n  Blech<salami> r = [1, 2, 3, 4].brigade(x -> g.länge() + x);\n  Bote.sage((r));\n}', { schrittLimit: 1e8 });
     vergleichePool('großes Ergebnis (45 MB Bericht) passt unter das Speicherlimit', 'Blech<Blech<salami>> r = [1, 5000000].brigade(n -> [1 .. n]);\nBote.sage((r.stück(1) + " " + r.stück(2).länge()));', { schrittLimit: 1e8, speicherMiB: 128 });
+    vergleichePool('stetig wachsende Berichte: alte Puffer (K-104/12) kosten nicht so viel wie die Ergebnisse (81 MB)', 'salami s = 0;\nfür (salami i = 1; i <= 100; i++) { s += [1, 2].brigade(x -> "abcdefgh".wiederhole(i * 1000)).länge(); }\nBote.sage((s));', { schrittLimit: 1e8, speicherMiB: 128 });
     // Kühlschrank voll (D13, nur Wasm/nativ): fangbar statt Trap, auf dem Inline-Pfad und mit Köchen dieselben Ereignisse und Schritte
     const VOLL = 'gefangen: LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit erreicht).';
     const voll = (name, q, opt = {}) => pruefe('Kühlschrank voll: ' + name, () => {
