@@ -1,0 +1,9 @@
+// Eine oberste Funktion ohne Rumpf ist ein Rohling – der Aufruf wirft in allen Motoren
+leer f();
+salami g();
+leer f(salami x) { Bote.sage(("f " + x)); }
+f(1);
+probier { f(); } verbrannt (e) { Bote.sage((e)); }
+probier { Bote.sage((g())); } verbrannt (e) { Bote.sage((e)); }
+klasse K { leer m() { g(); } }
+neu K().m();

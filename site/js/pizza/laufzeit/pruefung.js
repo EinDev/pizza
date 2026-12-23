@@ -34,6 +34,7 @@ class LaufzeitPruefung {
           k.ktoren.push(m);
         }
         this.klassen.set(d.name, k);
+        this.vonDekl.set(d, k);
         this.klassenListe.push(k);
         for (const inn of d.innere) this.registriere(inn);
         break;
@@ -42,11 +43,12 @@ class LaufzeitPruefung {
         const r = new Rezeptur(d.name, d);
         r.methoden = d.methoden.map(m => m.name);
         this.klassen.set(d.name, r);
+        this.vonDekl.set(d, r);
         break;
       }
       case 'Enum': {
         const e = new EnumTyp(d.name);
-        d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); e.nachName.set(w.n, ew); });
+        d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); if (!e.nachName.has(w.n)) e.nachName.set(w.n, ew); });   // doppelter Name: der erste gilt (wie in der Wasm-Laufzeit)
         this.klassen.set(d.name, e);
         break;
       }
@@ -73,7 +75,13 @@ class LaufzeitPruefung {
       if (d.k === 'Enum') {
         if (d.werte.length !== 4) throw this.pf('Q0004', 'quattrostagioni braucht genau 4 Werte, nicht ' + d.werte.length + '.', d);
       } else if (d.k === 'Klasse') {
-        const k = this.klassen.get(d.name);
+        // Gleicher Name in einer Datei: der spätere gilt (SPEC §2.4), geprüft wird jede Deklaration für sich. Nur eine Klasse, deren
+        // Name danach an etwas anderes geht, kann es nicht geben.
+        if (!(this.klassen.get(d.name) instanceof Klasse)) {
+          const x = dekls.filter(e => e.k !== 'Methode' && e.name === d.name).pop();
+          throw this.pf('P0016', '\'' + d.name + '\' gibt es zweimal – als klasse (Zeile ' + d.z + ') und als ' + (x.k === 'Enum' ? 'quattrostagioni' : 'rezeptur') + ' (Zeile ' + x.z + ').', x);
+        }
+        const k = this.vonDekl.get(d);
         if (d.basis) {
           const b = this.klassen.get(d.basis.name);
           if (!(b instanceof Klasse)) throw this.pf('P0010', 'Klasse \'' + d.name + '\' erbt von \'' + d.basis.name + '\' – diese Klasse gibt es nicht.', d.basis);
@@ -86,7 +94,7 @@ class LaufzeitPruefung {
           k.erfuellt.push(r);
         }
       } else if (d.k === 'Rezeptur') {
-        const r = this.klassen.get(d.name);
+        const r = this.vonDekl.get(d);
         for (const t of d.basen) {
           const b = this.klassen.get(t.name);
           if (!(b instanceof Rezeptur)) throw this.pf('P0010', 'Rezeptur \'' + d.name + '\' erbt von \'' + t.name + '\' – diese Rezeptur gibt es nicht.', t);
@@ -102,10 +110,15 @@ class LaufzeitPruefung {
         gesehen.add(c);
       }
     }
+    for (const d of dekls) {
+      if (d.k !== 'Rezeptur') continue;
+      const r = this.vonDekl.get(d);
+      if (r.basen.some(b => this.rezepturErreicht(b, r, new Set()))) throw this.pf('P0010', 'Rezeptur \'' + r.name + '\' erbt im Kreis – das ist ein Teigknoten.', d);
+    }
     // Durchgang 2: R0001, A0001
     for (const d of dekls) {
       if (d.k === 'Klasse') {
-        const k = this.klassen.get(d.name);
+        const k = this.vonDekl.get(d);
         if (!k.rohling) {
           for (let c = k; c; c = c.basis) {
             for (const r of c.erfuellt) {
@@ -138,6 +151,14 @@ class LaufzeitPruefung {
     let l = r.methoden.slice();
     for (const b of r.basen) l = l.concat(this.rezepturMethoden(b, gesehen));
     return l;
+  }
+
+  // Weg von r nach ziel über die Basis-Rezepturen? (kreisfest – für die Suche nach Kreisen selbst; Rauten sind erlaubt)
+  rezepturErreicht(r, ziel, gesehen) {
+    if (r === ziel) return true;
+    if (gesehen.has(r)) return false;
+    gesehen.add(r);
+    return r.basen.some(b => this.rezepturErreicht(b, ziel, gesehen));
   }
 
   hatImplementierung(k, name) {

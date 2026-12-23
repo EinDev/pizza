@@ -797,16 +797,12 @@ pub extern "C" fn rt_feldvar_schreiben(fe: u32, w: W, name: u32, ctxd: W, ktor: 
     fe.w = w;
 }
 
-/// Feld direkt setzen (feldInit / statische Initialisierung, nach Typprüfung)
+/// Feld direkt setzen (feldInit / statische Initialisierung). Den Typ prüft der erzeugte Code gegen die eigene Deklaration.
 #[no_mangle]
 pub extern "C" fn rt_feld_init(o: W, k: i32, name: u32, w: W) {
     let id = name_id(ptr_w(name));
     let fe = if o != KARTON { obj_feld(o, id) } else { statisches_feld(k, id).map(statfeld) };
-    if let Some(fe) = fe {
-        let fi = finfo(fe.info);
-        if fi.typ != 0 && !pruefe_typ(fi.typ, w, id) { return; }
-        fe.w = w;
-    }
+    if let Some(fe) = fe { fe.w = w; }
 }
 
 /// mitglied(o, name, n, sc) – Feldzugriff `o.name`

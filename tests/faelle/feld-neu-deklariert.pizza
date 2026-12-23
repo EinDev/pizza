@@ -1,0 +1,13 @@
+// Dasselbe Feld mit anderem Typ: jeder Initialisierer wird gegen seine eigene Deklaration geprüft
+klasse Tier { margherita laut = "?"; funghi kilo = 1.5; }
+klasse Zahltier erbt Tier { salami laut = 3; salami kilo = 2; }
+klasse Stilltier erbt Tier { salami laut; }
+Bote.sage((neu Zahltier().laut));
+Bote.sage((neu Zahltier().kilo));
+Bote.sage((neu Stilltier().laut));
+// zweimal in derselben Klasse: der spätere Wert gilt
+klasse Doppelt { salami x = 1; margherita x = "a"; tiefkühl salami y = 1; tiefkühl margherita y = "b"; }
+Bote.sage((neu Doppelt().x));
+Bote.sage((Doppelt.y));
+klasse Falsch erbt Tier { salami laut = "wuff"; }
+neu Falsch();

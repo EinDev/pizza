@@ -58,7 +58,7 @@ Stücke und Zusammenführen erledigt die Laufzeit (THREADS.md §4.4, K-104).
   `beimBetreten`, `beimVerlassen`, `beimKlick`, `beimEntfernen` in einer Klasse ist nie `direkt` (er geht über `kontext`, damit die
   eingebauten Kniff-Methoden vor globalen Funktionen gleichen Namens greifen).
 - `{ art: "rezeptur", name, basen: [name] }`, `{ art: "enum", name, werte: [name×4] }`,
-- `{ art: "globalfn", name, fn, nparam, pos, mid }`.
+- `{ art: "globalfn", name, fn|null, nparam, pos, mid }` (`null` = ohne Rumpf, wie bei Methoden → RohlingAnanas beim Aufruf).
 Basisklassen/Rezepturen werden **nach** allen Registrierungen über den Namen verknüpft (Map-Semantik: spätere gewinnen).
 
 ## 2. Funktionen
@@ -150,8 +150,8 @@ Nur in Initialisierungsfunktionen (zählen **keinen** eigenen Schritt): `feldini
   (3–5 fatal, `rand` läuft nicht).
 - Nach jeder Operation, die werfen kann, `sig != 0` → Sprung zum innersten Handler (`probier`, `ofen`) bzw. Funktionsende.
 - Erzeugte Ananas tragen die **aktuelle Position**, `wirf` die Position der `wirf`-Anweisung.
-- Rückgabewerte laufen wie im Interpreter über ein globales `rueck`-Register (relevant für `rand`-Blöcke, die
-  ihrerseits Funktionen aufrufen). Kontrollfluss aus `probier … rand` heraus läuft erst durch `rand`.
+- Rückgabewerte laufen wie im Interpreter über ein globales `rueck`-Register; `rand` sichert es und stellt es an seinem normalen Ende
+  wieder her, weil Aufrufe darin dasselbe Register benutzen. Kontrollfluss aus `probier … rand` heraus läuft erst durch `rand`.
 - Methoden, Konstruktoren und Lambdas sichern beim Eintritt die Position und stellen sie beim Verlassen wieder her
   (auch bei Signal); Top-Level-Code und Initialisierer nicht (wie der Interpreter).
 

@@ -1,0 +1,4 @@
+für (salami größe : [1..2]) { Bote.sage((größe)); }
+Bote.sage(("ö".länge()));
+salami höhe = 3;
+Bote.sage((höhe));

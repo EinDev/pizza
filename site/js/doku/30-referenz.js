@@ -1629,7 +1629,7 @@
           zeilen: [
             ["`P0001`", "Syntaxfehler – der Parser erkennt im Rezept kein Rezept.", "2"],
             ["`P0002`", "„Die Pizza ist noch im Ofen.“ – Schrittlimit (Standard 5 000 000) erreicht, vermutlich eine Endlosschleife.", "3"],
-            ["`P0010`", "Eine Klasse `erbt`/`erfüllt` etwas, das es nicht gibt, oder erbt im Kreis („ein Teigknoten“).", "2"],
+            ["`P0010`", "Eine Klasse `erbt`/`erfüllt` etwas, das es nicht gibt; eine Klasse oder Rezeptur erbt im Kreis („ein Teigknoten“).", "2"],
             ["`P0011`", "Eine `gebacken`e (finale) Klasse soll mit `erbt` erweitert werden.", "2"],
             ["`P0012`", "`abbrechen` oder `weiter` steht außerhalb einer Schleife – zum Beispiel direkt in einer Methode.", "2"],
             ["`K0001`", "„Klammerpflicht!“ – `serviere x;` statt `serviere (x);`.", "2"],

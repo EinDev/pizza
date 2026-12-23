@@ -27,6 +27,8 @@ Alle Meldungen, Fehlertexte und Bezeichner der Sprache sind **deutsch**.
 - Bezeichner: Unicode-Buchstaben (inkl. `äöüÄÖÜß`), Ziffern, `_`; nicht mit Ziffer beginnend.
   **Groß-/Kleinschreibung ist signifikant.** `pizza`, `Pizza`, `PiZZa`, `piZZA` sind vier
   verschiedene, gültige Bezeichner. (`pizza` ist seit v3.0 **kein** Keyword mehr.)
+  Zerlegte Umlaute (`u` + U+0308, z. B. aus einer PDF kopiert) sind derselbe Bezeichner bzw. dasselbe Keyword wie zusammengesetzte
+  (Unicode-Normalform NFC); Texte bleiben, wie sie dastehen.
 - Zahlen: `42`, `1_000_000`, `7.50`. Unterstriche werden ignoriert.
 - Dauer-Literale: Zahl **direkt** gefolgt von Einheit `ms`, `s`, `min`, `h`, `d` → Wert vom Typ `Dauer`
   (intern Millisekunden). Beispiele: `90s`, `30min`, `1h`, `3d`, `500ms`, `1.5s`.
@@ -170,7 +172,8 @@ Bote.sage((t));
 - Alle obersten Namen (Klassen, Rezepturen, quattrostagioni – auch **verschachtelte**, die ohnehin global registriert werden, §14.5 –,
   Top-Level-Funktionen und -Variablen) liegen in **einem** Projekt-Namensraum. Derselbe Name in zwei Dateien (auch `geheimrezept`-Namen
   und Überladungen einer Top-Level-Funktion über Dateigrenzen) → `PizzaFehler P0016: 'Teig' gibt es zweimal – in rezepte/teig.pizza
-  (Zeile 3) und in hauptgang.pizza (Zeile 10).` (Position: das spätere in Ladereihenfolge). Innerhalb einer Datei gilt alles wie bisher;
+  (Zeile 3) und in hauptgang.pizza (Zeile 10).` (Position: das spätere in Ladereihenfolge). Innerhalb einer Datei gilt alles wie bisher
+  (bei gleichen Typnamen die letzte Deklaration; eine Klasse, deren Name danach an eine Rezeptur oder quattrostagioni geht → P0016, §14.7);
   eine eigene Klasse gleichen Namens wie eine eingebaute hat projektweit Vorrang.
 - **Sichtbar** in einer Datei sind ihre eigenen obersten Namen und die nicht-`geheimrezept` obersten Namen der Dateien, die sie **direkt**
   bestellt (nicht transitiv); Standardbibliothek und eingebaute Klassen immer. `geheimrezept` auf oberster Ebene = nur in der eigenen
@@ -744,7 +747,8 @@ regelt `EINGABE.md`.
   `für (x : liste)` ohne Typ erlaubt.
 - `bestellt "<pfad>";` (§2.2) ist ein **kontextuelles** Schlüsselwort: nur auf oberster Ebene und nur vor einem Textliteral; sonst ein
   normaler Bezeichner. Parser-Knoten `{ k: 'Bestellt', pfad, z, s }` (anders als `paket`/`import`, die verworfen werden).
-- `paket`/`import` dürfen überall auf oberster Ebene stehen. Klassen/Rezepturen/quattrostagioni dürfen in Klassen
+- `paket`/`import` dürfen überall auf oberster Ebene stehen. Danach folgt nur ein Pfad (`a.b.c`, bei `import` auch `a.b.*`; reservierte
+  Wörter sind als Teil erlaubt) und `;` – sonst P0001. Klassen/Rezepturen/quattrostagioni dürfen in Klassen
   verschachtelt sein und werden global registriert.
 - `serviere` auf oberster Ebene beendet die Top-Level-Anweisungen; `hauptgang` läuft trotzdem.
 
@@ -756,7 +760,7 @@ regelt `EINGABE.md`.
 - Typnamen, die keine eingebaute oder eigene Klasse/Rezeptur/quattrostagioni sind (z. B. `Rezept`, `T`, `Blech<…>`,
   `Pizza` ohne eigene Klasse, `Stück<…>`), sowie Typen mit `[]` werden nicht geprüft. quattrostagioni-Typen prüfen die Zugehörigkeit.
 - Standardwerte ohne Initialisierer: `salami`/`funghi` → 0, `diavolo` → nein, sonst `karton`.
-- `gebacken`: lokale Variable ohne Initialisierer → genau eine spätere Zuweisung erlaubt; Felder: beliebig oft im
+- `gebacken`: lokale Variable ohne Initialisierer → genau eine spätere Zuweisung erlaubt (eine an der Typprüfung gescheiterte zählt nicht); Felder: beliebig oft im
   Konstruktor (inkl. Feld-Initialisierern); Parameter mit `gebacken` sind unveränderlich.
 - Bedingungen (`falls`, `solange`, `für`, `?:`, Operanden von `&&`/`||`/`!`, Ergebnis der `filtere`-Funktion) müssen
   `diavolo` sein → sonst `TypAnanas: Erwartet diavolo (ja/nein), bekam X.`
@@ -768,7 +772,9 @@ regelt `EINGABE.md`.
 
 - **P0010** (PizzaFehler, Exit 2, beim Start): `Klasse 'K' erbt von 'X' – diese Klasse gibt es nicht.` ·
   `Klasse 'K' erfüllt 'X' – diese Rezeptur gibt es nicht.` · `Rezeptur 'R' erbt von 'X' – diese Rezeptur gibt es nicht.` ·
-  `Klasse 'A' erbt im Kreis – das ist ein Teigknoten.`
+  `Klasse 'A' erbt im Kreis – das ist ein Teigknoten.` · `Rezeptur 'R' erbt im Kreis – das ist ein Teigknoten.`
+- **P0016** innerhalb einer Datei (beim Start, Position der späteren Deklaration): `'K' gibt es zweimal – als klasse (Zeile 1) und als
+  rezeptur (Zeile 2).` bzw. `… als quattrostagioni (Zeile 2).`
 - **A0001:** `Methode 'm' in 'K' ist mit @PizzaÜberschreibt markiert, überschreibt aber nichts.`
   Als vorhanden gelten Methoden der Basisklassenkette, aller erfüllten Rezepturen
   (inkl. geerbter Rezepturen und der Rezepturen der Basisklassen), `alsText` immer, bei Ananas-Klassen
@@ -780,10 +786,11 @@ regelt `EINGABE.md`.
   bestellt · P0020 zu groß (Sammlung §2.1; Teigmenge §18.5, diese erst nach den Startprüfungen) · P0021 Klangmenge (§18.8, nach der
   Teigmenge). Texte wörtlich in §2.1 … §2.4, §18.5.
   Warnung **W0004** `"<pfad>" ist schon bestellt.` (W00xx = statische Warnungen, W01xx = Laufzeitumgebung).
-- Startprüfungen in dieser Reihenfolge: Q0004/P0010/P0011 in Quelltextreihenfolge, dann Vererbungszyklen, dann
+- Startprüfungen in dieser Reihenfolge: Q0004/P0010/P0011/P0016 in Quelltextreihenfolge, dann Vererbungszyklen (Klassen, dann Rezepturen), dann
   R0001/A0001 in Quelltextreihenfolge. Der erste Fehler bricht ab. „Quelltextreihenfolge“ heißt in Projekten: Dateien in
   Ladereihenfolge, darin nach Position.
-- Ungefangene Ananas: Zeile = Anweisung, in der geworfen bzw. der Fehler ausgelöst wurde. Geworfene Nicht-Ananas-Objekte:
+- Ungefangene Ananas: Zeile = Anweisung, in der geworfen bzw. der Fehler ausgelöst wurde – bei der Bedingung einer Schleife in jedem
+  Durchlauf die Schleife, nach dem Block eines `ofen`- oder `wähle`-Ausdrucks wieder die umgebende Anweisung. Geworfene Nicht-Ananas-Objekte:
   `Ungefangene Ananas – <Textform> (Zeile N)`, `code` = Klassenname.
 
 ### 14.8 W0032

@@ -66,7 +66,7 @@ class Parser {
     while (this.c.t !== 'eof') {
       if (this.istKw('paket') || this.istKw('import')) {
         const w = this.nimm().v;
-        while (!this.istOp(';') && this.c.t !== 'eof') this.p++;
+        this.importPfad(w);
         this.erwarteSemi('nach \'' + w + '\'');
         continue;
       }
@@ -81,6 +81,20 @@ class Parser {
       body.push(this.oberstes());
     }
     return { k: 'Programm', z: 1, s: 1, body };
+  }
+
+  // Pfad nach paket/import: Name ('.' Name)*, bei import auch '.*' am Ende; reservierte Wörter sind als Teil erlaubt (pizza.ofen.*)
+  importPfad(w) {
+    const teil = () => {
+      if (this.c.t !== 'name' && this.c.t !== 'kw') this.fehler('Erwartet einen Namen nach \'' + w + '\', gefunden ' + this.beschreibe(this.c));
+      this.p++;
+    };
+    teil();
+    while (this.istOp('.')) {
+      this.p++;
+      if (w === 'import' && this.istOp('*')) { this.p++; break; }
+      teil();
+    }
   }
 
   oberstes() {
@@ -587,6 +601,7 @@ class Parser {
   serviere() {
     const tok = this.nimm();
     if (this.istOp(';')) { this.p++; return { k: 'Serviere', z: tok.z, s: tok.s, e: null }; }
+    if (this.istOp('}') || this.c.t === 'eof') this.erwarteSemi('nach \'serviere\'');   // hier steht kein Ausdruck, es fehlt nur das ';'
     if (!this.istOp('(')) {
       const st = this.c;
       let src;

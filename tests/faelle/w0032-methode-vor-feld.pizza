@@ -1,0 +1,5 @@
+klasse K {
+    leer Name() { }
+    margherita name = "x";
+}
+neu K();

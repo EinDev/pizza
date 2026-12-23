@@ -1,0 +1,5 @@
+// constructor, toString … sind weder Zutaten noch Stile
+probier { neu constructor(); } verbrannt (e) { Bote.sage((e)); }
+probier { neu Schild("a").stil("constructor", 1); } verbrannt (e) { Bote.sage((e)); }
+probier { neu Schild("a").stil("toString", karton); } verbrannt (e) { Bote.sage((e)); }
+probier { neu Schild("a").bindeStil("__proto__", neu Zettel(1)); } verbrannt (e) { Bote.sage((e)); }
