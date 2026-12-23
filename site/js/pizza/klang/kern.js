@@ -108,7 +108,7 @@ function klangKlasseVon(v) {
 
 // ---------- Laufzeit-Methoden (this = Laufzeit) ----------
 const KLANG_LAUFZEIT = {
-  // „braucht den Erzeuger“ (wie K-128): das Programm nennt Klang.… und hat keine eigene Klasse Klang
+  // „braucht den Erzeuger“ (wie K-128): das Programm nennt Klang (Klang.… oder als Wert) und hat keine eigene Klasse Klang
   pruefeKlang() {
     let noetig = false;
     const gesehen = new Set();
@@ -116,7 +116,7 @@ const KLANG_LAUFZEIT = {
       if (noetig || x === null || typeof x !== 'object' || gesehen.has(x)) return;
       gesehen.add(x);
       if (Array.isArray(x)) { for (const y of x) geh(y); return; }
-      if ((x.k === 'MCall' || x.k === 'Mem') && x.obj && x.obj.k === 'Name' && x.obj.n === 'Klang') { noetig = true; return; }
+      if (x.k === 'Name' && x.n === 'Klang') { noetig = true; return; }
       for (const k in x) { const v = x[k]; if (v !== null && typeof v === 'object') geh(v); }
     };
     if (!this.klassen.has('Klang')) geh(this.ast.body);

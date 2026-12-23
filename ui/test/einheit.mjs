@@ -76,4 +76,17 @@ assert.ok(!toks("belag X auf Pizza { }").some(([, b]) => b === "keyword"));   //
   assert.ok(W.ALLE_METHODEN.includes("kontaktZahlH0") && !W.ALLE_METHODEN.includes("setzeKontaktZahlH0"));
   assert.ok(W.ALLE_METHODEN.includes("grenzeH0") && W.ALLE_METHODEN.includes("setzeGrenzeH0"));
 }
+// Klang (K-153): klang.wasm lädt, wenn Klang als Ausdruck vorkommt (Klang.… oder das Modul als Wert) – nicht für Kommentare,
+// Texte und Typnamen
+{
+  const { createRequire } = await import("node:module");
+  const { nutztKlang } = await import("../src/klang.js");
+  globalThis.window = { PizzaLang: createRequire(import.meta.url)("../../site/js/pizza.js") };
+  assert.equal(nutztKlang("Klang k = Klang.ton(440, 1);"), true);
+  assert.equal(nutztKlang("belag k = Klang; k.ton(440, 1).spiele();"), true);
+  assert.equal(nutztKlang("leer f(belag m) { m.stille(1); }\nf(Klang);"), true);
+  assert.equal(nutztKlang('// Klang. aus\nBote.sage(("Klang.ton"));'), false);
+  assert.equal(nutztKlang("leer f(Klang k) { }"), false);
+  delete globalThis.window;
+}
 console.log("alle Tests ok");

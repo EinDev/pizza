@@ -1,0 +1,5 @@
+// Klang als Wert (K-153/K-163): auch über einen anderen Namen lädt laden() aus der Kiste – kein „Klang.laden“ im Programm
+belag modul = Klang;
+Klang c = modul.laden("klaenge/klick-24.flac");
+c.spiele();
+Bote.sage((c + " " + c.dauer().runden(4) + " s"));

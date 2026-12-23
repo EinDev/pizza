@@ -95,6 +95,7 @@
 
     // ---------------------------------------------------------- Vorab-Durchlauf
     vorab() {
+      const klangDirekt = new Set();   // Name-Knoten Klang in Klang.… (besucht nach ihrem MCall/Mem)
       const geh = (n) => {
         if (!n || typeof n !== 'object') return;
         if (Array.isArray(n)) { for (const x of n) geh(x); return; }
@@ -103,9 +104,11 @@
         if (n.k === 'Klasse') for (const f of n.felder) for (const d of f.decls) this.feldNamen.add(d.name);
         if (n.k === 'Neu' && n.typ) this.neuTypen.add(n.typ.name);
         if ((n.k === 'MCall' || n.k === 'Mem') && n.obj && n.obj.k === 'Name' && (n.obj.n === 'Form' || n.obj.n === 'Herd' || n.obj.n === 'Bildchen' || n.obj.n === 'Modell')) this.herdStatisch.add(n.obj.n);
-        if ((n.k === 'MCall' || n.k === 'Mem') && n.obj && n.obj.k === 'Name' && n.obj.n === 'Klang') this.klangStatisch = true;   // K-153: Gruppe klang
+        if (n.k === 'Name' && n.n === 'Klang') this.klangStatisch = true;   // K-153: Gruppe klang, auch für das Modul als Wert (belag k = Klang)
         if (n.k === 'Name' && (n.n === 'Kiste' || n.n === 'Bildchen' || n.n === 'Modell')) this.nutztKiste = true;   // Kiste/Bildchen.laden/Modell.laden: Datensegment nötig
-        if ((n.k === 'MCall' || n.k === 'Mem') && n.obj && n.obj.k === 'Name' && n.obj.n === 'Klang' && n.name === 'laden') this.nutztKiste = true;   // Klang.laden (H-K19a)
+        // Klang.laden (H-K19a); Klang als Wert (nicht vor einem Punkt) kann überall laden
+        if ((n.k === 'MCall' || n.k === 'Mem') && n.obj && n.obj.k === 'Name' && n.obj.n === 'Klang') { if (n.name === 'laden') this.nutztKiste = true; klangDirekt.add(n.obj); }
+        if (n.k === 'Name' && n.n === 'Klang' && !klangDirekt.has(n)) this.nutztKiste = true;
         if ((n.k === 'MCall' || n.k === 'Mem') && (n.name === 'echt' || n.name === 'zone')) this.nutztEcht = true;   // K-154: zone_ms in Gruppe echtzeit
         if ((n.k === 'MCall' || n.k === 'Mem') && n.name === 'brigade') this.nutztBrigade = true;
         if (n.k === 'Klasse') { for (const m of n.methoden) this.methodenNamen.add(m.name); this.klassenNamen.add(n.name); }
