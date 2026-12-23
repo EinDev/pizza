@@ -536,7 +536,15 @@ final class Konsole implements Ansicht {
         feld.requestFocus();
         folgen = true;
         tastatur(true);
-        feld.post(this::zumEnde);
+        feld.post(() -> {
+            zumEnde();
+            fokusZurueck();
+        });
+    }
+
+    /** Beim Start gibt Android ohne Berührung dem ersten Knopf den Fokus, auch wenn die Frage schon da war. */
+    private void fokusZurueck() {
+        if (offen && auswahl == null && !feld.hasFocus()) feld.requestFocus();
     }
 
     private void eingabeWeg() {
@@ -595,8 +603,10 @@ final class Konsole implements Ansicht {
         }
         if (k == KeyEvent.KEYCODE_PAGE_UP || k == KeyEvent.KEYCODE_PAGE_DOWN) return rolle.pageScroll(k == KeyEvent.KEYCODE_PAGE_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
         if (feld.hasFocus()) return (k == KeyEvent.KEYCODE_DPAD_UP && blaettere(-1)) || (k == KeyEvent.KEYCODE_DPAD_DOWN && blaettere(1));
-        // Tippen landet immer in der Eingabezeile, auch wenn gerade die Ausgabe den Fokus hat (auswählbarer Text nimmt ihn sich)
-        if (rolle.hasFocus() && k != KeyEvent.KEYCODE_TAB && e.getUnicodeChar() != 0) feld.requestFocus();
+        // Tippen landet immer in der Eingabezeile, auch wenn gerade die Ausgabe den Fokus hat (auswählbarer Text nimmt ihn sich) oder ein
+        // Knopf; der behält nur Leertaste und Enter
+        int c = e.getUnicodeChar();
+        if (k != KeyEvent.KEYCODE_TAB && (rolle.hasFocus() ? c != 0 : c > ' ')) feld.requestFocus();
         return false;
     }
 
@@ -614,6 +624,7 @@ final class Konsole implements Ansicht {
         @Override
         public void onWindowFocusChanged(boolean da) {
             super.onWindowFocusChanged(da);
+            if (da) post(Konsole.this::fokusZurueck);
             if (da && tastaturWunsch) tastatur(true);
         }
     }
