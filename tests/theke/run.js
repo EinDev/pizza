@@ -1801,3 +1801,37 @@ test("Eingabe: Komposition (IME, Handy-Tastatur) – das Programm schreibt erst 
   el.dispatchEvent(new win.Event("compositionend"));
   assert.equal(el.value, "KAFExy");
 }));
+
+// ---- Kontrast: gerechnet aus den Farben der echten theke.css, je Farbwelt-Block (dunkel steht dort zweimal: data-theme und Systemwunsch)
+const CSS = require("node:fs").readFileSync(path.join(path.dirname(THEKE), "theke.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const REGELN = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, wahl, inhalt]) => ({ wahl: wahl.trim(), werte: Object.fromEntries(
+  inhalt.split(";").map((z) => z.trim()).filter(Boolean).map((z) => [z.slice(0, z.indexOf(":")).trim(), z.slice(z.indexOf(":") + 1).trim()])) }));
+const FARBWELTEN = REGELN.filter((r) => r.werte["--theke-grund"]);
+const helligkeit = (hex) => {
+  assert.match(hex, /^#[0-9a-f]{6}$/i);
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const kontrast = (a, b) => { const [x, y] = [helligkeit(a), helligkeit(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+test("Kontrast: Knopfschrift mindestens 4,5:1 in beiden Farbwelten – normal, beim Zeigen und gedrückt", () => {
+  assert.deepEqual(FARBWELTEN.map((r) => r.werte["color-scheme"]), ["light", "dark", "dark"]);
+  assert.deepEqual(FARBWELTEN[2].werte, FARBWELTEN[1].werte, "beide dunklen Blöcke sind gleich");
+  // Die Rechnung gilt nur, solange der Knopf genau diese Farben nimmt (gedrückt: keine eigene, also normal oder hover)
+  const grund = REGELN.filter((r) => /\.theke-knopf(?![\w-])/.test(r.wahl) && !/:disabled$/.test(r.wahl))
+    .flatMap((r) => ["background", "background-color", "color", "opacity", "filter"].filter((k) => r.werte[k]).map((k) => r.wahl + " " + k + " " + r.werte[k]));
+  assert.deepEqual(grund, [".theke-knopf background var(--theke-ton)", ".theke-knopf color var(--theke-ton-text)",
+    ".theke-knopf:hover:not(:disabled) background var(--theke-ton-hover)"]);
+  for (const { werte } of FARBWELTEN) for (const ton of ["tomate", "basilikum", "kruste", "mozzarella"]) for (const zustand of ["", "-hover"]) {
+    const k = kontrast(werte[`--theke-${ton}-text`], werte[`--theke-${ton}${zustand}`]);
+    assert.ok(k >= 4.5, `${werte["color-scheme"]}: ${ton}${zustand} nur ${k.toFixed(2)}:1`);
+  }
+});
+
+test("Kontrast: Balken, Haken und Reiterstrich heben sich ab (3:1), Schrift in Tonfarbe bleibt lesbar (4,5:1)", () => {
+  for (const { werte } of FARBWELTEN) for (const ton of ["tomate", "basilikum"]) for (const flaeche of ["grund", "flaeche", "flaeche-2"]) {
+    const gegen = (name) => kontrast(werte["--theke-" + name], werte["--theke-" + flaeche]);
+    assert.ok(gegen(ton) >= 3, `${werte["color-scheme"]}: ${ton} auf ${flaeche} nur ${gegen(ton).toFixed(2)}:1`);
+    assert.ok(gegen(ton + "-schrift") >= 4.5, `${werte["color-scheme"]}: ${ton}-schrift auf ${flaeche} nur ${gegen(ton + "-schrift").toFixed(2)}:1`);
+  }
+});

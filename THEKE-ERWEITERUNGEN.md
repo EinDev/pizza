@@ -349,7 +349,7 @@ Herausforderungs-Staffel; versteckter Humor: „Hawaii? Nein danke.“ (50 bekeh
 *3f – Herausforderungen, zweite Staffel* (ab 1. Franchise; Welle: 2 offen):
 - 💸 Inflation – alle Upgrades kosten das Dreifache; Ziel 20 Mrd. € → Upgrades für immer 10 % billiger.
 - 🤏 Mini-Küche – höchstens 25 Stück je Gebäude; Ziel 50 Mrd. € → Betrieb für immer +50 %.
-- 🏖 Nonna im Urlaub – Geheimrezepte wirken nicht; Ziel 100 Mrd. € → Geheimrezepte kosten für immer 1 ⭐ weniger (mindestens 1).
+- 🏖 Nonna im Urlaub – Geheimrezepte wirken nicht, auch nicht beim Start (Sparstrumpf, Erbstück, Gedächtnis); Ziel 100 Mrd. € → Geheimrezepte kosten für immer 1 ⭐ weniger (mindestens 1).
 
 *3g – Minispiel-Varianten* (Meister-Variante ersetzt nach 3 Siegen die Grundform, Gewinn 12–14 s):
 🫓 Pizzaiolo-Wurf (Ziel 2 Felder, Schlag 120 ms) · 🧾 Großfamilie (6 Beläge, 4 s merken) · 🌡 Lavastein-Ofen (Ziel 400–430 °C,

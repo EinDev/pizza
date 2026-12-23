@@ -1623,8 +1623,9 @@ klasse Spiel {
         serviere (n);
     }
 
-    leer setzeRundeZurück() {
-        modus = "";    // zuerst: Im Urlaub kennt Nonna keine Rezepte – in der neuen Runde wirken sie wieder
+    // neuerModus: die Herausforderung der neuen Runde ("" = keine)
+    leer setzeRundeZurück(margherita neuerModus) {
+        modus = neuerModus;    // zuerst: Schon der Start läuft nach den Regeln der neuen Runde – im Urlaub wirkt kein Geheimrezept, danach wieder jedes
         geld = 0; pizzen = 0; umsatz = 0; umsatzKlick = 0; umsatzMini = 0; umsatzGetränke = 0;
         briefe = [];
         feinkost = [];
@@ -1656,7 +1657,7 @@ klasse Spiel {
         margherita abbruch = modus != "" ? " Die Herausforderung ist damit beendet." : "";
         salami neu_ = vergebeSterne();
         neueröffnungen++;
-        setzeRundeZurück();
+        setzeRundeZurück("");
         neuBerechnen();
         melde(("⭐ Neueröffnung! Der Guide Michelin vergibt " + anz(neu_) + (neu_ == 1 ? " Stern" : " Sterne")
             + " – jetzt " + anz(sterne) + " aktiv, also +" + anz(sterne * prozentJeStern()) + " % auf alles." + abbruch));
@@ -1727,8 +1728,7 @@ klasse Spiel {
         falls (!startbar(h)) { serviere (nein); }
         salami neu_ = vergebeSterne();
         falls (neu_ > 0) { neueröffnungen++; }
-        setzeRundeZurück();
-        modus = h.schlüssel;
+        setzeRundeZurück(h.schlüssel);
         falls (modus == "neapel") {      // nur Holzofen – Nonnas Erbstück bleibt im Keller
             für (Upgrade u : betrieb) { falls (!erlaubt(u)) { u.setzeAnzahl(0); } }
         }
@@ -1792,7 +1792,7 @@ klasse Spiel {
         sterne = 0; sterneVergeben = 0; umsatzKette = 0;
         talente = [];
         versionGeheim++;
-        setzeRundeZurück();
+        setzeRundeZurück("");
         neuBerechnen();
         melde(("🏢 Die Kette ist gegründet! " + anz(n) + (n == 1 ? " neue Filiale" : " neue Filialen") + " – jetzt " + anz(filialen) + ", also +" + anz(filialen * PROZENT_JE_FILIALE)
             + " % auf alles. Sterne und Geheimrezepte fangen von vorn an, die Franchise-Zentrale ist freigeschaltet."));
@@ -1802,7 +1802,7 @@ klasse Spiel {
     // Alles auf Anfang – auch Sterne, Filialen, Erfolge und Statistik.
     leer allesZurück() {
         talente = [];
-        setzeRundeZurück();
+        setzeRundeZurück("");
         pizzenAllzeit = 0; umsatzAllzeit = 0; umsatzKlickAllzeit = 0; umsatzKette = 0; klicks = 0; sekunden = 0;
         sterne = 0; sterneVergeben = 0; sterneAllzeit = 0; neueröffnungen = 0; filialen = 0; franchises = 0;
         hawaiiBekehrt = 0; pünktlich = 0; sonderschichten = 0; perfekte = 0; kritikerBesuche = 0; regentage = 0;
