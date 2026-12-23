@@ -1755,7 +1755,7 @@ dort. Er gehört nicht zum Szenen-Hash, wirkt nur über Lesefelder.
   Renderer (auch vor dem ersten `backe`; gilt für alle Fenster des Laufs). Der Renderer fängt die Maus beim nächsten Klick ins Bild
   (Browser: Pointer Lock braucht eine Nutzergeste; nativ ebenso, Browser = nativ) – dieser Klick kommt wie jeder Klick an,
   `mausGefangen()` ist in seinem Takt noch `nein` –, blendet den Zeiger aus und meldet `gefangen`; Esc (geht dann nicht ans Programm), Fokusverlust, `mausFangen(nein)` und
-  Fensterende geben frei. Gefangen bleibt `maus` stehen. `bewegung` liefern die Renderer auch ohne Fang (Zeigerbewegung über dem
+  Fensterende geben frei (nach dem Fensterende ist `mausGefangen()` ohne weiteres Ereignis `nein`). Gefangen bleibt `maus` stehen. `bewegung` liefern die Renderer auch ohne Fang (Zeigerbewegung über dem
   Fenster). Nichts davon geht an den Kern (`eingabe` unverändert).
 
 ### 18.4 Teile und Komponenten (K-132)

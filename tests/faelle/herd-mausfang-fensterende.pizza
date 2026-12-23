@@ -1,0 +1,13 @@
+// Herd §18.3: das Fensterende gibt die gefangene Maus frei – vom Nutzer oder vom Programm geschlossen –, auch wenn der
+// Renderer keinen Wechsel mehr meldet; im nächsten Fenster gilt nein, bis ein neuer Klick fängt
+Herd herd = neu Herd("Ende", breite: 200, hoehe: 100);
+herd.mausFangen();
+belag spiel = () -> {
+    Bote.sage(("Takt " + herd.bildnummer() + ": " + herd.mausGefangen()));
+    falls (herd.bildnummer() == 5) { herd.schliesse(); }
+};
+herd.backe(spiel);
+Bote.sage(("Nutzer schliesst: " + herd.mausGefangen()));
+herd.backe(spiel);
+Bote.sage(("Programm schliesst: " + herd.mausGefangen()));
+herd.backe(spiel);

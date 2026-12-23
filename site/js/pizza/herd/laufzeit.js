@@ -445,9 +445,14 @@ const HERD_LAUFZEIT = {
     this.hk.e.paket_voll();     // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
   },
+  // Fenster zu (vom Programm oder vom Nutzer): der Mausfang endet mit ihm (SPEC §18.3)
+  herdFensterZu(h) {
+    h.offen = false;
+    h.gefangen = false;
+  },
   herdSchliesseFenster(h) {
     if (!h.offen) return;
-    h.offen = false;
+    this.herdFensterZu(h);
     this.klangFlush();   // K-153: gesammelte Klang-Ereignisse vor dem Schließen
     this.herdSende('schliesse', {});
   },
@@ -512,7 +517,7 @@ const HERD_LAUFZEIT = {
     const e = this.hk.e;
     for (;;) {
       const ev = this.uiNaechstesEreignis();
-      if (ev.typ === 'geschlossen') { h.offen = false; return; }
+      if (ev.typ === 'geschlossen') { this.herdFensterZu(h); return; }
       if (ev.typ !== 'takt') continue;
       this.herdEingabe(h, ev);
       const a = ev.anzahl;

@@ -1218,10 +1218,16 @@ fn oeffne() {
     unsafe { k_paket_voll(); }   // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     sende_fenster();
 }
+/// Fenster zu (vom Programm oder vom Nutzer): der Mausfang endet mit ihm (SPEC §18.3)
+fn fenster_zu() {
+    let h = welt();
+    h.offen = false;
+    h.gefangen = false;
+}
 fn schliesse_fenster() {
     let h = welt();
     if !h.offen { return; }
-    h.offen = false;
+    fenster_zu();
     crate::klang::flush();   // K-153: gesammelte Klang-Ereignisse vor dem Schließen
     sende(b"{\"art\":\"schliesse\"}", -1);
 }
@@ -1298,10 +1304,10 @@ fn backe(fw: W, knoten: i32) {
         return;
     }
     loop {
-        let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { welt().offen = false; return; } };
+        let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { fenster_zu(); return; } };
         let typ = match &ev { Json::O(_) => ev.text("typ"), _ => None };
-        if !matches!(ev, Json::O(_) | Json::A(_)) { welt().offen = false; return; }
-        if typ.as_deref() == Some("geschlossen") { welt().offen = false; return; }
+        if !matches!(ev, Json::O(_) | Json::A(_)) { fenster_zu(); return; }
+        if typ.as_deref() == Some("geschlossen") { fenster_zu(); return; }
         if typ.as_deref() != Some("takt") { continue; }
         eingabe(&ev);
         let n = match ev.feld("anzahl") { Some(Json::N(a)) if zl::ist_ganz(*a) && *a >= 1.0 => if *a > 4.0 { 4 } else { *a as u32 }, _ => 1 };
