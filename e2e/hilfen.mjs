@@ -56,6 +56,9 @@ const THEKE_UHR = () => {
       ...opt,
       zeitgeber: opt.zeitgeber || { jetzt: uhr.jetzt, setzeIntervall: uhr.setzeIntervall, loescheIntervall: uhr.loescheIntervall },
       sende: (ev, ...rest) => {
+        // Mit fester Ereignisliste des Stammtischs (pruefung/stammtisch) zählt jedes Abholen: Die Größe, die die Theke von selbst
+        // meldet, steht nicht in der Liste und verschöbe sie. Das Programm rechnet dann wie im Prüflauf mit der Größe des Konstruktors.
+        if (ev && ev.typ === "groesse" && window.__laufUhr && window.__laufUhr.stammtisch) return undefined;
         if ((ev && ev.typ === "takt") || ev === "takt") uhr.taktGesendet++;
         return opt.sende(ev, ...rest);
       },

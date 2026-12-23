@@ -603,7 +603,8 @@ async function start() {
     if (!u || typeof u !== "object") return o;
     if (typeof u.echtzeit === "number") o.echtzeit = u.echtzeit;
     if (typeof u.zone === "number") o.zone = u.zone;
-    if (Array.isArray(u.stammtisch)) o.stammtischEreignisse = u.stammtisch;   // pruefung/stammtisch statt des Dienstes (SPEC §19)
+    // pruefung/stammtisch statt des Dienstes (SPEC §19) – wie dort ohne Adresse, sonst zeigten Einladungen den Link dieser Seite
+    if (Array.isArray(u.stammtisch)) { o.stammtischEreignisse = u.stammtisch; o.link = undefined; }
     return o;
   }
   knopfBacken.addEventListener("click", backen);
