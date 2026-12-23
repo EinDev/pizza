@@ -1,0 +1,54 @@
+[package]
+name = "pizza-host-android"
+version = "3.1.0"
+edition = "2021"
+description = "Android-Hülle für kompilierte pizza-Programme: der native Host als libpizza_host.so (JNI)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "pizza_host"
+# rlib: die fensterfreien Teile testet `cargo test` auf dem Rechner
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# derselbe Host wie in EXE und Linux-Programm, ohne winit/wry/tao
+pizza-host = { path = "..", default-features = false, features = ["herd-teile", "theke-takt"] }
+herd-glut = { path = "../../herd/glut" }
+raw-window-handle = "0.6"
+
+# Nur die Typen der JNI-Funktionstabelle; wgpu bringt die Crate für Android ohnehin mit (ndk-sys).
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.4"
+
+[dev-dependencies]
+wat = "1" # Testprogramme als Text, wie in host/
+
+# Anders als beim Host (`abort`) mit Abwickeln: eine Panik darf die App nicht wortlos beenden. Der Programm- und der
+# Herd-Faden und jeder JNI-Eingang fangen sie ab und zeigen sie als Text (src/lauf.rs, src/jni.rs).
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+# wie host/Cargo.toml: Engine, Herd-Kern und Klang-Erzeuger trotz Größenoptimierung schnell halten
+[profile.release.package.wasmi]
+opt-level = 3
+[profile.release.package.wasmi_core]
+opt-level = 3
+[profile.release.package.wasmi_ir]
+opt-level = 3
+[profile.release.package.herd-kern]
+opt-level = 3
+[profile.release.package.herd-klang]
+opt-level = 3
+
+# Entwicklung: baut in einem Bruchteil der Zeit (baue.sh mit PIZZA_ANDROID_PROFIL=schnell)
+[profile.schnell]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 16
+incremental = true

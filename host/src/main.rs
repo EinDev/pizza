@@ -368,18 +368,6 @@ fn vorrat_loeschen(ordner: Option<PathBuf>, was: Loeschen) -> ExitCode {
     }
 }
 
-/// Zufällige Saat (K-077): 32 Bit aus dem zufällig verschlüsselten Hasher der Standardbibliothek und der Uhrzeit.
-fn echte_saat() -> f64 {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-        h.write_u128(d.as_nanos());
-    }
-    h.write_u32(std::process::id());
-    let x = h.finish();
-    ((x ^ (x >> 32)) as u32) as f64
-}
-
 fn main() -> ExitCode {
     // PIZZA_KEIN_DIALOG (Tests/CI): Windows-Fehlerdialoge aus, bevor irgendetwas schiefgehen kann.
     konsole::dialoge_abschalten_falls_gewuenscht();
@@ -423,7 +411,7 @@ fn main() -> ExitCode {
     opt.vorrat = if a.kein_vorrat { None } else { ordner };
     // K-077: ohne --saat echte Saat + „Saat: N“; im JSON-Modus (Maschinen/Tests) wie fehlendes optionen.zufallsSaat → 42.
     if opt.saat.is_none() && !json {
-        opt.saat = Some(echte_saat());
+        opt.saat = Some(laufen::echte_saat());
         opt.saat_zeigen = true;
     }
     let senke = if json {

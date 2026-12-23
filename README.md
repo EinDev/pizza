@@ -29,7 +29,7 @@ Coolifys Proxy-Routing bricht. `compose.lokal.yaml` ergänzt für lokal nur den 
 |-----------------|----------|---------|
 | `SKIP_TESTS`    | `1`      | `0` = `npm test` läuft im Build; ein roter Test verhindert das Image. |
 | `STRICT_BUILD`  | `0`      | `1` = ein fehlschlagender UI-Build (`ui/`) bricht das Image ab, statt auf das eingecheckte `site/js/app.bundle.js` zurückzufallen. |
-| `SKIP_EXE`      | `0`      | `1` = keine nativen `pizza-host`-Binaries bauen (Stage `exe`: Rust + xwin (Windows-MSVC) + WebKitGTK 4.1 (Linux), führt `host/baue-ziele.sh /out` aus; Ergebnis unter `/bin/` inkl. `ziele.json`). |
+| `SKIP_EXE`      | `0`      | `1` = keine nativen `pizza-host`-Binaries bauen (Stage `exe`: Rust + xwin (Windows-MSVC) + WebKitGTK 4.1 (Linux) + Android-NDK/-SDK (APK-Vorlage), führt `host/baue-ziele.sh /out` aus; Ergebnis unter `/bin/` inkl. `ziele.json`). |
 
 ```bash
 SKIP_TESTS=0 docker compose build pizza               # über compose.yaml
@@ -38,6 +38,14 @@ docker build --build-arg SKIP_TESTS=0 --build-arg STRICT_BUILD=1 -t pizza-playgr
 
 Das pizza-Image basiert auf `nginxinc/nginx-unprivileged` (läuft nicht als root, Port 8080) und hat
 einen Healthcheck unter `/healthz`. Die Seite ist cross-origin-isoliert (COOP/COEP/CORP).
+
+## Programme herunterladen
+
+„Als Programm herunterladen“ baut aus dem aktiven Projekt eine Windows-EXE, ein Linux-Programm oder eine **Android-App** (`.apk`) – ganz im
+Browser, der Server liefert nur die vorgebauten Host-Programme unter `/bin/`. Android-Apps signiert der Browser selbst und braucht dafür
+WebCrypto, also `https://` oder `http://localhost`. Der Signaturschlüssel bleibt im Browser; Nutzer sichern ihn im Dialog, denn nur mit
+ihm lassen sich installierte Apps aktualisieren. Einzelheiten: [`host/README.md`](host/README.md), App-Hülle:
+[`host/android/README.md`](host/android/README.md).
 
 ## Teilen (Betrieb)
 

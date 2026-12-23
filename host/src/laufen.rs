@@ -19,6 +19,8 @@ pub struct Optionen {
     pub speicher_mib: Option<i32>,
     /// Vorgegebene Eingabezeilen (`--eingabe datei`); `None` → zeilenweise von stdin.
     pub eingabe: Option<Vec<String>>,
+    /// Eigene Eingabequelle statt stdin (Android-Hülle: Eingabezeile der App); `eingabe` hat Vorrang.
+    pub eingabequelle: Option<Box<dyn Zeilenquelle>>,
     /// Theke-Anbindung (THEKE.md §4); `None` → kein Renderer (W0100-Verhalten).
     pub ui: Option<Ui>,
     /// Zufallssaat (`saat_setzen`, K-077); `None` → Export nicht aufrufen (Modul-Standard 42).
@@ -415,8 +417,8 @@ impl UiZustand {
 
 /// Fasst `erstes` mit den unmittelbar folgenden `takt`-Ereignissen derselben `id` zusammen (K-084): `anzahl` wird
 /// summiert (ungültig/fehlend → 1, wie im Interpreter). Liefert das (ggf. zusammengefasste) Ereignis und das erste nicht
-/// passende Ereignis, das schon gelesen wurde. Ohne Theke-Feature (kein Fenster, kein JSON) unverändert.
-#[cfg(feature = "theke")]
+/// passende Ereignis, das schon gelesen wurde. Ohne Feature `theke-takt` (kein Fenster, kein JSON) unverändert.
+#[cfg(feature = "theke-takt")]
 pub fn takt_zusammenfassen(erstes: String, mut weitere: impl Iterator<Item = String>) -> (String, Option<String>) {
     use serde_json::Value;
     fn takt(e: &str) -> Option<(Value, Value, u64)> {
@@ -459,7 +461,7 @@ pub fn takt_zusammenfassen(erstes: String, mut weitere: impl Iterator<Item = Str
     (v.to_string(), rest)
 }
 
-#[cfg(not(feature = "theke"))]
+#[cfg(not(feature = "theke-takt"))]
 pub fn takt_zusammenfassen(erstes: String, _weitere: impl Iterator<Item = String>) -> (String, Option<String>) {
     (erstes, None)
 }
@@ -473,6 +475,22 @@ pub(crate) fn ist_geschlossen(e: &str) -> bool {
 enum Quelle {
     Stdin { eof: bool },
     Zeilen(VecDeque<String>),
+    Eigen(Box<dyn Zeilenquelle>),
+}
+
+/// Eingabequelle einer Hülle ohne stdin (läuft im Programm-Thread).
+pub trait Zeilenquelle: Send {
+    /// Wartet auf die nächste Zeile (ohne Zeilenumbruch); `None` = Ende der Eingabe, auch bei jedem weiteren Aufruf.
+    /// `zahl`: das Programm will eine Zahl; `aufforderung` steht schon in der Ausgabe (K-011) und ist nur Hinweis.
+    fn naechste(&mut self, zahl: bool, aufforderung: &str) -> Option<String>;
+    /// `hatMehr()`: ohne zu warten und ohne Verbrauch.
+    fn hat_mehr(&self) -> bool;
+}
+
+impl std::fmt::Debug for dyn Zeilenquelle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Zeilenquelle")
+    }
 }
 
 impl Quelle {
@@ -494,12 +512,14 @@ impl Quelle {
                 matches!(lock.fill_buf(), Ok(b) if !b.is_empty())
             }
             Quelle::Zeilen(z) => !z.is_empty(),
+            Quelle::Eigen(q) => q.hat_mehr(),
         }
     }
 
-    fn naechste(&mut self) -> Option<String> {
+    fn naechste(&mut self, zahl: bool, aufforderung: &str) -> Option<String> {
         match self {
             Quelle::Zeilen(z) => z.pop_front(),
+            Quelle::Eigen(q) => q.naechste(zahl, aufforderung),
             Quelle::Stdin { eof } => {
                 if *eof {
                     return None;
@@ -563,6 +583,11 @@ pub(crate) struct Zustand {
 }
 
 impl Zustand {
+    /// Liefert das nächste Warten kein neues Ereignis – liegt noch eines da, das nicht in den Puffer passte (K-013), oder ist zu?
+    pub(crate) fn theke_nachlesen(&self) -> bool {
+        self.theke.wartend.is_some() || self.theke.zu
+    }
+
     /// `herd_senden(fenster)` öffnet die Ereignisquelle nach einem `geschlossen` wieder (wie `ui_senden` mit `baum`/`fenster`).
     /// Liefert, ob sie zu war.
     pub(crate) fn theke_wieder_offen(&mut self) -> bool {
@@ -625,6 +650,36 @@ pub fn braucht_herd(pkarton: &[u8]) -> bool {
 /// Importiert das Programm die Gruppe `klang` (K-153)? Nur dann gibt es eine Wiedergabe.
 pub fn braucht_klang(pkarton: &[u8]) -> bool {
     Module::new(&engine(), pkarton).map(|m| crate::klang::importiert_klang(&m)).unwrap_or(false)
+}
+
+/// Importgruppen, nach denen eine Hülle vor dem Start entscheidet (Fenster, Klang).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gruppen {
+    pub theke: bool,
+    pub herd: bool,
+    pub klang: bool,
+}
+
+/// Alle Gruppen in einem Durchgang (`braucht_*` lesen das Modul je einmal ganz); `Err` = kein gültiges `.pkarton`.
+pub fn gruppen(pkarton: &[u8]) -> Result<Gruppen, String> {
+    let m = Module::new(&engine(), pkarton).map_err(|e| e.to_string())?;
+    Ok(Gruppen {
+        theke: m.imports().any(|i| i.module() == "pizza" && i.name().starts_with("ui_")),
+        herd: crate::herd::importiert_herd(&m),
+        klang: crate::klang::importiert_klang(&m),
+    })
+}
+
+/// Zufällige Saat (K-077): 32 Bit aus dem zufällig verschlüsselten Hasher der Standardbibliothek und der Uhrzeit.
+pub fn echte_saat() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        h.write_u128(d.as_nanos());
+    }
+    h.write_u32(std::process::id());
+    let x = h.finish();
+    ((x ^ (x >> 32)) as u32) as f64
 }
 
 /// Braucht das Programm ein Fenster (Theke oder Herd)? → PE-Subsystem WINDOWS (karton.rs, site/js/exe.js).
@@ -732,9 +787,10 @@ pub fn fuehre_aus(pkarton: &[u8], args: &[String], mut opt: Optionen, senke: &mu
     if let Err(grund) = pruefe_importe(&module) {
         return ladefehler(senke, grund);
     }
-    let quelle = match &opt.eingabe {
-        Some(z) => Quelle::Zeilen(z.iter().cloned().collect()),
-        None => Quelle::Stdin { eof: false },
+    let quelle = match (&opt.eingabe, opt.eingabequelle.take()) {
+        (Some(z), _) => Quelle::Zeilen(z.iter().cloned().collect()),
+        (None, Some(q)) => Quelle::Eigen(q),
+        (None, None) => Quelle::Stdin { eof: false },
     };
     let koeche = opt.koeche.unwrap_or_else(crate::kueche::auto);
     let uhr = crate::ortszeit::Wanduhr { echtzeit: opt.echtzeit, zone: opt.zone };
@@ -911,17 +967,18 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
         linker.func_wrap(
             "pizza",
             "eingabe",
-            |mut c: Caller<'_, Zustand>, art: i32, _pp: i32, _pn: i32, puffer: i32, kap: i32| -> Result<i32, wasmi::Error> {
+            |mut c: Caller<'_, Zustand>, art: i32, pp: i32, pn: i32, puffer: i32, kap: i32| -> Result<i32, wasmi::Error> {
                 // art 2 = Abfrage `hatMehr()`: nichts lesen, kein Ereignis (HOST-ABI §2).
                 if art == 2 {
                     let d = c.data();
                     return Ok((d.wartend.is_some() || d.quelle.hat_mehr()) as i32);
                 }
                 // K-011: Der Prompt wurde vom Modul bereits per `schreibe` ausgegeben – hier nur Info.
+                let aufforderung = if matches!(c.data().quelle, Quelle::Eigen(_)) { text(&c, pp, pn) } else { String::new() };
                 let d = c.data_mut();
                 let zeile = match d.wartend.take() {
                     Some(z) => Some(z),
-                    None => d.quelle.naechste(),
+                    None => d.quelle.naechste(art == 1, &aufforderung),
                 };
                 let Some(zeile) = zeile else {
                     c.data_mut().senke.sende(Ereignis::Eingabe { text: None });

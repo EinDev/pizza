@@ -243,6 +243,15 @@ pub enum Senke {
     Json,
     /// Sammeln (Tests).
     Sammeln(Vec<Ereignis>),
+    /// Eigene Anzeige einer Hülle ohne Terminal (host/android).
+    Eigen(Box<dyn Anzeige>),
+}
+
+/// Ziel für [`Senke::Eigen`]; wird im Programm-Thread gerufen.
+pub trait Anzeige: Send {
+    fn ereignis(&mut self, e: Ereignis);
+    /// Hinweiszeile der Hülle, kein Ereignis (`Saat: N`, K-077).
+    fn hinweis(&mut self, text: &str);
 }
 
 /// Meldungszeile für Warnungen und Fehler wie `meldungText` in bin/pizza.js (K-083, SPEC §2.6, HOST-ABI §7):
@@ -331,6 +340,7 @@ impl Senke {
         merke_ausgabefehler(io::stdout().flush());
         match self {
             Senke::Sammeln(_) => {}
+            Senke::Eigen(a) => a.hinweis(text),
             Senke::Json => {
                 let _ = writeln!(io::stderr(), "{}", text);
             }
@@ -358,6 +368,7 @@ impl Senke {
     pub fn sende(&mut self, e: Ereignis) {
         match self {
             Senke::Sammeln(v) => v.push(e),
+            Senke::Eigen(a) => a.ereignis(e),
             Senke::Json => {
                 let mut out = io::stdout().lock();
                 merke_ausgabefehler(writeln!(out, "{}", e.als_json()));

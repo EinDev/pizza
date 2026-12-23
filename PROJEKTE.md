@@ -647,7 +647,7 @@ margherita level = Kiste.text("daten/level-1.txt");
   `Bildchen.laden` die Ananas erst, wenn das Programm das Bild wirklich lädt (gleich in allen Motoren: der Kiste-Eintrag trägt dann einen
   Fehler-Teigling, §5.3).
 - **Kiste** = alle Projektdateien außer `pruefung/` (auch `.pizza`), nur lesen; Schreiben bleibt Aufgabe der Vorratskammer (SPEC §15.4).
-  Folge für den EXE-Export: Die Quelltexte liegen damit lesbar im `.pkarton` (Hinweis im EXE-Dialog und in der Doku).
+  Folge für den EXE-Export: Die Quelltexte liegen damit lesbar im `.pkarton` (Hinweis im EXE-Dialog und in der Doku; gilt ebenso für Android-Apps).
 - Schritte: jeder Aufruf ein normaler Aufruf (keine größenabhängigen Kosten).
 - `Bildchen.laden` gehört zu Herd (Ressource im Kern, SPEC §18.5, Importgruppe `herd`; ID aus dem gemeinsamen Ressourcen-Zähler für
   Formen und Bildchen); `Kiste` gehört zur Basis (eingebautes Modul wie `Bote`; eine eigene Klasse `Kiste` hat wie üblich Vorrang).

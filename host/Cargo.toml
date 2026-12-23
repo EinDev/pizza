@@ -13,11 +13,15 @@ test = false
 [features]
 # Theke (THEKE.md §4): eigenes Fenster über die System-WebView (wry + tao). Ohne Feature: W0100-Verhalten.
 default = ["theke", "herd"]
-theke = ["dep:wry", "dep:tao", "dep:serde_json"]
+theke = ["dep:wry", "dep:tao", "theke-takt"]
+# Gestaute Theke-Takte zusammenfassen (K-084) – ohne Fenster nutzbar (host/android: Theke in der System-WebView von Android).
+theke-takt = ["dep:serde_json"]
 # Herd (SPEC §18, HERD.md §7.1, K-130): eigenes Spielfenster (winit + Glut/wgpu), Offscreen-PNGs (`--herd-bilder`), Messung.
 # Unabhängig von `theke` (Linux-Starter: --no-default-features --features starter,herd). Der Kern (herd-kern) ist immer
 # dabei – ohne Feature laufen Herd-Programme fensterlos (W0104), Ereignisse und Hashes bleiben bitgleich.
-herd = ["dep:herd-glut", "dep:winit", "dep:png", "dep:pollster", "dep:serde_json"]
+herd = ["herd-teile", "dep:herd-glut", "dep:winit", "dep:png", "dep:pollster"]
+# Fensterfreie Teile von src/herd_fenster.rs (Taktgeber, Eingabe, Koordinaten, Anbindung), ohne winit und Glut (host/android).
+herd-teile = ["dep:serde_json"]
 # Linux-Starter (src/starter.rs): ohne wry/tao bauen (--no-default-features --features starter) und den Theke-Teil
 # (pizza-host mit Feature theke) aus PIZZA_THEKE_EXE einbetten – startet ohne WebKitGTK, meldet es bei Theke-Programmen.
 starter = []

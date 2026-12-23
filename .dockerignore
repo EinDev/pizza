@@ -38,3 +38,4 @@ compose.yaml
 e2e
 host/ziele
 host/tests
+host/android/tests

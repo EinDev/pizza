@@ -139,10 +139,33 @@ fn setze_titel_ist_kein_neues_fenster() {
     let mut s = Senke::Sammeln(vec![]);
     let ui = Ui::Vorgabe(vec![r#"{"typ":"geschlossen"}"#.to_string()].into());
     assert_eq!(fuehre_aus(&wasm, &[], Optionen { ui: Some(ui), herd: Some(anbindung), ..Default::default() }, &mut s), 0);
-    assert_eq!(*arten.lock().unwrap(), ["fenster", "titel", "schliesse", "fenster", "fenster", "titel"]);
+    assert_eq!(*arten.lock().unwrap(), ["fenster", "titel", "schliesse", "fenster", "warte", "fenster", "titel"]);
     // Das Ereignis des Programms bleibt `fenster` (wie Interpreter und Browser).
     let Senke::Sammeln(e) = s else { unreachable!() };
     assert_eq!(e.iter().filter(|x| matches!(x, Ereignis::Herd { daten } if daten.contains("fenster"))).count(), 5);
+}
+
+#[test]
+fn anbindung_erfaehrt_dass_das_programm_ein_ereignis_holt() {
+    // Drei Takte und das Schließen. Der zweite Takt passt erst beim zweiten Anlauf in den Puffer (K-013) und zählt einmal.
+    let src = r#"(module
+      (import "pizza" "herd_warte" (func $warte (param i32 i32) (result i32)))
+      (memory (export "memory") 1)
+      (func (export "start") (result i32)
+        (drop (call $warte (i32.const 0) (i32.const -1)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 1)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (i32.const 0)))"#;
+    let arten = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let a2 = arten.clone();
+    let herd = HerdAnbindung(Box::new(move |art, _, _| a2.lock().unwrap().push(art.to_string())));
+    let mut s = Senke::Sammeln(vec![]);
+    assert_eq!(fuehre_aus(&wat::parse_str(src).unwrap(), &[], Optionen { ui: Some(takte(3)), herd: Some(herd), ..Default::default() }, &mut s), 0);
+    assert_eq!(*arten.lock().unwrap(), [pizzahost::herd::WARTE; 4]);
 }
 
 #[test]

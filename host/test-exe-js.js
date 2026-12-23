@@ -44,6 +44,7 @@ ziele.push({ id: process.platform === 'win32' ? 'windows-lokal' : 'linux-lokal',
 const zieleDir = path.join(__dirname, 'ziele');
 if (fs.existsSync(path.join(zieleDir, 'ziele.json'))) {
   for (const z of JSON.parse(fs.readFileSync(path.join(zieleDir, 'ziele.json'), 'utf8')).ziele) {
+    if (z.art === 'apk') continue; // kein Anhang, sondern der APK-Packer: host/test-apk-js.js
     fs.copyFileSync(path.join(zieleDir, z.datei), path.join(verz, z.datei));
     const laeuft = (process.platform === 'win32' && z.id === 'windows-x64') || (process.platform === 'linux' && process.arch === 'x64' && z.id === 'linux-x64');
     ziele.push(Object.assign({}, z, { _pfad: path.join(zieleDir, z.datei), _laeuft: laeuft }));

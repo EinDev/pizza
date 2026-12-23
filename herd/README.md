@@ -572,13 +572,15 @@ glut.groesse(neue_breite, neue_hoehe);        // bei WindowEvent::Resized
   höchstens 2 Gerätepixel je CSS-Pixel, ohne MSAA); `zeichner.js` (`erstelleRegler`) regelt die Auflösung nach der Bildrate.
   Außerdem übersetzt sie Pipelines erst beim ersten Gebrauch statt alle vorab, zeichnet keine Lampenschatten (nur Sonne) und
   rechnet im Shader (`const SPARSAM`) mit höchstens 24 wirksamen Lichtern je Fragment, einfacherem Glanz und ohne Regenringe; ein Tiefen-Vorlauf (`fs_vorab`) sorgt dafür, dass Verdecktes nicht beleuchtet wird. Der Regler
-  beginnt klein (230 000 Pixel, mindestens 90 000) und wächst, solange es flüssig ist.
+  beginnt klein (230 000 Pixel, mindestens 90 000) und wächst, solange es flüssig ist. Die Android-App (`host/android`) macht es genauso
+  (`src/regler.rs`, `src/lage.rs`).
   Unter WebGL2 wartet `zeichner.js` (`grafikVoll`, auf allen Geräten), bis weniger als zwei Bilder bei der Grafik in Arbeit sind: Firefox bremst rAF
   im Worker nicht, wenn die Grafik nicht nachkommt – die Warteschlange wuchs dort um über 40 Bilder je Sekunde, bis Handys abstürzten.
-  Programme mit `herd.mausFangen()` bekommen dort Laufknüppel, Umsehen per Wischen und Sprungknopf (`ui/src/herd-touch.js`).
+  Programme mit `herd.mausFangen()` bekommen dort Laufknüppel, Umsehen per Wischen und Sprungknopf (`ui/src/herd-touch.js`,
+  in der Android-App `host/android/src/steuerung.rs`).
   Neon-Napoli, Handy quer (WebGL2, 915 × 412, 2,6-fach): große Texturen und Ziele 329 MB → 105 MB. Ansehen: `herd-bild … --sparsam`.
 - **`Optionen`**: `adapter` (`Software` = Standard: WARP/lavapipe/llvmpipe; `Gpu` nur auf ausdrücklichen Wunsch), `msaa` (4, fällt
-  auf 1 zurück), `instancing` (`false` = Grundlinie, ein Draw-Call je Objekt), `vsync` (Fenster: `true` = `PresentMode::Fifo`,
+  auf 1 zurück), `instancing` (`false` = Grundlinie, ein Draw-Call je Objekt), `schnittstellen` (nur diese wgpu-Backends versuchen; Android: Vulkan, dann OpenGL ES), `vsync` (Fenster: `true` = `PresentMode::Fifo`,
   nie Tearing; `false` = `AutoNoVsync`). `Glut::neu` übersetzt **alle Pipelines fürs Zielformat vorab** (Warm-up: FXC/ANGLE kosten
   sonst im ersten Bild 30–350 ms und lassen die Takte nachholen). `HERD_SOFTWARE=1` erzwingt
   Software. Ohne Software-Adapter → `Fehler::KeinSoftwareAdapter` (kein Rückfall auf die GPU); geprüft wird `DeviceType::Cpu`.

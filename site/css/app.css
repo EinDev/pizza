@@ -1073,6 +1073,29 @@ button.k-meldung:hover { border-color: currentColor; }
 .exe-hinweise ul { margin: 0 0 10px; padding-left: 18px; line-height: 1.55; }
 .exe-hinweise li { margin: 4px 0; }
 .dialog-exe .dialog-knoepfe { flex-wrap: wrap; align-items: center; }
+.exe-android { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.android-app { display: flex; gap: 14px; margin-bottom: 12px; }
+.android-symbol { flex: none; width: 72px; height: 72px; border-radius: 20px; overflow: hidden; background: #fbf1dc; border: 1px solid var(--rand); display: grid; place-items: center; }
+.android-symbol img { width: 64px; height: 64px; }
+.android-symbol canvas { width: 100%; height: 100%; }
+.android-angaben { flex: 1 1 auto; min-width: 0; }
+.exe-android label { display: block; margin-bottom: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.exe-android input[type="text"], .exe-android select {
+  width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--rand-stark);
+  background: var(--flaeche); color: var(--text); font: 14px var(--sans);
+}
+.android-symbol-knoepfe { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.android-symbol-knoepfe .knopf { padding: 0; }
+.android-kennung { margin-bottom: 12px; }
+.exe-android .android-schluessel { margin-bottom: 0; }
+.android-schluessel p, .dialog-exe .android-schluessel p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; }
+.android-schluessel-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.android-schluessel-knoepfe .knopf { border: 1px solid var(--rand-stark); }
+.android-schluessel summary .dringend { color: var(--warn); }
+.android-schluessel summary span:not(:empty)::before { content: "· "; }
+.android-schluessel .android-meldung.fehler { color: var(--fehler); }
+/* iOS und Android vergrößern die Seite, wenn ein Feld kleiner als 16 px ist */
+@media (pointer: coarse) { .exe-android input[type="text"], .exe-android select { font-size: 16px; } }
 
 /* ---------------- Einheitliches Iconset ---------------- */
 .icon { width: 16px; height: 16px; flex: none; display: block; }

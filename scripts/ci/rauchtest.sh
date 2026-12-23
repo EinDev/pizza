@@ -1,7 +1,8 @@
 #!/bin/sh
 # Rauchtest der fertigen Images im gehärteten Betrieb aus compose.yaml.
 #   docker compose build && sh scripts/ci/rauchtest.sh
-# Prüft: beide Dienste healthy, Startseite, Sicherheits-Header, Größengrenze, Teilen einmal hin und zurück.
+# Prüft: beide Dienste healthy, Startseite, Sicherheits-Header, Größengrenze, Android-Vorlage (PIZZA_MIT_ANDROID=1: muss da sein),
+# Teilen einmal hin und zurück.
 set -eu
 cd "$(dirname "$0")/../.."
 PIZZA_PORT=${PIZZA_PORT:-8080}
@@ -27,6 +28,19 @@ curl -fsS -o /dev/null "$U/js/pizza.js" || fehler "pizza.js"
 [ "$(status "$U/.env")" = 404 ] || fehler "versteckte Datei nicht 404"
 head -c 5000 /dev/zero > "$aus/gross"
 [ "$(status --data-binary @"$aus/gross" "$U/")" = 413 ] || fehler "großer POST auf / nicht 413"
+
+# Native Vorlagen (fehlen bei SKIP_EXE=1). Android: gepackt übertragen und nach dem Auspacken genau die Datei aus ziele.json
+if [ "$(status "$U/bin/ziele.json")" = 200 ] && grep '"id": "android"' "$aus/antwort" > "$aus/android"; then
+  apk=$(sed 's/.*"datei": "\([^"]*\)".*/\1/' "$aus/android")
+  sha=$(sed 's/.*"sha256": "\([^"]*\)".*/\1/' "$aus/android")
+  curl -fsS -D "$aus/kopf" -H 'Accept-Encoding: gzip' "$U/bin/$apk" | gzip -dc | sha256sum | grep -q "^$sha " || fehler "$apk gepackt: falscher Inhalt"
+  for h in 'Content-Type: application/vnd.android.package-archive' 'Content-Encoding: gzip' 'Cache-Control: public, max-age=31536000, immutable'; do
+    tr -d '\r' < "$aus/kopf" | grep -Fqix "$h" || fehler "$apk ohne „${h}“"
+  done
+  curl -fsS "$U/bin/$apk" | sha256sum | grep -q "^$sha " || fehler "$apk: falscher Inhalt"
+elif [ "${PIZZA_MIT_ANDROID:-0}" = 1 ]; then
+  fehler "keine Android-Vorlage im Image"
+fi
 
 curl -fsS "$U/api/konfig" | grep -q '"teilen":true' || fehler "Teilen-Dienst nicht erreichbar"
 printf 'Bote.sage(("Rauchtest"));\n' > "$aus/datei"

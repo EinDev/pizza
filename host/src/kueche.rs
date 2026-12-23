@@ -430,7 +430,7 @@ fn speicher_hoechstens(groesse: usize) -> usize {
 }
 
 /// Physischer Arbeitsspeicher in Bytes (falls ermittelbar).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn arbeitsspeicher() -> Option<u64> {
     let t = std::fs::read_to_string("/proc/meminfo").ok()?;
     let z = t.lines().find(|l| l.starts_with("MemTotal:"))?;
@@ -472,7 +472,7 @@ fn arbeitsspeicher() -> Option<u64> {
     (ok != 0 && m.phys_gesamt > 0).then_some(m.phys_gesamt)
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 fn arbeitsspeicher() -> Option<u64> {
     None
 }

@@ -71,6 +71,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     r.name = projektNameAus(r.name);
     r.teilen = normalisiereTeilen(r.teilen);
     if (!SCHLUESSEL.test(String(r.teilenSchluessel))) delete r.teilenSchluessel;
+    r.app = r.app && typeof r.app === "object" ? r.app : null;
     return r;
   }
   const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -343,6 +344,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     if (neu != null && neu !== d.inhalt) { d.inhalt = neu; aktiv.schmutzig.add(PROJEKTDATEI); melde("extern", { pfad: PROJEKTDATEI }); }
   }
 
+  /** Feld eines (auch nicht aktiven) Projekts ändern und sofort speichern; zählt nicht als Bearbeitung. */
   async function wechsle(id) {
     if (!datensaetze.has(id) || datensaetze.get(id).geloescht || (aktiv && aktiv.rec.id === id)) return false;
     await speichern();
@@ -608,6 +610,15 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       if (!p.teilenSchluessel) { p.teilenSchluessel = erzeuge(); await speichereRec(p, ["teilenSchluessel"]); }
       return p.teilenSchluessel;
     },
+    // ----- Android-App (android-dialog.js): { name?, symbol? (PNG), kennung? } – gehört zum Projekt hier, nicht zu ZIP oder Link -----
+    setzeApp(felder, id = rec().id) {
+      const p = datensatz(id);
+      if (!p) return;
+      p.app = { ...p.app, ...felder };
+      return speichereRec(p, ["app"]);
+    },
+    /** Kennungen der Android-Apps aller anderen Projekte (ohne Papierkorb). */
+    belegteKennungen: () => new Set(sichtbare().filter((p) => p.id !== rec().id).map((p) => (p.app && p.app.kennung) || p.id)),
     setzeQuelle(quelle) { rec().quelle = quelle || null; aendereRec(false); },
     /**
      * Alle Dateien des aktiven Projekts ersetzen (neuere Version eines eigenen geteilten Links laden, §3.5): basis = inhalt,

@@ -146,18 +146,47 @@ Die Binaries baut `host/baue-ziele.sh <ausgabeverzeichnis>` (POSIX-sh, Linux/Doc
 |---|---|---|---|
 | `windows-x64` | `x86_64-pc-windows-msvc` (mit Theke, CRT statisch) | xwin (MSVC-CRT + Windows-SDK) + rust-lld | `pizza-host-windows-x64-<sha12>.exe` |
 | `linux-x64` | `x86_64-unknown-linux-gnu` (glibc ≥ 2.34, gebaut auf Debian bookworm, Starter + eingebetteter Theke-Teil) | gcc + libwebkit2gtk-4.1-dev | `pizza-host-linux-x64-<sha12>` |
+| `android` | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` (Vorlage für den APK-Packer, unten) | Clang aus dem NDK + Android-SDK (`android/sdk.sh`, `android/baue.sh`) | `pizza-host-android-<sha12>.apk` |
 
 Angeboten werden nur Varianten **mit** Theke-Fenster (Browser und nativ verhalten sich gleich); statische
 Varianten ohne Fenster (früher `linux-x64` musl, `linux-arm64` musl) sind gestrichen.
 
-Dazu `ziele.json` (`version`, `ziele: [{ id, name, triple, datei, endung, groesse, sha256, theke, voraussetzung }]`;
-`theke` = Fenster möglich (immer `true`), `voraussetzung` = Text für den EXE-Dialog). Die Dateinamen
-enthalten den Inhalts-Hash → `immutable` cachebar. Auswahl per `PIZZA_ZIELE="windows-x64"` (Standard: beide);
-scheitert `linux-x64`, wird es übersprungen (außer `STRICT_BUILD=1`), `windows-x64` muss gelingen.
+Dazu `ziele.json` (`version`, `ziele: [{ id, name, triple, datei, endung, groesse, sha256, art, theke, voraussetzung }]`;
+`art` nur bei Android: `"apk"`; `theke` = Fenster möglich (immer `true`), `voraussetzung` = Text für den EXE-Dialog). Die Dateinamen
+enthalten den Inhalts-Hash → `immutable` cachebar. Auswahl per `PIZZA_ZIELE="windows-x64"` (Standard: alle);
+scheitern `linux-x64` oder `android` (oder fehlt das Android-SDK), werden sie übersprungen (außer `STRICT_BUILD=1`), `windows-x64` muss gelingen.
 
 **macOS** wird nicht gebaut: Cross-Linken braucht das Apple-SDK (oder zig/cargo-zigbuild), Apple-Silicon-Binaries
 müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quarantäne. Auf einem Mac selbst:
 `cargo build --release` und `pizza-host exe …` funktionieren (ungetestet).
+
+### Android: APK im Browser packen und signieren
+
+Ziele mit `"art": "apk"` in `ziele.json` baut `PizzaExe.baue` mit `site/js/apk.js` (`PizzaApk`, erst bei Bedarf geladen, ohne
+Abhängigkeiten): Vorlage laden und prüfen → Platzhalter im Binär-Manifest ersetzen → ZIP neu schreiben → signieren.
+
+- **Manifest:** `package` `pizza.vorlage` → `pizza.app.p<20 Hex-Zeichen>` (SHA-256 der Projekt-ID; gleiches Projekt = gleiche App, ein
+  neuer Export aktualisiert sie), `PIZZA_NAME` → Projektname, versionCode → Minuten seit 2020, `PIZZA_VERSION` → Datum und Uhrzeit
+  (UTC). Fehlt ein Platzhalter, bricht der Packer ab. Ein eigenes App-Symbol (PNG, quadratisch, ≤ 1024 Punkte, Option `symbol`)
+  ersetzt alle PNG-Dateien, auf die `android:icon` zeigt, bei einem adaptiven Symbol dessen Vordergrund (Startprogramme beschneiden
+  ihn: Wichtiges gehört in die mittleren zwei Drittel); sonst bleibt das der Vorlage.
+- **ZIP:** Reihenfolge der Vorlage, feste Zeiten, `assets/programm.pkarton` ungepackt am Ende; Ungepacktes auf 4 Byte, `.so` auf
+  16 KiB ausgerichtet. Gleiche Eingaben ergeben bis auf die Signatur gleiche Bytes. Die APK wird nie als Ganzes kopiert (Handys).
+- **Signatur:** APK Signature Scheme v2 und v3, ECDSA P-256 mit SHA-256 (WebCrypto – also nur über https oder localhost).
+- **Schlüssel:** entsteht beim ersten Export im Browser und bleibt in dessen IndexedDB (`pizza-android`), samt selbst signiertem
+  Zertifikat ohne persönliche Angaben. Android nimmt Updates nur mit demselben Zertifikat an; deshalb gibt es eine Sicherungsdatei
+  (`PizzaApk.schluessel.sichern`/`laden`). Sie ist **nicht verschlüsselt** und geheim zu halten.
+
+Tests: `node ui/test/apk.mjs` (Format, ohne SDK), `node host/test-apk-js.js` (aapt2, apksigner, zipalign; mit `PIZZA_APK_GERAET=1`
+auch Installation und Update auf dem verbundenen Gerät).
+
+**Dialog** (`ui/src/exe-dialog.js`, `ui/src/android-dialog.js`): Android ist auf Android-Handys vorgewählt. Name und Symbol (jedes Bild,
+verkleinert auf 432 × 432 mit dem Inhalt in den sichtbaren mittleren zwei Dritteln) stehen als Feld `app` am Projekt. Ein Update braucht
+Schlüssel UND `projektId`; Projekt-IDs gelten aber nur in einem Browser. Der Playground merkt sich deshalb die gebauten Apps
+(`localStorage["pizza.androidApps"]`), legt sie der Sicherungsdatei als `apps: [{ kennung, name }]` bei (`PizzaApk.schluessel.laden`
+überliest das Feld) und bietet nach dem Laden Apps ohne Projekt unter „Installierte App“ zum Aktualisieren an. Weder Schlüssel noch
+Kennung stehen in Projekt-ZIPs oder geteilten Links. Die Vorlage wird mit Fortschritt direkt in einen Puffer bekannter Größe gelesen.
+Tests: `ui/test/android.mjs`, `e2e/tests/24-android-dialog.test.mjs` (künstliche Vorlage, echter Packer).
 
 ### Hinweise für Nutzer
 
@@ -169,6 +198,12 @@ müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quar
   Braucht glibc ≥ 2.34; Programme mit Theke-Fenster zusätzlich WebKitGTK 4.1 (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0`,
   Fedora: `sudo dnf install webkit2gtk4.1`). Fehlt es, meldet ein Theke-Programm genau das beim Start (Exit 2);
   Programme ohne Theke laufen auch ohne WebKitGTK.
+- **Android:** ab 8.0. Die APK kommt nicht aus dem Play Store: Der Browser bzw. die Dateien-App braucht einmal die Erlaubnis „unbekannte
+  Apps installieren“, Google Play Protect warnt eventuell („Weitere Details“ → „Trotzdem installieren“). Ein neuer Download desselben
+  Projekts aktualisiert die App, Vorratskammern bleiben; mit einem anderen Schlüssel lehnt Android ab („Konflikt mit einem vorhandenen
+  Paket“) – dann die Sicherung laden oder die App deinstallieren. Google weitet 2027 die Prüfung registrierter Entwickler auf alle Apps
+  aus ([Android developer verification](https://developer.android.com/developer-verification/guides)): Apps ohne Registrierung lassen sich
+  dann laut Google nur noch per `adb` oder über den erweiterten Ablauf auf dem Gerät installieren.
 
 ## Theke (Fenster, THEKE.md §4)
 
@@ -334,6 +369,7 @@ Docker-Bau (`baue-ziele.sh`): Windows-msvc **4 632 064 Bytes (4,42 MiB)**; Linux
 | `tests/kommandozeile.rs` | Optionswerte wie `bin/pizza.js`, Argumente ohne gültiges UTF-8, verlorene Ausgabe, `exe` nie über die Eingabe |
 | `test.js` | Differenztest gegen den Interpreter |
 | `test-exe-js.js` | Test für `site/js/exe.js` (byte-gleich mit `pizza-host exe`, EXE läuft) |
+| `test-apk-js.js` | Test für `site/js/apk.js` mit den Android-Werkzeugen (überspringt sich ohne SDK) |
 | `baue-ziele.sh` | Cross-Builds + `ziele.json` für den Browser-Download |
 | `tests/demo.pkarton` | kleines Test-Modul (aus `tests/exe.rs`, `--ignored fixture`) |
 

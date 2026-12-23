@@ -222,3 +222,11 @@ fn eigen_abtasten(k: u32, s: i32, p: vec2<f32>, box: vec4<f32>, lambda: f32) -> 
     }
     return vec4<f32>(c.rgb / max(c.a, 1.0 / 512.0), c.a);
 }
+
+// Ecke `i` (0–5) eines Vierecks aus zwei Dreiecken, gegen den Uhrzeigersinn: (−1,−1) (1,−1) (1,1) · (−1,−1) (1,1) (−1,1). Gerechnet statt aus
+// einer Tabelle: Der OpenGL-ES-Übersetzer des Android-Emulators liest aus einem Feld in der Funktion mit veränderlichem Index nur Unsinn
+// (nichts Flaches war zu sehen).
+fn viereck_ecke(i: u32) -> vec2<f32> {
+    let k = i % 6u;
+    return vec2<f32>(select(-1.0, 1.0, k == 1u || k == 2u || k == 4u), select(-1.0, 1.0, k == 2u || k == 4u || k == 5u));
+}

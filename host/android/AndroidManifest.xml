@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorlage: Der Packer ersetzt package, versionCode, versionName und android:label (Platzhalter unten wörtlich). Deshalb stehen
+     Klassen mit vollem Namen da und nichts leitet sich vom Paketnamen ab. Keine Berechtigungen, auch kein INTERNET. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="pizza.vorlage"
+    android:versionCode="1"
+    android:versionName="PIZZA_VERSION">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="37" />
+    <!-- Berührung, Maus und Tastatur gehen gleichermaßen; auch Geräte ohne Touchscreen sollen die App anbieten -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- allowBackup: Vorratskammern sind Daten des Nutzers (Spielstände, Notizen) und sollen einen Gerätewechsel überstehen;
+         gesichert wird nur files/vorrat (res/xml). -->
+    <application
+        android:label="PIZZA_NAME"
+        android:icon="@mipmap/icon"
+        android:theme="@style/App"
+        android:hasCode="true"
+        android:extractNativeLibs="false"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/sicherung"
+        android:dataExtractionRules="@xml/sicherung_regeln"
+        android:enableOnBackInvokedCallback="true"
+        android:supportsRtl="false">
+
+        <!-- WebView der Theke: keine Nutzungsstatistik, keine Adressprüfung -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+
+        <!-- Drehen, Fenstergröße und Tastatur ändern nur die Größe der Ansicht; hell/dunkel, Sprache und Schriftgröße bauen die
+             Activity neu, das Programm läuft dabei weiter (host/android/README.md). -->
+        <activity
+            android:name="pizza.huelle.Huelle"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|colorMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- „Nochmal“ in der Konsole: neuer Lauf = neuer Prozess; ohne eigene Anzeige, nur für die App selbst -->
+        <activity
+            android:name="pizza.huelle.Neustart"
+            android:exported="false"
+            android:process=":neustart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

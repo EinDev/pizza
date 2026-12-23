@@ -18,75 +18,87 @@
 //! Software-Adapter, PNG je gesendetem Bild (`bild-<nr>.png`, Spielfeldgröße).
 //!
 //! Die reinen Teile (Tastennamen, Takt-Planung, Koordinaten, Takt-JSON) sind fensterfrei und werden ohne Fenster getestet.
+//! Sie gibt es auch ohne winit (Feature `herd-teile`): die Android-Hülle (`host/android`) nutzt dieselbe Takt-Planung, Eingabe
+//! und Anbindung mit eigener Fläche. Alles mit winit steht hinter `#[cfg(feature = "herd")]`.
 
-use std::collections::{HashMap, HashSet};
-use std::io::Write;
-use std::path::PathBuf;
-use std::sync::mpsc::{self, Sender};
-use std::sync::Arc;
-use std::thread;
+#[cfg(feature = "herd")]
+use std::{
+    collections::{HashMap, HashSet},
+    io::Write,
+    path::PathBuf,
+    sync::mpsc::{self, Sender},
+    sync::Arc,
+    thread,
+};
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "herd")]
 use herd_glut::{Adapter, Glut, Optionen as GlutOptionen, Ziel};
+#[cfg(feature = "herd")]
 use winit::application::ApplicationHandler;
+#[cfg(feature = "herd")]
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+#[cfg(feature = "herd")]
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
+#[cfg(feature = "herd")]
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+#[cfg(feature = "herd")]
 use winit::keyboard::{Key, NamedKey, PhysicalKey};
+#[cfg(feature = "herd")]
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::ereignis::{json_text, json_zahl};
-use crate::herd::{HerdAnbindung, Messung};
-use crate::laufen::Ui;
+use crate::herd::HerdAnbindung;
+#[cfg(feature = "herd")]
+use crate::{herd::Messung, laufen::Ui};
 
 /// Ein Takt = 1/60 s (SPEC §18.2).
 pub const SCHRITT: Duration = Duration::from_nanos(16_666_667);
 /// Höchstens so viele Takte holt ein Bild nach (K-132).
 pub const MAX_NACHHOLEN: u64 = 4;
 
-const GESCHLOSSEN: &str = "{\"typ\":\"geschlossen\"}";
+pub const GESCHLOSSEN: &str = "{\"typ\":\"geschlossen\"}";
 
 // ================================================================ reine Teile (ohne Fenster testbar)
 
 /// Tastenname nach K-110 aus dem logischen Schlüssel (wie `herdTastenName` in ui/src/herd.js); `None` = nicht senden
 /// (übrige Modifikatoren, tote Tasten, Unbekanntes). Umschalt, Strg und Alt meldet der Herd als eigene Tasten.
+#[cfg(feature = "herd")]
 pub fn tastenname(key: &Key) -> Option<String> {
     match key {
         Key::Character(s) if !s.is_empty() => Some(if s.as_str() == " " { "Leertaste".into() } else { s.to_string() }),
-        Key::Named(n) => {
-            let deutsch = match n {
-                NamedKey::Space => "Leertaste",
-                NamedKey::ArrowLeft => "Links",
-                NamedKey::ArrowRight => "Rechts",
-                NamedKey::ArrowUp => "Hoch",
-                NamedKey::ArrowDown => "Runter",
-                NamedKey::Backspace => "Rücktaste",
-                NamedKey::Delete => "Entfernen",
-                NamedKey::Home => "Pos1",
-                NamedKey::End => "Ende",
-                NamedKey::PageUp => "BildHoch",
-                NamedKey::PageDown => "BildRunter",
-                NamedKey::Shift => "Umschalt",
-                NamedKey::Control => "Strg",
-                NamedKey::Alt => "Alt",
-                NamedKey::AltGraph
-                | NamedKey::Meta
-                | NamedKey::Super
-                | NamedKey::Hyper
-                | NamedKey::CapsLock
-                | NamedKey::NumLock
-                | NamedKey::ScrollLock
-                | NamedKey::Fn
-                | NamedKey::FnLock
-                | NamedKey::Symbol
-                | NamedKey::SymbolLock => return None,
-                // Übrige benannte Tasten: W3C-Name wie `e.key` im Browser (Enter, Escape, Tab, F1 …, Insert …).
-                andere => return Some(format!("{:?}", andere)),
-            };
-            Some(deutsch.into())
-        }
+        // `Debug` von winit liefert den W3C-Namen (`ArrowLeft`, `F5` …)
+        Key::Named(n) => w3c_tastenname(&format!("{:?}", n)),
         _ => None,
     }
+}
+
+/// Deutscher Name einer **benannten** Taste (W3C-Name wie `e.key` im Browser, K-110); `None` = nicht senden.
+pub fn w3c_tastenname(name: &str) -> Option<String> {
+    Some(
+        match name {
+            "Space" => "Leertaste",
+            "ArrowLeft" => "Links",
+            "ArrowRight" => "Rechts",
+            "ArrowUp" => "Hoch",
+            "ArrowDown" => "Runter",
+            "Backspace" => "Rücktaste",
+            "Delete" => "Entfernen",
+            "Home" => "Pos1",
+            "End" => "Ende",
+            "PageUp" => "BildHoch",
+            "PageDown" => "BildRunter",
+            "Shift" => "Umschalt",
+            "Control" => "Strg",
+            "Alt" => "Alt",
+            "AltGraph" | "Meta" | "Super" | "Hyper" | "CapsLock" | "NumLock" | "ScrollLock" | "Fn" | "FnLock" | "Symbol" | "SymbolLock" => {
+                return None
+            }
+            // Übrige benannte Tasten behalten den W3C-Namen (Enter, Escape, Tab, F1 …, Insert …).
+            andere => andere,
+        }
+        .into(),
+    )
 }
 
 /// Takt-Planung wie `taktAnfordern` in `site/js/herd/zeichner.js`: 60 Takte je Sekunde, ein Bild holt höchstens
@@ -138,6 +150,15 @@ impl Taktgeber {
     pub fn zuruecksetzen(&mut self) {
         *self = Taktgeber::default();
     }
+
+    /// Nach einer Pause (App verdeckt): weiter, ohne die Zwischenzeit nachzuholen – der nächste Takt ist sofort fällig, die
+    /// folgenden liegen wieder mitten zwischen zwei Takten (wie `pause` in `zeichner.js`).
+    pub fn weiter(&mut self, jetzt: Instant) {
+        if self.angesetzt {
+            self.t0 = Some(jetzt.checked_sub(SCHRITT * 3 / 2).unwrap_or(jetzt));
+            self.gesendet = 1;
+        }
+    }
 }
 
 /// Eingabezustand zwischen zwei Takten (wie `zeichner.js`): gehaltene Tasten, kurz gedrückte (auch wieder losgelassene)
@@ -159,6 +180,7 @@ pub struct Eingabe {
     /// Rad-Knopf eben losgelassen: die nächste Raste ist sein Nachhall ([`Eingabe::rad_knopf`]).
     rad_nachhall: bool,
     /// Tasten, die schon unten waren, als das Fenster den Fokus bekam ([`Eingabe::vor_fokus`]).
+    #[cfg(feature = "herd")]
     vor_fokus: HashSet<PhysicalKey>,
 }
 
@@ -223,6 +245,7 @@ impl Eingabe {
     /// Gehört ein Drücken zu einer Taste, die schon vor dem Fokus unten war? winit meldet sie bei Fokusgewinn künstlich als
     /// gedrückt und danach auch ihre erste Wiederholung ohne `repeat`. Wie im Browser gilt sie als losgelassen, bis sie
     /// wirklich neu gedrückt wird.
+    #[cfg(feature = "herd")]
     pub fn vor_fokus(&mut self, taste: PhysicalKey, unten: bool, kuenstlich: bool) -> bool {
         if !unten {
             self.vor_fokus.remove(&taste);
@@ -236,6 +259,7 @@ impl Eingabe {
 
     /// Fokusverlust: alles losgelassen.
     pub fn loslassen(&mut self) {
+        #[cfg(feature = "herd")]
         self.vor_fokus.clear();
         self.gehalten.clear();
         self.knoepfe = 0;
@@ -302,12 +326,13 @@ fn json_feld_zahl(json: &str, feld: &str) -> Option<f64> {
     v.get(feld)?.as_f64()
 }
 
-fn json_feld_text(json: &str, feld: &str) -> Option<String> {
+pub fn json_feld_text(json: &str, feld: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     Some(v.get(feld)?.as_str()?.to_string())
 }
 
 /// Software-Adapter erzwungen? (`HERD_SOFTWARE=1`; `PIZZA_KEIN_DIALOG` = Tests/Agenten: nie die echte GPU.)
+#[cfg(feature = "herd")]
 fn nur_software() -> bool {
     std::env::var("HERD_SOFTWARE").map(|v| v == "1").unwrap_or(false) || crate::konsole::dialoge_unterdrueckt()
 }
@@ -315,11 +340,13 @@ fn nur_software() -> bool {
 // ================================================================ Offscreen (`--herd-bilder`)
 
 /// Bildnummer aus dem `bild`-Ereignis.
+#[cfg(feature = "herd")]
 fn bildnummer(json: &str) -> Option<u64> {
     json_feld_zahl(json, "bildnummer").filter(|n| *n >= 0.0 && n.fract() == 0.0).map(|n| n as u64)
 }
 
 /// RGBA8 (Zeilen von oben) als PNG.
+#[cfg(feature = "herd")]
 pub fn schreibe_png(pfad: &std::path::Path, breite: u32, hoehe: u32, rgba: &[u8]) -> std::io::Result<()> {
     let datei = std::fs::File::create(pfad)?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(datei), breite, hoehe);
@@ -333,6 +360,7 @@ pub fn schreibe_png(pfad: &std::path::Path, breite: u32, hoehe: u32, rgba: &[u8]
 
 /// Offscreen-Renderer im Programm-Thread: zeichnet **jedes** Bild (Ressourcen kommen als Deltas) auf dem
 /// Software-Adapter und speichert die gewählten (`nur`, sonst alle) als `<ordner>/bild-<nr>.png`.
+#[cfg(feature = "herd")]
 pub fn offscreen(ordner: PathBuf, nur: Option<Vec<u64>>, messung: Option<Arc<Messung>>) -> HerdAnbindung {
     let mut glut: Option<(Glut, u32, u32)> = None;
     let mut gescheitert = false;
@@ -416,10 +444,32 @@ pub enum AnFenster {
     Fertig(i32),
 }
 
+/// Anbindung für `herd_senden`: übersetzt die Ereignisse des Moduls und gibt sie an `sende` (läuft im Programm-Thread).
+pub fn anbindung(sende: impl Fn(AnFenster) + Send + 'static) -> HerdAnbindung {
+    HerdAnbindung(Box::new(move |art, json, paket| {
+        sende(match art {
+            "fenster" => AnFenster::Fenster {
+                titel: json_feld_text(json, "titel").unwrap_or_default(),
+                breite: json_feld_zahl(json, "breite").unwrap_or(640.0),
+                hoehe: json_feld_zahl(json, "hoehe").unwrap_or(360.0),
+            },
+            "titel" => AnFenster::Titel(json_feld_text(json, "titel").unwrap_or_default()),
+            "bild" => match paket {
+                Some(b) => AnFenster::Bild(b.to_vec()),
+                None => return,
+            },
+            "schliesse" => AnFenster::Schliesse,
+            "mausfang" => AnFenster::Mausfang(json.contains("\"an\":true")),
+            _ => return,
+        });
+    }))
+}
+
 /// Vorprüfung vor dem ersten Wasm-Befehl (K-130 wie K-096): Anzeige da, Tastaturbibliotheken da (Linux), Ereignisschleife
 /// erzeugbar, Grafikadapter da.
 /// `Err((meldung, detail))` → Abbruch mit Exit 2. Testhilfen: `PIZZA_TEST_OHNE_ANZEIGE=1`, `PIZZA_TEST_OHNE_GRAFIK=1`,
 /// `PIZZA_TEST_OHNE_XKB=1` (vor jedem Zugriff auf Anzeige/GPU).
+#[cfg(feature = "herd")]
 pub fn vorpruefung() -> Result<EventLoop<AnFenster>, (&'static str, Option<String>)> {
     if std::env::var_os("PIZZA_TEST_OHNE_ANZEIGE").is_some() {
         return Err((crate::anzeige::HERD_KEINE_ANZEIGE, Some("PIZZA_TEST_OHNE_ANZEIGE".into())));
@@ -442,7 +492,7 @@ pub fn vorpruefung() -> Result<EventLoop<AnFenster>, (&'static str, Option<Strin
 
 /// Lassen sich die Tastaturbibliotheken laden, die winit per `dlopen` holt? Fehlt eine, bricht winit mit einer Panik ab statt
 /// mit einem Fehler – deshalb vorher nachsehen. libxkbcommon-x11 nur unter X11 (winit nimmt Wayland, sobald es da ist).
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "herd", target_os = "linux"))]
 fn xkb_da() -> Result<(), String> {
     use std::ffi::{c_char, c_int, c_void, CStr};
     extern "C" {
@@ -462,6 +512,7 @@ fn xkb_da() -> Result<(), String> {
 }
 
 /// Gibt es irgendeinen Grafikadapter (GPU oder Software)? Wegwerf-Instanz, ohne Fläche, ohne Zeichnen.
+#[cfg(feature = "herd")]
 fn adapter_da() -> Result<(), String> {
     use herd_glut::wgpu;
     let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -492,6 +543,7 @@ fn adapter_da() -> Result<(), String> {
 
 /// Führt `lauf` im Programm-Thread aus und betreibt das Herd-Fenster im Hauptthread (kehrt bei Erfolg nie zurück:
 /// Programmende beendet den Prozess mit seinem Exit-Code). `lauf` bekommt die Ereignisquelle und die Anbindung.
+#[cfg(feature = "herd")]
 pub fn starte<F>(el: EventLoop<AnFenster>, debug: bool, messung: Option<Arc<Messung>>, lauf: F) -> i32
 where
     F: FnOnce(Ui, HerdAnbindung) -> i32 + Send + 'static,
@@ -500,24 +552,9 @@ where
     let (von_tx, von_rx) = mpsc::channel::<String>();
     let ui = Ui::Fenster { an: Box::new(|_| {}), von: von_rx };
     let p = proxy.clone();
-    let anbindung = HerdAnbindung(Box::new(move |art, json, paket| {
-        let n = match art {
-            "fenster" => AnFenster::Fenster {
-                titel: json_feld_text(json, "titel").unwrap_or_default(),
-                breite: json_feld_zahl(json, "breite").unwrap_or(640.0),
-                hoehe: json_feld_zahl(json, "hoehe").unwrap_or(360.0),
-            },
-            "titel" => AnFenster::Titel(json_feld_text(json, "titel").unwrap_or_default()),
-            "bild" => match paket {
-                Some(b) => AnFenster::Bild(b.to_vec()),
-                None => return,
-            },
-            "schliesse" => AnFenster::Schliesse,
-            "mausfang" => AnFenster::Mausfang(json.contains("\"an\":true")),
-            _ => return,
-        };
+    let anbindung = anbindung(move |n| {
         let _ = p.send_event(n);
-    }));
+    });
     let fertig = proxy.clone();
     let _programm = thread::Builder::new()
         .name("pizza-programm".into())
@@ -551,6 +588,7 @@ where
     1
 }
 
+#[cfg(feature = "herd")]
 struct App {
     /// Ereignisse an das Programm (`herd_warte`).
     von: Sender<String>,
@@ -581,6 +619,7 @@ struct App {
 
 /// Abbruch: Meldung (ohne Terminal als Meldungsfenster, außer `PIZZA_KEIN_DIALOG`), Exit 2 – sofort, damit der
 /// Programm-Thread nicht ohne Fenster weiterläuft (K-130/K-096).
+#[cfg(feature = "herd")]
 fn abbruch_sofort(meldung: &str, detail: &str, debug: bool) -> ! {
     let code = crate::anzeige::abbruch(meldung, Some(detail), debug);
     let _ = std::io::stdout().flush();
@@ -588,6 +627,7 @@ fn abbruch_sofort(meldung: &str, detail: &str, debug: bool) -> ! {
     std::process::exit(code);
 }
 
+#[cfg(feature = "herd")]
 impl App {
     fn oeffne(&mut self, el: &ActiveEventLoop, titel: &str, breite: f64, hoehe: f64) {
         self.schliesse();
@@ -737,6 +777,7 @@ impl App {
     }
 }
 
+#[cfg(feature = "herd")]
 impl ApplicationHandler<AnFenster> for App {
     fn resumed(&mut self, _el: &ActiveEventLoop) {}
 
@@ -896,6 +937,21 @@ impl ApplicationHandler<AnFenster> for App {
 mod tests {
     use super::*;
 
+    #[test]
+    fn takt_nach_pause_holt_nichts_nach() {
+        let mut t = Taktgeber::default();
+        let t0 = Instant::now();
+        assert_eq!(t.anfordern(t0), Some(1));
+        t.erstes_bild(t0);
+        assert_eq!(t.anfordern(t0 + SCHRITT), Some(1));
+        let spaeter = t0 + Duration::from_secs(60);
+        t.weiter(spaeter);
+        assert_eq!(t.anfordern(spaeter), Some(1));
+        assert_eq!(t.anfordern(spaeter), None);
+        assert_eq!(t.anfordern(spaeter + SCHRITT), Some(1));
+    }
+
+    #[cfg(feature = "herd")]
     #[test]
     fn tastennamen_wie_k110() {
         assert_eq!(tastenname(&Key::Named(NamedKey::Space)).as_deref(), Some("Leertaste"));

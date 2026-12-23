@@ -62,6 +62,7 @@ impl Aufruf {
                 instancing: !a.iter().any(|x| x == "--ohne-instancing"),
                 vsync: false,
                 sparsam: a.iter().any(|x| x == "--sparsam"),
+                schnittstellen: None,
             },
             vorgaben: a
                 .iter()

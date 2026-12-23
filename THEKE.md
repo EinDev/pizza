@@ -128,8 +128,9 @@ gilt das auch für das Programmfenster), nativ dem OS-Thema – gleiche Engine, 
 Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_ptr, puffer_kap) -> i32`
 (Länge des Ereignis-JSON, `-1` = kein Renderer/geschlossen, `> kap` = benötigte Größe, erneut aufrufen – wie K-013 bei `eingabe`).
 
-### Nativer Host (EXE / Linux)
+### Nativer Host (EXE / Linux / Android)
 - Theke = eigenes Fenster per **wry + tao** (System-WebView: WebView2 unter Windows, WebKitGTK unter Linux).
+  **Android:** dieselbe Engine in der WebView des Systems, bildschirmfüllend; Zurück = `geschlossen` (`host/android/README.md`).
   Die Render-Engine (`site/js/theke/`) ist ins Binary eingebettet (`include_str!`), kein Netzwerk, kein localhost-Server.
 - Das Wasm-Programm läuft in einem eigenen Thread; das Fenster im Hauptthread (Event-Loop von tao). `ui_warte` blockiert auf einem Kanal.
   Ereignisse bleiben in der Seite (`fenster.js`), bis das Programm wartet; je Warten geht eines hinaus (Brücke, Protokoll bleibt v1, K-182).
@@ -152,6 +153,11 @@ Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_p
   als Meldungsfenster. Programme ohne Theke laufen immer. W0100 bleibt für JSON-Modus, `--ui-ereignisse`, `PIZZA_THEKE=0` (Tests/CI),
   die Interpreter-CLI `bin/pizza.js` und die Library ohne Renderer. Im Browser gibt es immer ein Fenster.
   `ziele.json` beschreibt Voraussetzungen; der EXE-Dialog zeigt sie an.
+
+### Android-App
+Dieselbe Engine in der System-WebView, ausgeliefert aus den Anlagen der App (`https://theke.lokal/` nur innerhalb der App, kein Netz). `breite`/`hoehe`
+gelten nicht: Das Fenster ist der Bildschirm abzüglich Leisten und Tastatur. Zurück = Fenster schließen (`geschlossen`), Thema und Schriftgröße
+folgen dem System. Ohne nutzbare „Android System WebView“ Abbruch mit Exit 2 wie K-096. Einzelheiten: `host/android/README.md`.
 
 ## 5. Tests
 

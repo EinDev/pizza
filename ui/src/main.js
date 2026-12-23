@@ -403,6 +403,8 @@ async function start() {
       return { nachricht, transfer: uebertragbar };
     },
     anzeigeName: () => projekte.aktiv.name,
+    frage,
+    projekt: { aktiv: () => projekte.aktiv, setzeApp: projekte.setzeApp, belegteKennungen: projekte.belegteKennungen },
   });
 
   // ---------- Lauf-Einstellungen (Popover in der Konsolenleiste): Argumente je Projekt, feste Saat ----------
@@ -1205,7 +1207,7 @@ async function start() {
       { id: "backen", icon: "play",  gruppe: "Ofen", titel: "Backen (Programm ausführen)", kuerzel: K("Strg+Enter"), aktion: backen, verfuegbar: () => !ausfuehrung.laeuft },
       { id: "abbrechen", icon: "stop",  gruppe: "Ofen", titel: "Lauf abbrechen", kuerzel: "Esc", aktion: () => ausfuehrung.abbrechen(), verfuegbar: () => ausfuehrung.laeuft },
       ...Object.entries(motorNamen).map(([m, n]) => ({ id: "motor-" + m, icon: m === "interpreter" ? "cpu" : "zap", gruppe: "Motor", titel: n + (motorWahl.value === m ? " (aktiv)" : ""), aktion: () => setzeMotor(m), verfuegbar: () => m !== "wasm" || !optWasm.disabled })),
-      { id: "exe", icon: "monitor",  gruppe: "Ofen", titel: "Als Programm herunterladen (.exe / Linux) …", aktion: () => exe.oeffnen() },
+      { id: "exe", icon: "monitor",  gruppe: "Ofen", titel: "Als Programm herunterladen (.exe / Linux / Android) …", aktion: () => exe.oeffnen() },
       { id: "pkarton", icon: "package",  gruppe: "Ofen", titel: "Als .pkarton (WebAssembly) herunterladen", aktion: () => $("knopf-pkarton").click(), verfuegbar: () => !$("knopf-pkarton").hidden },
       { id: "konsole-leeren", icon: "trash",  gruppe: "Konsole", titel: "Konsole leeren", aktion: () => $("konsole-leeren").click() },
       { id: "konsole-toggle", icon: "terminal",  gruppe: "Konsole", titel: "Konsole ein-/ausklappen", aktion: () => $("konsole-toggle").click() },

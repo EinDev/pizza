@@ -7,11 +7,15 @@
  *   PizzaExe.brauchtTheke(pkartonBytes)             → Promise<boolean> (importiert die Gruppe `theke`, pizza.ui_*)
  *   PizzaExe.gruppen(pkartonBytes)                  → string[] (Importgruppen aus der Custom Section `pizzaiolo`, HOST-ABI §2)
  *   PizzaExe.fehlendeGruppen(pkartonBytes, ziel)    → string[] (Gruppen, die der Host des Ziels nicht anbietet)
- *   PizzaExe.gruppenMeldung(fehlend)                → freundlicher Text für die UI ("" wenn nichts fehlt)
+ *   PizzaExe.gruppenMeldung(fehlend, ziel?)         → freundlicher Text für die UI ("" wenn nichts fehlt)
  *   PizzaExe.dateiname(name, ziel)                  → z. B. "hallo-welt.exe" / "hallo-welt-linux-x64"
  *   PizzaExe.hinweis(ziel)                          → kurzer Text für die UI (SmartScreen / chmod +x)
  *
  * optionen: { basis = "bin/" (URL-Präfix von ziele.json und Binaries), fetch = globalThis.fetch, pruefen = true }
+ * Ziele mit `art: "apk"` (Android): baue() lädt js/apk.js nach (PizzaApk: Manifest, ZIP, Signatur) und braucht zusätzlich
+ *   { name, projektId (Pflicht: gleiches Projekt = gleiche App), schluessel? (sonst PizzaApk.schluessel.holeOderErzeuge()),
+ *     symbol? (PNG-Bytes), versionCode?, versionName? }.
+ *   PizzaExe.ladeApk() → Promise<PizzaApk> (für Schlüssel sichern/laden, ohne etwas zu bauen)
  * Format (host/README.md): [Host-Binary][pkarton][u64 LE Länge][8 Byte "PKARTON1"].
  * Windows (PE): Subsystem im PE-Kopf = WINDOWS (2) für Programme mit Theke (kein Terminal beim Doppelklick),
  * sonst CONSOLE (3) – wie host/src/karton.rs.
@@ -29,6 +33,10 @@
   var MAGIE = [0x50, 0x4b, 0x41, 0x52, 0x54, 0x4f, 0x4e, 0x31]; // "PKARTON1"
   var zwischenspeicher = {}; // URL → Promise<Uint8Array>
   var zieleCache = {};
+  // Adresse von apk.js: neben diesem Skript
+  var apkUrl = typeof document !== 'undefined' && document.currentScript && document.currentScript.src
+    ? document.currentScript.src.replace(/exe\.js(?=([?#].*)?$)/, 'apk.js') : 'js/apk.js';
+  var apkLaden = null;
   // Optionale Importgruppen, die die vorgefertigten Hosts ohne eigene Angabe (`ziel.gruppen`) kennen (host/src/laufen.rs, IMPORTE).
   var HOST_GRUPPEN = ['theke', 'vorrat', 'echtzeit', 'kueche'];
 
@@ -128,8 +136,14 @@
     return gruppen(pkarton).filter(function (g) { return kann.indexOf(g) < 0; });
   }
 
-  function gruppenMeldung(fehlend) {
+  function istApk(ziel) { return !!ziel && typeof ziel === 'object' && ziel.art === 'apk'; }
+
+  function gruppenMeldung(fehlend, ziel) {
     if (!fehlend || !fehlend.length) return '';
+    if (istApk(ziel)) {
+      return 'Dieses Programm braucht ' + fehlend.map(function (g) { return '„' + g + '“'; }).join(', ') +
+        ' – das kann die Android-App noch nicht. Im Playground und per App-Link läuft es schon.';
+    }
     if (fehlend.indexOf('herd') >= 0) return 'Herd-Spiele lassen sich noch nicht als EXE exportieren – im Playground und per App-Link laufen sie schon.';
     if (fehlend.indexOf('klang') >= 0) return 'Programme mit Klang lassen sich mit diesem EXE-Host noch nicht exportieren – im Playground und per App-Link laufen sie schon.';
     return 'Dieses Programm braucht ' + (fehlend.length > 1 ? 'die Funktionen ' : 'die Funktion ') +
@@ -212,6 +226,44 @@
     return zwischenspeicher[url];
   }
 
+  /** Lädt den APK-Packer (js/apk.js) beim ersten Bedarf. */
+  function ladeApk() {
+    var da = typeof self !== 'undefined' && self.PizzaApk;
+    if (da) return Promise.resolve(da);
+    if (typeof module === 'object' && module.exports) return Promise.resolve(require('./apk.js'));
+    if (!apkLaden) {
+      apkLaden = new Promise(function (ok, nein) {
+        var s = document.createElement('script');
+        s.src = apkUrl;
+        s.onload = function () { if (self.PizzaApk) ok(self.PizzaApk); else s.onerror(); };
+        s.onerror = function () { apkLaden = null; s.remove(); nein(new Error('PizzaExe: Der Android-Packer (js/apk.js) ist nicht ladbar.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return apkLaden;
+  }
+
+  function baueApk(pkarton, z, optionen, o) {
+    return ladeApk().then(function (apk) {
+      // Vor dem großen Download: kann hier signiert werden, und ist klar, welche App das wird?
+      apk.pruefeUmgebung();
+      return apk.anwendungsId(optionen.projektId).then(function () {
+        return optionen.schluessel || apk.schluessel.holeOderErzeuge();
+      }).then(function (schluessel) {
+        var geladen = ladeHost(z, o);
+        delete zwischenspeicher[o.basis + z.datei]; // drei Architekturen: auf Handys nicht im Speicher behalten (HTTP-Cache reicht)
+        return geladen.then(function (vorlage) {
+          return apk.baue(vorlage, pkarton, {
+            name: optionen.name, projektId: optionen.projektId, schluessel: schluessel, symbol: optionen.symbol,
+            versionCode: optionen.versionCode, versionName: optionen.versionName, alsTeile: true
+          });
+        });
+      });
+    }).then(function (teile) {
+      return new Blob([].concat(teile), { type: 'application/vnd.android.package-archive' });
+    });
+  }
+
   function baue(pkarton, ziel, optionen) {
     var o = opt(optionen);
     var p;
@@ -221,7 +273,7 @@
     var gruppenPruefung = findeZiel(ziel, optionen).then(function (z) {
       var fehlend = fehlendeGruppen(p, z);
       if (fehlend.length) {
-        var e = new Error(gruppenMeldung(fehlend));
+        var e = new Error(gruppenMeldung(fehlend, z));
         e.code = 'GRUPPE_FEHLT'; e.gruppen = fehlend;
         throw e;
       }
@@ -231,6 +283,7 @@
     var theke = brauchtTheke(p).catch(function () { return false; });
     return Promise.all([gruppenPruefung, theke]).then(function (r) {
       var z = r[0], theke = r[1];
+      if (istApk(z)) return baueApk(p, z, optionen || {}, o);
       return ladeHost(z, o).then(function (host) {
         return new Blob([verbinde(host, p, { theke: theke })], { type: 'application/octet-stream' });
       });
@@ -242,7 +295,7 @@
       .replace(/[^A-Za-z0-9äöüÄÖÜß._-]+/g, '-').replace(/^-+|-+$/g, '') || 'pizza';
     var id = ziel && typeof ziel === 'object' ? ziel.id : ziel;
     var endung = ziel && typeof ziel === 'object' && ziel.endung != null ? ziel.endung : (/^windows/.test(id || '') ? '.exe' : '');
-    if (endung === '.exe') return basis + '.exe';
+    if (endung === '.exe' || endung === '.apk') return basis + endung;
     return basis + (id ? '-' + id : '');
   }
 
@@ -250,8 +303,9 @@
     var id = ziel && typeof ziel === 'object' ? ziel.id : String(ziel || '');
     if (/^windows/.test(id)) return 'Die EXE ist nicht signiert: Windows SmartScreen warnt evtl. („Weitere Informationen“ → „Trotzdem ausführen“), manche Virenscanner schlagen an. Konsolenprogramme öffnen ein Terminal; Programme mit Theke starten ohne Terminal (aus der Eingabeaufforderung gestartet, erscheinen ihre Ausgaben dort): programm.exe [args]';
     if (/^linux/.test(id)) return 'Heruntergeladene Dateien sind nicht ausführbar: erst „chmod +x datei“, dann „./datei [args]“.';
+    if (istApk(ziel) || id === 'android') return 'Die APK auf dem Handy öffnen und die Installation „aus dieser Quelle“ einmal erlauben; Google Play Protect fragt evtl. nach. Ein neuer Download desselben Projekts aktualisiert die App, ihre Vorratskammern bleiben erhalten.';
     return '';
   }
 
-  return { version: '1.0.0', ziele: ziele, baue: baue, verbinde: verbinde, brauchtTheke: brauchtTheke, gruppen: gruppen, fehlendeGruppen: fehlendeGruppen, gruppenMeldung: gruppenMeldung, subsystem: subsystem, dateiname: dateiname, hinweis: hinweis, _anhangLaenge: anhangLaenge };
+  return { version: '1.0.0', ziele: ziele, baue: baue, ladeApk: ladeApk, verbinde: verbinde, brauchtTheke: brauchtTheke, gruppen: gruppen, fehlendeGruppen: fehlendeGruppen, gruppenMeldung: gruppenMeldung, subsystem: subsystem, dateiname: dateiname, hinweis: hinweis, _anhangLaenge: anhangLaenge };
 });

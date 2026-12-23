@@ -54,8 +54,12 @@ pub fn importiert_herd(module: &wasmi::Module) -> bool {
 
 /// Ziel der `herd_senden`-Ereignisse (Fenster, Offscreen-PNGs): `(art, json ohne typ, Bildpaket bei „bild“)`;
 /// ein `fenster` bei offenem Fenster (`setzeTitel`) kommt hier als `titel` an.
-/// Läuft im Programm-Thread; das Paket ist nur während des Aufrufs gültig.
+/// Läuft im Programm-Thread; das Paket ist nur während des Aufrufs gültig. `art` ist auch [`WARTE`].
 pub struct HerdAnbindung(pub Box<dyn FnMut(&str, &str, Option<&[u8]>) + Send>);
+
+/// `art` ohne Ereignis des Moduls: Das Programm holt jetzt das nächste Fenster-Ereignis (genau einmal je Ereignis). Daran sieht
+/// eine Hülle, dass ein Takt auch ohne Bild erledigt ist (Ananas aus `fn`, gefangen, wieder `backe`). Unbekannte Arten überliest jede Anbindung.
+pub const WARTE: &str = "warte";
 
 impl std::fmt::Debug for HerdAnbindung {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -656,6 +660,11 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
     })?;
     // Nächstes Fenster-Ereignis: dieselbe Quelle wie `ui_warte` (HOST-ABI §2).
     l.func_wrap("pizza", "herd_warte", |mut c: C, puffer: i32, kap: i32| -> Result<i32, wasmi::Error> {
+        if kap >= 0 && !c.data().theke_nachlesen() {
+            if let Some(a) = c.data_mut().herd.anbindung.as_mut() {
+                (a.0)(WARTE, "", None);
+            }
+        }
         let (n, e) = crate::laufen::ui_warte(&mut c, puffer, kap)?;
         if let Some(e) = e {
             c.data_mut().herd.takt_angenommen(&e);

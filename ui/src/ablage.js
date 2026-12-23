@@ -1,5 +1,5 @@
 // Ablage der Playground-Projekte (PROJEKTE.md §3.2, K-142): IndexedDB „pizza“ Version 1 mit den Speichern
-//   projekte  (Schlüssel id)                 { id, name, hauptdatei, args, erstellt, geaendert, offen, aktiv, angeheftet, quelle, teilen, geloescht? }
+//   projekte  (Schlüssel id)                 { id, name, hauptdatei, args, erstellt, geaendert, offen, aktiv, angeheftet, quelle, teilen, app?, geloescht? }
 //   dateien   (Schlüssel [projekt, pfad])    { projekt, pfad, inhalt: string | Uint8Array, basis }
 //   teiglinge (Schlüssel schluessel)         { schluessel, bytes, groesse, zuletzt }   – vorgebackene Bilder, LRU bis 128 MiB
 // Ohne IndexedDB (blockiert, privat, Fehler beim Öffnen) dieselbe Schnittstelle nur im Speicher (`dauerhaft: false`) – der
@@ -14,7 +14,7 @@ export const TEIGLING_GRENZE = 128 * 1024 * 1024;
  * `schreibeProjekte` nennt mit `felder` die, die dieses Fenster geändert hat; alle anderen bleiben, wie sie gespeichert sind – so
  * überschreibt ein Fenster nicht mit altem Stand, was ein anderes gesetzt hat (vor allem den Bearbeitungsschlüssel in `teilen`).
  */
-export const GEMEINSAME_FELDER = ["name", "hauptdatei", "args", "quelle", "teilen", "teilenSchluessel", "ordner", "abgewandelt"];
+export const GEMEINSAME_FELDER = ["name", "hauptdatei", "args", "quelle", "teilen", "teilenSchluessel", "ordner", "abgewandelt", "app"];
 function mische(projekt, gespeichert, felder) {
   const r = { ...projekt };
   if (gespeichert && felder) for (const f of GEMEINSAME_FELDER) if (!felder.includes(f) && f in gespeichert) r[f] = gespeichert[f];
