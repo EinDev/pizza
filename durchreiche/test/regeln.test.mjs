@@ -46,6 +46,19 @@ test("Konfiguration: Standards und Umgebungsvariablen", () => {
   assert.equal(k2.port, 9000);
   assert.equal(leseKonfig({ TEILEN_MAX_DATEIEN: "0" }).maxDateien, 100, "unter dem Minimum → Standard");
   assert.equal(leseKonfig({ TEILEN_ABLAUF_TAGE: "-3" }).ablaufTage, 90);
+  assert.equal(leseKonfig({ TEILEN_ABLAUF_TAGE: "36500" }).ablaufTage, 36500);
+  for (const t of ["36501", "9999999", "99999999"]) assert.equal(leseKonfig({ TEILEN_ABLAUF_TAGE: t }).ablaufTage, 36500, t + " → 100 Jahre");
+});
+
+const compose = path.join(hier, "..", "..", "compose.yaml");
+test("compose.yaml: TEILEN_URL leer schaltet das Teilen aus (Standard nur, wenn nicht gesetzt)", { skip: !fs.existsSync(compose) && "compose.yaml fehlt im Image" }, () => {
+  assert.match(fs.readFileSync(compose, "utf8"), /^ *TEILEN_URL: \$\{TEILEN_URL-http:\/\/durchreiche:8291\}$/m);
+});
+
+const nginx = path.join(hier, "..", "..", "nginx.conf");
+test("nginx.conf: der Schlüssel geht genau beim Erstellen und bei /api/teilen/<id> an den Dienst", { skip: !fs.existsSync(nginx) && "nginx.conf fehlt" }, () => {
+  const orte = fs.readFileSync(nginx, "utf8").split(/^ *location /m).filter((x) => /^ *proxy_set_header Authorization \$http_authorization;/m.test(x));
+  assert.deepEqual(orte.map((x) => x.split(" {\n")[0]), ["= /api/teilen", '~ "^/api/teilen/[0-9A-Za-z]{12}$"']);
 });
 
 test("/api/konfig: Form laut PROJEKTE §4.3", () => {

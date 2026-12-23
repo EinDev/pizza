@@ -276,6 +276,12 @@ export class Lager {
     return l;
   }
 
+  /** Lebender Link mit diesem Schlüssel-Hash oder undefined (wiederholtes Erstellen mit demselben Schlüssel). */
+  linkMitSchluessel(hash) {
+    for (const l of this.links.values()) if (l.schluesselHash === hash && this.lebenderLink(l.id)) return l;
+    return undefined;
+  }
+
   /** Ist die ID frei (Speicher und Volume; Letzteres fängt auch Dateisysteme ohne Groß/klein ab)? */
   idFrei(id) {
     return !this.links.has(id) && !fs.existsSync(this.linkPfad(id));

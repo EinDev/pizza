@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { starte } from "../server.mjs";
-import { sha256 } from "../regeln.mjs";
+import { leseKonfig, sha256 } from "../regeln.mjs";
 
 const TAG = 86_400_000;
 const STUNDE = 3_600_000;
@@ -274,6 +274,67 @@ test("TEILEN_ABLAUF_TAGE=0: unbegrenzt (ablauf null)", async (t) => {
   assert.equal(g.status, 200);
   assert.equal(g.json.ablauf, null);
   assert.equal((await s.anfrage("GET", "/api/konfig")).json.aufbewahrungTage, null);
+});
+
+test("TEILEN_ABLAUF_TAGE riesig: Links bleiben lesbar, das Aufräumen löscht nichts", async (t) => {
+  for (const wert of ["9999999", "99999999"]) {
+    const s = await dienst(t, { ablaufTage: leseKonfig({ TEILEN_ABLAUF_TAGE: wert }).ablaufTage });
+    const a = await s.teile(PROJEKT);
+    const g = await s.get(a.json.id);
+    assert.equal(g.status, 200, wert + ": " + g.text);
+    assert.match(g.json.ablauf, /^21\d\d-\d\d-\d\d$/);
+    assert.equal((await s.d.aufraeumen()).links, 0);
+    assert.equal(s.d.lager.links.size, 1);
+  }
+});
+
+test("Neue Version mit ?bekannt=<n>: Gibt es schon eine neuere, 409 mit deren Nummer statt still zu überholen", async (t) => {
+  const s = await dienst(t, OHNE_RATEN);
+  const a = await s.teile(PROJEKT);
+  const { id, schluessel } = a.json;
+  const m = (x) => s.manifest(PROJEKT, { args: [x] });
+  assert.equal((await s.post(m("2"), id + "?bekannt=1", schluessel)).json.version, 2);
+  const alt = await s.post(m("3"), id + "?bekannt=1", schluessel);
+  assert.equal(alt.status, 409, alt.text);
+  assert.deepEqual(alt.json, { fehler: "Unter diesem Link gibt es schon eine neuere Version (v2).", version: 2 });
+  assert.equal((await s.get(id)).json.versionen, 2, "nichts gespeichert");
+  assert.deepEqual((await s.post(m("2"), id + "?bekannt=1", schluessel)).json, { id, version: 2, unveraendert: true }, "gleicher Stand ist kein Konflikt (Antwort ging verloren)");
+  assert.equal((await s.post(m("3"), id + "?bekannt=2", schluessel)).json.version, 3, "bewusst trotzdem");
+  assert.equal((await s.post(m("4"), id, schluessel)).json.version, 4, "ohne Angabe wie bisher");
+  for (const x of ["0", "x", "", "1234567"]) assert.equal((await s.post(m("5"), id + "?bekannt=" + x, schluessel)).status, 422, x);
+  assert.equal((await s.post(m("5"), id + "?bekannt=1", "B".repeat(43))).status, 403, "Schlüssel zuerst");
+});
+
+test("Erstellen mit mitgebrachtem Schlüssel: Wiederholung trifft denselben Link, der Schlüssel gilt und wird nicht zurückgeschickt", async (t) => {
+  const s = await dienst(t, OHNE_RATEN);
+  const S = "Ab_-".repeat(10) + "xyz";
+  const a = await s.teile(PROJEKT, { schluessel: S });
+  assert.equal(a.status, 201, a.text);
+  assert.deepEqual(a.json, { id: a.json.id, version: 1 });
+  const [b, c] = await Promise.all([s.post(a.manifest, null, S), s.post(a.manifest, null, S)]);
+  for (const r of [b, c]) assert.deepEqual([r.status, r.json], [200, { id: a.json.id, version: 1, unveraendert: true }]);
+  const d = await s.post(s.manifest(PROJEKT, { args: ["neu"] }), null, S);
+  assert.deepEqual([d.status, d.json], [201, { id: a.json.id, version: 2 }], "inzwischen geändert → neue Version desselben Links");
+  assert.equal(s.d.lager.links.size, 1);
+  assert.equal((await s.loesche(a.json.id, S)).status, 204);
+  const e = await s.post(a.manifest, null, S);
+  assert.equal(e.status, 201);
+  assert.notEqual(e.json.id, a.json.id, "gelöschter Link lebt nicht wieder auf");
+  const f = await s.anfrage("POST", "/api/teilen", { body: JSON.stringify(a.manifest), typ: "application/json", kopf: { Authorization: "Bearer zu-kurz" } });
+  assert.match(f.json.schluessel, /^[A-Za-z0-9_-]{43}$/, "ungültiger Kopf zählt nicht → Dienst erzeugt den Schlüssel");
+});
+
+test("Manifest nicht lesbar: nur ein fehlendes heißt 404, andere Lesefehler 500", async (t) => {
+  const s = await dienst(t, OHNE_RATEN);
+  const a = await s.teile(PROJEKT);
+  const echt = s.d.lager.leseBlob;
+  const mitFehler = async (code) => {
+    s.d.lager.leseBlob = async () => { throw Object.assign(new Error("x"), { code }); };
+    try { return await s.get(a.json.id); } finally { s.d.lager.leseBlob = echt; }
+  };
+  assert.equal((await mitFehler("EMFILE")).status, 500);
+  assert.equal((await mitFehler("ENOENT")).status, 404);
+  assert.equal((await s.get(a.json.id)).status, 200);
 });
 
 test("Müllabfuhr: lose Blobs bleiben 1 h, `fehlend` frischt auf, referenzierte bleiben immer", async (t) => {

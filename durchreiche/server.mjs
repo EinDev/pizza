@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { Lager, fehlerArt } from "./lager.mjs";
 import {
   HASH_MUSTER, ID_MUSTER, ablaufTag, konfigAntwort, leseKonfig, neueId, neuerSchluessel, pruefeInhalt, pruefeManifest,
-  schluesselHash, schluesselPasst, endung, TEXT_ENDUNGEN, ANFANG_BYTES,
+  schluesselAus, schluesselHash, schluesselPasst, endung, TEXT_ENDUNGEN, ANFANG_BYTES,
 } from "./regeln.mjs";
 
 const MINUTE = 60_000;
@@ -109,7 +109,11 @@ export async function starte(o = {}) {
     const v = n === null ? link.versionen[link.versionen.length - 1] : link.versionen[n - 1];
     if (!v) raus(404, "Diese Version gibt es nicht.");
     let bytes;
-    try { bytes = await lager.leseBlob(v.manifest); } catch { raus(404, "Diesen Link gibt es nicht (mehr)."); }
+    try { bytes = await lager.leseBlob(v.manifest); } catch (e) {
+      // Nur ein wirklich fehlendes Manifest heißt „weg“ – andere Lesefehler (z. B. zu viele offene Dateien) sind ein 500
+      if (e && e.code === "ENOENT") raus(404, "Diesen Link gibt es nicht (mehr).");
+      throw e;
+    }
     sende(res, 200, projektAntwort(link, v, bytes), { "Cache-Control": n === null ? "no-store" : FEST });
   }
 
@@ -127,7 +131,13 @@ export async function starte(o = {}) {
     return m.dateien.map((d) => d.sha256);
   }
 
-  async function postLink(req, res, id) {
+  /**
+   * Neuer Link (id null) oder neue Version. `bekannt` = neueste Version, die der Absender kennt (`?bekannt=<n>`, sonst null):
+   * Gibt es schon eine neuere, antwortet der Dienst 409 { fehler, version } statt sie still zu überholen.
+   * Beim Erstellen darf der Absender den Schlüssel selbst mitbringen (Authorization): Lebt schon ein Link mit diesem
+   * Schlüssel (die Antwort des ersten Versuchs ging verloren), gilt die Anfrage ihm – so entsteht kein zweiter Link.
+   */
+  async function postLink(req, res, id, bekannt = null) {
     if (medienTyp(req) !== "application/json") raus(415, "Erwartet wird Content-Type application/json.");
     begrenze(req, "schreiben", k.rateSchreiben);
     if (id !== null) {
@@ -138,14 +148,19 @@ export async function starte(o = {}) {
     const g = pruefeManifest(roh, k);
     if (g.fehler) raus(422, g.fehler);
     const wer = ip(req);
+    const mitgebracht = id === null ? schluesselAus(req.headers.authorization) : null;
     const ergebnis = await lager.sperre(async () => {
       let link;
+      const schon = mitgebracht ? lager.linkMitSchluessel(schluesselHash(mitgebracht)) : undefined;
+      if (schon) id = schon.id;
       if (id !== null) {
         link = lager.lebenderLink(id);
         if (!link) raus(404, "Diesen Link gibt es nicht (mehr).");
         if (!schluesselPasst(req.headers.authorization, link.schluesselHash)) raus(403, "Der Schlüssel passt nicht zu diesem Link.");
         const letzte = link.versionen[link.versionen.length - 1];
         if (letzte && letzte.manifest === g.hash) return { status: 200, koerper: { id, version: letzte.n, unveraendert: true } };
+        if (bekannt !== null && letzte && letzte.n > bekannt)
+          throw new Antwort(409, { fehler: "Unter diesem Link gibt es schon eine neuere Version (v" + letzte.n + ").", version: letzte.n });
         if (link.versionen.length >= k.maxVersionen) raus(409, "Dieser Link hat schon " + k.maxVersionen + " Versionen – teile einen neuen Link.");
       }
       const dateiHashes = await pruefeGegenBlobs(g.manifest);
@@ -154,13 +169,13 @@ export async function starte(o = {}) {
       for (const h of new Set(dateiHashes)) if (!lager.istReferenziert(h)) neu += lager.blobs.get(h);
       if (k.neueBytesJeIp && neueBytes.summe(wer) + neu > k.neueBytesJeIp) raus(429, "Du hast in der letzten Stunde schon sehr viel geteilt – bitte später noch einmal.", { "Retry-After": "3600" });
       if (!lager.blobs.has(g.hash) && lager.speicher + g.bytes.length > k.speicherMaxBytes) speicherVoll();
-      let schluessel = null;
+      let schluessel = null;   // nur ein selbst erzeugter Schlüssel wird ausgeliefert
       if (id === null) {
         let neueLinkId;
         do { neueLinkId = neueId(); } while (!lager.idFrei(neueLinkId));
-        schluessel = neuerSchluessel();
+        if (!mitgebracht) schluessel = neuerSchluessel();
         const heute = lager.heute();
-        link = { id: neueLinkId, schluesselHash: schluesselHash(schluessel), erstellt: heute, geaendert: heute, versionen: [] };
+        link = { id: neueLinkId, schluesselHash: schluesselHash(mitgebracht || schluessel), erstellt: heute, geaendert: heute, versionen: [] };
       }
       await lager.legeBlobAn(g.hash, g.bytes);
       const gespeichert = await lager.speichereVersion(link, g.hash, dateiHashes);
@@ -292,7 +307,11 @@ export async function starte(o = {}) {
       if (!m || !ID_MUSTER.test(m[1])) raus(404, "Diesen Link gibt es nicht (mehr).");
       if (m[2] !== undefined) { nur(req, "GET", "HEAD"); return leseLink(req, res, m[1], Number(m[2])); }
       nur(req, "GET", "HEAD", "POST", "DELETE");
-      if (req.method === "POST") return postLink(req, res, m[1]);
+      if (req.method === "POST") {
+        const bekannt = new URLSearchParams(String(req.url).split("?")[1] || "").get("bekannt");
+        if (bekannt !== null && !/^[1-9][0-9]{0,5}$/.test(bekannt)) raus(422, '"bekannt" muss eine Versionsnummer sein.');
+        return postLink(req, res, m[1], bekannt === null ? null : Number(bekannt));
+      }
       if (req.method === "DELETE") return loescheLink(req, res, m[1]);
       return leseLink(req, res, m[1], null);
     }

@@ -7,6 +7,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 const MIB = 1024 * 1024;
 
+/** Höchste Aufbewahrung (100 Jahre): Ablaufdaten bleiben so vierstellige Jahre, die sich als Text vergleichen lassen. */
+const ABLAUF_TAGE_MAX = 36_500;
+
 /** Ganzzahl ≥ min aus einer Umgebungsvariablen, sonst der Standard. */
 function zahl(env, name, standard, min = 0) {
   const roh = env[name];
@@ -19,6 +22,7 @@ function zahl(env, name, standard, min = 0) {
 
 /**
  * Grenzen und Einstellungen aus der Umgebung (PROJEKTE.md §4.5, §4.6). Ungültige Werte fallen auf den Standard zurück.
+ * TEILEN_ABLAUF_TAGE wird auf 100 Jahre gekappt.
  * Die Rate-Grenzen sind „Anfragen je Minute und IP“ im gleitenden Fenster; Standard = nginx-Rate + nginx-Burst, damit
  * nginx die erste Linie bleibt und der Dienst nur greift, wenn jemand nginx umgeht.
  */
@@ -26,7 +30,7 @@ export function leseKonfig(env = process.env) {
   return {
     port: zahl(env, "PORT", 8291, 0),
     daten: env.TEILEN_DATEN || "/daten",
-    ablaufTage: zahl(env, "TEILEN_ABLAUF_TAGE", 90),
+    ablaufTage: Math.min(zahl(env, "TEILEN_ABLAUF_TAGE", 90), ABLAUF_TAGE_MAX),
     speicherMaxBytes: zahl(env, "TEILEN_SPEICHER_MAX_MB", 2048, 1) * MIB,
     maxDateien: zahl(env, "TEILEN_MAX_DATEIEN", 100, 1),
     maxDateiBytes: zahl(env, "TEILEN_MAX_DATEI_BYTES", 2 * MIB, 1),
@@ -96,11 +100,17 @@ export function schluesselHash(schluessel) {
   return sha256(Buffer.from(schluessel, "utf8"));
 }
 
+/** Schlüssel aus dem Authorization-Kopf oder null (falsches Format). */
+export function schluesselAus(authKopf) {
+  const m = typeof authKopf === "string" ? AUTH_MUSTER.exec(authKopf) : null;
+  return m ? m[1] : null;
+}
+
 /** Prüft den Authorization-Kopf gegen den gespeicherten Hash – Format vor dem Hashen, Vergleich zeitkonstant. */
 export function schluesselPasst(authKopf, gespeicherterHash) {
-  const m = typeof authKopf === "string" ? AUTH_MUSTER.exec(authKopf) : null;
-  if (!m || typeof gespeicherterHash !== "string" || !HASH_MUSTER.test(gespeicherterHash)) return false;
-  const a = Buffer.from(schluesselHash(m[1]), "hex");
+  const s = schluesselAus(authKopf);
+  if (!s || typeof gespeicherterHash !== "string" || !HASH_MUSTER.test(gespeicherterHash)) return false;
+  const a = Buffer.from(schluesselHash(s), "hex");
   const b = Buffer.from(gespeicherterHash, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
 }
