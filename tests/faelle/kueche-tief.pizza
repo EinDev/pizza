@@ -1,0 +1,38 @@
+// Küchenbrigade §17.5: Kartons haben keine Tiefengrenze – lange Ketten und tiefe Schachteln laufen auf keinem Stapel über
+klasse Knoten { salami wert = 0; Knoten nächster = karton; }
+Knoten liste(salami n) {
+    Knoten k = karton;
+    für (salami i = 0; i < n; i++) { Knoten neuer = neu Knoten(); neuer.wert = i; neuer.nächster = k; k = neuer; }
+    serviere (k);
+}
+salami länge(Knoten k) { salami n = 0; solange (k != karton) { n++; k = k.nächster; } serviere (n); }
+Bote.sage(([3000, 20000].brigade(n -> liste(n)).belege(k -> länge(k))));
+// geschachtelte Bleche, Speisekarten und ein Zyklus
+Blech<auto> tief = [1].brigade(x -> {
+    Blech<auto> b = ["innen"];
+    für (salami i = 0; i < 20000; i++) { b = [b, i]; }
+    serviere (b);
+});
+auto t = tief.stück(1);
+salami stufen = 0;
+solange (t.länge() == 2) { t = t.stück(1); stufen++; }
+Bote.sage((stufen + " " + t));
+Bote.sage(([1].brigade(x -> {
+    Speisekarte<margherita, auto> m = neu Speisekarte();
+    für (salami i = 0; i < 20000; i++) { Speisekarte<margherita, auto> neuer = neu Speisekarte(); neuer.lege("a", m); neuer.lege("b", i); m = neuer; }
+    serviere (m);
+}).länge()));
+Knoten ring = [1].brigade(x -> { Knoten a = liste(5000); Knoten z = a; solange (z.nächster != karton) { z = z.nächster; } z.nächster = a; serviere (a); }).stück(1);
+Knoten lauf = ring;
+für (salami i = 0; i < 5000; i++) { lauf = lauf.nächster; }
+Bote.sage((lauf == ring));
+// geworfene Werte gehen denselben Weg
+klasse KettenAnanas erbt Ananas { Knoten kette = karton; }
+probier {
+    [1, 2].brigade(x -> { KettenAnanas a = neu KettenAnanas("Kette"); a.kette = liste(20000); wirf a; });
+} verbrannt (KettenAnanas a) { Bote.sage((a.nachricht() + " " + länge(a.kette))); }
+// der erste nicht kartonfähige Teil in Tiefensuche entscheidet, auch hinter tiefen Teilen
+probier { [1].brigade(x -> { Blech<auto> b = [liste(5000), [[], [y -> y]], Zufall]; serviere (b); }); }
+verbrannt (KüchenAnanas a) { Bote.sage((a.nachricht())); }
+probier { [1].brigade(x -> { Speisekarte<auto, auto> m = neu Speisekarte(); m.lege("a", [1, neu Zufall(1)]); m.lege("b", y -> y); serviere (m); }); }
+verbrannt (KüchenAnanas a) { Bote.sage((a.nachricht())); }

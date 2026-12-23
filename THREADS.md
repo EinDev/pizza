@@ -415,6 +415,9 @@ Schnappschuss (Globale, statische Felder, Closure-Umgebung) als PKF – die Spei
 - **Pool vor dem Lauf anlegen:** Ein blockierter Thread darf nicht darauf warten, dass neue Worker erst starten (Worker-Start
   braucht die Ereignisschleife des Erzeugers – vgl. Emscripten-`PTHREAD_POOL_SIZE`). Deshalb wird der Pool **asynchron vor**
   `run` erzeugt; ohne Pool → `-1`.
+- **Lohnt sich das?** Wie der native Host (K-104/11 d) misst der Pool je Lauf und Stückzahl Arbeit gegen Wandzeit; ohne ≥ 10 %
+  Gewinn → `-1`, die nächste Probe nach 1, 2, 4 … 64 Brigaden. Unter `kuechenChaos` immer Köche; Tests erzwingen sie mit
+  `kuechenPoolSync(k, { immer: true })`.
 - Ohne `SharedArrayBuffer`/`Atomics` (keine Cross-Origin-Isolation) oder ohne verschachtelte Worker → `-1` (gleiches Ergebnis).
 - **Zweiteiliger Schnellpfad (WASM.md §2):** Der JS-Host instanziiert intern Laufzeitmodul + kleines Programmmodul, das
   `memory`, Tabelle und `rt_*` importiert. Ein Klon ist dann ein **Paar** aus Laufzeit- und Programminstanz mit eigenem

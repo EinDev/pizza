@@ -137,6 +137,7 @@
     // Köche: nur ein Pool-Objekt (Pizzaiolo.kuechenPool) bringt Köche; Zahlen/"auto" erzeugen keinen Pool (THREADS §4.6)
     const pool = optionen.koeche && typeof optionen.koeche === 'object' && typeof optionen.koeche.brigade === 'function' ? optionen.koeche : null;
     let berichte = null, koecheGenutzt = 0;
+    const kocherfahrung = new Map();   // je Lauf: lohnen sich Köche? (koch.js, Pool.brigade)
     const mem = () => new Uint8Array(inst.exports.memory.buffer);
     const t = (p, n) => dek.decode(mem().subarray(p, p + n));
     const pos = (x) => (x > 0 ? x : null);
@@ -247,7 +248,7 @@
       kueche_auftrag: (auftrag, n) => {
         berichte = null;
         if (pool === null) return -1;
-        const r = pool.brigade(modul, mem(), auftrag, n, { chaos: optionen.kuechenChaos, echtzeit: optionen.echtzeit, zone: optionen.zone });
+        const r = pool.brigade(modul, mem(), auftrag, n, { chaos: optionen.kuechenChaos, echtzeit: optionen.echtzeit, zone: optionen.zone, erfahrung: kocherfahrung });
         if (r === null) return -1;
         berichte = r.berichte;
         if (r.koeche > koecheGenutzt) koecheGenutzt = r.koeche;

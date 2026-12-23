@@ -19,6 +19,9 @@
  *     Hauptinstanz, wie ein Trap auf dem Inline-Pfad, K-104).
  *   - Stirbt ein Koch mitten im Stück (K-104/10 h), kocht der aufrufende Thread nach einer Frist ohne Fortschritt die
  *     offenen Stücke selbst nach (bitgleich); ein toter Koch (F_AKTUELL bleibt stehen, error/exit) bekommt keine Stücke mehr.
+ *   - Lohnt sich das? Schnappschuss und Wecken kosten je Brigade Millisekunden. Wie im nativen Host (K-104/11 d) misst der Pool
+ *     je Stückzahl Arbeit gegen Wandzeit; ohne ≥ 10 % Gewinn arbeitet das Modul selbst, Köche kommen erst nach 1, 2, 4 … 64
+ *     Brigaden wieder zur Probe. Unbeobachtbar (Planung frei); unter Chaos und mit der Testoption `immer` stets Köche.
  */
 (function (root, fabrik) {
   'use strict';
@@ -50,7 +53,7 @@
   // F_AKTUELL: Stück, an dem der Koch gerade kocht (0 = keins) – bleibt bei einem mitten im Stück gestorbenen Koch stehen
   const F_ZUSTAND = 0, F_STUECK = 1, F_GESAMT = 2, F_OFFSET = 3, F_LAENGE = 4, F_ART = 5, F_BRIGADE = 6, F_AKTUELL = 7;
   const ART_BERICHT = 0, ART_TRAP = 1, ART_UEBERSPRUNGEN = 2;
-  const S_NAECHSTES = 0, S_MIN_ABBRUCH = 1;   // Steuer-SAB je Brigade (i32)
+  const S_NAECHSTES = 0, S_MIN_ABBRUCH = 1, S_ARBEIT = 2;   // Steuer-SAB je Brigade (i32); S_ARBEIT: Summe der Stückzeiten in µs
   const W_WECK = 0, W_BEREIT = 1;             // Pool-SAB (i32)
   const STANDARD_FACH = 1 << 20;
   const KLON_UEBERHANG = 64 << 20;            // Klon verwerfen, wenn sein Speicher den Schnappschuss um mehr übersteigt
@@ -59,6 +62,7 @@
   // noch offenes Stück selbst kocht – mindestens NACHKOCH_FRIST ms, sonst NACHKOCH_FAKTOR × längstes bekanntes Stück.
   const NACHKOCH_FRIST = 1000;
   const NACHKOCH_FAKTOR = 3;
+  const PROBE_HOECHSTENS = 64;                // größter Abstand zwischen zwei Proben, ob Köche sich lohnen
   const jetzt = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
   const sabDa = () => typeof SharedArrayBuffer === 'function' && typeof Atomics === 'object' && typeof Atomics.wait === 'function';
@@ -202,7 +206,9 @@
       if (zustand.klon === null || zustand.modulId !== modulId) { zustand.klon = null; zustand.klon = neuerKlon(desc, b.echtzeit, b.zone); zustand.modulId = modulId; }
       const k = zustand.klon;
       if (k.brigade !== b.nr) { bespiele(k, new Uint8Array(b.schnapp, 0, b.laenge)); k.brigade = b.nr; }
+      const t0 = jetzt();
       const [p, n] = k.ks(b.auftrag, i);
+      Atomics.add(st, S_ARBEIT, Math.round((jetzt() - t0) * 1000));
       bytes = new Uint8Array(k.memory.buffer, p, n);
       if (n < 4 || (bytes[0] | bytes[1] | bytes[2] | bytes[3]) !== 0) atomMin(st, S_MIN_ABBRUCH, i);
     } catch (x) {
@@ -278,6 +284,7 @@
       this._beendet = false;
       this._frist = NACHKOCH_FRIST;
       this.nachgekocht = 0;          // Stücke, die der aufrufende Thread für einen ausgefallenen Koch gekocht hat
+      this._immer = false;           // nur Tests/Bench: Köche auch dann, wenn sie sich nicht lohnen
       this._testHaken = null;        // nur Tests: (info) => …, im Warten einer Brigade aufgerufen
     }
 
@@ -287,7 +294,8 @@
     /**
      * Synchron (im blockierenden Import `kueche_auftrag`): Stücke 1 … n in Klonen von desc ausführen.
      * speicher: Uint8Array des Hauptspeichers. → { berichte: Array(n) von Uint8Array | { trap } | undefined, koeche } oder
-     * null (keine Köche → Inline-Pfad).
+     * null (keine Köche → Inline-Pfad). opt.erfahrung: Map des Laufs, Stückzahl → { abstand, bisProbe } – lohnten sich Köche
+     * zuletzt? (Je Lauf neu, weil der Pool über Läufe und Programme hinweg lebt; ohne Map kommen immer Köche.)
      */
     brigade(desc, speicher, auftrag, n, opt) {
       opt = opt || {};
@@ -299,6 +307,14 @@
       const frei = this._koeche.filter(k => !k.tot && Atomics.load(k.fach, F_AKTUELL) === 0);
       const w = Math.max(0, Math.min(frei.length, n - 1, passt));
       if (w === 0) return null;
+      const chaos = typeof opt.chaos === 'number' && isFinite(opt.chaos) ? Math.floor(opt.chaos) : null;
+      let erfahrung = null;
+      if (opt.erfahrung && chaos === null && !this._immer) {
+        erfahrung = opt.erfahrung.get(n);
+        if (erfahrung === undefined) { erfahrung = { abstand: 0, bisProbe: 0 }; opt.erfahrung.set(n, erfahrung); }
+        if (erfahrung.bisProbe > 0) { erfahrung.bisProbe--; return null; }
+      }
+      const beginn = jetzt();
       const nr = ++this._nr;
       const id = modulId(desc);
       const schnappSab = new SharedArrayBuffer(L);
@@ -307,7 +323,6 @@
       const steuerSab = new SharedArrayBuffer(16);
       const st = new Int32Array(steuerSab);
       st[S_MIN_ABBRUCH] = n + 1;
-      const chaos = typeof opt.chaos === 'number' && isFinite(opt.chaos) ? Math.floor(opt.chaos) : null;
       const reihe = chaos !== null ? chaosReihe(n, chaos) : null;
       const auftragNachricht = { typ: 'brigade', nr, modulId: id, steuer: steuerSab, schnapp: schnappSab, laenge: L, auftrag, n,
         reihe, chaos, echtzeit: opt.echtzeit, zone: opt.zone };
@@ -386,6 +401,12 @@
           }
         }
         Atomics.wait(this._weck, W_WECK, s, 50);
+      }
+      if (erfahrung !== null) {
+        // Das Modul selbst hätte etwa die Arbeit gekostet, mit Köchen kostete es die Wandzeit (ms)
+        const lohnt = (Atomics.load(st, S_ARBEIT) >>> 0) / 1000 > 1.1 * (jetzt() - beginn);
+        erfahrung.abstand = lohnt ? 0 : Math.min(PROBE_HOECHSTENS, Math.max(1, erfahrung.abstand * 2));
+        erfahrung.bisProbe = erfahrung.abstand;
       }
       return { berichte, koeche: w + 1 };
     }
@@ -467,6 +488,7 @@
     const budget = typeof opt.budget === 'number' && opt.budget > 0 ? opt.budget : standardBudget();
     const pool = new Pool(k, koeche, poolSab, budget);
     if (typeof opt.nachkochFrist === 'number' && opt.nachkochFrist >= 0) pool._frist = opt.nachkochFrist;
+    pool._immer = opt.immer === true;
     return { pool, bereit: Promise.all(versprechen).then(l => l.every(Boolean)) };
   }
 
@@ -492,7 +514,7 @@
     });
   }
 
-  /** nur Node (Harnische/Bench): wie kuechenPool, aber synchron – Node-Worker starten auch, während dieser Thread wartet. */
+  /** nur Node (Harnische/Bench; { immer: true } = Köche ohne Lohnt-sich-Prüfung): wie kuechenPool, aber synchron – Node-Worker starten auch, während dieser Thread wartet. */
   function kuechenPoolSync(k, opt) {
     const n = anzahl(k);
     if (!imNode || n <= 1 || !moeglich()) return null;

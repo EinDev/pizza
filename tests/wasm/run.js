@@ -195,8 +195,8 @@ console.log('▶ köche (P3: Pool mit Klon-Instanzen in worker_threads)');
   const fp = (r) => JSON.stringify([normK(r), r.exitCode, r.schritte, r.zeitMs]);
   pruefe('kuechenPool(1) → null, faehigkeiten: koeche + kuechenChaos', () => koch.anzahl(1) === 1 && Z.faehigkeiten.laufOptionen.includes('kuechenChaos') && typeof Z.kuechenPool === 'function');
   pruefe('anzahl("auto") = logische Kerne, höchstens 16', () => { const a = koch.anzahl('auto'); return a >= 1 && a <= 16; });
-  const pool = koch.kuechenPoolSync(4);
-  const klein = koch.kuechenPoolSync(3, { fachBytes: 4096 });   // Berichte über mehrere Blöcke
+  const pool = koch.kuechenPoolSync(4, { immer: true });        // jede Brigade mit Köchen, auch wenn es sich nicht lohnt
+  const klein = koch.kuechenPoolSync(3, { fachBytes: 4096, immer: true });   // Berichte über mehrere Blöcke
   pruefe('Pool mit 4 Köchen (worker_threads, synchron angelegt)', () => pool !== null && pool.koeche === 4 && klein !== null);
   if (pool && klein) {
     let faelle = [];
@@ -240,6 +240,29 @@ console.log('▶ köche (P3: Pool mit Klon-Instanzen in worker_threads)');
     vergleichePool('jedes Stück wirft – das erste gewinnt (D3)', 'Blech<salami> r = [1, 2, 3, 4, 5, 6].brigade(x -> { Bote.sage((x)); wirf neu LaufzeitAnanas("Stück " + x); });');
     vergleichePool('Abbruch in Stück 2 von 8, spätere Stücke laufen lang', 'Blech<salami> r = [1, 2, 3, 4, 5, 6, 7, 8].brigade(x -> { falls (x == 2) { wirf neu LaufzeitAnanas("zwei"); } salami s = 0; für (salami i = 0; i < 20000; i++) { s = s + 1; } serviere (s); });', { schrittLimit: 1e8 });
     vergleichePool('mehrere Brigaden hintereinander, Speicher wächst dazwischen', 'Blech<salami> g = [];\nfür (salami runde = 0; runde < 5; runde++) {\n  für (salami i = 0; i < 50000; i++) { g.hinzu(i); }\n  Blech<salami> r = [1, 2, 3, 4].brigade(x -> g.länge() + x);\n  Bote.sage((r));\n}', { schrittLimit: 1e8 });
+    vergleichePool('großes Ergebnis (45 MB Bericht) passt unter das Speicherlimit', 'Blech<Blech<salami>> r = [1, 5000000].brigade(n -> [1 .. n]);\nBote.sage((r.stück(1) + " " + r.stück(2).länge()));', { schrittLimit: 1e8, speicherMiB: 128 });
+    vergleichePool('stetig wachsende Berichte: alte Puffer (K-104/12) kosten nicht so viel wie die Ergebnisse (81 MB)', 'salami s = 0;\nfür (salami i = 1; i <= 100; i++) { s += [1, 2].brigade(x -> "abcdefgh".wiederhole(i * 1000)).länge(); }\nBote.sage((s));', { schrittLimit: 1e8, speicherMiB: 128 });
+    // Kühlschrank voll (D13, nur Wasm/nativ): fangbar statt Trap, auf dem Inline-Pfad und mit Köchen dieselben Ereignisse und Schritte
+    const VOLL = 'gefangen: LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit erreicht).';
+    const voll = (name, q, opt = {}) => pruefe('Kühlschrank voll: ' + name, () => {
+      let soll = null;
+      for (const extra of [{}, { koeche: pool }, { koeche: pool, kuechenChaos: 5 }]) {
+        const r = Z.run(q, Object.assign({ motor: 'wasm' }, opt, extra));
+        const texte = r.ereignisse.filter(e => e.typ === 'ausgabe').map(e => e.text);
+        if (r.exitCode !== 0 || texte[texte.length - 2] !== VOLL || texte[texte.length - 1] !== 'weiter 9600000') {
+          throw new Error(JSON.stringify(extra) + ' ' + JSON.stringify(r.ereignisse.slice(-3)).slice(0, 600));
+        }
+        if (soll === null) soll = fp(r);
+        else if (fp(r) !== soll) throw new Error(JSON.stringify(extra) + ' weicht vom Inline-Pfad ab');
+      }
+    });
+    const rahmen = (q, fang = 'Bote.sage(("gefangen: " + a));') => 'probier { ' + q + ' } verbrannt (Ananas a) { ' + fang + ' }\nBote.sage(("weiter " + "abcdefgh".wiederhole(1200000).länge()));';
+    const TEXT = 'margherita t = "abcdefgh".wiederhole(125000); ';
+    voll('Berichte passen zusammen nicht in die Hauptküche', rahmen('[1 .. 12].brigade(x -> { Bote.sage((x)); serviere ("abcdefgh".wiederhole(1200000)); });'), { speicherMiB: 64 });
+    voll('ein Karton zu groß (tausendfach derselbe Text)', rahmen('[1, 2].brigade(x -> { ' + TEXT + 'Blech<auto> b = []; für (salami i = 0; i < 1000; i++) { b.hinzu(t); } serviere (b); });'));
+    voll('geworfener Wert zu groß', 'klasse Groß erbt Ananas { Blech<auto> b = []; }\n' +
+      rahmen('[1, 2].brigade(x -> { ' + TEXT + 'Groß g = neu Groß("x"); für (salami i = 0; i < 1000; i++) { g.b.hinzu(t); } wirf g; });'));
+    voll('Ausgaben eines Stücks zu groß', rahmen('[1, 2].brigade(x -> { ' + TEXT + 'für (salami i = 0; i < 100; i++) { Bote.sage((t)); } serviere (x); });'), { speicherMiB: 32 });
     pruefe('Trap in einem Klon → interner Fehler (K-014) in der Hauptinstanz', () => {
       const unecht = { koeche: 2, brigade: (desc, mem, a, n) => ({ berichte: new Array(n).fill({ trap: 'unreachable' }), koeche: 2 }) };
       const r = Z.run('Blech<salami> r = [1, 2].brigade(x -> x);\nBote.sage((r));', { motor: 'wasm', koeche: unecht });
@@ -254,6 +277,26 @@ console.log('▶ köche (P3: Pool mit Klon-Instanzen in worker_threads)');
     pruefe('Pool: ende.koeche = genutzte Köche', () => {
       const r = Z.run('Bote.sage(([1, 2, 3, 4, 5, 6].brigade(x -> x)));', { motor: 'wasm', koeche: pool });
       return r.koeche === 4 && r.ereignisse[r.ereignisse.length - 1].koeche === 4;
+    });
+    pruefe('viele winzige Brigaden: Köche nur zur Probe (1, 2, 4 … 64), jeder Lauf beginnt neu', () => {
+      const eigen = koch.kuechenPoolSync(2);
+      if (!eigen) return true;
+      try {
+        const q = 'salami s = 0;\nfür (salami i = 0; i < 300; i++) { s += [i, 1].brigade(x -> x + 1).summe(); }\nBote.sage((s));';
+        const soll = fp(P.run(q));
+        for (let lauf = 0; lauf < 2; lauf++) {
+          const vorher = eigen._nr;
+          const r = Z.run(q, { motor: 'wasm', koeche: eigen });
+          if (fp(r) !== soll) throw new Error(fp(r));
+          const proben = eigen._nr - vorher;
+          if (proben < 1 || proben > 60) throw new Error(proben + ' von 300 Brigaden mit Köchen');
+        }
+        // bis zur nächsten Probe arbeitet das Modul selbst
+        const erfahrung = new Map([[2, { abstand: 0, bisProbe: 0 }]]);
+        if (eigen.brigade(null, new Uint8Array(8), 0, 1, { erfahrung }) !== null) throw new Error('ein Stück');
+        erfahrung.get(2).bisProbe = 1;
+        if (eigen.brigade(null, new Uint8Array(8), 0, 2, { erfahrung }) !== null || erfahrung.get(2).bisProbe !== 0) throw new Error('Abstand nicht gezählt');
+      } finally { eigen.beenden(); }
     });
     pruefe('ein Stück → Inline-Pfad', () => Z.run('Bote.sage(([1].brigade(x -> x)));', { motor: 'wasm', koeche: pool }).koeche === undefined);
     pruefe('echter Wasm-Trap (unreachable) in einem Klon → interner Fehler (K-014), kein Hängen', () => {

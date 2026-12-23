@@ -88,7 +88,18 @@ fn pi32(b: &mut Vec<u8>, x: i32) { b.extend_from_slice(&x.to_le_bytes()); }
 fn pf64(b: &mut Vec<u8>, x: f64) { b.extend_from_slice(&x.to_bits().to_le_bytes()); }
 fn pbytes(b: &mut Vec<u8>, x: &[u8]) { pu32(b, x.len() as u32); b.extend_from_slice(x); }
 
+/// Platz für ein Ereignis mit `n` Bytes Text? Sonst ist der Kühlschrank dieser Küche voll: das Ereignis entfällt, die
+/// nächste Prüfung (spätestens am Stückende) wirft die fangbare Kühlschrank-Ananas – kein Trap in `alloc_roh`.
+fn ereignis_platz(n: usize) -> bool {
+    unsafe {
+        let (len, kap) = (EREIGNISSE.len() as u64 + n as u64 + 64, EREIGNISSE.capacity() as u64);
+        if len <= kap || passt(core::cmp::max(len, kap * 2)) { return true; }
+        crate::VOLL_MELDEN = true;
+        false
+    }
+}
 pub fn ereignis(art: u8, text: &[u8]) {
+    if !ereignis_platz(text.len()) { return; }
     unsafe {
         EREIGNISSE.push(art);
         if art != EV_LEEREN { pbytes(&mut EREIGNISSE, text); }
@@ -96,6 +107,7 @@ pub fn ereignis(art: u8, text: &[u8]) {
 }
 /// Warnung eines Stücks (HOST-ABI Anhang A, v2): `i32 methode, i32 zeile, i32 spalte, bytes datei (leer = null), bytes code, bytes text`
 pub fn ereignis_warnung(code: &[u8], text: &[u8], dd: i32, zz: i32, ss: i32) {
+    if !ereignis_platz(code.len() + text.len() + crate::start::datei_immer(dd).len()) { return; }
     unsafe {
         EREIGNISSE.push(EV_WARNUNG);
         pi32(&mut EREIGNISSE, WARN_METH);
@@ -138,6 +150,11 @@ const P_OBJ: u8 = 24;
 const P_ROH: u8 = 25;
 const P_REF: u8 = 30;
 
+/// Passt eine Allokation von `n` Bytes? (Sonst Kühlschrank-Ananas statt Trap in `alloc_roh`, K-089.)
+fn passt(n: u64) -> bool { n < u32::MAX as u64 - 64 && crate::speicher_passt(n as u32 + 32) }
+/// Platz für ein weiteres Element (Vektoren verdoppeln sich beim Wachsen)?
+fn platz<T>(v: &Vec<T>) -> bool { v.len() < v.capacity() || passt(core::cmp::max(4, v.capacity() as u64 * 2) * core::mem::size_of::<T>() as u64) }
+
 /// Adresse → Index der bereits geschriebenen Objekte (offene Hashtabelle; Teilung/Zyklen bleiben erhalten).
 pub struct Memo { k: Vec<u32>, v: Vec<u32>, n: u32 }
 impl Memo {
@@ -153,8 +170,10 @@ impl Memo {
             i = (i + 1) & (m - 1);
         }
     }
-    pub fn setze(&mut self, a: u32) -> u32 {
+    /// Trägt `a` mit der nächsten Nummer ein (false = Kühlschrank voll).
+    pub fn setze(&mut self, a: u32) -> bool {
         if (self.n as usize + 1) * 2 > self.k.len() {
+            if !passt(self.k.len() as u64 * 16) { return false; }
             let alt_k = core::mem::take(&mut self.k);
             let alt_v = core::mem::take(&mut self.v);
             let m = alt_k.len() * 2;
@@ -165,7 +184,7 @@ impl Memo {
         let idx = self.n;
         self.einfuegen(a, idx);
         self.n += 1;
-        idx
+        true
     }
     fn einfuegen(&mut self, a: u32, idx: u32) {
         let m = self.k.len();
@@ -193,163 +212,262 @@ fn karton_art(w: W) -> Option<&'static str> {
     }
 }
 
-/// Schreibt `w` tief kopierbar (Tiefensuche in Kartonreihenfolge). Err = erster nicht kartonfähiger Teilwert.
-struct Schreiber { b: Vec<u8>, memo: Memo, grenze: u32 }
+/// Warum ein Wert nicht in den Karton kam: erster nicht kartonfähiger Teilwert (`<Art>`) oder kein Platz mehr.
+enum Nein { Art(W), Voll }
+
+/// Offener Behälter beim Packen/Auspacken: der eigene Stapel statt Rekursion – die Tiefe eines Werts (verkettete Liste,
+/// geschachtelte Bleche) ist nicht begrenzt (SPEC §17.5), der Wasm-/Wirt-Stapel dagegen schon.
+#[derive(Clone, Copy)]
+pub struct Offen { w: W, i: u32, phase: u32, k: W }
+
+/// Schreibt einen Wert tief kopierbar (Tiefensuche in Kartonreihenfolge) in zwei gleichen Durchgängen: `messen` ermittelt
+/// die Länge und nummeriert die Behälter, `schreibe` füllt damit einen genau passenden Puffer. So wächst nichts Großes
+/// stückweise im Heap, der nie etwas freigibt.
+struct Schreiber { ziel: *mut u8, n: u64, memo: Memo, nummer: u32, stapel: Vec<Offen>, grenze: u32 }
 impl Schreiber {
-    fn neu(grenze: u32) -> Schreiber { let mut b = Vec::new(); b.extend_from_slice(b"PKF1"); Schreiber { b, memo: Memo::neu(), grenze } }
+    fn neu(grenze: u32) -> Schreiber { Schreiber { ziel: core::ptr::null_mut(), n: 0, memo: Memo::neu(), nummer: 0, stapel: Vec::new(), grenze } }
+    fn messen(&mut self, w: W) -> Result<u64, Nein> { self.durchgang(w)?; Ok(self.n) }
+    /// Nur nach `messen(w)`; `ziel` hat Platz für die gemessene Länge.
+    fn schreibe(&mut self, w: W, ziel: *mut u8) {
+        self.ziel = ziel;
+        let _ = self.durchgang(w);   // was `messen` bestand, gelingt: gleicher Weg, Memo und Stapel haben schon ihren Platz
+    }
+    fn roh(&mut self, b: &[u8]) {
+        if !self.ziel.is_null() { unsafe { core::ptr::copy_nonoverlapping(b.as_ptr(), self.ziel.add(self.n as usize), b.len()); } }
+        self.n += b.len() as u64;
+    }
+    fn u8(&mut self, x: u8) { self.roh(&[x]); }
+    fn u32(&mut self, x: u32) { self.roh(&x.to_le_bytes()); }
+    fn f64(&mut self, x: f64) { self.roh(&x.to_bits().to_le_bytes()); }
     fn fest(&self, w: W) -> bool { p(w) < self.grenze }
-    fn wert(&mut self, w: W) -> Result<(), W> {
-        let b = &mut self.b;
-        if w == KARTON { b.push(P_KARTON); return Ok(()); }
-        if w == UNDEF { b.push(P_UNDEF); return Ok(()); }
-        if w == WEG { b.push(P_WEG); return Ok(()); }
-        if w == AUTO { b.push(P_AUTO); return Ok(()); }
-        if ist_zahl(w) { b.push(P_ZAHL); pf64(b, f(w)); return Ok(()); }
-        if ist_bool(w) { b.push(if w == JA { P_JA } else { P_NEIN }); return Ok(()); }
-        if !ist_ptr(w) { b.push(P_KARTON); return Ok(()); }
+
+    /// Schreibt einen Verweis, wenn `w` schon geschrieben ist (true), sonst bekommt es die nächste Nummer. Beim Schreiben kennt
+    /// das Memo alle Nummern, geschrieben sind die unter `nummer`.
+    fn verweis(&mut self, w: W) -> Result<bool, Nein> {
+        match self.memo.finde(p(w)) {
+            Some(i) if i < self.nummer => { self.u8(P_REF); self.u32(i); return Ok(true); }
+            Some(_) => {}
+            None => if !self.memo.setze(p(w)) { return Err(Nein::Voll); },
+        }
+        self.nummer += 1;
+        Ok(false)
+    }
+
+    /// Schreibt ein Blatt ganz, von einem Behälter den Kopf; sein Inhalt kommt über den Stapel als Nächstes dran.
+    fn kopf(&mut self, w: W) -> Result<(), Nein> {
+        if w == KARTON { self.u8(P_KARTON); return Ok(()); }
+        if w == UNDEF { self.u8(P_UNDEF); return Ok(()); }
+        if w == WEG { self.u8(P_WEG); return Ok(()); }
+        if w == AUTO { self.u8(P_AUTO); return Ok(()); }
+        if ist_zahl(w) { self.u8(P_ZAHL); self.f64(f(w)); return Ok(()); }
+        if ist_bool(w) { self.u8(if w == JA { P_JA } else { P_NEIN }); return Ok(()); }
+        if !ist_ptr(w) { self.u8(P_KARTON); return Ok(()); }
         let a = art(w);
         match a {
             A_TEXT | A_DAUER | A_KLASSE | A_ENUMT | A_ENUMW | A_REZEPTUR | A_MODUL => {
-                if self.fest(w) { self.b.push(P_FEST); self.b.extend_from_slice(&w.to_le_bytes()); return Ok(()); }
+                if self.fest(w) { self.u8(P_FEST); self.roh(&w.to_le_bytes()); return Ok(()); }
                 // Eine Dauer ist als Schlüssel einer Speisekarte dieselbe, nicht die gleiche (K-017) – Teilung bleibt erhalten
-                if a == A_DAUER {
-                    if let Some(i) = self.memo.finde(p(w)) { self.b.push(P_REF); pu32(&mut self.b, i); return Ok(()); }
-                    self.memo.setze(p(w));
-                }
-                let b = &mut self.b;
+                if a == A_DAUER && self.verweis(w)? { return Ok(()); }
                 match a {
-                    A_TEXT => { b.push(P_TEXT); pbytes(b, bytes(w)); }
-                    A_DAUER => { b.push(P_DAUER); pf64(b, dauer_ms(w)); }
-                    A_MODUL => { b.push(P_MODUL); pu32(b, obj::<Ref>(w).id); }
-                    A_KLASSE | A_ENUMT | A_REZEPTUR => { b.push(P_TYP); pu32(b, a); pu32(b, obj::<Ref>(w).id); }
-                    _ => { let e = obj::<EnumW>(w); b.push(P_ENUMW); pu32(b, e.e); pf64(b, e.pos); }
+                    A_TEXT => { let t = bytes(w); self.u8(P_TEXT); self.u32(t.len() as u32); self.roh(t); }
+                    A_DAUER => { self.u8(P_DAUER); self.f64(dauer_ms(w)); }
+                    A_MODUL => { self.u8(P_MODUL); self.u32(obj::<Ref>(w).id); }
+                    A_KLASSE | A_ENUMT | A_REZEPTUR => { self.u8(P_TYP); self.u32(a); self.u32(obj::<Ref>(w).id); }
+                    _ => { let e = obj::<EnumW>(w); self.u8(P_ENUMW); self.u32(e.e); self.f64(e.pos); }
                 }
                 return Ok(());
             }
             A_BLECH | A_KARTE | A_OBJ | A_ROH => {}
-            _ => {
-                return Err(match karton_art(w) { Some(t) => neu_str(t), None => typ_name_w(w) });
-            }
+            _ => return Err(Nein::Art(match karton_art(w) { Some(t) => neu_str(t), None => typ_name_w(w) })),
         }
-        if let Some(i) = self.memo.finde(p(w)) { self.b.push(P_REF); pu32(&mut self.b, i); return Ok(()); }
-        self.memo.setze(p(w));
+        if self.verweis(w)? { return Ok(()); }
         match a {
-            A_BLECH => {
-                self.b.push(P_BLECH);
-                let v = blech_v(w);
-                pu32(&mut self.b, v.len() as u32);
-                for i in 0..v.len() { self.wert(blech_v(w)[i])?; }
-            }
-            A_KARTE => {
-                self.b.push(P_KARTE);
-                let m = crate::karte::karte(w);
-                pu32(&mut self.b, m.n);
-                for i in 0..m.k.len() {
-                    let (k, v) = { let m = crate::karte::karte(w); (m.k[i], m.v[i]) };
-                    if k == UNDEF { continue; }
-                    self.wert(k)?;
-                    self.wert(v)?;
-                }
-            }
-            A_ROH => {
-                let r = obj::<Roh>(w);
-                self.b.push(P_ROH);
-                let (teil, zeit) = (r.teil, r.zeit);
-                self.wert(teil)?;
-                self.wert(zeit)?;
-            }
+            A_BLECH => { self.u8(P_BLECH); self.u32(blech_v(w).len() as u32); }
+            A_KARTE => { self.u8(P_KARTE); self.u32(crate::karte::karte(w).n); }
+            A_ROH => self.u8(P_ROH),
             _ => {
                 let o = obj::<Obj>(w);
-                self.b.push(P_OBJ);
-                pu32(&mut self.b, o.klasse);
-                pf64(&mut self.b, o.nr);
-                pu32(&mut self.b, o.zugeklappt);
-                let nachricht = o.nachricht;
-                self.wert(nachricht)?;
-                let n = o.felder.len();
-                pu32(&mut self.b, n as u32);
-                for i in 0..n {
-                    let fe = &obj::<Obj>(w).felder[i];
-                    let (fw, info, selbst) = (fe.w, fe.info, fe.besitzer == p(w));
-                    pu32(&mut self.b, info);
-                    self.b.push(selbst as u8);
-                    self.wert(fw)?;
+                self.u8(P_OBJ);
+                self.u32(o.klasse);
+                self.f64(o.nr);
+                self.u32(o.zugeklappt);
+            }
+        }
+        if !platz(&self.stapel) { return Err(Nein::Voll); }
+        self.stapel.push(Offen { w, i: 0, phase: 0, k: KARTON });
+        Ok(())
+    }
+
+    fn durchgang(&mut self, w: W) -> Result<(), Nein> {
+        self.n = 0;
+        self.nummer = 0;
+        self.stapel.clear();
+        self.roh(b"PKF1");
+        self.kopf(w)?;
+        while let Some(&Offen { w, .. }) = self.stapel.last() {
+            let t = self.stapel.len() - 1;
+            let mut fertig = false;
+            // weiter, bis der Behälter fertig ist oder ein innerer Behälter zuerst dran ist
+            while !fertig && self.stapel.len() == t + 1 {
+                let i = self.stapel[t].i as usize;
+                match art(w) {
+                    A_BLECH => {
+                        let v = blech_v(w);
+                        if i < v.len() { self.stapel[t].i += 1; self.kopf(v[i])?; } else { fertig = true; }
+                    }
+                    A_KARTE => {
+                        let m = crate::karte::karte(w);
+                        if i >= m.k.len() { fertig = true; }
+                        else if m.k[i] == UNDEF { self.stapel[t].i += 1; }
+                        else if self.stapel[t].phase == 0 { self.stapel[t].phase = 1; self.kopf(m.k[i])?; }
+                        else { self.stapel[t].phase = 0; self.stapel[t].i += 1; self.kopf(m.v[i])?; }
+                    }
+                    A_ROH => {
+                        let r = obj::<Roh>(w);
+                        self.stapel[t].i += 1;
+                        match i { 0 => self.kopf(r.teil)?, 1 => self.kopf(r.zeit)?, _ => fertig = true }
+                    }
+                    _ => {
+                        // erst die Nachricht, dann Anzahl und Felder
+                        let o = obj::<Obj>(w);
+                        self.stapel[t].i += 1;
+                        if i == 0 { self.kopf(o.nachricht)?; continue; }
+                        if i == 1 { self.u32(o.felder.len() as u32); }
+                        if i > o.felder.len() { fertig = true; continue; }
+                        let fe = &o.felder[i - 1];
+                        self.u32(fe.info);
+                        self.u8((fe.besitzer == p(w)) as u8);
+                        self.kopf(fe.w)?;
+                    }
                 }
             }
+            if fertig { self.stapel.pop(); }
         }
         Ok(())
     }
 }
 
-/// Liest einen PKF-Wert in die aktuelle Küche (neue Objekte; feste Werte unverändert).
-fn lies_wert(l: &mut Leser, memo: &mut Vec<W>) -> W {
-    match l.u8() {
-        P_KARTON => KARTON,
-        P_NEIN => NEIN,
-        P_JA => JA,
-        P_ZAHL => zahl(l.f64()),
-        P_AUTO => AUTO,
-        P_UNDEF => UNDEF,
-        P_WEG => WEG,
-        P_TEXT => neu_text(l.bytes()),
-        P_DAUER => { let d = dauer(l.f64()); memo.push(d); d }
-        P_FEST => l.u64(),
-        P_MODUL => neu_w(Ref { art: A_MODUL, id: l.u32() }),
+/// Liest einen PKF-Wert in die aktuelle Küche (neue Objekte; feste Werte unverändert). `memo`/`stapel`: Arbeitsfläche.
+/// None = Kühlschrank voll.
+fn lies_wert(l: &mut Leser, memo: &mut Vec<W>, stapel: &mut Vec<Offen>) -> Option<W> {
+    memo.clear();
+    stapel.clear();
+    let wurzel = lies_kopf(l, memo, stapel)?;
+    while let Some(&Offen { w, .. }) = stapel.last() {
+        let t = stapel.len() - 1;
+        // `i`: noch zu lesende Elemente/Paare/Felder; weiter, bis der Behälter fertig ist oder ein innerer zuerst dran ist
+        let mut fertig = false;
+        while !fertig && stapel.len() == t + 1 {
+            let o = stapel[t];
+            match art(w) {
+                A_BLECH => {
+                    if o.i == 0 { fertig = true; continue; }
+                    stapel[t].i -= 1;
+                    let x = lies_kopf(l, memo, stapel)?;
+                    blech_v(w).push(x);
+                }
+                A_KARTE => {
+                    if o.i == 0 { fertig = true; continue; }
+                    if o.phase == 0 {
+                        stapel[t].phase = 1;
+                        let k = lies_kopf(l, memo, stapel)?;
+                        stapel[t].k = k;
+                    } else {
+                        stapel[t].phase = 0;
+                        stapel[t].i -= 1;
+                        let x = lies_kopf(l, memo, stapel)?;
+                        let m = crate::karte::karte(w);
+                        if !passt(m.k.len() as u64 * 16 + 128) { return None; }   // Index der Karte wächst mit
+                        crate::karte::lege(m, o.k, x);
+                    }
+                }
+                A_ROH => {
+                    stapel[t].phase += 1;
+                    match o.phase {
+                        0 => { let x = lies_kopf(l, memo, stapel)?; obj::<Roh>(w).teil = x; }
+                        1 => { let x = lies_kopf(l, memo, stapel)?; obj::<Roh>(w).zeit = x; }
+                        _ => fertig = true,
+                    }
+                }
+                _ => match o.phase {
+                    0 => {
+                        stapel[t].phase = 1;
+                        let x = lies_kopf(l, memo, stapel)?;
+                        obj::<Obj>(w).nachricht = x;
+                    }
+                    1 => {
+                        let n = l.u32();
+                        stapel[t].phase = 2;
+                        stapel[t].i = n;
+                        if !passt(n as u64 * core::mem::size_of::<Feld>() as u64) { return None; }
+                        obj::<Obj>(w).felder = Vec::with_capacity(n as usize);
+                    }
+                    _ => {
+                        if o.i == 0 { fertig = true; continue; }
+                        stapel[t].i -= 1;
+                        let info = l.u32();
+                        let selbst = l.u8() != 0;
+                        let x = lies_kopf(l, memo, stapel)?;
+                        obj::<Obj>(w).felder.push(Feld { w: x, info, besitzer: if selbst { p(w) } else { 0 } });
+                    }
+                },
+            }
+        }
+        if fertig { stapel.pop(); }
+    }
+    Some(wurzel)
+}
+
+/// Liest ein Blatt ganz, von einem Behälter den Kopf; sein Inhalt kommt über den Stapel als Nächstes dran.
+fn lies_kopf(l: &mut Leser, memo: &mut Vec<W>, stapel: &mut Vec<Offen>) -> Option<W> {
+    let tag = l.u8();
+    let (w, i) = match tag {
+        P_KARTON => return Some(KARTON),
+        P_NEIN => return Some(NEIN),
+        P_JA => return Some(JA),
+        P_ZAHL => return Some(zahl(l.f64())),
+        P_AUTO => return Some(AUTO),
+        P_UNDEF => return Some(UNDEF),
+        P_WEG => return Some(WEG),
+        P_TEXT => { let t = l.bytes(); return if passt(t.len() as u64) { Some(neu_text(t)) } else { None }; }
+        P_FEST => return Some(l.u64()),
+        P_REF => return Some(memo[l.u32() as usize]),
         P_TYP => {
             let a = l.u32();
             let id = l.u32();
-            match a { A_KLASSE => kl(id).wert, A_ENUMT => enm(id).wert, _ => rez(id).wert }
+            return Some(match a { A_KLASSE => kl(id).wert, A_ENUMT => enm(id).wert, _ => rez(id).wert });
         }
-        P_ENUMW => { let e = l.u32(); let pos = l.f64(); enm(e).werte[pos as usize - 1] }
-        P_REF => memo[l.u32() as usize],
+        P_ENUMW => { let e = l.u32(); let pos = l.f64(); return Some(enm(e).werte[pos as usize - 1]); }
+        _ if !passt(core::mem::size_of::<Obj>() as u64) => return None,
+        P_DAUER => { let d = dauer(l.f64()); if !platz(memo) { return None; } memo.push(d); return Some(d); }
+        P_MODUL => return Some(neu_w(Ref { art: A_MODUL, id: l.u32() })),
         P_BLECH => {
-            let n = l.u32() as usize;
-            let b = blech(Vec::with_capacity(n));
-            memo.push(b);
-            for _ in 0..n { let x = lies_wert(l, memo); blech_v(b).push(x); }
-            b
+            let n = l.u32();
+            if !passt(n as u64 * 8 + 32) { return None; }
+            (blech(Vec::with_capacity(n as usize)), n)
         }
         P_KARTE => {
-            let n = l.u32() as usize;
-            let m = crate::karte::neu_karte();
-            memo.push(m);
-            for _ in 0..n {
-                let k = lies_wert(l, memo);
-                let v = lies_wert(l, memo);
-                crate::karte::lege(crate::karte::karte(m), k, v);
-            }
-            m
+            let n = l.u32();
+            if !passt(n as u64 * 16 + 64) { return None; }
+            let w = crate::karte::neu_karte();
+            let m = crate::karte::karte(w);
+            m.k.reserve_exact(n as usize);
+            m.v.reserve_exact(n as usize);
+            (w, n)
         }
-        P_ROH => {
-            let w = neu_w(Roh { art: A_ROH, _r: 0, teil: KARTON, zeit: KARTON });
-            memo.push(w);
-            let teil = lies_wert(l, memo);
-            let zeit = lies_wert(l, memo);
-            let r = obj::<Roh>(w);
-            r.teil = teil; r.zeit = zeit;
-            w
-        }
+        P_ROH => (neu_w(Roh { art: A_ROH, _r: 0, teil: KARTON, zeit: KARTON }), 0),
         P_OBJ => {
             let klasse = l.u32();
             let nr = l.f64();
             let zugeklappt = l.u32();
-            let w = neu_w(Obj { art: A_OBJ, klasse, nr, felder: Vec::new(), zugeklappt, nachricht: KARTON, cache: 0, kniff: 0 });
-            memo.push(w);
-            let nachricht = lies_wert(l, memo);
-            obj::<Obj>(w).nachricht = nachricht;
-            let n = l.u32() as usize;
-            let mut felder = Vec::with_capacity(n);
-            for _ in 0..n {
-                let info = l.u32();
-                let selbst = l.u8() != 0;
-                let fw = lies_wert(l, memo);
-                felder.push(Feld { w: fw, info, besitzer: if selbst { p(w) } else { 0 } });
-            }
-            obj::<Obj>(w).felder = felder;
-            w
+            (neu_w(Obj { art: A_OBJ, klasse, nr, felder: Vec::new(), zugeklappt, nachricht: KARTON, cache: 0, kniff: 0 }), 0)
         }
         _ => core::arch::wasm32::unreachable(),
-    }
+    };
+    if !platz(memo) || !platz(stapel) { return None; }
+    memo.push(w);
+    stapel.push(Offen { w, i, phase: 0, k: KARTON });
+    Some(w)
 }
 
 // ---------------------------------------------------------------- Auftrag
@@ -384,10 +502,11 @@ pub struct Auftrag {
     // ---- Arbeitsfläche der Brigade (nicht für Stücke; Kapazität wird in der Hauptküche über Brigaden hinweg wiederverwendet)
     /// Berichte als (Adresse, Länge); Kapazität ≥ n vor dem Anschnitt (der Inline-Pfad schiebt während der Stücke)
     pub berichte: Vec<(u32, u32)>,
-    /// Berichtspuffer: der Köche-Pfad liest die Berichte hier hinein, der Inline-Pfad zieht sie nach den Stücken hierher um
+    /// Berichtspuffer: hierher ziehen die Berichte nach den Stücken um
     pub puffer: Vec<u8>,
-    /// Zusammenführen: Memo der Kartonleser und Maxima der Ananas-Zähler
+    /// Zusammenführen: Memo und Stapel der Kartonleser, Maxima der Ananas-Zähler
     pub memo: Vec<W>,
+    pub stapel: Vec<Offen>,
     pub max_z: Vec<f64>,
 }
 
@@ -461,42 +580,76 @@ fn stueck(a: &Auftrag, i: usize) -> Vec<u8> {
     let x = blech_v(a.blech)[i];
     let v = crate::klassen::rufe(a.f, &[x], &[], a.knoten);
     crate::speicher_pruefen();
-    // ---- Ergebnis bzw. Abbruch in den Karton
-    let mut status = ST_OK;
-    let mut nutz: Vec<u8> = Vec::new();
-    let s = z().sig;
-    if s == 0 {
-        let mut sch = Schreiber::neu(a.frozen0);
-        match sch.wert(v) {
-            Ok(()) => { nutz = sch.b; }
-            Err(art_t) => {
+    // ---- Ergebnis bzw. Abbruch in den Karton. Der Bericht ist Hilfsspeicher, kein Verbrauch des Stücks (D13): er darf noch
+    // einmal so viel belegen wie das Stück selbst; reicht auch das nicht (z. B. tausendmal derselbe Riesentext), ist der
+    // Kühlschrank dieses Stücks voll.
+    let marke = unsafe {
+        crate::VOLL_MELDEN = false;
+        crate::SPEICHER_LIMIT = (crate::HEAP_TOP - crate::HEAP_START).saturating_add(a.speicher_neu);
+        crate::HEAP_TOP
+    };
+    if z().sig == 0 {
+        match packe(a, ST_OK, v) {
+            Ok(b) => return b,
+            Err(Nein::Art(art_t)) => {
                 // §17.5: die Ananas entsteht in der Küche, an der Position des brigade-Aufrufs, ohne Schritte
                 z().pos = a.knoten;
                 let mut t = Tb::neu();
                 t.t(art_t).s(" passt in keinen Karton – nur Werte können die Küche verlassen.");
                 wirf_tb(K_KUECHE, &t);
             }
+            Err(Nein::Voll) => { unsafe { crate::HEAP_TOP = marke; } wirf_voll(a); }
         }
     }
-    let s = z().sig;
-    if s == SIG_ANANAS {
-        let (o, pos) = unsafe { (WURF_OBJ, WURF_POS) };
-        let mut sch = Schreiber::neu(a.frozen0);
-        match sch.wert(o) {
-            Ok(()) => { status = ST_ANANAS; pi32(&mut nutz, pos); nutz.extend_from_slice(&sch.b); }
-            Err(_) => { status = ST_WURF_KARTON; }
+    if z().sig == SIG_ANANAS {
+        match packe(a, ST_ANANAS, unsafe { WURF_OBJ }) {
+            Ok(b) => return b,
+            Err(Nein::Art(_)) => return bericht_kopf(a, ST_WURF_KARTON, 0),
+            Err(Nein::Voll) => {
+                unsafe { crate::HEAP_TOP = marke; }
+                wirf_voll(a);
+                if let Ok(b) = packe(a, ST_ANANAS, unsafe { WURF_OBJ }) { return b; }
+                core::arch::wasm32::unreachable()
+            }
         }
-    } else if s == SIG_BUDGET {
-        status = ST_BUDGET;
-        pu32(&mut nutz, unsafe { BUDGET_FRAME });
-    } else if s == SIG_LIMIT {
-        status = ST_LIMIT;
-        pi32(&mut nutz, z().pos);
-    } else if s == SIG_PANIK {
-        status = ST_PANIK;
     }
-    // ---- Bericht
-    let mut b: Vec<u8> = Vec::new();
+    let (status, nutz) = match z().sig {
+        SIG_BUDGET => (ST_BUDGET, Some(unsafe { BUDGET_FRAME })),
+        SIG_LIMIT => (ST_LIMIT, Some(z().pos as u32)),
+        _ => (ST_PANIK, None),
+    };
+    let mut b = bericht_kopf(a, status, 4);
+    if let Some(x) = nutz { pu32(&mut b, x); }
+    b
+}
+
+/// Kühlschrank-Ananas an der Position des brigade-Aufrufs, ohne Schritte (ersetzt eine noch fliegende Ananas).
+fn wirf_voll(a: &Auftrag) {
+    z().sig = 0;
+    z().pos = a.knoten;
+    wirf_ananas(K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht).");
+}
+
+/// Bericht mit einem Wert als Nutzlast (ST_OK, ST_ANANAS): erst messen, dann einmal belegen.
+fn packe(a: &Auftrag, status: u32, w: W) -> Result<Vec<u8>, Nein> {
+    let mut sch = Schreiber::neu(a.frozen0);
+    let n = sch.messen(w)?;
+    if !passt(n + bericht_kopf_laenge(a) as u64 + 4) { return Err(Nein::Voll); }
+    let mut b = bericht_kopf(a, status, n as usize + 4);
+    if status == ST_ANANAS { pi32(&mut b, unsafe { WURF_POS }); }
+    let len = b.len();
+    sch.schreibe(w, unsafe { b.as_mut_ptr().add(len) });
+    unsafe { b.set_len(len + n as usize); }
+    Ok(b)
+}
+
+/// Ereignisse dieses Stücks (hinter denen der umgebenden Küche)
+fn eigene_ereignisse(a: &Auftrag) -> &'static [u8] { unsafe { &EREIGNISSE[(a.ev0 as usize).min(EREIGNISSE.len())..] } }
+fn bericht_kopf_laenge(a: &Auftrag) -> usize { 44 + a.zaehler.len() * 8 + eigene_ereignisse(a).len() }
+
+/// Status, Zähler und Ereignisse eines Berichts; Kapazität für `nutz` Bytes Nutzlast dahinter.
+fn bericht_kopf(a: &Auftrag, status: u32, nutz: usize) -> Vec<u8> {
+    let mut b: Vec<u8> = Vec::with_capacity(bericht_kopf_laenge(a) + nutz);
     pu32(&mut b, status);
     pf64(&mut b, z().schritte - a.s0);
     pf64(&mut b, z().schritte + z().offset - a.t0);
@@ -504,11 +657,7 @@ fn stueck(a: &Auftrag, i: usize) -> Vec<u8> {
     pf64(&mut b, unsafe { crate::pf::LIEFER_NR } as f64 - a.l0);
     pu32(&mut b, a.zaehler.len() as u32);
     for (j, &z0) in a.zaehler.iter().enumerate() { pf64(&mut b, kl(j as u32).zaehler - z0); }
-    unsafe {
-        let ev = &EREIGNISSE[(a.ev0 as usize).min(EREIGNISSE.len())..];
-        pbytes(&mut b, ev);
-    }
-    b.extend_from_slice(&nutz);
+    pbytes(&mut b, eigene_ereignisse(a));
     b
 }
 
@@ -532,7 +681,7 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
                 frozen: 0, frozen0: 0, frozen_alt: 0, ev0: 0, speicher_neu: 0,
                 saaten: Vec::new(), zaehler: Vec::new(), tot: Vec::new(), gewarnt: Vec::new(),
                 frame_basis: 0, statisch: Vec::new(),
-                berichte: Vec::new(), puffer: Vec::new(), memo: Vec::new(), max_z: Vec::new(),
+                berichte: Vec::new(), puffer: Vec::new(), memo: Vec::new(), stapel: Vec::new(), max_z: Vec::new(),
             });
             if haupt { HAUPT_AUFTRAG = a as *mut Auftrag as u32; }
             a
@@ -565,7 +714,9 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
     }
     auftrag.statisch.resize((e - s) as usize, 0);
     auftrag.berichte.clear();
-    auftrag.berichte.reserve(n); // vor der Grenze: der Inline-Pfad schiebt während der Stücke, ohne neu zu belegen
+    auftrag.berichte.reserve(n); // vor der Grenze: während der Stücke wird geschoben, ohne neu zu belegen
+    auftrag.max_z.clear();
+    auftrag.max_z.reserve(auftrag.zaehler.len());
     let top = unsafe { (crate::HEAP_TOP + 15) & !15 };
     unsafe { crate::HEAP_TOP = top; }
     auftrag.frozen = top;
@@ -575,77 +726,90 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
     let ap = auftrag as *mut Auftrag as u32;
     // ---- Stücke: Köche des Hosts (nur in der Hauptküche gefragt; innere Brigaden laufen immer inline)
     let koeche = if auftrag.frozen_alt == 0 { unsafe { kueche_auftrag(ap, n as i32) } } else { -1 };
-    if koeche == 0 {
-        // Berichte liegen beim Host; die Hauptinstanz hat nichts verändert. Sie kommen hintereinander in den
-        // wiederverwendeten Puffer (wächst nur, wenn ein Lauf mehr braucht als je zuvor).
-        zz.gefroren = auftrag.frozen_alt;
-        if auftrag.puffer.len() < (1 << 16) { auftrag.puffer.resize(1 << 16, 0); }
-        let mut off = 0usize;
-        for i in 1..=n {
-            let kap = auftrag.puffer.len() - off;
-            let mut len = unsafe { kueche_bericht(i as i32, auftrag.puffer.as_mut_ptr().add(off), kap as i32) };
-            if len == -2 { break; }
-            if len > 0 && len as usize > kap {
-                let neu_len = core::cmp::max(off + len as usize, auftrag.puffer.len() * 2);
-                auftrag.puffer.resize(neu_len, 0);
-                len = unsafe { kueche_bericht(i as i32, auftrag.puffer.as_mut_ptr().add(off), (neu_len - off) as i32) };
+    // Berichte hintereinander hinter die Grenze legen: vom Host geholt oder – Inline-Pfad – nach jedem Stück gerettet. Sie
+    // müssen in den Restspeicher der Küche passen, sonst ist deren Kühlschrank voll – auf beiden Pfaden am selben Stück.
+    let limit = unsafe { crate::HEAP_START.saturating_add(crate::SPEICHER_LIMIT) };
+    let mut voll = false;
+    for i in 0..n {
+        let ziel = auftrag.frozen;
+        let len = if koeche == 0 {
+            let mut kap = unsafe { crate::HEAP_ENDE - ziel }.min(i32::MAX as u32);
+            let mut len = unsafe { kueche_bericht(i as i32 + 1, ziel as *mut u8, kap as i32) };
+            if len > 0 && len as u32 > kap {
+                kap = len as u32;
+                voll = kap > limit.saturating_sub(ziel) || !crate::speicher_passt(ziel - unsafe { crate::HEAP_TOP } + kap);
+                if voll { break; }
+                len = unsafe { kueche_bericht(i as i32 + 1, ziel as *mut u8, kap as i32) };
             }
             if len < 0 { break; }
-            let ok = bericht_status(&auftrag.puffer[off..off + len as usize]) == ST_OK;
-            auftrag.berichte.push((off as u32, len as u32));
-            off += len as usize;
-            if !ok { break; }
-        }
-        // Puffer bewegt sich ab hier nicht mehr → Versätze zu Adressen
-        let basis = auftrag.puffer.as_ptr() as u32;
-        for b in auftrag.berichte.iter_mut() { b.0 += basis; }
-        return zusammenfuehren_auftrag(auftrag);
-    }
-    // Inline-Pfad: Stücke nacheinander in dieser Instanz, Berichte hinter die Grenze retten
-    for i in 0..n {
-        let b = stueck(auftrag, i);
-        let len = b.len() as u32;
-        let ok = bericht_status(&b) == ST_OK;
-        let ziel = auftrag.frozen;
-        unsafe { core::ptr::copy(b.as_ptr(), ziel as *mut u8, len as usize); }
-        core::mem::forget(b);
+            len as u32
+        } else {
+            let b = stueck(auftrag, i);
+            let len = b.len() as u32;
+            if len <= limit.saturating_sub(ziel) { unsafe { core::ptr::copy(b.as_ptr(), ziel as *mut u8, len as usize); } }
+            core::mem::forget(b);
+            len
+        };
+        if len > limit.saturating_sub(ziel) { voll = true; break; }
         auftrag.berichte.push((ziel, len));
         auftrag.frozen = (ziel + len + 15) & !15;
-        if !ok { break; }
+        if bericht_status(unsafe { core::slice::from_raw_parts(ziel as *const u8, len as usize) }) != ST_OK { break; }
     }
-    wiederherstellen(auftrag);
+    // Hauptküche wie beim Anschnitt (die Köche haben sie nicht verändert); Heap-Spitze hinter den Berichten
+    if koeche == 0 { unsafe { crate::HEAP_TOP = auftrag.frozen; } } else { wiederherstellen(auftrag); }
     zz.gefroren = auftrag.frozen_alt;
-    // Gerettete Berichte in den Puffer umziehen und die Heap-Spitze auf die Grenze zurücksetzen (zwischen frozen0 und
-    // frozen liegen nur die Berichte). Reicht der Puffer nicht, wächst er in der Hauptküche einmalig (die Berichte bleiben
-    // dann diesmal liegen); innere Brigaden belegen dafür nichts zusätzlich.
+    // Berichte in den Puffer umziehen und die Heap-Spitze auf die Grenze zurücksetzen. Reicht der Puffer nicht, entsteht in
+    // der Hauptküche genau an der Grenze ein neuer (die Berichte rücken darin nur zusammen); innere Brigaden belegen dafür
+    // nichts zusätzlich.
     let gesamt: usize = auftrag.berichte.iter().map(|&(_, l)| l as usize).sum();
-    let passt = auftrag.puffer.len() >= gesamt;
-    if passt || haupt {
-        if !passt { let m = core::cmp::max(gesamt, 1 << 16); auftrag.puffer.resize(m, 0); }
+    let reicht = auftrag.puffer.capacity() >= gesamt;
+    if reicht || haupt {
+        unsafe { crate::HEAP_TOP = auftrag.frozen0; }
+        if !reicht {
+            // mindestens verdoppeln (K-104/12: alte Puffer bleiben liegen), solange das
+            // höchstens ein Viertel des Restspeichers kostet
+            let doppelt = auftrag.puffer.capacity().saturating_mul(2).max(1 << 16);
+            let kap = if doppelt <= limit.saturating_sub(auftrag.frozen0) as usize / 4 { doppelt.max(gesamt) } else { gesamt };
+            auftrag.puffer = Vec::with_capacity(kap);
+        }
         let basis = auftrag.puffer.as_mut_ptr();
         let mut off = 0usize;
         for b in auftrag.berichte.iter_mut() {
-            unsafe { core::ptr::copy_nonoverlapping(b.0 as *const u8, basis.add(off), b.1 as usize); }
+            unsafe { core::ptr::copy(b.0 as *const u8, basis.add(off), b.1 as usize); }
             b.0 = basis as u32 + off as u32;
             off += b.1 as usize;
         }
-        if passt { unsafe { crate::HEAP_TOP = auftrag.frozen0; } }
     }
-    zusammenfuehren_auftrag(auftrag)
+    zusammenfuehren_auftrag(auftrag, voll)
 }
 
-/// Zusammenführen mit der Arbeitsfläche des Auftrags (Memo, Zählermaxima, Berichte werden danach wiederverwendet).
-fn zusammenfuehren_auftrag(a: &mut Auftrag) -> W {
+/// Zusammenführen mit der Arbeitsfläche des Auftrags (Memo, Stapel, Zählermaxima, Berichte werden danach wiederverwendet).
+fn zusammenfuehren_auftrag(a: &mut Auftrag, voll: bool) -> W {
     let berichte = core::mem::take(&mut a.berichte);
     let mut memo = core::mem::take(&mut a.memo);
+    let mut stapel = core::mem::take(&mut a.stapel);
     let mut max_z = core::mem::take(&mut a.max_z);
     max_z.clear();
     max_z.resize(a.zaehler.len(), 0.0);
-    let r = zusammenfuehren(a, &berichte, &mut memo, &mut max_z);
+    let start = unsafe { crate::HEAP_TOP };
+    let r = zusammenfuehren(a, &berichte, voll, &mut memo, &mut stapel, &mut max_z);
     a.berichte = berichte;
-    a.memo = memo;
     a.max_z = max_z;
-    r
+    let marke = match r {
+        Ok(w) => { a.memo = memo; a.stapel = stapel; return w; }
+        Err(marke) => marke,
+    };
+    // Kein Platz für die Ergebnisse: alles seit `marke` Belegte ist Müll. Wurde davor nichts belegt (Warnungsgedächtnis),
+    // gehen auch die Berichte – sonst bliebe nach dem Fangen kaum Speicher übrig.
+    unsafe {
+        crate::HEAP_TOP = marke;
+        if marke == start && start > a.frozen0 {
+            a.puffer = Vec::new();
+            crate::HEAP_TOP = a.frozen0;
+        }
+    }
+    wirf_voll(a);
+    KARTON
 }
 
 fn bericht_status(b: &[u8]) -> u32 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) }
@@ -667,14 +831,14 @@ fn warnung_weiter(meth: i32, code: &[u8], text: &[u8], dd: i32, zz: i32, ss: i32
 }
 
 /// Zusammenführen in Stückreihenfolge (D2–D15).
-/// `berichte`: (Adresse, Länge); `memo`/`max_z`: Arbeitsfläche (max_z mit Nullen vorbelegt, Länge = Zähler).
-fn zusammenfuehren(a: &Auftrag, berichte: &[(u32, u32)], memo: &mut Vec<W>, max_z: &mut Vec<f64>) -> W {
+/// `berichte`: (Adresse, Länge); `voll`: der nächste Bericht passte nicht mehr in diese Küche; `memo`/`stapel`/`max_z`:
+/// Arbeitsfläche (max_z mit Nullen vorbelegt, Länge = Zähler). Err(Heap-Spitze vor den Ergebnissen) = Kühlschrank voll.
+fn zusammenfuehren(a: &Auftrag, berichte: &[(u32, u32)], voll: bool, memo: &mut Vec<W>, stapel: &mut Vec<Offen>, max_z: &mut Vec<f64>) -> Result<W, u32> {
     let zz = z();
     let mut summe = 0.0;
     let mut max_d = 0.0;
     let mut max_c = 0.0;
     let mut max_l = 0.0;
-    let mut r: Vec<W> = Vec::with_capacity(a.n as usize);
     let mut abbruch: Option<(u32, usize, usize)> = None; // (status, bericht, offset der Nutzlast)
     let bericht = |bi: usize| -> &[u8] { let (p, l) = berichte[bi]; unsafe { core::slice::from_raw_parts(p as *const u8, l as usize) } };
     for bi in 0..berichte.len() {
@@ -705,10 +869,6 @@ fn zusammenfuehren(a: &Auftrag, berichte: &[(u32, u32)], memo: &mut Vec<W>, max_
         if c > max_c { max_c = c; }
         if li > max_l { max_l = li; }
         if status != ST_OK { abbruch = Some((status, bi, l.i)); break; }
-        memo.clear();
-        if l.b.len() < l.i + 4 || &l.b[l.i..l.i + 4] != b"PKF1" { core::arch::wasm32::unreachable(); }
-        l.i += 4;
-        r.push(lies_wert(&mut l, memo));
     }
     // ---- Zähler, Uhr (D6, D10)
     zz.schritte = a.s0 + summe;
@@ -719,15 +879,17 @@ fn zusammenfuehren(a: &Auftrag, berichte: &[(u32, u32)], memo: &mut Vec<W>, max_
         for (j, &z0) in a.zaehler.iter().enumerate() { KLASSEN[j].zaehler = z0 + max_z[j]; }
     }
     crate::pf::neu_grenze();
+    let marke = unsafe { crate::HEAP_TOP };
     if let Some((status, bi, off)) = abbruch {
         let mut l = Leser { b: bericht(bi), i: off };
         match status {
             ST_ANANAS => {
                 let pos = l.i32();
                 l.i += 4; // PKF1
-                memo.clear();
-                let o = lies_wert(&mut l, memo);
-                wirf_obj(o, pos);
+                match lies_wert(&mut l, memo, stapel) {
+                    Some(o) => wirf_obj(o, pos),
+                    None => return Err(marke),
+                }
             }
             ST_WURF_KARTON => {
                 zz.pos = a.knoten;
@@ -747,14 +909,31 @@ fn zusammenfuehren(a: &Auftrag, berichte: &[(u32, u32)], memo: &mut Vec<W>, max_
             ST_LIMIT => { setze_sig(SIG_LIMIT); }
             _ => { wirf_panik(); }
         }
-        return KARTON;
+        return Ok(KARTON);
     }
+    if voll { return Err(marke); }
     // D7: Summe aller Stücke über dem Limit → P0002 am brigade-Aufruf
     if zz.schritte > unsafe { crate::pf::LIMIT_BASIS } + zz.limit {
         zz.pos = a.knoten;
         setze_sig(SIG_LIMIT);
-        return KARTON;
+        return Ok(KARTON);
+    }
+    // ---- Ergebnisse auspacken; sie müssen unter das Speicherlimit der Küche passen
+    let voll_alt = unsafe { crate::VOLL_MELDEN };
+    if !passt(a.n as u64 * 8 + 32) { return Err(marke); }
+    let mut r: Vec<W> = Vec::with_capacity(a.n as usize);
+    for bi in 0..berichte.len() {
+        let mut l = Leser { b: bericht(bi), i: 36 };
+        l.i += l.u32() as usize * 8;
+        l.bytes();
+        if l.b.len() < l.i + 4 || &l.b[l.i..l.i + 4] != b"PKF1" { core::arch::wasm32::unreachable(); }
+        l.i += 4;
+        match lies_wert(&mut l, memo, stapel) { Some(w) => r.push(w), None => break }
+    }
+    if r.len() < berichte.len() || unsafe { crate::HEAP_TOP - crate::HEAP_START > crate::SPEICHER_LIMIT } {
+        unsafe { crate::VOLL_MELDEN = voll_alt; }
+        return Err(marke);
     }
     while r.len() < a.n as usize { r.push(KARTON); }
-    blech(r)
+    Ok(blech(r))
 }

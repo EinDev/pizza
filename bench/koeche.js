@@ -46,7 +46,7 @@ function main() {
   const zeilen = [];
   for (const kk of [2, 4, 8]) {
     if (kk > kerne) { console.log('  k = ' + kk + ': übersprungen (nur ' + kerne + ' Kerne)'); continue; }
-    const pool = koch.kuechenPoolSync(kk);
+    const pool = koch.kuechenPoolSync(kk, { immer: true });
     if (!pool) { console.log('  k = ' + kk + ': kein Pool möglich'); continue; }
     for (let i = 0; i < 3; i++) lauf({ koeche: pool });   // Pool aufwärmen (Wasm-Tiering je Koch, Module, Klone)
     const zi = [], zk = [], q = [];

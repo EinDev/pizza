@@ -259,7 +259,7 @@ function koechePool() {
     _pool = null;
     try {
       const koch = pz.Z && pz.Z._teile && pz.Z._teile.koch;
-      if (koch && typeof koch.kuechenPoolSync === 'function') _pool = koch.kuechenPoolSync(4);
+      if (koch && typeof koch.kuechenPoolSync === 'function') _pool = koch.kuechenPoolSync(4, { immer: true });   // jede Brigade mit Köchen, auch wenn es sich nicht lohnt
     } catch (_) { _pool = null; }
   }
   return _pool;
