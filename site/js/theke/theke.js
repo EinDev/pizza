@@ -70,7 +70,6 @@
         if (!weg && css === null) { warne("Ungültiger Wert für stil." + k + ":", w); continue; }
         if (css === null) { el.style.removeProperty("--theke-" + k); el.classList.remove("theke-hat-" + k); }
         else { el.style.setProperty("--theke-" + k, css); el.classList.add("theke-hat-" + k); }
-        if (k === "hoehe") el.classList.toggle("theke-hoehe-voll", w === "voll");   // teilt sich den Platz im Stapel (theke.css)
       } else if (k === "abstand") {
         if (weg) { el.style.removeProperty("--theke-abstand"); el.classList.remove("theke-hat-abstand"); continue; }
         if (typeof w !== "number" || !isFinite(w)) { warne("Ungültiger Wert für stil.abstand:", w); continue; }

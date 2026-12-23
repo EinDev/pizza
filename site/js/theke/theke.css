@@ -151,8 +151,8 @@
 /* ------------------------------------------------------------------ Behälter: Stapel / Reihe */
 .theke-behaelter { display: flex; min-width: 0; gap: var(--theke-abstand, 12px); }
 .theke-stapel { flex-direction: column; align-items: stretch; }
-/* K-122: Kinder behalten ihre Höhe – ein Stapel mit fester hoehe rollt, statt sie zusammenzudrücken; nur hoehe "voll" gibt nach */
-.theke-stapel > .theke-zutat:not(.theke-hoehe-voll) { flex-shrink: 0; }
+/* K-122: Kinder behalten ihre Höhe – ein Stapel mit fester hoehe rollt, statt sie zusammenzudrücken */
+.theke-stapel > .theke-zutat { flex-shrink: 0; }
 .theke-reihe { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--theke-abstand, 10px); }
 .theke-reihe > .theke-eingabe { flex: 1 1 140px; width: auto; }
 
