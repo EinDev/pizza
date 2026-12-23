@@ -89,7 +89,7 @@ v2-Zutaten (`THEKE-ERWEITERUNGEN.md`, Abschnitt „v2-Zutaten“ in `theke.js`):
   `{"id":"z1"}` ohne `art` referenziert werden. Nicht mehr enthaltene Zutaten werden entfernt.
 - **Fokus beim Umbau:** ein bleibendes Kind mit dem Fokus verlässt das DOM nicht (die Nachbarn wandern um es herum). Wird das fokussierte
   Element durch ein `aendere` inaktiv, versteckt oder entfernt, geht der Fokus an die gewählte Option/den gewählten Tab derselben Leiste,
-  sonst an die Wurzel – eine `tastatur` hört also weiter. Lag der Fokus nicht in der Theke, wird er nie geholt.
+  sonst bei einer `tastatur` im Baum an die Wurzel – sie hört also weiter (ohne `tastatur` geht Tab an der alten Stelle weiter). Lag der Fokus nicht in der Theke, wird er nie geholt.
 - `eingabe.wert` wird nur gesetzt, wenn er sich vom aktuellen Inhalt unterscheidet; die Schreibmarke bleibt dabei an ihrer Stelle im Text
   (kein Cursorsprung beim Tippen). Während einer Komposition (IME, Handy-Tastatur) wird er gemerkt und erst nach ihr gesetzt – außer es
   wurde inzwischen weitergetippt.

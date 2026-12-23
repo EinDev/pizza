@@ -1677,6 +1677,11 @@ test("Fokus: wird das fokussierte Element inaktiv, versteckt oder entfernt, hör
   editor.focus();
   umbau(t, { id: "k", aktiv: false });
   assert.equal(doc.activeElement, editor);
+  // ohne Tastatur im Baum braucht die Wurzel den Fokus nicht: Tab soll an der alten Stelle weitergehen, nicht von vorn
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [k] } });
+  $("k").focus();
+  umbau(t, { id: "k", sichtbar: false });
+  assert.notEqual(doc.activeElement, t.element);
 }));
 
 test("Fokus: Auswahl mit kürzerer Optionenliste → die jetzt gewählte Option", mitUmgebung(({ t, $, doc }) => {

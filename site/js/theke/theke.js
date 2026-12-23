@@ -1056,7 +1056,8 @@
     }
     /** Nach der Änderung: wurde das fokussierte Element verschoben, bekommt es den Fokus zurück; ist es weg, versteckt oder
      *  inaktiv, die aktuelle Option bzw. der aktuelle Tab seiner Gruppe, sonst die Wurzel – sonst läge der Fokus auf body und
-     *  keine Taste erreichte mehr eine Tastatur (K-110). War der Fokus nicht in der Theke, wird nie einer geholt. */
+     *  keine Taste erreichte mehr eine Tastatur (K-110). Ohne Tastatur im Baum bleibt er dort: der Browser merkt sich die Stelle,
+     *  und Tab geht beim nächsten Bedienelement weiter. War der Fokus nicht in der Theke, wird nie einer geholt. */
     function retteFokus(vorher) {
       if (!vorher || geschlossen) return;
       var a = dok.activeElement;
@@ -1065,7 +1066,7 @@
       if (!bedienbar(ziel)) ziel = vorher.gruppe && vorher.gruppe.querySelector('[tabindex="0"]');
       if (ziel && bedienbar(ziel)) {
         if (a !== ziel) ziel.focus({ preventScroll: true });
-      } else fokusAnWurzel();
+      } else if (inhalt.querySelector(".theke-tastatur")) fokusAnWurzel();
     }
 
     // -------------------------------------------------------------- v3: Animationen & uebergang

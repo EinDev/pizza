@@ -188,6 +188,8 @@ export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, vollbil
     nachricht(n) {
       if (!offen && !theke) oeffne();
       if (!theke) { warteschlange.push(n); return; }
+      // Hat das Programm das X noch nicht abgeholt (langsamer Rückruf), gilt seine Nachricht dem alten Fenster – es bleibt zu
+      if (!offen && unterwegs && unterwegs().some((e) => e.typ === "geschlossen")) return;
       // K-058: nach schliesse()/X öffnet ein neues zeige() (baum) dasselbe Fenster wieder; ein spätes fenster (setzeTitel) nicht
       const wieder = !offen && n && n.op === "baum";
       if (wieder) { offen = true; wende(); fenster.hidden = false; }

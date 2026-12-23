@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   e2e, setzeCode, strg, schlafe, warteLaufEnde, konsolenAusgabe, exitBadge, EXIT_TEXT, SITE, SCHMAL,
-  ereignisseLeeren, ausgabeAusEreignissen, VORSCHAU_ZU, warteAufBediene, thekeEreignis,
+  ereignisseLeeren, ausgabeAusEreignissen, VORSCHAU_ZU, warteAufBediene, thekeEreignis, warteEingabeOderEnde, sendeEingabe,
 } from "../hilfen.mjs";
 
 const FENSTER = "#vorschau";
@@ -360,6 +360,33 @@ e2e("zeige() nach schliesse() oder X öffnet das Fenster wieder (K-058)", async 
     assert.equal(await fensterZu(page), true, weg);
     assert.equal(await ausgabeAusEreignissen(page), "Fenster zu\nEnde\n", weg);
   }
+});
+
+e2e("X während eines Rückrufs, der danach zeige() ruft: das Fenster bleibt zu; erst ein zeige() nach bediene() öffnet es wieder", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, [
+    'Theke t = neu Theke("Seiten", breite: 300, hoehe: 160);',
+    'Knopf k = neu Knopf("Weiter", () -> { t.zeige(neu Schild("Seite 2", id: "s2")); Bote.sage("Seite 2"); }, id: "weiter");',
+    "t.zeige(k);",
+    "t.bediene();",
+    'Bote.sage("zu");',
+    'margherita a = Bestellannahme.lies();',
+    't.zeige(neu Schild("Seite 3", id: "s3"));',
+    "t.bediene();",
+  ].join("\n"));
+  await page.evaluate((zu) => {
+    window.__auf = 0;
+    new MutationObserver(() => { if (!document.getElementById("vorschau").hidden) window.__auf++; }).observe(document.getElementById("vorschau"), { attributes: true, attributeFilter: ["hidden"] });
+    // beides in einem Zug: das X liegt schon in der Schlange, wenn der Rückruf seine neue Seite schickt
+    document.querySelector('#vorschau [data-theke-id="weiter"]').click();
+    document.querySelector(zu).click();
+  }, VORSCHAU_ZU);
+  assert.equal(await warteEingabeOderEnde(page), "eingabe");
+  assert.equal(await ausgabeAusEreignissen(page), "Seite 2\nzu\n");
+  assert.deepEqual([await fensterZu(page), await page.evaluate(() => window.__auf)], [true, 0], "geht nicht wieder auf");
+  await sendeEingabe(page, "ja");
+  await page.waitForSelector(`${FENSTER}:not([hidden]) [data-theke-id="s3"]`, { visible: true, timeout: 8000 });
+  await schliesseUndWarte(page);
 });
 
 e2e("Tastatur hört sofort und bleibt am Leben: ohne Knopf, inaktiver/versteckter Knopf, Knopf im Rückruf abgeschaltet (K-110)", async ({ page, oeffne }) => {
