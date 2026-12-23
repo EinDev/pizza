@@ -374,14 +374,17 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
 }
 
 // ---------------------------------------------------------------- Eingabe
+/// Lesepuffer für alle Zeilen; wächst nur, wenn eine Zeile nicht hineinpasst (K-013)
+static mut ZEILE: Vec<u8> = Vec::new();
 pub fn lies_zeile(prompt: Option<W>, art: i32) -> W {
     if let Some(p) = prompt { crate::host_schreibe(bytes(p)); }
-    let mut puf: Vec<u8> = alloc::vec![0u8; 65536];
+    let puf = unsafe { &mut ZEILE };
+    if puf.is_empty() { *puf = alloc::vec![0u8; 65536]; }
     loop {
-        let n = crate::host_eingabe(art, prompt.map(bytes), &mut puf);
+        let n = crate::host_eingabe(art, prompt.map(bytes), puf);
         if n < 0 { return KARTON; }
         let n = n as usize;
-        if n > puf.len() { puf = alloc::vec![0u8; n]; continue; }
+        if n > puf.len() { *puf = alloc::vec![0u8; n.max(2 * puf.len())]; continue; }
         return neu_text(&puf[..n]);
     }
 }

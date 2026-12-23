@@ -116,12 +116,15 @@ pub(crate) static mut HEAP_TOP: u32 = 0;
 pub(crate) static mut HEAP_ENDE: u32 = 0;
 pub(crate) static mut SPEICHER_LIMIT: u32 = 1024 << 20;
 pub(crate) static mut VOLL_MELDEN: bool = false;
+/// Belegung, bis zu der eine schon geworfene Kühlschrank-Ananas gilt: ihr verbrannt-Block darf weiterarbeiten (aus der Reserve)
+pub(crate) static mut GEMELDET_BIS: u32 = 0;
 /// Beginn der veränderlichen statischen Daten der Laufzeit (.data/.bss bis `__heap_base`); vom Linker per Datensegment
 /// gesetzt (laufzeit/baue.js ermittelt ihn). Küchenbrigade: dieser Bereich wird beim Anschnitt gesichert und vor jedem Stück
 /// zurückgeschrieben (THREADS.md §4.4 Punkt 6).
 #[no_mangle]
 pub static mut STATISCH_START: u32 = 0;
 const RESERVE: u32 = 64 << 20;
+const NACHSCHLAG: u32 = 4 << 20;
 
 fn heap_init() {
     unsafe {
@@ -143,7 +146,7 @@ pub fn alloc_roh(groesse: u32, ausr: u32) -> *mut u8 {
         let neu = p.checked_add(groesse).unwrap_or(u32::MAX);
         let benutzt = neu - HEAP_START;
         if benutzt > SPEICHER_LIMIT.saturating_add(RESERVE) { core::arch::wasm32::unreachable(); }
-        if benutzt > SPEICHER_LIMIT { VOLL_MELDEN = true; }
+        if benutzt > SPEICHER_LIMIT && benutzt > GEMELDET_BIS { VOLL_MELDEN = true; }
         if neu > HEAP_ENDE {
             let fehlt = neu - HEAP_ENDE;
             let seiten = (fehlt + 0xFFFF) >> 16;
@@ -180,24 +183,70 @@ pub fn speicher_passt(groesse: u32) -> bool {
 pub fn speicher_pruefen() {
     unsafe {
         if VOLL_MELDEN && ZUSTAND.sig == 0 {
-            VOLL_MELDEN = false;
+            // im letzten Stück der Reserve wieder jedes Mal: dort soll nichts mehr ungemeldet bis zum Trap laufen
+            GEMELDET_BIS = core::cmp::min((HEAP_TOP - HEAP_START).saturating_add(NACHSCHLAG), SPEICHER_LIMIT.saturating_add(RESERVE - NACHSCHLAG));
             ops::wirf_ananas(namen::K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht).");
+            VOLL_MELDEN = false;
         }
     }
 }
 
-struct Bump;
-unsafe impl core::alloc::GlobalAlloc for Bump {
-    unsafe fn alloc(&self, l: core::alloc::Layout) -> *mut u8 { alloc_roh(l.size() as u32, l.align() as u32) }
-    unsafe fn dealloc(&self, _p: *mut u8, _l: core::alloc::Layout) {}
+// ---------------------------------------------------------------- Freilisten für Zwischenablagen der Laufzeit
+// Programmwerte gibt niemand frei (kein GC, WASM.md §2). Die Laufzeit selbst legt aber je Ereignis, Takt oder Speichern
+// Vektoren und Texte an, die danach niemand mehr braucht (Ereignis-JSON, Bildnachricht, Kniff-Plan, Kammer-JSON …). In
+// Abschnitten mit `freigeben()` wandern solche Blöcke beim Drop in Freilisten nach Größenklasse und werden wiederverwendet.
+// Außerhalb bleibt `dealloc` wirkungslos: dort kann noch ein `'static`-Verweis auf den alten Block zeigen (z. B. auf ein Blech,
+// das ein Rückruf vergrößert). Programmcode läuft deshalb immer ohne Freigabe (`ohne_freigabe`, klassen.rs).
+// Küchenbrigade: Stücke benutzen die Listen nie – ihre Blöcke gehören der Hauptküche und lägen unter der Grenze.
+const KLASSEN_N: usize = 8 + 25 * 8;
+static mut FREILISTE: [u32; KLASSEN_N] = [0; KLASSEN_N];
+static mut FREIGABE: bool = false;
+
+/// Größenklasse: (Index, aufgerundete Größe). Bis 64 Bytes in Achterschritten, darüber acht Stufen je Zweierpotenz.
+fn groessenklasse(n: u32) -> (usize, u32) {
+    if n <= 64 { let k = if n == 0 { 1 } else { (n + 7) >> 3 }; return (k as usize - 1, k << 3); }
+    let stufe = 28 - (n - 1).leading_zeros(); // 2^(stufe+3) < n ≤ 2^(stufe+4), Schrittweite 2^stufe
+    let r = ((n - 1) >> stufe) + 1;           // 9 … 16
+    match r.checked_shl(stufe) { Some(g) if stufe < 28 => (8 + (stufe as usize - 3) * 8 + r as usize - 9, g), _ => (KLASSEN_N, n) }
+}
+
+/// Freigabe bis zum Drop an- bzw. abgeschaltet (verschachtelbar)
+pub struct Freigabe(bool);
+impl Drop for Freigabe { fn drop(&mut self) { unsafe { FREIGABE = self.0; } } }
+/// Ab hier gehören freigegebene Blöcke der Laufzeit in die Freilisten. Als erste Variable des Abschnitts anlegen (fällt zuletzt).
+#[must_use]
+pub fn freigeben() -> Freigabe { unsafe { let f = Freigabe(FREIGABE); FREIGABE = true; f } }
+/// Für die Dauer eines Rückrufs in Programmcode
+#[must_use]
+#[inline(always)]
+pub fn ohne_freigabe() -> Freigabe { unsafe { let f = Freigabe(FREIGABE); FREIGABE = false; f } }
+
+struct Zuteiler;
+unsafe impl core::alloc::GlobalAlloc for Zuteiler {
+    unsafe fn alloc(&self, l: core::alloc::Layout) -> *mut u8 {
+        let (k, g) = groessenklasse(l.size() as u32);
+        if k < KLASSEN_N && l.align() <= 8 && !in_kueche() {
+            let p = FREILISTE[k];
+            if p != 0 { FREILISTE[k] = *(p as *const u32); return p as *mut u8; }
+        }
+        alloc_roh(g, l.align() as u32)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: core::alloc::Layout) {
+        if !FREIGABE || in_kueche() || l.align() > 8 { return; }
+        let (k, _) = groessenklasse(l.size() as u32);
+        if k < KLASSEN_N { *(p as *mut u32) = FREILISTE[k]; FREILISTE[k] = p as u32; }
+    }
     unsafe fn realloc(&self, p: *mut u8, l: core::alloc::Layout, neu: usize) -> *mut u8 {
-        let q = alloc_roh(neu as u32, l.align() as u32);
+        // gleiche Klasse: der Block ist schon groß genug
+        if groessenklasse(neu as u32).1 == groessenklasse(l.size() as u32).1 { return p; }
+        let q = self.alloc(core::alloc::Layout::from_size_align_unchecked(neu, l.align()));
         core::ptr::copy_nonoverlapping(p, q, if neu < l.size() { neu } else { l.size() });
+        self.dealloc(p, l);
         q
     }
 }
 #[global_allocator]
-static ALLOC: Bump = Bump;
+static ALLOC: Zuteiler = Zuteiler;
 
 // ---------------------------------------------------------------- Argumentstapel
 pub const ARGSTAPEL_GROESSE: u32 = 1 << 20;
