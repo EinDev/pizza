@@ -11,6 +11,9 @@
  *   Herd     zeichnet und bewegt sich, Zurück beendet; Mitschrift eines Spiels, das sein Fenster schließt und neu öffnet = Interpreter;
  *            Finger mit und ohne Mausfang, zweite Frage mit Fokus in der Eingabezeile, gleich nach Zurück wieder öffnen
  *   Theke    Fenster zeigt Schilder und reagiert auf den Knopf; Zurück beendet
+ *            Bestellformular: Kalender, Kopieren, Verweis in den Browser, Zurück ans Programm
+ *   Altdaten Update über eine frühere App mit demselben Schlüssel: ihre Daten liegen vor dem ersten Befehl in der Vorratskammer (K-190)
+ *   Bericht  Fehler im Programm und Absturz der App: Der Fehlerbericht vom Gerät lässt sich hier allein nachstellen (K-191)
  * Nur Theke-Programme dürfen eine WebView anlegen. Umgebung: ANDROID_HOME, ANDROID_SERIAL, PIZZA_ZEITFAKTOR (langsame Emulatoren),
  * PIZZA_NUR (z. B. herd,theke).
  */
@@ -96,19 +99,19 @@ const kompiliere = (quelle) => {
 const fall = (name) => fs.readFileSync(path.join(WURZEL, 'tests', 'faelle', name + '.pizza'), 'utf8');
 const beispiel = (id) => fs.readFileSync(path.join(WURZEL, 'site', 'beispiele', id, 'hauptgang.pizza'), 'utf8');
 
-/** Packt wie der Download-Dialog, installiert und liefert den Paketnamen. */
-async function installiere(name, quelle) {
+/** Packt wie der Download-Dialog, installiert und liefert den Paketnamen. `mehr`: Angaben wie aus pizza.json; dann bleibt eine vorhandene App liegen. */
+async function installiere(name, quelle, mehr) {
   const projektId = 'test-geraet-' + name;
-  const optionen = { basis: 'bin', projektId, name: 'Test ' + name, schluessel, fetch: async (url) => {
+  const optionen = { basis: 'bin', projektId, name: 'Test ' + name, schluessel, ...mehr, fetch: async (url) => {
     const b = fs.readFileSync(path.join(zieleOrdner, path.basename(url)));
     return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(b).buffer };
   } };
   const apk = path.join(tmp, name + '.apk');
   fs.writeFileSync(apk, Buffer.from(await (await PizzaExe.baue(kompiliere(quelle), ziel, optionen)).arrayBuffer()));
-  const paket = await PizzaApk.anwendungsId(projektId);
-  shell('pm', 'uninstall', paket);
+  const paket = await PizzaApk.paketname({ projektId, paket: mehr && mehr.paket });
+  if (!mehr) shell('pm', 'uninstall', paket);
   pakete.push(paket);
-  const r = adb(['install', apk]);
+  const r = adb(['install', '-r', apk]);
   if (!/Success/.test(r)) throw new Error('Installieren: ' + r);
   return paket;
 }
@@ -331,6 +334,152 @@ async function theke() {
   ok(await bis(() => !prozess(paket)), 'Zurück schließt das Fenster und die App');
 }
 
+/** Das Beispiel mit allen Bausteinen der Hülle: Kalender (K-183), Verweis (K-184), Zurück (K-186), Zwischenablage (K-187). */
+async function formular() {
+  console.log('\nBestellformular');
+  const paket = await installiere('formular', beispiel('theke/bestellformular'));
+  starte(paket);
+  const finde = (muster, wo = 40) => bis(() => schirm(paket).find((k) => muster.test(k.text) || muster.test(k.beschreibung)), wo);
+  const feld = async (muster, text) => {
+    const k = await finde(muster);
+    if (!ok(!!k, 'Feld ' + muster)) return;
+    tippe(k);
+    await schlafe(700 * FAKTOR);
+    shell('input', 'text', text);
+    shell('input', 'keyevent', 'KEYCODE_ESCAPE');
+    await schlafe(300);
+  };
+  await feld(/^Dein Name/, 'Ada');
+  await feld(/^Straße/, 'Ofenweg%s1');
+  await feld(/^Postleitzahl/, '12345');
+  foto('formular');
+  // Kalender: Das Feld öffnet den Dialog des Systems; „OK“/„Set“ nimmt den heutigen Tag
+  const datum = await bis(() => schirm(paket).find((k) => /DatePicker|Spinner/.test(k.klasse) || /Wunschdatum/.test(k.text + k.beschreibung)));
+  if (!ok(!!datum, 'Datumsfeld')) { foto('formular-datum'); return; }
+  tippe(datum);
+  const setzen = await bis(() => schirm(paket).concat(schirm('android')).find((k) => k.klasse === 'android.widget.Button' && /^(set|ok|festlegen)$/i.test(k.text)));
+  foto('formular-kalender');
+  if (!ok(!!setzen, 'der Kalender öffnet sich')) return;
+  tippe(setzen);
+  await schlafe(700 * FAKTOR);
+  const bestellen = await finde(/^Bestellen$/);
+  if (!ok(!!bestellen, 'Knopf „Bestellen“')) { foto('formular-fehler'); return; }
+  tippe(bestellen);
+  const jahr = shell('date', '+%Y').trim();
+  ok(!!await finde(new RegExp('Danke, Ada! Deine Margherita\\s+kommt am ' + jahr + '-\\d\\d-\\d\\d nach Ofenweg 1, 12345')), 'Bestellung samt Datum angekommen');
+  foto('formular-fertig');
+  const kopieren = await finde(/^Kopieren$/);
+  if (ok(!!kopieren, 'Knopf „Kopieren“')) { tippe(kopieren); ok(!!await finde(/^Kopiert$/), 'in die Zwischenablage kopiert'); }
+  // Verweis: Android soll die Adresse einem Browser geben; ohne Browser im Emulator steht wenigstens der Versuch im Protokoll
+  adb(['logcat', '-c']);
+  const verweis = await finde(/^Dieses Programm auf GitHub$/);
+  if (ok(!!verweis, 'Verweis')) {
+    tippe(verweis);
+    ok(await bis(() => /act=android.intent.action.VIEW[^\n]*dat=https:\/\/github\.com/.test(adb(['logcat', '-d']))), 'der Verweis geht an den Browser');
+    await schlafe(1500 * FAKTOR);
+    foto('formular-browser');
+    shell('am', 'start', '-W', '-n', paket + '/pizza.huelle.Huelle');
+  }
+  if (ok(!!await finde(/^Neue Bestellung$/), 'zurück in der App: alles noch da')) {
+    zurueck();
+    ok(!!await finde(/^Bestellen$/), 'Zurück gehört dem Programm: wieder im Formular');
+    zurueck();
+    ok(await bis(() => !prozess(paket)), 'noch einmal Zurück schließt die App');
+  }
+  if (fehler) foto('formular-ende');
+}
+
+/** Baut `altapp/` mit den Werkzeugen des SDK und signiert sie mit einem Schlüssel aus openssl – wie die App, die der Nutzer schon hat. */
+function baueAltapp(paket) {
+  const neueste = (o) => path.join(o, fs.readdirSync(o).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop());
+  const werkzeug = neueste(path.join(process.env.ANDROID_HOME, 'build-tools')), jar = path.join(neueste(path.join(process.env.ANDROID_HOME, 'platforms')), 'android.jar');
+  const o = path.join(tmp, 'altapp'), p12 = path.join(o, 'alt.p12'), apk = path.join(o, 'alt.apk');
+  fs.mkdirSync(o);
+  const tu = (was, ...a) => { const r = spawnSync(was, a, { encoding: 'utf8', cwd: o }); if (r.status !== 0) throw new Error(path.basename(was) + ': ' + (r.error || r.stderr)); };
+  tu('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '9000', '-subj', '/CN=Altapp', '-keyout', 'k.pem', '-out', 'z.pem');
+  tu('openssl', 'pkcs12', '-export', '-name', 'app', '-inkey', 'k.pem', '-in', 'z.pem', '-passout', 'pass:geheim', '-out', p12);
+  tu('javac', '-nowarn', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', jar, '-d', o, path.join(__dirname, 'altapp', 'Alt.java'));
+  tu(path.join(werkzeug, 'aapt2'), 'link', '-I', jar, '--manifest', path.join(__dirname, 'altapp', 'AndroidManifest.xml'), '--rename-manifest-package', paket, '-o', 'roh.apk');
+  tu(path.join(werkzeug, 'd8'), '--min-api', '26', '--lib', jar, '--output', o, ...fs.readdirSync(path.join(o, 'pizza', 'altapp')).map((n) => path.join('pizza', 'altapp', n)));
+  tu('zip', '-q', 'roh.apk', 'classes.dex');
+  tu(path.join(werkzeug, 'zipalign'), '-f', '4', 'roh.apk', apk);
+  tu(path.join(werkzeug, 'apksigner'), 'sign', '--ks', p12, '--ks-pass', 'pass:geheim', '--ks-key-alias', 'app', apk);
+  return { apk, p12: new Uint8Array(fs.readFileSync(p12)) };
+}
+
+async function altdaten() {
+  console.log('\nAltdaten');
+  const paket = 'dev.ein.pizza.altapp';
+  shell('pm', 'uninstall', paket);
+  const alt = baueAltapp(paket);
+  if (!/Success/.test(adb(['install', alt.apk]))) throw new Error('Altapp lässt sich nicht installieren');
+  pakete.push(paket);
+  shell('am', 'start', '-W', '-n', paket + '/pizza.altapp.Alt');
+  // ohne funktionierende WebView (Emulator ohne KVM) bleibt es bei den Einstellungen
+  const web = !!await bis(() => schirm(paket).some((k) => /gespeichert/.test(k.text)), 20);
+  ok(web, 'die frühere App hat ihre Daten abgelegt');
+  // Chromium schreibt localStorage verzögert; beim Verlassen sofort
+  shell('input', 'keyevent', 'KEYCODE_HOME');
+  await schlafe(6000);
+  const [eigener] = await PizzaApk.schluessel.oeffne(alt.p12, 'geheim');
+  const quelle = 'Vorratskammer v = neu Vorratskammer("altdaten", "pruefung");\nfür (k : v.schlüssel()) { Bote.sage((k + " = " + v.hole(k))); }\nBote.sage(("Starts: " + v.hole("starts", 0)));\nv.lege("starts", v.hole("starts", 0) + 1);\n';
+  const mehr = { paket, versionCode: 5, versionName: '2.0', schluessel: eigener, uebernahme: { kammer: 'altdaten', namensraum: 'pruefung', einstellungen: 'fall', webspeicher: 'https://appassets.androidplatform.net' } };
+  await installiere('altdaten', quelle, mehr);
+  starte(paket);
+  const soll = 'chat-1 = ["Hallo",{"n":1}]\ndoppelt = aus den Einstellungen\nfall-1 = {"betrag":"320.000,00","text":"ä\\n🍕"}\nleer = \nStarts: 0\n— Programm beendet (Exit-Code 0)';
+  vergleiche(await warteAufEnde(paket, 60), soll, 'Update über die alte App: alle Texte sind da, unverändert, die Einstellungen gehen vor');
+  foto('altdaten');
+  starte(paket);
+  vergleiche(await warteAufEnde(paket, 60), soll.replace('Starts: 0', 'starts = 1\nStarts: 1'), 'zweiter Start: nichts wird noch einmal übernommen');
+  if (root) ok(/320\.000/.test(shell('cat', '/data/data/' + paket + '/shared_prefs/fall.xml')), 'die alten Daten liegen noch da');
+}
+
+/** Fehler, der nur bei bestimmter Eingabe, Saat, Uhrzeit und gespeichertem Stand auftritt – nachgestellt nur aus der Datei vom Gerät. */
+async function bericht() {
+  console.log('\nFehlerbericht');
+  const quelle = 'Vorratskammer k = neu Vorratskammer("zahlen");\nsalami z = Bestellannahme.frageZahl(("Zahl? "));\nsalami n = k.hole("n", 0) + z;\nk.lege("n", n);\n'
+    + 'salami w = Zufall.zahl(1, 1000000);\nBote.sage(("Stand " + n + ", Würfel " + w + ", Uhr " + Uhr.echt()));\nfalls (n > 9) { wirf neu LaufzeitAnanas(("Würfel " + w)); }\n';
+  const paket = await installiere('bericht', quelle);
+  const mitschriften = [];
+  for (const z of ['4', '7']) {
+    starte(paket);
+    const da = await bis(() => eingabefeld(schirm(paket)));
+    if (!ok(!!da, 'Eingabezeile')) return;
+    shell('input', 'text', z);
+    shell('input', 'keyevent', 'KEYCODE_ENTER');
+    mitschriften.push(await warteAufEnde(paket));
+  }
+  ok(/Stand 11,[^]*Würfel \d+[^]*Exit-Code 1/.test(mitschriften[1]), 'der eingebaute Fehler tritt auf');
+  // Absturz der App selbst: Der nächste Start bietet den Bericht an
+  shell('am', 'crash', paket);
+  await bis(() => !prozess(paket));
+  await schlafe(1000);
+  starte(paket);
+  const dialog = await bis(() => schirm(paket).find((k) => /^Fehler melden$/i.test(k.text)));
+  if (!ok(!!dialog, 'nach dem Absturz bietet die App den Bericht an')) { foto('bericht-dialog'); return; }
+  foto('bericht-dialog');
+  tippe(dialog);
+  const speichern = await bis(() => schirm(paket).find((k) => /Downloads“ speichern/i.test(k.text)));
+  if (!ok(!!speichern, 'Seite „Fehler melden“')) { foto('bericht'); return; }
+  foto('bericht');
+  tippe(speichern);
+  const fertig = await bis(() => schirm(paket).map((k) => /Gespeichert in „Downloads“: (.+\.zip)/.exec(k.text || '')).find(Boolean));
+  if (!ok(!!fertig, 'Bericht gespeichert')) { foto('bericht-fehler'); return; }
+  const datei = path.join(tmp, 'bericht.zip');
+  adb(['pull', '/sdcard/Download/' + fertig[1], datei]);
+  shell('rm', '/sdcard/Download/' + fertig[1]);
+  if (bilder) fs.copyFileSync(datei, path.join(bilder, 'bericht.zip'));
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'nachstellen.js'), datei], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (!ok(r.status === 0, 'alle Läufe ließen sich abspielen')) console.log(r.stdout + r.stderr);
+  const hier = fs.readdirSync(path.join(tmp, 'bericht-bericht')).filter((n) => /^\d+$/.test(n)).sort().map((n) => fs.readFileSync(path.join(tmp, 'bericht-bericht', n, 'ausgabe'), 'utf8'));
+  for (const [i, m] of mitschriften.entries()) {
+    const zeile = /Stand .*/.exec(m)[0];
+    ok(hier[i].includes(zeile), 'Lauf ' + (i + 1) + ' hier wie auf dem Gerät: ' + zeile);
+  }
+  ok(/Würfel \d+ \(Zeile/.test(hier[1]) || /LaufzeitAnanas: Würfel \d+/.test(hier[1]), 'der Fehler tritt auch hier auf');
+  ok(/✗ ABSTURZ[^]*shell-induced crash/.test(r.stdout), 'der Absturz der App steht mit Ursache darin');
+}
+
 // ---------------------------------------------------------------- Ablauf
 
 let root = false;
@@ -348,14 +497,16 @@ let root = false;
   schluessel = await PizzaApk.schluessel.holeOderErzeuge();
 
   const nur = (process.env.PIZZA_NUR || '').split(',').filter(Boolean);
-  for (const p of [konsole, vorrat, herd, theke].filter((f) => !nur.length || nur.includes(f.name))) {
+  for (const p of [konsole, vorrat, herd, theke, formular, altdaten, bericht].filter((f) => !nur.length || nur.includes(f.name))) {
     try { await p(); } catch (e) { ok(false, p.name + ': ' + e.message); foto(p.name + '-fehler'); }
   }
 
   console.log('\nGeräteprotokoll');
   const log = adb(['logcat', '-d']);
+  // `bericht` bringt seine App selbst zum Absturz
+  const gewollt = await PizzaApk.anwendungsId('test-geraet-bericht');
   const meine = new RegExp(pakete.map((p) => p.replace(/\./g, '\\.')).join('|'));
-  const boese = log.split('\n').filter((z) => /pizza\s*:.*Panik:|ANR in |Process: |>>> /.test(z) && (meine.test(z) || /Panik:/.test(z)));
+  const boese = log.split('\n').filter((z) => /pizza\s*:.*Panik:|ANR in |Process: |>>> /.test(z) && (meine.test(z) || /Panik:/.test(z)) && !z.includes(gewollt));
   ok(!boese.length, 'keine Panik, kein Absturz, kein „reagiert nicht“' + (boese.length ? '\n      ' + boese.slice(0, 10).join('\n      ') : ''));
   if (bilder && fehler) fs.writeFileSync(path.join(bilder, 'logcat.txt'), log);
 })().catch((e) => { console.error(e); fehler++; }).finally(() => {

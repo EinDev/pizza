@@ -39,7 +39,7 @@ final class Kern {
         // Auch vor einem Neustart: Die alte Activity beendet sonst den Prozess, bevor er begonnen hat ({@link #trenne})
         huelle = h;
         Context app = h.getApplicationContext();
-        return starte(app.getAssets(), app.getFilesDir().getPath(), geoeffnet);
+        return starte(app.getAssets(), app.getFilesDir().getPath(), Protokoll.ordner(), geoeffnet);
     }
 
     /** {@code false}: Eine andere Activity hat schon übernommen (die App wurde gleich nach dem Verlassen wieder geöffnet). */
@@ -78,8 +78,10 @@ final class Kern {
         }
     }
 
-    private static native boolean starte(AssetManager anlagen, String datenordner, boolean geoeffnet);
+    private static native boolean starte(AssetManager anlagen, String datenordner, String diagnose, boolean geoeffnet);
     private static native void sichtbar(boolean an);
+    /** Antwort auf {@link Nachricht#ABLAGE} und {@link Nachricht#UEBERNAHME}. */
+    static native void antwort(long nummer, String text);
     private static native int naechste();
     private static native long zahl();
     /** Text zur letzten Antwort ({@link #naechste()}, {@link Konsole}); gleich danach im selben Faden abholen. */

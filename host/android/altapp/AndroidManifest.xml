@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur für test-geraet.js: steht für eine frühere App, deren Daten eine pizza-App übernimmt (K-190). Den Paketnamen setzt aapt2. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pizza.altapp" android:versionCode="4" android:versionName="1.3">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <application android:label="Altapp" android:hasCode="true">
+        <activity android:name="pizza.altapp.Alt" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

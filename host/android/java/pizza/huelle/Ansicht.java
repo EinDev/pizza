@@ -26,4 +26,6 @@ interface Ansicht {
 
     /** Die Activity geht (vielleicht nur zum Neubau): Verweise lösen, das Programm läuft weiter. */
     void entferne();
+    /** Die App wird verlassen: Bild und Aufbau für einen Fehlerbericht festhalten ({@link Protokoll}). */
+    void festhalten();
 }

@@ -1,5 +1,6 @@
 pub mod anzeige;
 pub mod ereignis;
+pub mod fahrt;
 pub mod herd;
 pub mod klang;
 #[cfg(feature = "herd-teile")]

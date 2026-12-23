@@ -2977,10 +2977,92 @@ Android verlangt dafür denselben Paketnamen, dasselbe Zertifikat und einen Vers
   (Play App Signing); der eigene Upload-Schlüssel passt dann nicht.
 - `uebernahme` wird hier nur geprüft und mitgegeben: Der Packer legt **`assets/uebernahme.json`** neben das Programm, nur wenn das Objekt gesetzt ist
   (UTF-8, ungepackt, genau die bekannten Felder in der Reihenfolge `kammer`, `namensraum`, `einstellungen`, `webspeicher`, fehlende weggelassen). Die
-  Übernahme der Daten in der Hülle kommt mit K-190.
+  Übernahme selbst: K-190.
 
 **Belege:** `ui/test/p12.mjs`, `ui/test/apk.mjs`, `ui/test/android.mjs`, API-Test „Projekte (K-189)“, `pruefstand/faelle/a19-projekte.js`,
 `e2e/tests/24-android-dialog.test.mjs`, mit den echten Werkzeugen `host/test-apk-js.js`. Nicht geprüft: das Update auf einem Gerät.
+
+### K-190 Android: Daten einer früheren App übernehmen
+
+**Frage:** Ersetzt eine pizza-App eine ältere App gleichen Namens (K-189), liegen deren Daten noch da: in SharedPreferences oder im `localStorage` ihrer
+WebView. Wie kommen sie ins Programm?
+
+**Entscheidung:**
+- `android.uebernahme` in `pizza.json` nennt Quelle und Ziel. Beim ersten Start liest die Hülle, **bevor das Programm seinen ersten Befehl ausführt**,
+  alle Texte der genannten SharedPreferences und das ganze `localStorage` des genannten Ursprungs und schreibt sie unverändert als Texte in die Vorratskammer;
+  Schlüssel bleiben Schlüssel. Steht derselbe in beiden Quellen, gelten die SharedPreferences. Andere Typen als Text werden übergangen.
+- Für das `localStorage` öffnet eine unsichtbare WebView eine eigene leere Seite unter der alten Adresse; das Netz bleibt gesperrt.
+- Was in der Kammer schon steht, bleibt. Der Merker `files/uebernommen` beendet die Übernahme für immer. Ließ sich eine Quelle nicht lesen (WebView
+  fehlt, stürzt ab, 10 s keine Antwort), kommt, was da ist, die Konsole nennt den Grund, und der nächste Start holt den Rest.
+- Die alten Daten werden nie geändert oder gelöscht.
+
+**Belege:** `host/android/src/uebernahme.rs`; `test-geraet.js` „Altdaten“: Update über eine frühere App mit demselben Schlüssel (`host/android/altapp`).
+
+### K-191 Fahrtenschreiber und Fehlerbericht
+
+**Frage:** Ein Fehler tritt nur auf einem Gerät auf. Wie lässt er sich woanders nachstellen, ohne Rückfragen und ohne Zugriff auf das Gerät?
+
+**Entscheidung:**
+- **Fahrt:** Bei gleicher Saat rechnet ein Programm alles gleich, was nicht von außen kommt. Der Host zeichnet genau das auf: Saat und Grenzen,
+  Programmargumente, Ereignisse von Theke und Herd, getippte Zeilen, `Uhr.echt()` und `Uhr.zone()`, gelesene Kammern, ob Speichern und Kopieren klappte.
+  Dazu höchstens jede Sekunde Zahl und Prüfsumme der gesendeten Ereignisse. Format: `host/src/fahrt.rs`. Höchstens 24 MiB, dann endet die Aufzeichnung;
+  ihr Anfang bleibt, denn ohne ihn ließe sich nichts abspielen.
+- `pizza-host --aufzeichnung=datei` zeichnet auf, `--abspielen=datei` wiederholt den Lauf nur aus der Datei, ohne Fenster, Speicherung und Zwischenablage,
+  und meldet die erste Abweichung (Exit 0 = verlief gleich). Mit `--herd-bilder` entstehen die Bilder des Spiels noch einmal.
+- **Android-Apps** zeichnen jeden Lauf auf (die letzten vier bleiben), dazu ein Protokoll (Lebenslauf, Tipps, Ränder, Meldungen der Theke-Seite, Paniken, Java-Ausnahmen,
+  hängender UI-Faden), Angaben zum Gerät, Androids Auskunft über das letzte Ende (ab Android 11) und beim Verlassen ein Bild.
+  Alles liegt im privaten Speicher der App, nicht in der Sicherung.
+- **„Fehler melden“** (langer Druck auf das App-Symbol, Menü der Konsole, nach einem Absturz von selbst angeboten) packt das samt Programm in eine ZIP-Datei zum Teilen
+  oder Speichern. Der Nutzer entscheidet, ob Eingaben, gespeicherte Daten und Bild dabei sind. Die App verschickt nie etwas von sich aus.
+- `"fehlerbericht": false` in `android` (K-189) baut die App ohne all das.
+- **Grenzen:** Fehler in Grafiktreiber, WebView oder Ton des Geräts lassen sich so nicht abspielen; dafür sind Protokoll, Bild und Seitenaufbau da.
+
+**Belege:** `host/src/fahrt.rs`; Differenztests mit dem Motor `host-fahrt` (jedes Testprogramm wird aufgezeichnet und nur aus der Aufzeichnung wiederholt);
+`test-geraet.js` „Fehlerbericht“ mit `host/android/nachstellen.js`.
+
+### K-192 Android-Apps
+
+**Frage:** Wie werden aus Pizza-Programmen Android-Apps, möglichst nativ und ohne Server?
+
+**Packen, Kennung, Schlüssel**
+- `site/js/apk.js` ersetzt die Platzhalter im Binär-Manifest der Vorlage, schreibt das ZIP neu und signiert mit APK Signature Scheme v2 und v3 (ECDSA P-256, WebCrypto).
+- Kennung: `pizza.app.p` + die ersten 20 Hex-Zeichen von SHA-256(`pizza-android:` + Projekt-ID). Die Regel darf sich nie ändern, sonst werden Updates zu fremden Apps. Kopien und übernommene Projekte sind eigene Apps.
+- versionCode = Minuten seit 1.1.2020 (UTC), mindestens aber der letzte dieser App + 1, höchstens 2 100 000 000. Der letzte Wert steht je App im Browser und in der Schlüsselsicherung; beim Laden gilt der höhere. Sonst lehnt Android ein Update nach einer zurückgestellten Uhr ab. versionName = Datum und Uhrzeit (UTC).
+- Der Name ist ohne Angabe der Projektname (höchstens 80 Zeichen). Steuerzeichen und Zeichen für die Schreibrichtung fallen weg; bleibt nichts Sichtbares übrig, heißt die App „pizza“.
+- Geteilte Projekte (`quelle` beginnt mit `teilen:`) wählen nie von selbst eine vorhandene App gleichen Namens. Ist die gewählte App weder die eigene des Projekts noch die zuletzt für das Projekt gebaute, fragt der Dialog vor dem Bauen: Sie würde ersetzt, und das Projekt bekäme ihre Vorratskammern.
+- App-Symbol: quadratisches PNG bis 1024 Punkte; bei adaptiven Symbolen ersetzt es den Vordergrund, Wichtiges gehört in die mittleren zwei Drittel.
+- Ein Schlüssel je Browser in IndexedDB `pizza-android`, samt Zertifikat. Die Sicherungsdatei ist unverschlüsselt und als geheim gekennzeichnet. Ein vorhandener anderer Schlüssel wird nur nach Rückfrage ersetzt.
+- Name, Symbol und Kennung stehen im Feld `app` des Projekt-Datensatzes, nie in ZIP, `pizza.json` oder geteilten Links. Gebaute Apps merkt sich `localStorage["pizza.androidApps"]`; sie liegen auch der Sicherung bei, weil ein Update Schlüssel, Kennung und Versionsnummer braucht.
+- Android ist auf Android-Handys vorgewählt, außer zuletzt wurde ein anderes Ziel gebaut. Es gilt der Stand beim Klick auf „Herunterladen“. Ohne WebCrypto (http, nicht localhost) oder ohne `deflate-raw` (zu alter Browser) ist der Knopf mit Begründung gesperrt, vor jedem Download.
+
+**Konsole**
+- Höchstens 5000 Zeilen und 256 KB; anders als im Playground bleiben die letzten Zeilen stehen, damit Fehler und Exit-Code sichtbar sind. „Nochmal“ startet einen neuen Prozess, weil ein Prozess genau ein Lauf ist. `Saat: N` erscheint wie in der EXE, „⏎ Eingabe beendet (EOF)“ wie im Playground.
+- Verdeckt (andere App, Herd oder Theke davor) setzt die Konsole keine Zeilen; beim Zurückkommen steht das Neueste da, Älteres folgt nach und nach. Fragt ein Spiel nach einer Eingabe, bekommt die Eingabezeile Fokus und Tastatur.
+- Endet der Lauf, endet auch eine offene Eingabe; danach fragt niemand mehr.
+- Wer die App verlässt und sofort wieder öffnet, bekommt einen neuen Lauf in einem neuen Prozess. Nur beim Neuaufbau durch Android (etwa Drehen) gehört das Fenster zum alten Lauf.
+
+**Herd**
+- Vulkan zuerst, dann OpenGL ES 3. Die Ausrichtung bleibt frei. Handy-Steuerung erscheint, wenn das Programm die Maus fangen will und das Gerät einen Touchscreen hat, der Sprungknopf, wenn das Programm genau den Text `"Leertaste"` enthält (wie im Playground).
+- Ohne Handy-Steuerung zählt jeder Finger als linke Maustaste und liefert rohe Bewegung (`mausDX`, `mausDY`), wie im Playground. Das Fenster unter Windows und Linux liefert beim Berühren weiterhin keine rohe Bewegung.
+- `mausFangen(nein)` und `mausFangen(ja)` im selben Takt kommen beide an: Die Steuerung beginnt neu.
+- Nimmt Android die Zeichenfläche weg, läuft das Programm auf der nächsten weiter. Gamepads werden wie am Rechner nicht unterstützt.
+- Holt das Programm das nächste Ereignis, ohne gezeichnet zu haben (etwa nach einer gefangenen Ananas aus einem Kniff), meldet der Host `warte`, und der Zeichner gibt den nächsten Takt frei. Windows und Linux übergehen diese Meldung.
+- Shader der Glut enthalten keine Felder als lokale Variablen.
+
+**Klang (Ergänzung zu K-153)**
+- AAudio per `dlopen`, Rate des Geräts, kurze Verzögerung, wo möglich exklusiv. Im Echtzeit-Faden wird nie gewartet und kein Speicher angefordert. Stopp, Pause und Gerätewechsel blenden 30 ms, Pegel und Tonhöhe gleiten 20 ms.
+- Verdeckt: ausblenden, Strom schließen, Spuren stehen. Kein Gerät: Meldung im Protokoll, Spuren rücken stumm vor. Tonfokus vom ersten Klang bis zum Programmende, solange die App zu sehen ist; dauerhaft verlorener Fokus kommt erst nach Verlassen und Öffnen der App zurück.
+
+**Theke**
+- WebView des Systems mit derselben eingebetteten Seite wie auf dem Desktop, bildschirmfüllend; `breite` und `hoehe` wirken nicht. Netz, Dateien, Navigation und neue Fenster sind gesperrt.
+- Zurück bedeutet ohne `theke.beiZurueck` (K-186) „geschlossen“: erst die wartenden Ereignisse, dann das Schließen (wie K-182). Antwortet die Seite 2 s nicht, geht `geschlossen` direkt ans Programm. Ein zweites Zurück davor verlässt die App.
+- Fehlt die WebView oder stürzt sie ab, endet das Programm mit Meldung und Exit-Code 2. War kein Fenster offen, scheitert erst das nächste `zeige`.
+
+**Vorlage und Bau**
+- Immer alle drei ABIs, Bibliotheken unkomprimiert und auf 16 KB ausgerichtet; klein wird erst die Übertragung (`gzip_static`). `groesse` und `sha256` in `ziele.json` meinen die ungepackte Datei.
+- Fehlen SDK, NDK oder Rust-Ziele, entfällt nur Android mit Warnung; mit `STRICT_BUILD=1` ist das ein Fehler. Grenzen: 22 MB roh, 10 MB gepackt (`host/android/pruefe.sh`). SDK, NDK und Emulator stehen mit Prüfsumme in `host/android/sdk.sh`.
+
+**Belege:** `host/android` (`cargo test`), `ui/test/apk.mjs`, `ui/test/android.mjs`, `host/test-apk-js.js`, auf dem Emulator `host/android/test-geraet.js` (CI, mit KVM).
 
 ## Offene Umsetzungen (Aufträge für andere Agents)
 

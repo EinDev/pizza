@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 pizza-host = { path = "..", default-features = false, features = ["herd-teile", "theke-takt"] }
 herd-glut = { path = "../../herd/glut" }
 raw-window-handle = "0.6"
+serde_json = { version = "1", features = ["raw_value"] } # Übernahme alter Daten (src/uebernahme.rs)
 
 # Nur die Typen der JNI-Funktionstabelle; wgpu bringt die Crate für Android ohnehin mit (ndk-sys).
 [target.'cfg(target_os = "android")'.dependencies]

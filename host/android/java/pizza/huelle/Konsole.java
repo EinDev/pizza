@@ -233,6 +233,11 @@ final class Konsole implements Ansicht {
     }
 
     @Override
+    public void festhalten() {
+        Protokoll.bild(huelle, null);
+    }
+
+    @Override
     public void entferne() {
         entwurf = feld.getText().toString();
         for (Runnable r : new Runnable[] {weiter, aufraeumen, vorlesen}) wurzel.removeCallbacks(r);
@@ -274,9 +279,11 @@ final class Konsole implements Ansicht {
         PopupMenu m = new PopupMenu(huelle, knopf, Gravity.END);
         m.getMenu().add(0, R.string.kopieren, 0, R.string.kopieren);
         m.getMenu().add(0, R.string.leeren, 1, R.string.leeren);
+        if (Protokoll.an()) m.getMenu().add(0, R.string.melden, 2, R.string.melden);
         m.setOnMenuItemClickListener(i -> {
             if (auswahl != null) auswahl.finish();
             if (i.getItemId() == R.string.kopieren) kopiere();
+            else if (i.getItemId() == R.string.melden) huelle.melden();
             else leereAlles();
             return true;
         });

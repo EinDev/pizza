@@ -114,13 +114,14 @@ Projekte (ein Modul, HOST-ABI v2) – Interpreter, Wasm und nativer Host bitglei
   `"<feld>" ist zu lang` (`args`: mehr als 32 Einträge oder einer über 200 Zeichen); ein ungültiger Pfad in `hauptdatei` →
   `PizzaFehler P0015: "<pfad>" ist kein gültiger Dateipfad …` (Ort `pizza.json`). Ein führendes BOM stört beim Auswerten nicht.
 - **`android`** (optional, K-189): Angaben für den Bau einer Android-App; kein Motor liest sie zur Laufzeit. Alle Felder sind freiwillig,
-  unbekannte werden ignoriert: `{ "paket", "versionCode", "versionName", "symbol", "name", "uebernahme" }`. `paket`: mindestens zwei
+  unbekannte werden ignoriert: `{ "paket", "versionCode", "versionName", "symbol", "name", "uebernahme",
+  "fehlerbericht" }`. `fehlerbericht` (K-191): `false` baut die App ohne Aufzeichnung und „Fehler melden“. `paket`: mindestens zwei
   Stücke `[A-Za-z][A-Za-z0-9_]*` mit Punkten dazwischen, ≤ 100 Zeichen; `versionCode`: Ganzzahl 1 … 2 100 000 000; `versionName` ≤ 50,
   `name` ≤ 80 Zeichen, beide nicht leer und ohne Steuerzeichen; `symbol`: Pfad einer PNG-Datei der Sammlung. `uebernahme` (K-190):
   `{ "kammer", "namensraum"?, "einstellungen"?, "webspeicher"? }` mit Name und Namensraum einer Vorratskammer (Regeln §15.4), dem Dateinamen von
   SharedPreferences (≤ 100 Zeichen, ohne Pfad) und dem Ursprung eines WebView-Speichers (`https://host[:port]`), mindestens eine der
   beiden Quellen. Ungültig → `PizzaFehler P0015: pizza.json ist ungültig: "android.<feld>" <Grund>.` mit `<Grund>` ∈
-  `muss ein Objekt sein` · `muss ein Text sein` · `darf nicht leer sein` · `ist zu lang` · `enthält Steuerzeichen` ·
+  `muss ein Objekt sein` · `muss ein Text sein` · `muss true oder false sein` · `darf nicht leer sein` · `ist zu lang` · `enthält Steuerzeichen` ·
   `ist kein gültiger Paketname (z. B. dev.beispiel.app)` · `muss eine Ganzzahl von 1 bis 2100000000 sein` ·
   `muss der Pfad einer PNG-Datei des Projekts sein` · `nennt eine Datei, die es im Projekt nicht gibt` · `nennt eine Datei, die kein
   PNG-Bild ist` · `muss aus 1 bis 40 Zeichen a–z, 0–9 und - bestehen` · `braucht "einstellungen" oder "webspeicher"` · `muss ein Dateiname ohne

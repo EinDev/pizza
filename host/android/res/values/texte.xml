@@ -32,6 +32,21 @@
     <string name="exit_sonst">Exit · %1$d</string>
     <string name="exit_sonst_lang">Exit-Code %1$d</string>
 
+    <!-- Fehlerbericht (K-191) -->
+    <string name="melden">Fehler melden</string>
+    <string name="melden_was">Packt alles, was zum Nachstellen eines Fehlers nötig ist, in eine Datei: Protokoll, Angaben zum Gerät und das Programm der letzten Starts. Verschickt wird nur, was du selbst teilst.</string>
+    <string name="melden_wort">Was ist passiert? (freiwillig)</string>
+    <string name="melden_mit">Mit meinen Eingaben, gespeicherten Daten und einem Bild der App. Nur damit lässt sich der Fehler genau nachstellen.</string>
+    <string name="melden_teilen">Teilen …</string>
+    <string name="melden_speichern">In „Downloads“ speichern</string>
+    <string name="melden_moment">Einen Moment …</string>
+    <string name="melden_fertig">Gespeichert in „Downloads“: %1$s</string>
+    <string name="melden_fehler">Das hat nicht geklappt: %1$s</string>
+    <string name="melden_leer">Noch nichts aufgezeichnet.</string>
+    <string name="absturz">Beim letzten Mal ist etwas schiefgegangen</string>
+    <string name="absturz_frage">Die App hat festgehalten, was passiert ist. Möchtest du den Fehler melden?</string>
+    <string name="spaeter">Nicht jetzt</string>
+
     <!-- Herd-Fenster -->
     <string name="spielfeld">Herd-Spielfeld</string>
     <string name="sprung">Sprung</string>

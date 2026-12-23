@@ -19,6 +19,20 @@ dorthin.
 Versionsstufe). Die Kennungen im Code (`--version`, `PizzaLang.version`, Crates, Logos) stehen noch auf 3.1.0 und werden bei der
 Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
+### Neu – Android-Apps (K-189 … K-192)
+
+- **Android-App herunterladen:** „Als Programm herunterladen“ baut neben Windows und Linux jetzt auch eine Android-App (`.apk`, ab Android 8.0) – ganz im Browser, auf Android-Handys vorgewählt. Name und Symbol sind frei wählbar und bleiben am Projekt gespeichert. Ein neuer Download desselben Projekts aktualisiert die installierte App, ihre Vorratskammern bleiben – auch wenn die Uhr des Rechners inzwischen zurückgestellt wurde.
+- **Schutz vor Verwechslung:** Ein geteiltes Projekt wird immer eine eigene App, auch wenn es so heißt wie eine von dir. Soll ein Projekt eine andere App ersetzen, fragt der Dialog vorher nach.
+- **Signaturschlüssel:** Der Browser erzeugt den Schlüssel selbst und unterschreibt die App damit (APK Signature Scheme v2 und v3); der Schlüssel verlässt ihn nicht. Der Dialog sichert ihn in eine Datei und lädt ihn wieder, damit sich Apps auch aus einem anderen Browser aktualisieren lassen. Ist der Browser zu alt, sagt es der Dialog vor dem Download.
+- **Konsole:** Konsolenprogramme laufen in echten Android-Bedienelementen, mit Farben wie im Playground, Zustandsanzeige, „Nochmal“, „Alles kopieren“, „Leeren“, Eingabezeile mit Verlauf und „Ende“ für das Ende der Eingabe. Aufgehoben werden die letzten 5000 Zeilen (höchstens 256 KB). Drehen, Schriftgröße und Hell/Dunkel übersteht ein laufendes Programm.
+- **Herd-Spiele laufen nativ:** gezeichnet mit Vulkan, sonst mit OpenGL ES 3. Die Auflösung der 3D-Szene passt sich der Bildrate an, 2D und Text bleiben scharf. Programme mit `herd.mausFangen()` bekommen die Handy-Steuerung des Playgrounds; ohne sie zählen alle Finger als Maus, auch für `mausDX()` und `mausDY()`. Maus und Tastatur funktionieren wie am Rechner.
+- **Ton:** `Klang` spielt über AAudio, gemischt im Echtzeit-Faden des Geräts. Ist die App verdeckt, hält der Ton an und läuft danach weiter; ein Wechsel des Ausgabegeräts oder ein Anruf stört das Programm nicht.
+- **Theke:** Programme mit `theke` laufen in der WebView des Systems, ohne Netz- und Dateizugriff. Die Zurück-Geste schließt das Fenster oder gehört mit `theke.beiZurueck` dem Programm; Verweise öffnen den Browser, `Zwischenablage.lege` kopiert; fehlt die WebView oder stürzt sie ab, steht eine verständliche Meldung in der Konsole (Exit-Code 2).
+- **Bau und Prüfung:** `host/baue-ziele.sh` und das Docker-Image bauen die Vorlage für arm64-v8a, armeabi-v7a und x86_64 mit; ohne Android-SDK entfällt nur dieses Ziel. nginx schickt die 18,8 MB große Vorlage vorgepackt mit rund 8,6 MB. Ein neuer CI-Job installiert und bedient Konsole, Herd und Theke auf einem Emulator. `cargo audit`, CodeQL und Dependabot erfassen auch `host/android`.
+- **Vorhandene App weiterführen:** `pizza.json` kennt unter `android` Paketname, Version, Symbol und Name; der Dialog nimmt vorhandene Schlüssel (`.p12`) an, und Daten der früheren App landen beim ersten Start in einer Vorratskammer (K-189, K-190).
+- **Fehler melden:** Langer Druck auf das App-Symbol → „Fehler melden“ packt eine Datei, mit der sich der Lauf woanders genau wiederholen lässt. Verschickt wird nichts von selbst; `"fehlerbericht": false` schaltet es ab (K-191).
+- **`pizza-host --aufzeichnung=datei` und `--abspielen=datei`:** einen Lauf mitschreiben und exakt wiederholen (K-191).
+
 ### Neu – Projekte und Mehrdatei-Programme (PROJEKTE.md, K-138 … K-147)
 
 - **Projekte als Ordner:** Ein Programm ist ein Ordner mit einer Hauptdatei (`hauptgang.pizza` oder `"hauptdatei"` in der
@@ -115,6 +129,8 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
 ### Geändert
 
+- **Programm-Dialog:** Wer ihn während des Bauens schließt und wieder öffnet, sieht den laufenden Fortschritt; ein Fehler erscheint auch bei geschlossenem Dialog.
+- **Glut:** Die Ecken flacher Formen und Teilchen werden gerechnet statt aus einem Feld gelesen, damit sie auch mit dem OpenGL-ES-Übersetzer des Android-Emulators erscheinen. Die Bilder bleiben gleich.
 - **HOST-ABI v1 → v2** (K-141): Ein v2-Host lehnt v1-Module mit klarer Meldung ab – `.pkarton` und EXEs bitte neu bauen.
 - **Beispiel-Manifeste** listen Ordner und Dateien statt einzelner `.pizza`-Dateien; der Übergangsleser für das alte Format ist
   entfernt (keine Rückwärtskompatibilität, ARCHITEKTUR §3).
@@ -140,7 +156,7 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **`Verweis(text, url)`** öffnet eine https-Adresse im Browser, das Programm läuft weiter (K-184).
 - **`zeigeDich()`** rollt eine Zutat ins Bild und setzt die Schreibmarke ins Feld; neue Stile `stil("schrift", "fett")` und
   `stil("hintergrund", …)` (K-185).
-- **`theke.beiZurueck(fn)`** für die Zurück-Taste unter Android (K-186; wirkt, sobald es Android-Apps gibt).
+- **`theke.beiZurueck(fn)`** für die Zurück-Taste unter Android (K-186).
 - Beispiel „Bestellformular“ zeigt Datum, Zahlenfeld, Kopieren, Verweis und `zeigeDich`.
 - **`Zwischenablage.lege(text)`** kopiert Text in die Zwischenablage (`ja` = kopiert, sonst `nein`) – im Playground, im App-Link
   und in der EXE. Lesen kann ein Programm sie nicht. Neue Importgruppe `zwischenablage` für `pizza-host` (K-187).

@@ -245,6 +245,8 @@ pub enum Senke {
     Sammeln(Vec<Ereignis>),
     /// Eigene Anzeige einer Hülle ohne Terminal (host/android).
     Eigen(Box<dyn Anzeige>),
+    /// Zählt für den Fahrtenschreiber mit (K-191) und reicht weiter
+    Gezaehlt(std::sync::Arc<crate::fahrt::Zaehler>, Box<Senke>),
 }
 
 /// Ziel für [`Senke::Eigen`]; wird im Programm-Thread gerufen.
@@ -341,6 +343,7 @@ impl Senke {
         match self {
             Senke::Sammeln(_) => {}
             Senke::Eigen(a) => a.hinweis(text),
+            Senke::Gezaehlt(_, s) => s.hinweis(text),
             Senke::Json => {
                 let _ = writeln!(io::stderr(), "{}", text);
             }
@@ -354,6 +357,9 @@ impl Senke {
     /// Sendet `ende`; `koeche` = tatsächlich genutzte Köche bei Programmen mit Gruppe `kueche` (SPEC §17.7, K-100) –
     /// erscheint nur in der `--info`-Zeile (` · Köche: N`), nie im Ereignis selbst (JSON unverändert).
     pub fn ende(&mut self, exit_code: i32, schritte: f64, zeit_ms: f64, koeche: Option<usize>) {
+        if let Senke::Gezaehlt(_, s) = self {
+            return s.ende(exit_code, schritte, zeit_ms, koeche);
+        }
         match (&*self, koeche) {
             (Senke::Konsole { farbe, info: true, .. }, Some(_)) => {
                 merke_ausgabefehler(io::stdout().flush());
@@ -369,6 +375,10 @@ impl Senke {
         match self {
             Senke::Sammeln(v) => v.push(e),
             Senke::Eigen(a) => a.ereignis(e),
+            Senke::Gezaehlt(z, s) => {
+                z.dazu(&e);
+                s.sende(e)
+            }
             Senke::Json => {
                 let mut out = io::stdout().lock();
                 merke_ausgabefehler(writeln!(out, "{}", e.als_json()));

@@ -34,8 +34,16 @@ pub mod art {
     /// Nachrichten für die Theke-Seite (`Theke.hole`)
     pub const THEKE: i32 = 300;
 
+    /// `text` = geprüfte https-Adresse: im Browser des Systems öffnen (K-184)
+    pub const OEFFNE: i32 = 301;
+
     /// Tonfokus: `zahl` 1 = das Programm spielt Klänge, 0 = nicht mehr (`Klang.java`, keine Ansicht)
     pub const TON: i32 = 400;
+
+    /// Fragen mit Antwort (`frage.rs`), `zahl` = Nummer. `text` in die Zwischenablage legen → `ja`/`nein` (K-187)
+    pub const ABLAGE: i32 = 500;
+    /// `text` = `assets/uebernahme.json` → Einträge (K-190, `Uebernahme.java`)
+    pub const UEBERNAHME: i32 = 501;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +97,14 @@ impl Post {
 
     pub fn nimm(&self) -> Option<Nachricht> {
         sperre(&self.fach).pop_front()
+    }
+
+    /// Nimmt eine Frage zurück; `false`: Java hat sie schon.
+    pub fn zieh_zurueck(&self, art: i32, zahl: i64) -> bool {
+        let mut f = sperre(&self.fach);
+        let vorher = f.len();
+        f.retain(|n| n.art != art || n.zahl != zahl);
+        f.len() < vorher
     }
 
     /// Nicht abgeholte Nachrichten eines Bereichs verwerfen (neue Ansicht: gleich folgt der volle Stand).

@@ -56,7 +56,9 @@ Ohne KVM bricht im Emulator-Abbild von Android 14 die System-WebView (113) schon
 | `steuerung.rs` | `Steuerung` | Handy-Steuerung: Verhalten in Rust, Bild in Java |
 | `theke.rs` | `Theke` | Brücke zur Theke-Seite |
 | `klang.rs` | `Klang` | Wiedergabe anlegen, Tonfokus; Mischer und AAudio in `host/src/wiedergabe.rs`, `wiedergabe/` |
-| `system.rs` | – | NDK: `ANativeWindow`, `AAssetManager`, Protokoll |
+| `frage.rs` | `Huelle`, `Uebernahme` | Fragen des Programm-Fadens an den UI-Faden mit Antwort und Frist (`Kern.antwort`) |
+| `uebernahme.rs` | `Uebernahme` | einmalig: Daten einer früheren App in eine Vorratskammer (K-190) |
+| `system.rs` | `Protokoll`, `Melden` | NDK: `ANativeWindow`, `AAssetManager`; Protokoll und Fehlerbericht (K-191) |
 
 Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über die Schnittstelle `Ansicht`.
 
@@ -75,7 +77,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   Länger als 4 s hält das den UI-Faden nicht auf; was der Herd-Faden danach auf der alten Fläche nicht mehr zeichnen kann, ist kein Fehler
   (`Zeichner::flaeche_fort`) – sonst wäre die App zu Ende, wenn man sie beim Übersetzen einer großen Szene verlässt.
 - **Fenster zu** (`schliesse`, Zurück): Die Konsole erscheint erst nach 200 ms (`Huelle.zurKonsole`) – meist ist das Programm da schon zu Ende.
-- **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; reagiert das Programm nicht, verlässt ein zweites Zurück
+- **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; mit `theke.beiZurueck` (K-186) bekommt das Programm die Taste und entscheidet selbst, solange es innerhalb von 2 s reagiert. Reagiert es nicht, verlässt ein zweites Zurück
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit
   Exit-Code ≠ 0 oder hatten nie ein Fenster – dann steht dort die Mitschrift.
@@ -175,9 +177,25 @@ Die Seite `site/js/theke/` läuft unverändert in der WebView des Systems (in ih
   vergrößert man wie im Browser. Ränder und Tastatur hält `Huelle` frei, die WebView erfährt davon nichts; ein Feld mit Eingabe rückt ins Bild.
 - **Alte WebView** (Geräte ohne Aktualisierungen, vor Chrome 87): bedienbar, aber Abstände (`gap`) fehlen und Beschriftungen auf Fortschrittsbalken sitzen falsch (`inset`).
 
+- **Verweise** (K-184): Die Seite meldet `{"typ":"oeffne"}`; Rust prüft die Adresse (`pizzahost::verweis`), `Theke.java` gibt sie dem Browser.
+
+## Fehlerbericht (K-191)
+
+Jeder Lauf hat einen Ordner `files/diagnose/<Beginn in ms>` (die letzten vier bleiben): `protokoll` (Rust und Java hängen an dieselbe Datei an), `fahrt`
+(`host/src/fahrt.rs`), `umgebung`, `absturz` (Merker mit Ursache), `ende` und `spur` (Androids Auskunft, ab Android 11), `bild.jpg` und `seite.json` (letztes
+Verlassen der App). `Melden` läuft im eigenen Prozess `:melden` und packt alles samt Programm in eine ZIP-Datei. Hier nachstellen:
+
+```sh
+cd host && cargo build --release && cd ..
+node host/android/nachstellen.js Meine-App-Fehler-2026-12-23-181500.zip
+```
+
+Das spielt jede Aufzeichnung mit dem Programm aus dem Bericht ab und nennt die erste Abweichung. Bilder eines Spiels:
+`pizza-host --abspielen=<lauf>/fahrt --herd-bilder=bilder --herd-nur=120 programm.pkarton`.
+
 ## Was der Packer ersetzt
 
 `AndroidManifest.xml`: `package` = `pizza.vorlage`, `android:label` = `PIZZA_NAME`, `versionCode` = `1`, `versionName` = `PIZZA_VERSION`. Klassen stehen dort mit vollem
 Namen (`pizza.huelle.Huelle`), nichts leitet sich vom Paketnamen ab. Icon: `res/drawable-nodpi-v4/icon_vordergrund.png` (unkomprimiert, beliebige
 quadratische PNG; das Motiv gehört in die mittleren zwei Drittel, weil Android rundum abschneidet). Programm: `assets/programm.pkarton`, am besten
-unkomprimiert – dann wird es eingeblendet statt kopiert.
+unkomprimiert – dann wird es eingeblendet statt kopiert. Dazu bei Bedarf `assets/uebernahme.json` (K-190) und `assets/ohne_fehlerbericht` (K-191).

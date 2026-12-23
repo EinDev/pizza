@@ -1333,6 +1333,7 @@
       if (dateien && !Object.prototype.hasOwnProperty.call(dateien, a.symbol)) return nein('symbol', 'nennt eine Datei, die es im Projekt nicht gibt');
       if (dateien && [0x89, 0x50, 0x4e, 0x47].some((x, i) => dateien[a.symbol][i] !== x)) return nein('symbol', 'nennt eine Datei, die kein PNG-Bild ist');
     }
+    if (a.fehlerbericht !== undefined && typeof a.fehlerbericht !== 'boolean') return nein('fehlerbericht', 'muss true oder false sein');
     const u = a.uebernahme; // K-190: Daten einer älteren App übernehmen; hier nur das Format
     if (u !== undefined) {
       if (!objekt(u)) return nein('uebernahme', 'muss ein Objekt sein');

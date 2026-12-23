@@ -800,6 +800,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "pizza-host",
  "raw-window-handle",
+ "serde_json",
  "wat",
 ]
 

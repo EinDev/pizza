@@ -23,19 +23,26 @@ pub extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _: *mut c_void) -> jint {
     })
 }
 
-/// `static native boolean starte(AssetManager anlagen, String datenordner, boolean geoeffnet)`: startet das Programm beim ersten
+/// `static native boolean starte(AssetManager anlagen, String datenordner, String diagnose, boolean geoeffnet)`: startet das Programm beim ersten
 /// Aufruf im Prozess; danach verbindet sich nur die neue Activity. `true`: der Lauf ist vorbei, neu starten ([`Lauf::verbinde`](crate::lauf::Lauf::verbinde)).
 #[no_mangle]
-pub extern "system" fn Java_pizza_huelle_Kern_starte(env: *mut JNIEnv, _k: jclass, anlagen: jobject, ordner: jstring, geoeffnet: jboolean) -> jboolean {
+pub extern "system" fn Java_pizza_huelle_Kern_starte(env: *mut JNIEnv, _k: jclass, anlagen: jobject, ordner: jstring, diagnose: jstring, geoeffnet: jboolean) -> jboolean {
     grenze(|| {
         let (l, neu) = lege_an(|| Post::neu(Box::new(wecke)));
         if !neu {
             return l.verbinde(geoeffnet);
         }
+        let diagnose = rust_text(env, diagnose);
+        if !diagnose.is_empty() {
+            let diagnose = PathBuf::from(diagnose);
+            system::protokoll_auch_nach(&diagnose.join("protokoll"));
+            let _ = l.diagnose.set(diagnose);
+        }
         // Verweis bleibt bis zum Prozessende: die eingeblendete Datei gehört dem AssetManager
         let anlagen = unsafe { ((**env).v1_6.NewGlobalRef)(env, anlagen) };
+        let uebernahme = system::anlage(env, anlagen, c"uebernahme.json").map(|b| String::from_utf8_lossy(b).into_owned());
         match system::anlage(env, anlagen, c"programm.pkarton") {
-            Some(p) => l.starte(p, Some(PathBuf::from(rust_text(env, ordner)).join("vorrat")), grafik),
+            Some(p) => l.starte(p, Some(PathBuf::from(rust_text(env, ordner)).join("vorrat")), uebernahme, grafik),
             None => l.abbruch(KEIN_PROGRAMM),
         }
         false
@@ -60,6 +67,16 @@ pub extern "system" fn Java_pizza_huelle_Kern_sichtbar(_env: *mut JNIEnv, _k: jc
 
 thread_local! {
     static ZAHL: Cell<i64> = const { Cell::new(0) };
+}
+
+/// `static native void antwort(long nummer, String text)`: Antwort auf eine Frage aus `frage.rs`
+#[no_mangle]
+pub extern "system" fn Java_pizza_huelle_Kern_antwort(env: *mut JNIEnv, _k: jclass, nummer: jlong, text: jstring) {
+    grenze(|| {
+        if let Some(l) = lauf() {
+            l.fragen.antwort(nummer, rust_text(env, text));
+        }
+    })
 }
 
 /// `static native int naechste()`: Art der nächsten Nachricht, 0 = Postfach leer; dazu `zahl()` und `text()`.

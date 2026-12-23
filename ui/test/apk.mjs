@@ -206,6 +206,8 @@ async function frisch(mitSchluessel = true) {
     const e = liesZip(await baue({ uebernahme: { fremdes: 1, ...Object.fromEntries(Object.entries(u).reverse()) } }))[n];
     assert.deepEqual([e.methode, e.daten.toString()], [0, JSON.stringify(u)]);
     assert.equal(liesZip(await baue({ uebernahme: { kammer: "a", webspeicher: "https://b.c" } }))[n].daten.toString(), '{"kammer":"a","webspeicher":"https://b.c"}');
+    const ohne = "assets/ohne_fehlerbericht";
+    assert.ok(!liesZip(await baue({}))[ohne] && !liesZip(await baue({ fehlerbericht: true }))[ohne] && liesZip(await baue({ fehlerbericht: false }))[ohne]);
     for (const falsch of [{}, { kammer: "a" }, { kammer: 5, einstellungen: "x" }]) await assert.rejects(baue({ uebernahme: falsch }), /uebernahme/);
   }
   for (const paket of ["", "eins", "a..b", ".a.b", "a.b.", "a.1b", "a.b-c", "ä.b", "a. b", "a.b\n", "a." + "b".repeat(99), 5]) await assert.rejects(baue({ paket }), code("PAKET_UNGUELTIG"), String(paket));

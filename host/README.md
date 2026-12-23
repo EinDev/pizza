@@ -19,6 +19,7 @@ node smoke-koeche.js         # Küchenbrigade: --koeche=4 (auch Chaos) = --koech
 ```sh
 pizza-host [--info] [--schritte=N] [--saat=N] [--koeche=N] [--vorrat=ordner | --kein-vorrat] [--eingabe datei] programm.pkarton [args…]
 pizza-host [--herd-bilder=ordner [--herd-nur=n,m]] [--herd-messung] spiel.pkarton
+pizza-host [--aufzeichnung=datei | --abspielen=datei] programm.pkarton   # Lauf mitschreiben, genau wiederholen (K-191)
 pizza-host [--vorrat=ordner] --vorrat-loeschen <kennung>
 pizza-host [--vorrat=ordner] --vorrat-loeschen-alle
 ```

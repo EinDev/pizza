@@ -11,23 +11,27 @@
 //! gefangen; sie landen als Text in der Konsole.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use pizzahost::ereignis::Senke;
+use pizzahost::fahrt::Fahrt;
 use pizzahost::herd::{HerdAnbindung, WARTE};
 use pizzahost::herd_fenster::{anbindung, AnFenster};
 use pizzahost::laufen::{self, Gruppen, Optionen, Ui};
 use pizzahost::wiedergabe::Wiedergabe;
+use pizzahost::zwischenablage::Ablage;
 
+use crate::frage::Fragen;
 use crate::konsole::{Konsole, KonsolenAnzeige, KonsolenQuelle};
 use crate::post::{art, Post};
 use crate::steuerung::braucht_sprung;
 use crate::theke::Theke;
 use crate::zeichner::{AnHerd, Grafik, Zeichner};
-use crate::{klang, sperre, vorrat as kammern};
+use crate::{klang, sperre, uebernahme, vorrat as kammern};
 
 /// Ansichten der App; gleiche Zahlen in `Huelle.java`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,11 +71,14 @@ pub struct Lauf {
     pub post: Arc<Post>,
     pub konsole: Konsole,
     pub theke: Theke,
+    pub fragen: Fragen,
     zustand: Mutex<Zustand>,
     herd: Mutex<Sender<AnHerd>>,
     herd_von: Mutex<Option<Receiver<AnHerd>>>,
     /// So oft hat der UI-Faden die Herd-Fläche abgemeldet; der Herd-Faden sieht daran, dass seine nichts mehr taugt
     pub abgemeldet: AtomicU32,
+    /// Ordner dieses Laufs für den Fehlerbericht (K-191, `Protokoll.java`); fehlt, wenn er aus ist
+    pub diagnose: OnceLock<PathBuf>,
 }
 
 impl Lauf {
@@ -81,17 +88,32 @@ impl Lauf {
         Arc::new(Lauf {
             konsole: Konsole::neu(post.clone()),
             theke: Theke::neu(post.clone()),
+            fragen: Fragen::default(),
             post,
             zustand: Mutex::default(),
             herd: Mutex::new(herd),
             herd_von: Mutex::new(Some(herd_von)),
             abgemeldet: AtomicU32::new(0),
+            diagnose: OnceLock::new(),
         })
     }
 
-    /// Startet das Programm (einmal je Lauf); `grafik` legt der Herd-Faden bei Bedarf selbst an.
-    pub fn starte<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &'static [u8], vorrat: Option<PathBuf>, grafik: fn() -> G) {
-        self.faden("pizza-programm", 16 * 1024 * 1024, move |l| l.programm(pkarton, vorrat, grafik));
+    /// Startet das Programm (einmal je Lauf); `uebernahme`: Inhalt von `assets/uebernahme.json`; `grafik` legt der Herd-Faden bei Bedarf selbst an.
+    pub fn starte<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &'static [u8], vorrat: Option<PathBuf>, uebernahme: Option<String>, grafik: fn() -> G) {
+        self.faden("pizza-programm", 16 * 1024 * 1024, move |l| {
+            if let (Some(a), Some(v)) = (uebernahme, &vorrat) {
+                l.uebernimm(&a, v);
+            }
+            l.programm(pkarton, vorrat, grafik)
+        });
+    }
+
+    /// Daten der früheren App holen (K-190), bevor das Programm seinen ersten Befehl ausführt.
+    fn uebernimm(&self, auftrag: &str, vorrat: &Path) {
+        let lies = |a: &str| self.fragen.stelle(&self.post, art::UEBERNAHME, a.to_string(), Duration::from_secs(15));
+        if let Err(grund) = uebernahme::uebernimm(auftrag, vorrat, lies) {
+            self.konsole.hinweis(&format!("Die Daten der früheren App ließen sich noch nicht ganz übernehmen ({}). Sie sind noch da; der nächste Start versucht es wieder.", grund));
+        }
     }
 
     /// Faden, dessen Panik als Meldung in der App landet.
@@ -120,8 +142,15 @@ impl Lauf {
             saat: Some(laufen::echte_saat()),
             saat_zeigen: true,
             vorrat,
+            zwischenablage: Some(self.ablage()),
             ..Default::default()
         };
+        if let Some(o) = self.diagnose.get() {
+            opt.fahrt = Fahrt::schreibt(&o.join("fahrt")).unwrap_or_else(|e| {
+                eprintln!("keine Aufzeichnung: {}", e);
+                Fahrt::Aus
+            });
+        }
         if gruppen.herd {
             self.haupt(Ansicht::Herd);
             let (tx, von) = mpsc::channel();
@@ -169,11 +198,18 @@ impl Lauf {
         let w = opt.klang.clone();
         let mut senke = Senke::Eigen(Box::new(KonsolenAnzeige(self.clone())));
         let code = laufen::fuehre_aus(pkarton, &[], opt, &mut senke);
+        println!("Programm zu Ende: Exit-Code {}", code);
         if let Some(w) = w {
             w.ende();
         }
         self.theke.ende();
         self.fertig(code);
+    }
+
+    /// `Zwischenablage.lege` (K-187): Der UI-Faden kopiert, das Programm wartet auf ihn.
+    fn ablage(self: &Arc<Self>) -> Ablage {
+        let l = self.clone();
+        Ablage::neu(move |t| l.fragen.stelle(&l.post, art::ABLAGE, t.to_string(), Duration::from_secs(2)).as_deref() == Some("ja"))
     }
 
     // ------------------------------------------------------------ Ansichten
@@ -250,13 +286,23 @@ impl Lauf {
     /// Die Hülle kann nicht weiter: Meldung zeigen, Lauf beendet (ein Programm-Faden kann noch auslaufen).
     pub fn abbruch(&self, meldung: &str) {
         self.konsole.fehlermeldung(meldung);
+        self.merke_absturz(meldung);
         self.fertig(ABBRUCH);
     }
 
     /// Eine Panik, an der Fadenwurzel oder am JNI-Eingang gefangen.
     pub fn panik(&self, text: &str) {
-        self.konsole.fehlermeldung(&format!("Interner Fehler der App – bitte melden: {}", text));
+        let wo = if self.diagnose.get().is_some() { " (⋮ → Fehler melden)" } else { "" };
+        self.konsole.fehlermeldung(&format!("Interner Fehler der App – bitte melden{}: {}", wo, text));
+        self.merke_absturz(text);
         self.fertig(PANIK);
+    }
+
+    /// Der nächste Start bietet an, den Fehler zu melden (`Protokoll.pruefeEnde`).
+    fn merke_absturz(&self, text: &str) {
+        if let Some(o) = self.diagnose.get() {
+            let _ = std::fs::write(o.join("absturz"), text);
+        }
     }
 
     // ------------------------------------------------------------ von der Activity (UI-Faden)
@@ -372,7 +418,7 @@ mod tests {
     #[test]
     fn konsolenprogramm_laeuft_und_bleibt_lesbar() {
         let l = neu();
-        l.starte(include_bytes!("../../tests/demo.pkarton"), None, Attrappe::neu);
+        l.starte(include_bytes!("../../tests/demo.pkarton"), None, None, Attrappe::neu);
         assert_eq!(warte(&l, art::ANSICHT).zahl, Ansicht::Konsole as i64);
         let code = warte(&l, art::ENDE).zahl;
         let t = text(&l);
@@ -386,7 +432,7 @@ mod tests {
     #[test]
     fn kein_karton_ist_eine_lesbare_meldung() {
         let l = neu();
-        l.starte(b"kein wasm", None, Attrappe::neu);
+        l.starte(b"kein wasm", None, None, Attrappe::neu);
         assert_ne!(warte(&l, art::ENDE).zahl, 0);
         l.konsole.verbinde();
         assert!(std::iter::from_fn(|| l.konsole.hole()).any(|s| s.0 == stueck::FEHLER));

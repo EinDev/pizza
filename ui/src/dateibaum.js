@@ -196,7 +196,11 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
       (projekte.dauerhaft ? "" : " · nur im Speicher");
     wendeAn();
     const fokus = liste.querySelector(".baum-eingabe");
-    if (fokus) requestAnimationFrame(() => { fokus.focus(); if (bearbeitung && bearbeitung.auswahl) fokus.setSelectionRange(...bearbeitung.auswahl); bearbeitung && (bearbeitung.auswahl = null); });
+    if (fokus) {
+      // Auswahl sofort: Einen Frame später träfe sie schon Getipptes
+      if (bearbeitung && bearbeitung.auswahl) { fokus.setSelectionRange(...bearbeitung.auswahl); bearbeitung.auswahl = null; }
+      requestAnimationFrame(() => fokus.focus());
+    }
   }
 
   function eintrag({ pfad, name, art, tiefe, zu, haupt, grau }) {

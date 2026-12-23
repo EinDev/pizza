@@ -15,11 +15,14 @@
 //! | `fenster.rs` | Herd: `ANativeWindow`, Eingaben aus Java |
 //! | `theke.rs` | Theke: Brücke zur WebView |
 //! | `klang.rs` | Wiedergabe anlegen, Tonfokus |
+//! | `frage.rs` | Fragen an Java mit Antwort (Zwischenablage, Übernahme) |
+//! | `uebernahme.rs` | einmalig: Daten einer früheren App in eine Vorratskammer |
 //! | `vorrat.rs` | Vorratskammern: Reste eines abgebrochenen Schreibens entfernen |
 //! | `kern.rs`, `jni.rs`, `system.rs` | allgemeine JNI-Eingänge, JNI-Hilfen, NDK-Funktionen |
 //!
 //! Fäden und Regeln: `README.md` in diesem Ordner.
 
+pub mod frage;
 pub mod klang;
 pub mod konsole;
 pub mod lage;
@@ -28,6 +31,7 @@ pub mod post;
 pub mod regler;
 pub mod steuerung;
 pub mod theke;
+pub mod uebernahme;
 pub mod vorrat;
 pub mod zeichner;
 

@@ -2,11 +2,18 @@ package pizza.huelle;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -29,11 +36,14 @@ public final class Huelle extends Activity {
     private Ansicht vorn;
     /** Zwischen onStart und onStop. */
     private boolean zuSehen;
+    private String letzteRaender;
     private final Runnable zurKonsole = () -> zeige(KONSOLE);
 
     @Override
     protected void onCreate(Bundle stand) {
         super.onCreate(stand);
+        Protokoll.beginne(getApplicationContext());
+        Protokoll.zeile("huelle", "onCreate, " + (stand == null ? "neu" : "wieder aufgebaut") + ", " + getResources().getConfiguration());
         rahmen = new FrameLayout(this);
         setContentView(rahmen);
         rahmen.setOnApplyWindowInsetsListener((v, i) -> {
@@ -47,6 +57,7 @@ public final class Huelle extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::zurueck);
         }
         if (Kern.LADEFEHLER != null) {
+            Protokoll.zeile("huelle", Kern.LADEFEHLER);
             TextView t = new TextView(this);
             t.setText(getString(R.string.ladefehler, Kern.LADEFEHLER));
             t.setTextColor(getColor(R.color.fehler));
@@ -54,6 +65,7 @@ public final class Huelle extends Activity {
             rahmen.addView(t);
             return;
         }
+        if (stand == null) Protokoll.pruefeEnde(getApplicationContext(), this::abgestuerzt);
         // Gleich nach dem Verlassen wieder geöffnet, der alte Lauf ist zu Ende und nur sein Prozess noch da: von vorn
         if (Kern.verbinde(this, stand == null)) Neustart.starte(this);
     }
@@ -61,13 +73,23 @@ public final class Huelle extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        Protokoll.zeile("huelle", "onStart");
         zuSehen = true;
         Kern.sichtbar(this, true);
         if (vorn != null) vorn.sichtbar();
     }
 
+    /** Solange noch alles zu sehen ist: Das Bild für einen Fehlerbericht entsteht jetzt. */
+    @Override
+    protected void onPause() {
+        Protokoll.zeile("huelle", "onPause");
+        if (vorn != null) vorn.festhalten();
+        super.onPause();
+    }
+
     @Override
     protected void onStop() {
+        Protokoll.zeile("huelle", "onStop");
         zuSehen = false;
         Kern.sichtbar(this, false);
         super.onStop();
@@ -75,6 +97,7 @@ public final class Huelle extends Activity {
 
     @Override
     protected void onDestroy() {
+        Protokoll.zeile("huelle", "onDestroy" + (isFinishing() ? ", zu Ende" : ""));
         boolean letzte = Kern.trenne(this);
         rahmen.removeCallbacks(zurKonsole);
         for (Ansicht a : ansichten) if (a != null) a.entferne();
@@ -95,10 +118,52 @@ public final class Huelle extends Activity {
             finishAndRemoveTask();
         } else if (art == Nachricht.TON) {
             Klang.nachricht(this, zahl);
+        } else if (art == Nachricht.ABLAGE) {
+            Kern.antwort(zahl, kopiere(text) ? "ja" : "nein");
+        } else if (art == Nachricht.UEBERNAHME) {
+            Uebernahme.starte(getApplicationContext(), zahl, text);
         } else {
             // Eine Ansicht, die es noch nicht gibt, holt sich ihren Stand beim Anlegen
             Ansicht a = ansichten[art / 100 - 1];
             if (a != null) a.nachricht(art, zahl, text);
+        }
+    }
+
+    /** Der vorige Lauf endete mit einem Absturz. */
+    private void abgestuerzt() {
+        if (isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this).setTitle(R.string.absturz).setMessage(R.string.absturz_frage)
+                .setPositiveButton(R.string.melden, (d, w) -> melden()).setNegativeButton(R.string.spaeter, null).show();
+    }
+
+    void melden() {
+        startActivity(new Intent(this, Melden.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    }
+
+    /** Wo getippt wurde, steht im Protokoll: Ein Tipp ohne Folge fehlt sonst in jeder Aufzeichnung. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            Protokoll.zeile("tipp", (a == MotionEvent.ACTION_DOWN ? "ab " : a == MotionEvent.ACTION_UP ? "auf " : "abgebrochen ") + Math.round(e.getX()) + " " + Math.round(e.getY()));
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        Protokoll.zeile("huelle", "Einstellungen: " + c);
+    }
+
+    private boolean kopiere(String text) {
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(getTitle(), text));
+            return true;
+        } catch (RuntimeException e) {
+            // zu groß für den Systemdienst, vom Gerät verboten
+            Log.w("pizza", "Zwischenablage", e);
+            return false;
         }
     }
 
@@ -120,6 +185,7 @@ public final class Huelle extends Activity {
             vorn.gezeigt(false);
         }
         vorn = a;
+        Protokoll.zeile("huelle", "Ansicht " + a.getClass().getSimpleName());
         a.sicht().setVisibility(View.VISIBLE);
         a.sicht().requestFocus();
         a.gezeigt(true);
@@ -136,7 +202,9 @@ public final class Huelle extends Activity {
     // ------------------------------------------------------------ Zurück
 
     private void zurueck() {
-        if (vorn == null || !vorn.zurueck()) finishAndRemoveTask();
+        boolean bleibt = vorn != null && vorn.zurueck();
+        Protokoll.zeile("huelle", "Zurück" + (bleibt ? "" : ", App schließt"));
+        if (!bleibt) finishAndRemoveTask();
     }
 
     /** Bis Android 12; danach meldet sich der {@link OnBackInvokedDispatcher}. */
@@ -204,5 +272,7 @@ public final class Huelle extends Activity {
         } else {
             rahmen.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
         }
+        String r = "Ränder " + rahmen.getPaddingLeft() + " " + rahmen.getPaddingTop() + " " + rahmen.getPaddingRight() + " " + rahmen.getPaddingBottom();
+        if (!r.equals(letzteRaender)) Protokoll.zeile("huelle", letzteRaender = r);
     }
 }

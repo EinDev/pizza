@@ -2,13 +2,16 @@ package pizza.huelle;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.Intent;
 import android.content.MutableContextWrapper;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
@@ -68,6 +71,12 @@ final class Theke implements Ansicht {
             public void onReceivedTitle(WebView v, String t) {
                 titel(t);
             }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                Protokoll.zeile("seite", m.messageLevel() + " " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+                return false;
+            }
         });
         rahmen.addView(seite, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (geladen) {
@@ -120,6 +129,7 @@ final class Theke implements Ansicht {
             /** Absturz oder Speichermangel im Prozess der WebView: Ohne {@code true} risse er die App wortlos mit. */
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                Protokoll.zeile("seite", "Prozess weg, abgestürzt: " + d.didCrash());
                 if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
                 v.destroy();
                 if (v == seite) {
@@ -184,6 +194,17 @@ final class Theke implements Ansicht {
     @Override
     public void nachricht(int art, long zahl, String text) {
         if (art == Nachricht.THEKE) pumpe();
+        else if (art == Nachricht.OEFFNE) oeffne(text);
+    }
+
+    /** Verweis (K-184): im Browser des Geräts, als eigene Aufgabe. Die Adresse hat Rust geprüft. */
+    private void oeffne(String url) {
+        try {
+            huelle.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            // kein Browser auf dem Gerät oder vom Gerät verboten: wie am Rechner still
+            Log.w("pizza", "Verweis", e);
+        }
     }
 
     /** Hinter den Leisten geht die Farbe der Theke weiter. */
@@ -203,6 +224,12 @@ final class Theke implements Ansicht {
     @Override
     public boolean zurueck() {
         return schliessen();
+    }
+
+    @Override
+    public void festhalten() {
+        Protokoll.bild(huelle, null);
+        if (seite != null && geladen) Protokoll.seite(seite);
     }
 
     @Override

@@ -43,6 +43,8 @@ const VOLL: usize = 4 * 1024 * 1024;
 
 /// Brücken-Nachricht an die Seite: der Nutzer hat das Fenster geschlossen (K-182).
 const X_GEDRUECKT: &str = "{\"op\":\"geschlossen\"}";
+/// Brücken-Nachricht: Zurück-Taste für ein Programm mit `theke.beiZurueck` (K-186); die Seite reiht `{"typ":"zurueck"}` ein.
+const ZURUECK: &str = "{\"op\":\"zurueck\"}";
 /// So lange darf die Seite nach dem Schließen brauchen, bis sie dem wartenden Programm antwortet.
 const FRIST: Duration = Duration::from_secs(2);
 
@@ -64,7 +66,7 @@ enum Op {
     Fenster,
     Baum,
     Schliesse,
-    /// [`WARTE`], [`X_GEDRUECKT`]: gehört nicht zum Inhalt, nichts ersetzt es
+    /// [`WARTE`], [`X_GEDRUECKT`], [`ZURUECK`]: gehört nicht zum Inhalt, nichts ersetzt es
     Bruecke,
     Sonst,
 }
@@ -85,6 +87,10 @@ struct Innen {
     mit_warte: bool,
     /// das Programm wartet, noch kein Ereignis geliefert
     wartet: bool,
+    /// das Programm will die Zurück-Taste (`"zurueck":true` im letzten `fenster`)
+    zurueck: bool,
+    /// eine Zurück-Taste ist unterwegs, das Programm noch nicht damit fertig; `true`: es hat sie schon bekommen
+    zurueck_seit: Option<(Instant, bool)>,
     /// der Nutzer hat geschlossen, das Programm hat es noch nicht abgeholt
     x_offen: bool,
     /// `geschlossen` ging nach [`FRIST`] an der Seite vorbei; meldet sie es doch noch, zählt es nicht ein zweites Mal
@@ -227,6 +233,8 @@ impl Theke {
             }
             match op {
                 Op::Baum => i.offen = true,
+                // `fenster` ist flach, in Texten sind Anführungszeichen maskiert
+                Op::Fenster => i.zurueck = m.contains("\"zurueck\":true"),
                 // die Seite erfährt es erst, wenn man sie nicht mehr sieht (`verdeckt`)
                 Op::Schliesse => i.offen = false,
                 // in der geschlossenen Theke gibt es nichts zu ändern
@@ -249,6 +257,7 @@ impl Theke {
     fn programm_wartet(&self) {
         let mut i = sperre(&self.innen);
         i.mit_warte = true;
+        i.zurueck_seit.take_if(|(_, da)| *da);
         if i.seite == Seite::Weg {
             return;
         }
@@ -288,6 +297,13 @@ impl Theke {
 
     /// `window.ipc.postMessage` der Seite. `bereit` geht nicht ans Programm.
     pub fn von_seite(&self, json: &str) {
+        // Klick auf einen Verweis: eine Bitte an die Hülle, kein Ereignis (K-184). `fenster.js` schreibt genau so
+        if json.starts_with("{\"typ\":\"oeffne\",") {
+            if let Some(url) = json_feld_text(json, "url").filter(|u| pizzahost::verweis::adresse_ok(u)) {
+                self.post.sende(art::OEFFNE, 0, url);
+            }
+            return;
+        }
         let typ = (json.len() < 64).then(|| json_feld_text(json, "typ")).flatten().unwrap_or_default();
         let mut i = sperre(&self.innen);
         if typ == "bereit" {
@@ -308,6 +324,9 @@ impl Theke {
             }
         } else if let (true, Some(an)) = (i.offen || i.x_offen, &i.an) {
             let _ = an.send(json.to_string());
+            if typ == "zurueck" {
+                i.zurueck_seit = i.zurueck_seit.map(|(seit, _)| (seit, true));
+            }
             i.wartet = false;
             self.bewegt.notify_all();
         }
@@ -376,10 +395,18 @@ impl Theke {
         }
     }
 
-    /// Zurück-Taste: Fenster geschlossen. `false`: es war keines offen.
+    /// Zurück-Taste. Will das Programm sie haben (K-186), entscheidet es selbst; sonst – oder wenn es auf die vorige seit [`FRIST`]
+    /// nicht reagiert hat – ist das Fenster geschlossen. `false`: es war keines offen.
     pub fn schliessen(&self, lauf: &Lauf) -> bool {
         {
             let mut i = sperre(&self.innen);
+            if i.offen && i.zurueck && i.mit_warte && i.seite == Seite::Bereit && !i.zurueck_seit.is_some_and(|(t, _)| t.elapsed() > FRIST) {
+                i.zurueck_seit.get_or_insert_with(|| (Instant::now(), false));
+                i.dazu(Op::Bruecke, ZURUECK.into());
+                self.melde(&mut i);
+                return true;
+            }
+            i.zurueck_seit = None;
             if !std::mem::take(&mut i.offen) {
                 return false;
             }
@@ -557,6 +584,47 @@ mod tests {
             }
         }
         an
+    }
+
+    /// K-186: Will das Programm die Zurück-Taste, bleibt das Fenster offen und die Seite bekommt sie; sonst schließt sie.
+    #[test]
+    fn zurueck_gehoert_dem_programm() {
+        let fenster = |z: bool| format!("{{\"v\":1,\"op\":\"fenster\",\"titel\":\"\\\"zurueck\\\":true\"{}}}", if z { ",\"zurueck\":true" } else { "" });
+        let (l, von) = offen();
+        l.theke.innen.lock().unwrap().mit_warte = true;
+        l.theke.nachricht(&l, fenster(true));
+        assert!(l.theke.schliessen(&l) && l.theke.schliessen(&l));
+        // ein neuer Baum verwirft sie nicht, und beide kommen an
+        l.theke.nachricht(&l, BAUM.into());
+        assert_eq!(drueben(&l), [fenster(true), ZURUECK.into(), ZURUECK.into(), BAUM.into()]);
+        l.theke.von_seite("{\"typ\":\"zurueck\"}");
+        assert_eq!(von.try_recv().unwrap(), "{\"typ\":\"zurueck\"}");
+        assert!(l.theke.innen.lock().unwrap().offen);
+        // Hängt das Programm seit der ersten länger als die Frist, schließt die nächste
+        l.theke.innen.lock().unwrap().zurueck_seit = Some((Instant::now() - FRIST - Duration::from_millis(1), true));
+        assert!(l.theke.schliessen(&l));
+        assert_eq!(drueben(&l), [X_GEDRUECKT]);
+        // kein Rückruf (mehr): schließt sofort, auch wenn der Titel so aussieht
+        let (l, _von) = offen();
+        l.theke.innen.lock().unwrap().mit_warte = true;
+        l.theke.nachricht(&l, fenster(true));
+        l.theke.nachricht(&l, fenster(false));
+        assert!(l.theke.schliessen(&l));
+        assert_eq!(drueben(&l), [fenster(false), X_GEDRUECKT.into()]);
+    }
+
+    /// K-184: Verweise gehen an die Hülle, nie ans Programm – und nur geprüfte Adressen.
+    #[test]
+    fn verweis_geht_an_die_huelle() {
+        let (l, von) = offen();
+        for (url, geht) in [("https://a.de/?b=1&c", true), ("http://a.de", false), ("intent://x#Intent;end", false), ("https://a@b", false)] {
+            l.theke.von_seite(&format!("{{\"typ\":\"oeffne\",\"url\":\"{}\"}}", url));
+            assert_eq!(l.post.nimm().map(|n| (n.art, n.text)), geht.then(|| (art::OEFFNE, url.to_string())), "{}", url);
+        }
+        assert!(von.try_recv().is_err());
+        let e = "{\"typ\":\"aenderung\",\"wert\":\"{\\\"typ\\\":\\\"oeffne\\\",\"}";
+        l.theke.von_seite(e);
+        assert_eq!(von.try_recv().unwrap(), e);
     }
 
     #[test]
@@ -806,7 +874,7 @@ mod tests {
             i32.const 0))"#;
         for geht in [true, false] {
             let l = neu();
-            l.starte(Vec::leak(wat::parse_str(PROGRAMM).unwrap()), None, Attrappe::neu);
+            l.starte(Vec::leak(wat::parse_str(PROGRAMM).unwrap()), None, None, Attrappe::neu);
             std::thread::sleep(Duration::from_millis(50));
             assert_eq!(sperre(&l.theke.innen).wartend.len(), 0, "wartet auf die Ansicht");
             if geht {

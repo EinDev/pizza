@@ -429,7 +429,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     plan() {
       const a = androidAngaben({ paket: paketFeld.value, versionCode: codeFeld.value, versionName: versionFeld.value, name: name() });
       const p = projekt.aktiv(), kennung = a.paket || wahlFeld.value || p.id;
-      return { ...a, id: p.id, kennung, symbol: symbolLaeuft || symbol, fremder, uebernahme: vorgabe.uebernahme, eigene: kennung === p.id || kennung === (p.app && p.app.kennung) };
+      return { ...a, id: p.id, kennung, symbol: symbolLaeuft || symbol, fremder, uebernahme: vorgabe.uebernahme, fehlerbericht: vorgabe.fehlerbericht, eigene: kennung === p.id || kennung === (p.app && p.app.kennung) };
     },
     /** Schlüssel holen und Optionen für PizzaExe.baue; null = der Nutzer hat abgebrochen. `melde(anteil 0…1)`: Vorlage laden. */
     async vorbereiten(plan, ziel, melde) {
@@ -461,7 +461,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
       }
       return {
         app: { kennung, name: plan.name, schluessel: schluessel.fingerabdruck, gesichert: !!plan.fremder || !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck), versionCode }, projekt: plan.id,
-        optionen: { name: plan.name, projektId: kennung, paket: fest ? kennung : undefined, versionCode, versionName: plan.versionName, uebernahme: plan.uebernahme, schluessel, symbol: bild || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
+        optionen: { name: plan.name, projektId: kennung, paket: fest ? kennung : undefined, versionCode, versionName: plan.versionName, uebernahme: plan.uebernahme, fehlerbericht: plan.fehlerbericht, schluessel, symbol: bild || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
       };
     },
     /** Nach dem Download: App merken, bei Bedarf an die Sicherung erinnern. */

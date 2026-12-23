@@ -298,7 +298,7 @@ function api() {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), q = 'Bote.sage(("ja"));\n';
     const mit = (android) => ({ dateien: { 'hauptgang.pizza': q, 'pizza.json': JSON.stringify({ pizza: 1, android }), 'bilder/symbol.png': png, 'bilder/falsch.png': new Uint8Array(9) } });
     const voll = { paket: 'dev.ein.verzugsrechner', versionCode: 5, versionName: '2.0', symbol: 'bilder/symbol.png', name: 'Verzugsrechner',
-      uebernahme: { kammer: 'altdaten', namensraum: 'verzugsrechner', einstellungen: 'fall', webspeicher: 'https://appassets.androidplatform.net' } };
+      fehlerbericht: false, uebernahme: { kammer: 'altdaten', namensraum: 'verzugsrechner', einstellungen: 'fall', webspeicher: 'https://appassets.androidplatform.net' } };
     for (const a of [undefined, {}, voll, { paket: 'a.B_1', fremdes: 1 }, { versionCode: 2100000000 }, { uebernahme: { kammer: 'fall', einstellungen: 'a b.c' } }]) {
       gleich(P.run(mit(a)).ereignisse, P.run(q).ereignisse, JSON.stringify(a));
     }
@@ -311,6 +311,7 @@ function api() {
       [{ name: '' }, '.name', leer], [{ name: 'a\nb' }, '.name', ' enthält Steuerzeichen'], [{ name: 'n'.repeat(81) }, '.name', ' ist zu lang'],
       ...['../a.png', 'Bild.png', 'hauptgang.pizza', 'a.jpg'].map(s => [{ symbol: s }, '.symbol', ' muss der Pfad einer PNG-Datei des Projekts sein']),
       [{ symbol: 'fehlt.png' }, '.symbol', ' nennt eine Datei, die es im Projekt nicht gibt'], [{ symbol: 'bilder/falsch.png' }, '.symbol', ' nennt eine Datei, die kein PNG-Bild ist'],
+      [{ fehlerbericht: 'nein' }, '.fehlerbericht', ' muss true oder false sein'],
       [{ uebernahme: 'x' }, '.uebernahme', ' muss ein Objekt sein'], [{ uebernahme: { kammer: 'fall' } }, '.uebernahme', ' braucht "einstellungen" oder "webspeicher"'],
       ...['Fall', 'raum/fall', '', 'x'.repeat(41), 'a\n', 5, undefined].map(k => [u({ kammer: k }), '.uebernahme.kammer', name40]),
       ...['Raum', 'a/b', '', 'x'.repeat(41), null].map(n => [u({ namensraum: n }), '.uebernahme.namensraum', name40]),

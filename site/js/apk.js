@@ -5,7 +5,8 @@
  *   PizzaApk.baue(vorlage, pkarton, optionen)   → Promise<Uint8Array>  (optionen.alsTeile: Uint8Array[] für `new Blob(teile)`,
  *                                                 spart auf Handys die Kopie der ganzen Datei)
  *     optionen: { name, projektId, schluessel, paket? (fester Paketname statt projektId), versionCode?, versionName?, symbol? (PNG-Bytes),
- *                 uebernahme? (`android.uebernahme` aus pizza.json, wird zu assets/uebernahme.json; K-190) }
+ *                 uebernahme? (`android.uebernahme` aus pizza.json, wird zu assets/uebernahme.json; K-190),
+ *                 fehlerbericht? (false: die App zeichnet nichts auf und bietet „Fehler melden“ nicht an; K-191) }
  *   PizzaApk.anwendungsId(projektId)            → Promise<"pizza.app.p<hash>"> (gleiches Projekt = gleiche App)
  *   PizzaApk.paketname({ paket?, projektId? })  → Promise<string>: der feste Paketname (geprüft) oder die Kennung aus der Projekt-ID
  *   PizzaApk.anzeigename(name)                  → Name unter dem App-Symbol (bereinigt, ≤ 80 Zeichen, nie leer)
@@ -40,7 +41,7 @@
   'use strict';
 
   const PAKET = 'pizza.vorlage', NAME = 'PIZZA_NAME', VERSION = 'PIZZA_VERSION'; // Platzhalter im Manifest der Vorlage
-  const PROGRAMM = 'assets/programm.pkarton', UEBERNAHME = 'assets/uebernahme.json';
+  const PROGRAMM = 'assets/programm.pkarton', UEBERNAHME = 'assets/uebernahme.json', OHNE_BERICHT = 'assets/ohne_fehlerbericht';
   const utf8 = new TextEncoder();
 
   function fehler(code, text) { const e = new Error(text); e.code = code; return e; }
@@ -704,7 +705,7 @@
     const uebernahme = o.uebernahme == null ? null : uebernahmeDatei(o.uebernahme);
 
     // Fremde Signaturen (v1) gelten nach dem Umbau nicht mehr.
-    const liste = lies('das ZIP-Archiv', () => leseZip(vorlage)).filter((e) => e.name !== PROGRAMM && e.name !== UEBERNAHME && !/^META-INF\/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))$/i.test(e.name));
+    const liste = lies('das ZIP-Archiv', () => leseZip(vorlage)).filter((e) => ![PROGRAMM, UEBERNAHME, OHNE_BERICHT].includes(e.name) && !/^META-INF\/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))$/i.test(e.name));
     const suche = (name) => liste.findIndex((e) => e.name === name);
     const manifest = suche('AndroidManifest.xml');
     if (manifest < 0 || suche('classes.dex') < 0) throw vorlageFehler('es ist keine Android-App');
@@ -728,6 +729,7 @@
       for (const i of pngs) liste[i] = gespeichert(liste[i].name, symbol);
     }
     if (uebernahme) liste.push(gespeichert(UEBERNAHME, uebernahme));
+    if (o.fehlerbericht === false) liste.push(gespeichert(OHNE_BERICHT, new Uint8Array(0)));
     liste.push(gespeichert(PROGRAMM, pkarton));
 
     const zip = schreibeZip(liste);

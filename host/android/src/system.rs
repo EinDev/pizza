@@ -1,14 +1,18 @@
 //! NDK-Funktionen (libandroid, liblog, libc) – von Hand deklariert, es sind wenige.
 
 use std::ffi::{c_char, c_int, c_void, CString};
-use std::io::{BufRead, BufReader};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
 use std::os::fd::FromRawFd;
+use std::path::Path;
 use std::ptr::NonNull;
+use std::sync::Mutex;
 
 use jni_sys::{jobject, JNIEnv};
 use raw_window_handle::{AndroidNdkWindowHandle, DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, WindowHandle};
 
 use crate::lauf::LETZTE_PANIK;
+use crate::sperre;
 
 #[link(name = "android")]
 extern "C" {
@@ -95,7 +99,20 @@ pub fn gewoehnlicher_vorrang() {
     unsafe { setpriority(0, 0, 0) };
 }
 
+/// Datei `protokoll` für den Fehlerbericht (K-191) und wie viel diese Seite noch schreiben darf; `Protokoll.java` hängt an dieselbe an.
+static DATEI: Mutex<Option<(File, usize)>> = Mutex::new(None);
+
+pub fn protokoll_auch_nach(pfad: &Path) {
+    *sperre(&DATEI) = OpenOptions::new().append(true).open(pfad).ok().map(|f| (f, 1 << 20));
+}
+
 fn protokoll(prio: c_int, zeile: &str) {
+    if let Some((f, rest)) = &mut *sperre(&DATEI) {
+        let z = format!("{}\tkern\t{}\n", pizzahost::ortszeit::systemzeit_ms(), zeile);
+        if z.len() <= *rest && f.write_all(z.as_bytes()).is_ok() {
+            *rest -= z.len();
+        }
+    }
     let t = CString::new(zeile.replace('\0', "\u{fffd}")).unwrap_or_default();
     unsafe { __android_log_write(prio, c"pizza".as_ptr(), t.as_ptr()) };
 }
@@ -120,7 +137,7 @@ pub fn protokolliere() {
         dup2(fds[1], 1);
         dup2(fds[1], 2);
         close(fds[1]);
-        let lesen = std::fs::File::from_raw_fd(fds[0]);
+        let lesen = File::from_raw_fd(fds[0]);
         let _ = std::thread::Builder::new().name("pizza-protokoll".into()).spawn(move || {
             let mut r = BufReader::new(lesen);
             let mut z = Vec::new();

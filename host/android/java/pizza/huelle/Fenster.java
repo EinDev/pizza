@@ -112,6 +112,11 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     }
 
     @Override
+    public void festhalten() {
+        Protokoll.bild(huelle, flaeche);
+    }
+
+    @Override
     public void entferne() {
         flaeche.getHolder().removeCallback(this);
         surfaceDestroyed(flaeche.getHolder());

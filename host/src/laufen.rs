@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use wasmi::{Caller, Config, Engine, Extern, Linker, Module, Store};
 
 use crate::ereignis::{Ereignis, Senke};
+use crate::fahrt::Fahrt;
 
 /// Unterstützte ABI-Version (HOST-ABI.md §9).
 pub const ABI_VERSION: i32 = 2;
@@ -45,6 +46,8 @@ pub struct Optionen {
     pub zwischenablage: Option<crate::zwischenablage::Ablage>,
     /// `--herd-messung`: Zeiten je Sekunde (HERD.md §6).
     pub herd_messung: Option<std::sync::Arc<crate::herd::Messung>>,
+    /// Lauf aufzeichnen oder abspielen (K-191).
+    pub fahrt: Fahrt,
 }
 
 /// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche, zwischenablage).
@@ -376,12 +379,6 @@ struct UiZustand {
 
 impl UiZustand {
     fn naechstes(&mut self) -> Option<String> {
-        if let Some(w) = self.wartend.take() {
-            return Some(w);
-        }
-        if self.zu {
-            return None;
-        }
         let e = match &mut self.ui {
             None => None,
             Some(Ui::Vorgabe(v)) => Some(v.pop_front().unwrap_or_else(|| GESCHLOSSEN.to_string())),
@@ -400,18 +397,7 @@ impl UiZustand {
                 Some(e)
             }
         };
-        match e {
-            Some(e) => {
-                if ist_geschlossen(&e) {
-                    self.zu = true;
-                }
-                Some(e)
-            }
-            None => {
-                self.zu = true;
-                None
-            }
-        }
+        e
     }
 }
 
@@ -560,6 +546,8 @@ pub(crate) struct Zustand {
     /// Gelesene, aber noch nicht abgeholte Zeile (Puffer war zu klein, K-013).
     wartend: Option<String>,
     theke: UiZustand,
+    /// Fahrtenschreiber (K-191): alles, was von außen kommt, geht durch ihn.
+    fahrt: Fahrt,
     /// Gesetzt, wenn `panik` gemeldet wurde und der Host abgebrochen hat.
     panik: bool,
     /// Ordner der Vorratskammern (`None` = keine Speicherung).
@@ -696,7 +684,17 @@ pub(crate) fn ui_warte(c: &mut Caller<'_, Zustand>, puffer: i32, kap: i32) -> Re
         let t = &c.data().theke;
         return Ok(((t.ui.is_some() && !t.zu) as i32, None));
     }
-    let Some(e) = c.data_mut().theke.naechstes() else {
+    let Zustand { theke, fahrt, .. } = c.data_mut();
+    let e = match theke.wartend.take() {
+        Some(w) => Some(w),
+        None if theke.zu => None,
+        None => {
+            let e = fahrt.text("ereignis", || theke.naechstes())?;
+            theke.zu = e.as_deref().is_none_or(ist_geschlossen);
+            e
+        }
+    };
+    let Some(e) = e else {
         return Ok((-1, None));
     };
     let n = e.len();
@@ -787,6 +785,8 @@ pub fn fuehre_aus(pkarton: &[u8], args: &[String], mut opt: Optionen, senke: &mu
     if let Err(grund) = pruefe_importe(&module) {
         return ladefehler(senke, grund);
     }
+    let mut fahrt = std::mem::take(&mut opt.fahrt);
+    fahrt.kopf(&opt, args);
     let quelle = match (&opt.eingabe, opt.eingabequelle.take()) {
         (Some(z), _) => Quelle::Zeilen(z.iter().cloned().collect()),
         (None, Some(q)) => Quelle::Eigen(q),
@@ -797,11 +797,19 @@ pub fn fuehre_aus(pkarton: &[u8], args: &[String], mut opt: Optionen, senke: &mu
     let kueche = crate::kueche::Kueche::neu(module.clone(), koeche, opt.kuechen_chaos, uhr);
     let herd = crate::herd::HerdZustand::neu(opt.herd.take(), opt.herd_messung.clone());
     let klang = crate::klang::KlangZustand::neu(opt.klang.clone());
-    let zustand = Zustand { senke: std::mem::replace(senke, Senke::Sammeln(Vec::new())), quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang, zwischenablage: opt.zwischenablage.take() };
+    let mut innen = std::mem::replace(senke, Senke::Sammeln(Vec::new()));
+    if let Some(z) = fahrt.zaehler() {
+        innen = Senke::Gezaehlt(z, Box::new(innen));
+    }
+    let zustand = Zustand { senke: innen, quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, fahrt, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang, zwischenablage: opt.zwischenablage.take() };
     let mut store = Store::new(&engine, zustand);
     let code = lauf(&mut store, &module, args, &opt);
-    *senke = std::mem::replace(&mut store.data_mut().senke, Senke::Sammeln(Vec::new()));
-    code
+    let d = store.data_mut();
+    *senke = match std::mem::replace(&mut d.senke, Senke::Sammeln(Vec::new())) {
+        Senke::Gezaehlt(_, s) => *s,
+        s => s,
+    };
+    d.fahrt.ende(code)
 }
 
 fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Optionen) -> i32 {
@@ -879,9 +887,15 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
             },
         )?;
         // Wanduhr für `Uhr.echt()` (K-087): ganze ms seit 1970; `--echtzeit=N` → fester Wert (gerundet, wie Math.round).
-        linker.func_wrap("pizza", "echtzeit_ms", |c: Caller<'_, Zustand>| -> f64 { c.data().uhr.echtzeit_ms() })?;
+        linker.func_wrap("pizza", "echtzeit_ms", |mut c: Caller<'_, Zustand>| -> Result<f64, wasmi::Error> {
+            let Zustand { uhr, fahrt, .. } = c.data_mut();
+            fahrt.zahl("zeit", || uhr.echtzeit_ms())
+        })?;
         // Ortszeit-Versatz für `Uhr.zone()` (K-154): `--zone=N` fest; mit `--echtzeit=N` ohne `--zone` 0; sonst Systemzeitzone.
-        linker.func_wrap("pizza", "zone_ms", |c: Caller<'_, Zustand>| -> f64 { c.data().uhr.zone_ms() })?;
+        linker.func_wrap("pizza", "zone_ms", |mut c: Caller<'_, Zustand>| -> Result<f64, wasmi::Error> {
+            let Zustand { uhr, fahrt, .. } = c.data_mut();
+            fahrt.zahl("zone", || uhr.zone_ms())
+        })?;
         // Vorratskammer (K-079–K-081): kap -1 = Abfrage (nicht beschreibbar → 0, Rest des Laufs ohne Speicherung); sonst Einträge als JSON-Array, -1 = keine Kammer,
         // Länge > kap → nichts schreiben, Daten behalten, erneuter Aufruf mit größerem Puffer (wie K-013).
         linker.func_wrap(
@@ -891,7 +905,10 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
                 if kap < 0 {
                     let d = c.data_mut();
                     if !std::mem::replace(&mut d.vorrat_geprueft, true) {
-                        d.vorrat = d.vorrat.take().filter(|o| vorrat_beschreibbar(o));
+                        let ordner = d.vorrat.take().filter(|o| d.fahrt.spielt() || vorrat_beschreibbar(o));
+                        let da = d.fahrt.zahl("kammern", || ordner.is_some() as i32 as f64)? == 1.0;
+                        // beim Abspielen zählt nur, dass es ihn gibt
+                        d.vorrat = da.then(|| ordner.unwrap_or_default());
                     }
                     return Ok(d.vorrat.is_some() as i32);
                 }
@@ -899,20 +916,22 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
                     Some(d) => d,
                     None => {
                         let name = text(&c, np, nn);
-                        let Some(ordner) = c.data().vorrat.clone() else {
+                        let Zustand { vorrat, vorrat_kaputt, senke, fahrt, .. } = c.data_mut();
+                        let Some(ordner) = vorrat else {
                             return Ok(-1);
                         };
-                        match vorrat_datei_lesen(&ordner, &name) {
-                            Ok(Some(d)) => d,
-                            Ok(None) => return Ok(-1),
+                        let gelesen = fahrt.text("kammer", || match vorrat_datei_lesen(ordner, &name) {
+                            Ok(d) => d.map(|d| String::from_utf8_lossy(&d).into_owned()),
                             Err(_) => {
                                 let datei = name.rsplit('/').next().unwrap_or(&name);
-                                let t = format!("Hinweis: Vorratskammer '{name}' ist nicht lesbar und gilt als leer (beim Speichern bleibt die alte Datei als {datei}.json.kaputt erhalten).");
-                                let d = c.data_mut();
-                                d.senke.hinweis(&t);
-                                d.vorrat_kaputt.push(name);
-                                return Ok(-1);
+                                senke.hinweis(&format!("Hinweis: Vorratskammer '{name}' ist nicht lesbar und gilt als leer (beim Speichern bleibt die alte Datei als {datei}.json.kaputt erhalten)."));
+                                vorrat_kaputt.push(name.clone());
+                                None
                             }
+                        })?;
+                        match gelesen {
+                            Some(d) => d.into_bytes(),
+                            None => return Ok(-1),
                         }
                     }
                 };
@@ -932,34 +951,35 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
         linker.func_wrap(
             "pizza",
             "vorrat_schreiben",
-            |mut c: Caller<'_, Zustand>, np: i32, nn: i32, jp: i32, jn: i32, ep: i32, en: i32| -> i32 {
+            |mut c: Caller<'_, Zustand>, np: i32, nn: i32, jp: i32, jn: i32, ep: i32, en: i32| -> Result<i32, wasmi::Error> {
                 let name = text(&c, np, nn);
                 let json = text(&c, jp, jn);
                 let aenderung = text(&c, ep, en);
-                let d = c.data_mut();
-                d.senke.sende(Ereignis::Vorrat { name: name.clone(), aenderung });
-                let kaputt = d.vorrat_kaputt.iter().position(|k| *k == name);
-                match &d.vorrat {
-                    Some(ordner) => match vorrat_datei_schreiben(ordner, &name, json.as_bytes(), kaputt.is_some()) {
+                let Zustand { vorrat, vorrat_kaputt, senke, fahrt, .. } = c.data_mut();
+                senke.sende(Ereignis::Vorrat { name: name.clone(), aenderung });
+                let Some(ordner) = vorrat else { return Ok(0) };
+                let r = fahrt.zahl("gespeichert", || {
+                    let kaputt = vorrat_kaputt.iter().position(|k| *k == name);
+                    match vorrat_datei_schreiben(ordner, &name, json.as_bytes(), kaputt.is_some()) {
                         Ok(()) => {
                             if let Some(i) = kaputt {
-                                d.vorrat_kaputt.swap_remove(i);
+                                vorrat_kaputt.swap_remove(i);
                             }
-                            0
+                            0.0
                         }
-                        Err(_) => -1,
-                    },
-                    None => 0,
-                }
+                        Err(_) => -1.0,
+                    }
+                })?;
+                Ok(r as i32)
             },
         )?;
         // Zwischenablage (K-187): 1 = kopiert; ohne Rückruf oder über 256 KiB → 0. Danach das Ereignis `zwischenablage`.
-        linker.func_wrap("pizza", "zwischenablage_lege", |mut c: Caller<'_, Zustand>, p: i32, n: i32| -> i32 {
+        linker.func_wrap("pizza", "zwischenablage_lege", |mut c: Caller<'_, Zustand>, p: i32, n: i32| -> Result<i32, wasmi::Error> {
             let t = text(&c, p, n);
-            let d = c.data_mut();
-            let ok = d.zwischenablage.as_mut().is_some_and(|a| a.lege(&t));
-            d.senke.sende(Ereignis::Zwischenablage { text: t, ok });
-            ok as i32
+            let Zustand { zwischenablage, senke, fahrt, .. } = c.data_mut();
+            let ok = fahrt.zahl("kopiert", || zwischenablage.as_mut().is_some_and(|a| a.lege(&t)) as i32 as f64)? == 1.0;
+            senke.sende(Ereignis::Zwischenablage { text: t, ok });
+            Ok(ok as i32)
         })?;
         linker.func_wrap("pizza", "leeren", |mut c: Caller<'_, Zustand>| {
             c.data_mut().senke.sende(Ereignis::Leeren);
@@ -970,15 +990,15 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
             |mut c: Caller<'_, Zustand>, art: i32, pp: i32, pn: i32, puffer: i32, kap: i32| -> Result<i32, wasmi::Error> {
                 // art 2 = Abfrage `hatMehr()`: nichts lesen, kein Ereignis (HOST-ABI §2).
                 if art == 2 {
-                    let d = c.data();
-                    return Ok((d.wartend.is_some() || d.quelle.hat_mehr()) as i32);
+                    let Zustand { wartend, quelle, fahrt, .. } = c.data_mut();
+                    return Ok((wartend.is_some() || fahrt.zahl("mehr", || quelle.hat_mehr() as i32 as f64)? == 1.0) as i32);
                 }
                 // K-011: Der Prompt wurde vom Modul bereits per `schreibe` ausgegeben – hier nur Info.
                 let aufforderung = if matches!(c.data().quelle, Quelle::Eigen(_)) { text(&c, pp, pn) } else { String::new() };
-                let d = c.data_mut();
-                let zeile = match d.wartend.take() {
+                let Zustand { wartend, quelle, fahrt, .. } = c.data_mut();
+                let zeile = match wartend.take() {
                     Some(z) => Some(z),
-                    None => d.quelle.naechste(art == 1, &aufforderung),
+                    None => fahrt.text("eingabe", || quelle.naechste(art == 1, &aufforderung))?,
                 };
                 let Some(zeile) = zeile else {
                     c.data_mut().senke.sende(Ereignis::Eingabe { text: None });
@@ -1108,6 +1128,8 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
     let exit_code = match ergebnis {
         Ok(c) => c,
         Err(_) if store.data().panik => 39,
+        // kein Fehler des Programms: `Fahrt::ende` sagt, wie weit es kam
+        Err(_) if store.data().fahrt.leer() => 1,
         Err(e) => {
             store.data_mut().senke.sende(interner_fehler(trap_text(&e)));
             1

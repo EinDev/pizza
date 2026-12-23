@@ -376,6 +376,9 @@ pub struct KonsolenAnzeige(pub Arc<Lauf>);
 
 impl Anzeige for KonsolenAnzeige {
     fn ereignis(&mut self, e: Ereignis) {
+        if let Ereignis::Fehler { code, text, detail, .. } = &e {
+            eprintln!("{}: {} {}", code, text, detail.as_deref().unwrap_or(""));
+        }
         self.0.konsole.ereignis(&e);
     }
     fn hinweis(&mut self, text: &str) {

@@ -16,6 +16,10 @@ final class Nachricht {
     static final int FELD = 202;
 
     static final int THEKE = 300;
+    static final int OEFFNE = 301;
 
     static final int TON = 400;
+
+    static final int ABLAGE = 500;
+    static final int UEBERNAHME = 501;
 }

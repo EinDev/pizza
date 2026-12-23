@@ -337,7 +337,8 @@ const host = {
   verfuegbar: !!(hostPfad && pz.Z && typeof pz.Z.kompiliere === 'function'),
   grund: !hostPfad ? 'host/target/*/pizza-host nicht gebaut (oder PIZZA_HOST setzen)' : (!pz.Z ? 'braucht pizzaiolo.js zum Kompilieren' : null),
   // THREADS §5 Punkt 3: `host` = ohne Köche (`--koeche=1`, Inline-Pfad), Variante `host-koeche4` unten.
-  lauf(q, opt, cache, koeche = ['--koeche=1']) {
+  // `fahrt` (K-191): aufzeichnen, dann nur aus der Aufzeichnung abspielen – verglichen wird die Wiederholung.
+  lauf(q, opt, cache, koeche = ['--koeche=1'], fahrt = false) {
     const k = kompilat(q, cache);
     if (k && k.wurf) return { status: 'wurf', fehler: 'kompiliere() hat geworfen: ' + k.wurf };
     if (k && k.ok === false && k.nichtUnterstuetzt) return { status: 'fallback', grund: fallbackGrund(k) };
@@ -373,6 +374,8 @@ const host = {
       schreibeVorrat(vorratOrdner, opt.vorrat);
       argv.push('--vorrat=' + vorratOrdner);
     } else if (nutztVorrat) argv.push('--kein-vorrat');
+    const aufzeichnung = datei + '.fahrt';
+    if (fahrt) argv.push('--aufzeichnung=' + aufzeichnung);
     argv.push(datei);
     if (opt && opt.args && opt.args.length) argv.push(...opt.args);
     const t0 = jetzt();
@@ -382,7 +385,14 @@ const host = {
     const nullAb = zeilenIn.indexOf(null);
     if (nullAb >= 0) zeilenIn = zeilenIn.slice(0, nullAb);
     const stdin = zeilenIn.map(z => z + '\n').join('');
-    const p = cp.spawnSync(hostPfad, argv, { windowsHide: true, encoding: 'utf8', input: stdin, timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
+    let p = cp.spawnSync(hostPfad, argv, { windowsHide: true, encoding: 'utf8', input: stdin, timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
+    if (fahrt && !p.error) {
+      const erst = p;
+      p = cp.spawnSync(hostPfad, ['--ereignisse-json', ...koeche, '--abspielen=' + aufzeichnung, datei], { windowsHide: true, encoding: 'utf8', input: '', timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
+      try { fs.unlinkSync(aufzeichnung); } catch (_) {}
+      if (!p.error && p.status !== 0) return { status: 'wurf', fehler: 'Abspielen (Exit ' + p.status + '): ' + String(p.stderr).slice(0, 500) };
+      p.status = erst.status;
+    }
     const ms = jetzt() - t0;
     try { fs.unlinkSync(datei); if (uiDatei) fs.unlinkSync(uiDatei); if (vorratOrdner) fs.rmSync(vorratOrdner, { recursive: true, force: true }); } catch (_) {}
     if (p.error) return { status: 'wurf', fehler: 'Host-Start: ' + p.error.message };
@@ -416,13 +426,19 @@ const hostChaos = {
     return host.lauf(q, opt, cache, ['--koeche=4', '--kuechen-chaos=' + chaosSaat(q)]);
   },
 };
+const hostFahrt = {
+  name: 'host-fahrt',
+  verfuegbar: host.verfuegbar && hostHilfe().includes('--abspielen'),
+  grund: host.grund || 'Host ohne --abspielen',
+  lauf(q, opt, cache) { return host.lauf(q, opt, cache, undefined, true); },
+};
 
 function aufraeumen() {
   if (_pool) { try { _pool.beenden(); } catch (_) {} _pool = null; }
   if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {} }
 }
 
-let ALLE = [interpreter, interpreterChaos, wasm, wasmKoeche4, wasmChaos, wasmRueck, host, hostKoeche4, hostChaos];
+let ALLE = [interpreter, interpreterChaos, wasm, wasmKoeche4, wasmChaos, wasmRueck, host, hostKoeche4, hostChaos, hostFahrt];
 const maengel = [];
 if (!process.env.PIZZA_MOTOREN) {
   if (pz.kaputt) maengel.push(pz.fehlt);

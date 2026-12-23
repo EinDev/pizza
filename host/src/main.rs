@@ -36,6 +36,8 @@ const OPTIONEN: &str = "Optionen:
                        --ui-ereignisse Takte bis Bild 60 bzw. bis zur höchsten Nummer aus --herd-nur
   --herd-nur=n,m       mit --herd-bilder: nur diese Bildnummern speichern
   --herd-messung       Herd: je Sekunde Bildzeit, Anteil Programm/Kern/Glut, Draw-Calls, Instanzen auf stderr
+  --aufzeichnung=datei Lauf mitschreiben: Eingaben, Ereignisse, Uhrzeit, gelesene Vorräte (K-191)
+  --abspielen=datei    aufgezeichneten Lauf wiederholen und die erste Abweichung melden; Exit 0 = verlief gleich
   --klang-datei=x.wav  Klang: statt über das Gerät in eine WAV-Datei (48 kHz, stereo; mit Herd im Takt der Bilder)
   --hilfe              diese Hilfe
   --version            Version anzeigen
@@ -123,6 +125,9 @@ struct Aufruf {
     herd_messung: bool,
     /// `--klang-datei=x.wav`: Klang in eine Datei statt über das Gerät.
     klang_datei: Option<PathBuf>,
+    /// `--aufzeichnung=datei`, `--abspielen=datei` (K-191)
+    aufzeichnung: Option<PathBuf>,
+    abspielen: Option<PathBuf>,
 }
 
 /// Zahl wie JS `Number(text)` (für `--saat`/`--echtzeit`, wie bin/pizza.js): leer → 0, ungültig → NaN.
@@ -221,6 +226,8 @@ fn lies_aufruf(argv: Vec<OsString>, eingebettet: bool) -> Result<Aufruf, ExitCod
                     }
                     a.herd_bilder = Some(PathBuf::from(os_rest(&roh, 14)));
                 }
+                s if s.starts_with("--aufzeichnung=") => a.aufzeichnung = Some(os_rest(&roh, 15).into()),
+                s if s.starts_with("--abspielen=") => a.abspielen = Some(os_rest(&roh, 12).into()),
                 s if s.starts_with("--herd-nur=") => {
                     let nr: Result<Vec<u64>, _> = s[11..].split(',').map(|n| n.trim().parse::<u64>()).collect();
                     match nr {
@@ -414,6 +421,23 @@ fn main() -> ExitCode {
         opt.saat = Some(laufen::echte_saat());
         opt.saat_zeigen = true;
     }
+    if let Some(p) = &a.abspielen {
+        match pizzahost::fahrt::Fahrt::spielt_ab(p, &mut opt) {
+            Ok(args) => a.args = args,
+            Err(e) => {
+                eprintln!("Aufzeichnung nicht lesbar: {} ({})", p.display(), e);
+                return beende(2);
+            }
+        }
+    } else if let Some(p) = &a.aufzeichnung {
+        match pizzahost::fahrt::Fahrt::schreibt(p) {
+            Ok(f) => opt.fahrt = f,
+            Err(e) => {
+                eprintln!("Aufzeichnung nicht möglich: {} ({})", p.display(), e);
+                return beende(2);
+            }
+        }
+    }
     let senke = if json {
         Senke::Json
     } else {
@@ -429,14 +453,14 @@ fn main() -> ExitCode {
         None
     } else if let Some(p) = a.klang_datei.take() {
         Some(pizzahost::wiedergabe::Wiedergabe::datei(p))
-    } else if json || opt.ui.is_some() || herd.bilder.is_some() || std::env::var("PIZZA_KLANG").map(|v| v == "0").unwrap_or(false) {
+    } else if json || opt.fahrt.spielt() || opt.ui.is_some() || herd.bilder.is_some() || std::env::var("PIZZA_KLANG").map(|v| v == "0").unwrap_or(false) {
         None
     } else {
         Some(pizzahost::wiedergabe::Wiedergabe::geraet())
     };
     opt.klang = klang.clone();
     // Zwischenablage (K-187): in Tests (JSON-Modus, `--ui-ereignisse`, `--herd-bilder`) bleibt die des Nutzers unberührt → `nein`
-    if !json && opt.ui.is_none() && herd.bilder.is_none() {
+    if !json && !opt.fahrt.spielt() && opt.ui.is_none() && herd.bilder.is_none() {
         opt.zwischenablage = pizzahost::zwischenablage::system();
     }
     let code = ausfuehren(pkarton, ist_exe, debug, a.args, opt, senke, herd);
@@ -474,7 +498,7 @@ fn ausfuehren_herd(pkarton: Vec<u8>, debug: bool, args: Vec<String>, mut opt: la
             opt.herd = Some(pizzahost::herd_fenster::offscreen(ordner, herd.nur, messung));
             return fuehre_aus(&pkarton, &args, opt, &mut senke);
         }
-        let fenster_erlaubt = !matches!(senke, Senke::Json) || std::env::var("PIZZA_HERD").map(|v| v == "1").unwrap_or(false);
+        let fenster_erlaubt = !opt.fahrt.spielt() && !matches!(senke, Senke::Json) || std::env::var("PIZZA_HERD").is_ok_and(|v| v == "1") && !opt.fahrt.spielt();
         if opt.ui.is_none() && fenster_erlaubt && !pizzahost::anzeige::herd_abgeschaltet() {
             let el = match pizzahost::herd_fenster::vorpruefung() {
                 Ok(el) => el,
@@ -511,7 +535,7 @@ fn ausfuehren(pkarton: Vec<u8>, ist_exe: bool, debug: bool, args: Vec<String>, o
     // ohne --ui-ereignisse gilt dann „kein Renderer“ (W0100) – wie im Interpreter ohne uiEreignisse.
     // Ohne Feature `theke`/`starter` (Entwickler-Build `--no-default-features`) ebenfalls W0100.
     #[cfg(any(feature = "theke", feature = "starter"))]
-    let fenster_erlaubt = !matches!(senke, Senke::Json) || std::env::var("PIZZA_THEKE").map(|v| v == "1").unwrap_or(false);
+    let fenster_erlaubt = !opt.fahrt.spielt() && !matches!(senke, Senke::Json) || std::env::var("PIZZA_THEKE").is_ok_and(|v| v == "1") && !opt.fahrt.spielt();
     // Starter: vor dem ersten Wasm-Befehl entscheiden (gleiches Kriterium wie das PE-Subsystem: Importgruppe theke).
     // Fehlt WebKitGTK oder die Anzeige → Meldung + Exit 2 (K-083/K-096); sonst ersetzt der Theke-Teil diesen Prozess
     // (gleiche Argumente).
