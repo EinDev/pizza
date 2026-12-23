@@ -168,6 +168,7 @@ export function startApp(wert) {
       if (!ok) {
         konsole.system("Der Vorrat „" + name + "“ konnte im Browser nicht gespeichert werden (Speicher voll?).", "fehler");
       }
+      return ok;   // false → LaufzeitAnanas im Programm (K-081)
     },
     beiEingabeAnfrage(ev) {
       zeigeKonsole();

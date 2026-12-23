@@ -480,7 +480,7 @@ async function start() {
       const ok = await frage("Alle Vorräte löschen?", welche + " werden gelöscht. Spielstände gehen dabei verloren." + laufHinweis(namen), "Alle löschen");
       if (!ok) return;
       if (betroffen(namen)) ausfuehrung.abbrechen();
-      for (const n of namen) vorratEntfernen(praefix, n);
+      for (const n of vorratNamen(praefix)) vorratEntfernen(praefix, n);   // auch Kammern, die während der Rückfrage entstanden
       konsoleOeffnen();
       konsole.info("Alle Vorräte gelöscht.");
       return;
