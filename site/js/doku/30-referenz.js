@@ -1038,7 +1038,7 @@
         { art: "ausgabe", text: "Kopieren geht hier nicht:\nMargherita\t8,50 €\nTonno\t9,00 €" },
         { art: "text", md: "So sieht es ohne Zwischenablage aus, etwa im Terminal oder in den Tests dieser Doku. Im Playground, im App-Link und in der EXE steht dort `Kopiert – …`. Rechne immer mit `nein`: Der Browser kann ablehnen. Das Programm läuft dann einfach weiter." },
         { art: "text", md: "- **Zeilenumbrüche, Tabs und Umlaute** bleiben erhalten. Spalten mit `\\t` landen in einer Tabellenkalkulation in eigenen Zellen.\n- **Andere Werte** werden zu Text wie bei `Bote.sage`.\n- **Höchstens 256 KiB** je Aufruf, sonst `nein`.\n- **Lesen** kann ein Programm die Zwischenablage nicht.\n- In einer Küche (`brigade`) gibt es eine `KüchenAnanas`." },
-        { art: "hinweis", ton: "tipp", md: "**Im Browser zählt der Klick:** Kopieren ist nur kurz nach einem Klick oder Tastendruck erlaubt (in Chrome 5 Sekunden, andere Browser können strenger sein). Leg den Text im Rückruf des Knopfs also zuerst ab und rechne danach. Beispiel: `neu Knopf(\"Kopieren\", () -> { Zwischenablage.lege(text); })`" },
+        { art: "hinweis", ton: "pizza", md: "**Im Browser zählt der Klick:** Kopieren ist nur kurz nach einem Klick oder Tastendruck erlaubt (in Chrome 5 Sekunden, andere Browser können strenger sein). Leg den Text im Rückruf des Knopfs also zuerst ab und rechne danach. Beispiel: `neu Knopf(\"Kopieren\", () -> { Zwischenablage.lege(text); })`" },
         { art: "hinweis", ton: "info", md: "**EXE unter Linux:** Dort liefert dein Programm den Text selbst. Ist es beendet, ist er weg – außer die Arbeitsumgebung hebt ihn auf." }
       ]
     },
