@@ -12,3 +12,11 @@ a!a!
 nein 6
 rechne 1
 rechne 2
+LaufzeitAnanas: Methode 'global' hat keinen Parameter 'falsch'.
+LaufzeitAnanas: Methode 'global' hat keinen Parameter 'falsch'.
+LaufzeitAnanas: Methode 'quadrat' hat keinen Parameter 'y'.
+4
+1
+LaufzeitAnanas: Methode 'zwei' erwartet 2 Argumente, bekam 1.
+1
+1

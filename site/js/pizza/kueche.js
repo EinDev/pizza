@@ -154,7 +154,7 @@ class LaufzeitKueche {
         if (Array.isArray(v)) {
           if (o.i < v.length) { r[o.i] = packe(v[o.i]); o.i++; } else fertig = true;
         } else if (v instanceof Map) {
-          if (o.i === 1) { o.i = 0; r.set(o.k, packe(o.wert)); }   // Schlüssel ist gepackt, jetzt der Wert
+          if (o.i === 1) { o.i = 0; karteSetze(r, o.k, packe(o.wert)); }   // Schlüssel ist gepackt, jetzt der Wert
           else {
             const e = o.it.next();
             if (e.done) fertig = true;

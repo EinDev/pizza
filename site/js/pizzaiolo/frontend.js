@@ -150,7 +150,7 @@
     neueFn(art, name, eltern, ctx) {
       const fn = {
         id: this.funktionen.length, art, name, klasse: ctx.klasse, ktor: !!ctx.ktor,
-        plus1: art === 'methode' || art === 'ktor' || art === 'lambda',
+        plus1: art === 'methode' || art === 'ktor' || art === 'lambda' || art === 'feldinit',
         params: [], slots: [], fang: [], fangKeys: new Map(), eltern: eltern || null, body: null, ausdr: null,
         hatDies: ctx.klasse !== null, strikt: art !== 'lambda',
       };

@@ -1,7 +1,7 @@
 // Schlüssel -0 wird 0 (wie in einer Map von JavaScript)
 Speisekarte m = neu Speisekarte().lege(-0, 1);
 Bote.sage(Mathe.atan2(m.schlüssel().erstes(), -1), m.hat(0));
-// K-017: Dauer-Schlüssel gelten je Objekt – auch wenn die Speisekarte aus einer Brigade kommt (SPEC §17.5)
+// K-179: Dauer-Schlüssel gelten nach Wert – auch wenn die Speisekarte aus einer Brigade kommt (SPEC §17.5)
 Blech<Blech> r = [1, 2].brigade(x -> {
     Dauer d = x * 5s;
     Speisekarte k = neu Speisekarte();
@@ -10,3 +10,21 @@ Blech<Blech> r = [1, 2].brigade(x -> {
 });
 für (Blech t : r) { Bote.sage(t.stück(1).hole(t.stück(2)), t.stück(1).hat(t.stück(3)), t); }
 Bote.sage(neu Speisekarte().lege(5s, 1).hole(5s));
+Speisekarte s = neu Speisekarte().lege(5s, 1).lege(5000ms, 2).lege(5000, "Zahl").lege("5s", "Text").lege(1min, 3);
+Bote.sage(s, s.länge(), s.hole(5s), s.hat(5001ms), s.hole(4s, "Ersatz"));
+Bote.sage(s.entferne(5.0s), s.entferne(5s), s.hat(5s), s.lege(5s, 4).schlüssel());
+// -0 wie 0, jede NaN-Dauer dieselbe
+Dauer nan = 1s * Mathe.wurzel(-1);
+Speisekarte n = neu Speisekarte().lege(-0s, "null").lege(0ms, "neu").lege(nan, 1).lege(1s - nan, 2).lege(Mathe.wurzel(-1), 3).lege(10s / 3, "krumm");
+Bote.sage(n, n.hole(nan), n.hat(10s / 3), n.hat(3333ms), Mathe.atan2(n.schlüssel().erstes().inMs(), -1));
+// viele Schlüssel (Hashindex), Löschen und Wiedereintragen
+Speisekarte v = neu Speisekarte();
+für (salami i : [1 .. 100]) { v.lege(i * 1min, i); }
+salami summe = 0;
+für (salami i : [1 .. 100]) { summe += v.hole(i * 60s); falls (i > 3) { v.entferne(i * 60000ms); } }
+Bote.sage(summe, v, v.hat(4min), v.lege(4min, "da").hole(240s));
+// eine mitgegebene Speisekarte und zählende Schlüssel in der Brigade
+Bote.sage([1, 2, 5].brigade(x -> v.hole(x * 1min)));
+Speisekarte z = neu Speisekarte();
+für (Dauer d : [1s, 2s, 1000ms, 1s]) { z.lege(d, z.hole(d, 0) + 1); }
+Bote.sage(z);

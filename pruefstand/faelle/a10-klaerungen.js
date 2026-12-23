@@ -170,7 +170,7 @@ probier { margherita q = schieb(k.p); } verbrannt (LaufzeitAnanas a) { Bote.sage
 `, { out: ["5", "weg", "nur Namen"] }),
 
   // ── K-017 Identität von Schlüsseln (Pizza-Teil abgelöst durch K-105) ─────
-  F(K, "K-017: Speisekarten-Schlüssel: Zahl/Text/karton nach Wert (1 = 1.0), quattrostagioni-Werte, Objekte nach Identität", P`
+  F(K, "K-017: Speisekarten-Schlüssel: Zahl/Text/karton nach Wert (1 = 1.0), quattrostagioni-Werte, Objekte nach Identität, Dauer nach Wert (K-179)", P`
 Speisekarte<salami, margherita> m = neu Speisekarte<salami, margherita>();
 m.lege(1, "eins");
 m.lege(1.0, "einsnull");
@@ -185,7 +185,8 @@ n.lege(neu Pizza(), 1);
 Bote.sage((n.hat(neu Pizza())));
 n.lege(Belag.Salami, 2);
 Bote.sage((n.hat(Belag.Salami) + " " + n.hat("Salami")));
-`, { out: ["2 einsnull", "ja", "nein", "ja nein"] }),
+Bote.sage((neu Speisekarte().lege(5s, 1).lege(5000ms, 2).lege(5000, 3)));
+`, { out: ["2 einsnull", "ja", "nein", "ja nein", "{5s: 2, 5000: 3}"] }),
 
   // ── K-018 Kühlschrank-Schlüssel ─────────────────────────────────────────
   F(K, "K-018: Cache-Schlüssel = Textform (Blech nach Inhalt), Objekte nach Identität; Ananas nicht gecacht", P`

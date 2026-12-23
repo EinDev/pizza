@@ -31,3 +31,14 @@ salami global(salami x) { Bote.sage(("rechne " + x)); serviere ((x)); }
 global(1);
 global(1);
 global(2);
+// K-180: falsche Argumente werfen auch, wenn das Ergebnis schon im Kühlschrank liegt
+leer versuch(Rezept f) { probier { Bote.sage(f()); } verbrannt (Ananas a) { Bote.sage(a); } }
+versuch(() -> global(1, falsch: 2));
+versuch(() -> global.mikrowelle(1, falsch: 2));
+versuch(() -> r2.quadrat(2, y: 1));
+versuch(() -> r2.quadrat(2, x: 3));
+@Kühlschrank salami zwei(salami a, hvar b) { serviere (a); }
+versuch(() -> zwei(1, karton));
+versuch(() -> zwei(a: 1));
+versuch(() -> zwei(1, 2, b: 3));
+versuch(() -> zwei(b: karton, a: 1));

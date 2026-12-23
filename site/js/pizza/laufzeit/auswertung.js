@@ -197,16 +197,20 @@ class LaufzeitAuswertung {
     this.feldInit(k, ctx.dies);
     return null;
   }
+  // Kleiner Rahmen für tiefe Rekursion über Felder und Konstruktoren (§14.4): alles vor dem ersten Programmcode in neuVor
   aNeu(n, sc) {
-    const tn = n.typ.name;
-    if (tn === 'Hawaii') throw this.panik();
-    const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
-    const k = this.klassen.get(tn);
-    if (!(k instanceof Klasse)) return this.neuEingebaut(tn, k, pos, ben, n);
-    if (tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
-    return this.konstruiere(k, this.leeresObjekt(k), pos, ben, sc.ctx.klasse);
+    if (n.typ.name === 'Hawaii') throw this.panik();
+    const b = this.neuVor(n, this.posArgs(n.args, sc), this.benArgs(n.args, sc), sc);
+    if (!(b instanceof Bau)) return b;
+    this.baue(b);
+    return b.o;
   }
-  // `neu` für alles außer eigenen Klassen (eigener Rahmen: aNeu bleibt klein für tiefe Rekursion)
+  neuVor(n, pos, ben, sc) {
+    const tn = n.typ.name, k = this.klassen.get(tn);
+    if (!(k instanceof Klasse) || tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
+    return this.bauplan(k, this.leeresObjekt(k), pos, ben, sc.ctx.klasse);
+  }
+  // `neu` für alles außer eigenen Klassen
   neuEingebaut(tn, k, pos, ben, n) {
     if (k === undefined) {
       if (this.kueche !== null) {

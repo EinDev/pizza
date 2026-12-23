@@ -15,3 +15,21 @@ probier { Bote.sage((f(1000))); } verbrannt (Ananas a) { Bote.sage((a)); }
 klasse M { salami g(salami n) { serviere ((dies.g(n + 1))); } }
 probier { neu M().g(0); } verbrannt (Ananas a) { Bote.sage((a)); }
 Bote.sage("weiter");
+// Feld-Initialisierer zählen je Klasse eine Ebene, solange sie laufen (K-180): genaue Zahl der Objekte
+salami zahl = 0;
+salami zähle() { zahl++; neu Z(); serviere (1); }
+klasse Y { }
+klasse Z erbt Y { salami a = zähle(); Z() { } }
+probier { neu Z(); } verbrannt (Ananas a) { Bote.sage(zahl, a); }
+// mit Konstruktor, auch über eine Kette von Basiskonstruktoren
+klasse Kon { hvar k = neu Kon(1); Kon(salami a) { } }
+probier { neu Kon(1); } verbrannt (Ananas a) { Bote.sage((a)); }
+klasse A1 { hvar k = neu A8(); A1() { } }
+klasse A2 erbt A1 { A2() { } }
+klasse A3 erbt A2 { salami x = 3; }
+klasse A4 erbt A3 { A4() { } }
+klasse A5 erbt A4 { A5() { } }
+klasse A6 erbt A5 { A6() { } }
+klasse A7 erbt A6 { A7() { } }
+klasse A8 erbt A7 { salami y = 8; A8() { } }
+probier { neu A8(); } verbrannt (Ananas a) { Bote.sage((a)); }

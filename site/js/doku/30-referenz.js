@@ -225,7 +225,7 @@
           inhalt: [
             tab([
               ["`jetzt()`", "Dauer seit Programmstart.", "`Dauer t = Uhr.jetzt();`"],
-              ["`vorspulen(d)`", "Die Uhr springt um die Dauer `d` vor (eine Zahl gilt als Millisekunden) – praktisch, um Haltbarkeiten (`@Kühlschrank`) zu testen. Rückwärts geht nicht: `RechenAnanas`.", "`Uhr.vorspulen((3d));`"],
+              ["`vorspulen(d)`", "Die Uhr springt um die Dauer `d` vor (eine Zahl gilt als Millisekunden) – praktisch, um Haltbarkeiten (`@Kühlschrank`) zu testen. Rückwärts geht nicht, und über 2^53 Millisekunden (rund 285 000 Jahre) auch nicht: `RechenAnanas`.", "`Uhr.vorspulen((3d));`"],
               ["`echt()`", "Die **echte** Uhrzeit: Dauer seit dem 1. Januar 1970 (ganze ms). Ändert sich von Lauf zu Lauf – gut für Idle-Spiele („Wie lange war der Spieler weg?“), schlecht für Tests.", "`Dauer jetzt = Uhr.echt();`"],
               ["`zone()`", "Der **Versatz deiner Zeitzone** zur Weltzeit (UTC) als Dauer – mit Sommerzeit, also z. B. `2h` im deutschen Sommer, `1h` im Winter, `-5h` in New York. `Uhr.echt()` ist Weltzeit; erst `Uhr.echt() + Uhr.zone()` ist die Uhrzeit, die bei dir an der Wand hängt.", "`Dauer ort = Uhr.echt() + Uhr.zone();`"]
             ]),
@@ -792,7 +792,7 @@
               ["`länge()`", "Anzahl Einträge", "`karte.länge()`"],
               ["`istLeer()`", "Gibt es gar keinen Eintrag?", "`karte.istLeer()`"]
             ]),
-            { art: "text", md: "**Was taugt als Schlüssel?** Zahlen, Texte, `ja`/`nein` und `karton` zählen nach ihrem **Wert** (`1` und `1.0` sind derselbe Schlüssel, `\"1\"` ein anderer), `quattrostagioni`-Werte als solche. Alles andere – Dauern, Bleche, Objekte – zählt nach **Identität**: nur genau dasselbe Ding findet den Eintrag wieder." },
+            { art: "text", md: "**Was taugt als Schlüssel?** Zahlen, Texte, `ja`/`nein` und `karton` zählen nach ihrem **Wert** (`1` und `1.0` sind derselbe Schlüssel, `\"1\"` ein anderer), `quattrostagioni`-Werte als solche. Auch Dauern zählen nach Wert: `5s` und `5000ms` sind derselbe Schlüssel, die Zahl `5000` ein anderer. Alles andere – Bleche, Objekte – zählt nach **Identität**: nur genau dasselbe Ding findet den Eintrag wieder." },
             {
               art: "code",
               ausfuehrbar: true,

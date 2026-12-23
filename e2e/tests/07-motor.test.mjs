@@ -23,6 +23,7 @@ const SNIPPETS = [
   // SPEC §14.4: Rekursion unter T = 1500 läuft auch mit dem Stack eines Browser-Workers
   { name: "Rekursion über probier/rand", exit: 0, code: 'salami f(salami n) { probier { falls (n == 0) { serviere (0); } serviere (1 + f(n - 1)); } rand { n = 0; } }\nBote.sage((f(290)));' },
   { name: "Rekursion über Felder", exit: 0, code: 'salami tiefe = 200;\nklasse K { K k = naechster(); }\nhvar naechster() { tiefe--; serviere (tiefe > 0 ? neu K() : karton); }\nneu K();\nBote.sage((tiefe));' },
+  { name: "Rekursion über Felder bis T = 1500", exit: 0, code: 'klasse K { hvar k = neu K(1); K(salami a) { } }\nklasse A { hvar a = neu C(); A() { } }\nklasse B erbt A { B() { } }\nklasse C erbt B { C() { } }\nprobier { neu K(1); } verbrannt (Ananas a) { Bote.sage(a, Uhr.jetzt()); }\nprobier { neu C(); } verbrannt (Ananas a) { Bote.sage(a, Uhr.jetzt()); }' },
 ];
 
 async function motorVerfuegbar(page) {

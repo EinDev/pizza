@@ -10,4 +10,10 @@ Dauer t1 = Uhr.jetzt();
 Bote.sage((t1 - t0));
 Uhr.vorspulen(500);
 probier { Uhr.vorspulen(-1s); } verbrannt (RechenAnanas r) { Bote.sage((r.nachricht())); }
+// K-180: nicht über 2^53 ms hinaus
+für (hvar w : [100000000000000000000d, 9007199254740992]) { probier { Uhr.vorspulen(w); } verbrannt (RechenAnanas r) { Bote.sage((r.nachricht())); } }
+Uhr.vorspulen(9007199254000000);
+probier { Uhr.vorspulen(740000); } verbrannt (RechenAnanas r) { Bote.sage((r.nachricht())); }
+Uhr.vorspulen(739000);
+Bote.sage((Uhr.jetzt()));
 probier { Uhr.vorspulen("x"); } verbrannt (TypAnanas t) { Bote.sage((t.nachricht())); }

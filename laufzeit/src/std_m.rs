@@ -258,6 +258,8 @@ pub fn modul_methode(m: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W 
                 wirf_tb(K_RECHEN, &t); return KARTON;
             }
             if ms < 0.0 { wirf_ananas(K_RECHEN, "Die Uhr lässt sich nicht zurückdrehen."); return KARTON; }
+            // ab 2^53 kämen Schritte nicht mehr dazu (K-180)
+            if ms > 9007199254740992.0 - (z().schritte + z().offset) { wirf_ananas(K_RECHEN, "So weit lässt sich die Uhr nicht vorspulen."); return KARTON; }
             z().offset += ms;
             crate::pf::neu_grenze();
             if z().schritte > z().grenze { crate::pf::grenze_erreicht(); }

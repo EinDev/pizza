@@ -684,6 +684,8 @@ regelt `EINGABE.md`.
 
 ### 14.3 `wennDa`-Zeitpunkte
 
+- `fn` muss eine Funktion sein: fehlt sie, ist sie `karton` oder etwas anderes, wirft der Aufruf vor und nach dem Warten gleich
+  `TypAnanas: wennDa() braucht eine Funktion, z. B. x -> { … }.`; ein früherer Rückruf bleibt dann bestehen (K-180).
 - `wennDa(fn)` auf eine bereits gewartete, pünktliche, fehlerfreie Lieferung → `fn(wert)` sofort.
 - `wennDa` vor `warte` registriert → `fn(wert)` direkt nach einem pünktlichen, fehlerfreien `warte`.
   Zu spät oder mit Ananas → kein Rückruf.
@@ -702,6 +704,7 @@ regelt `EINGABE.md`.
     (je Klasse der Kette mit eigenem Konstruktor), Lambda, Methodenreferenz,
     Kühlschrank-Methode (`mikrowelle`/`frisch` eingeschlossen), `wennDa`-Rückruf, implizites `alsText`, Rückrufe aus
     der Bibliothek (`belege`, `filtere`, `sortiere`, `teig`, `bestelle` …),
+  - der Feld-Initialisierer eines neuen Objekts: je Klasse mit Initialisierern 1, solange ihre laufen (K-180),
   - jedes Aufrufs eines Bibliotheks-Funktionswerts (`teig(…)`, `bestelle(…)`, `zwischenstand(…)`,
     Methodenreferenzen wie `Bote.sage` oder `"abc".länge` als Wert aufgerufen). Direkte Aufrufe wie `Bote.sage(…)`
     oder `b.länge()` zählen nur über ihren Aufrufknoten,
@@ -844,7 +847,8 @@ regelt `EINGABE.md`.
   (benannte Argumente werden in Parameterreihenfolge einsortiert): Zahl, Text, Wahrheitswert, `karton`, Dauer (ungerundet)
   nach Wert; Blech und Speisekarte (ebenso Reste, Rohling, Zustellung, Zettel) nach Inhalt; alles andere (Objekte, auch in
   Blechen, quattrostagioni-Werte, Funktionen, Teig …) nach Identität (K-018). Ein Lambda, das im
-  Aufruf steht, ist jedes Mal eine neue Funktion und trifft nie.
+  Aufruf steht, ist jedes Mal eine neue Funktion und trifft nie. Ein unbekannter Parametername oder ein fehlendes Argument wirft
+  auch dann wie bei jeder Methode, wenn ein passendes Ergebnis im Kühlschrank liegt (K-180).
 - Frisch, solange Alter ≤ `haltbar` (Alter = Uhr jetzt − Uhr bei Fertigstellung der Berechnung).
   `@Kühlschrank` ohne Argument = unbegrenzt haltbar.
 - `.mikrowelle(…)`/`.frisch(…)` gehen auch bei Methoden ohne `@Kühlschrank` und bei Lambdas (immer neu berechnet,
@@ -893,7 +897,8 @@ regelt `EINGABE.md`.
   `Reste(<wert>)`; roh-Info `Roh(<teilergebnis>)`; Funktionen `<Funktion>`; Klassen, Module und quattrostagioni-Typen
   ihr Name. Zusätzlich `lieferung.istGeliefert()`, `funktion.rufe(…)`.
 - `Uhr.vorspulen` akzeptiert auch Zahlen (ms); negativ → `RechenAnanas: Die Uhr lässt sich nicht zurückdrehen.`, nicht endlich →
-  `RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht NaN.`
+  `RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht NaN.`; über 2^53 ms hinaus →
+  `RechenAnanas: So weit lässt sich die Uhr nicht vorspulen.` (K-180)
 - `Zufall.zahl(a, b)`: Ganzzahlen, a > b werden getauscht; Generator mulberry32 mit Seed 42, pro Lauf neu;
   Ergebnis `a + floor(r × (b − a + 1))`.
 - `Spiegel.felder(obj)`: Felder der Basisklassen zuerst, jeweils in Deklarationsreihenfolge; Nicht-Objekt → TypAnanas.
@@ -932,7 +937,8 @@ Einträge mit **[offen …]** beschreiben das Sollverhalten; die genannte Kompon
 - **K-016** *(Besitzprüfung abgelöst durch K-105)* Keine BesitzAnanas mehr; `schieb(x)` für Variablen jeden Typs; nicht für
   Felder (LaufzeitAnanas „schieb braucht genau einen Variablennamen“).
 - **K-017** *(Pizza-Teil abgelöst durch K-105)* Speisekarten-Schlüssel: Zahl/Text/Wahrheitswert/`karton` nach Wert (`1` = `1.0`),
-  quattrostagioni-Werte, sonst (Dauer, Blech, Objekte) nach Identität.
+  quattrostagioni-Werte, sonst (Blech, Objekte) nach Identität. **K-179:** Dauer nach Wert (`5s` = `5000ms`, `-0` = `0`, jede
+  NaN-Dauer dieselbe), aber nie gleich der Zahl mit demselben Wert.
 - **K-018** Kühlschrank-Schlüssel = Werte der Argumente, Bleche/Speisekarten nach Inhalt, sonst Identität (nie über `alsText`); geworfene Ananas
   werden nicht gecacht; gecachte Werte kommen per Referenz zurück (§14.10).
 - **K-019** *(Trinkgeld abgelöst durch K-127)* `wennDa` ersetzt den früheren Rückruf; `priorität` nimmt jede Zahl (der letzte
