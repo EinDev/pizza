@@ -5,7 +5,7 @@ import {
   dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars, Decoration, placeholder, ViewPlugin,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, foldGutter, foldKeymap, foldService, indentOnInput } from "@codemirror/language";
+import { bracketMatching, ensureSyntaxTree, foldGutter, foldKeymap, foldService, indentOnInput, syntaxTree } from "@codemirror/language";
 
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import {
@@ -16,24 +16,32 @@ import { pizzaUnterstuetzung } from "./sprache.js";
 import { icon as iconEl } from "./icons.js";
 import { KEYWORDS, TYPEN, BUILTINS, ANANAS, ANNOTATIONEN, MITGLIEDER, KONSTANTEN, ALLE_METHODEN, textArgumentVorschlaege } from "./woerter.js";
 
-// Falten von { … }-Blöcken (StreamLanguage liefert keine Faltbereiche)
-const klammerFalten = foldService.of((state, von, bis) => {
-  const zeile = state.doc.sliceString(von, bis).replace(/\/\/.*$/, "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  const auf = zeile.lastIndexOf("{");
-  if (auf < 0 || zeile.indexOf("}", auf) >= 0) return null;
-  const text = state.doc.sliceString(bis, Math.min(state.doc.length, bis + 200000));
-  let tiefe = 1, imText = false, i = 0;
-  for (; i < text.length; i++) {
+/** Token vor (bzw. bei seite 1: nach) der Stelle: Name wie in sprache.js ("kommentar", "text", …) und Bereich. */
+function tokenBei(state, stelle, seite) {
+  return (ensureSyntaxTree(state, stelle, 100) || syntaxTree(state)).resolveInner(stelle, seite);
+}
+
+// Falten von { … }-Blöcken (StreamLanguage liefert keine Faltbereiche); Klammern in Texten und Kommentaren zählen nicht
+export const klammerFalten = foldService.of((state, von, bis) => {
+  if (!state.doc.sliceString(von, bis).includes("{")) return null;
+  // Beginnt die Zeile in einem Blockkommentar, geht es erst dahinter los
+  const erstes = tokenBei(state, von, 1);
+  const start = erstes.name === "kommentar" ? erstes.to : von;
+  if (start >= bis) return null;
+  const text = state.doc.sliceString(start, Math.min(state.doc.length, bis + 200000));
+  const zeilenEnde = bis - start;
+  let offen = false, tiefe = 1;                       // offen: letzte „{“ der Zeile ohne „}“ dahinter
+  for (let i = 0; i < text.length; i++) {
+    if (i >= zeilenEnde && !offen) return null;
     const c = text[i];
-    if (imText) { if (c === "\\") i++; else if (c === '"' || c === "\n") imText = false; continue; }
-    if (c === '"') imText = true;
-    else if (c === "/" && text[i + 1] === "/") { const n = text.indexOf("\n", i); if (n < 0) break; i = n; }
+    if (c === '"') { while (++i < text.length && text[i] !== '"' && text[i] !== "\n") if (text[i] === "\\" && text[i + 1] !== "\n") i++; }
+    else if (c === "/" && text[i + 1] === "/") { const n = text.indexOf("\n", i); if (n < 0) return null; i = n - 1; }
+    else if (c === "/" && text[i + 1] === "*") { const n = text.indexOf("*/", i + 2); if (n < 0) return null; i = n + 1; }
+    else if (i < zeilenEnde) { if (c === "{") offen = true; else if (c === "}") offen = false; }
     else if (c === "{") tiefe++;
-    else if (c === "}" && --tiefe === 0) break;
+    else if (c === "}" && --tiefe === 0) return i > zeilenEnde + 1 ? { from: bis, to: start + i } : null;
   }
-  if (tiefe !== 0) return null;
-  const ende = bis + i;
-  return ende > bis + 1 ? { from: bis, to: ende } : null;
+  return null;
 });
 
 // ---------- Lint-Bereiche mit eigenem Attribut (für Tests/Styling): data-pizza-lint ----------
@@ -64,7 +72,8 @@ const sprungFeld = StateField.define({
 });
 
 // ---------- Autovervollständigung ----------
-const SNIPPETS = [
+// Felder mit Zahl oder nur einer Zahl als Vorgabe immer nummerieren: ${640} wäre das leere Feld Nummer 640, ${1:640} ist die Vorgabe 640.
+export const SNIPPETS = [
   snippetCompletion("klasse ${Name} {\n\t${}\n}", { label: "klasse", detail: "Klasse", type: "keyword", boost: 5 }),
   snippetCompletion("speisekarte klasse ${Pizzeria} {\n\tspeisekarte tiefkühl leer hauptgang(Blech<margherita> args) {\n\t\t${}\n\t}\n}",
     { label: "hauptgang", detail: "Einstiegspunkt", type: "keyword", boost: 5 }),
@@ -81,35 +90,50 @@ const SNIPPETS = [
   snippetCompletion("Bote.sage((${}));", { label: "Bote.sage", detail: "Ausgabe", type: "function", boost: 6 }),
   snippetCompletion("quattrostagioni ${Name} { ${A}, ${B}, ${C}, ${D} }", { label: "quattrostagioni", detail: "Enum mit 4 Werten", type: "keyword", boost: 3 }),
   // Theke v5/v7 (SPEC §16.8, §16.10) und Vorratskammer mit Namensraum (§15.4, K-106)
-  snippetCompletion("Zettel ${name} = neu Zettel(${0});", { label: "Zettel", detail: "beobachtbarer Wert (Theke v5)", type: "class", boost: 3 }),
+  snippetCompletion("Zettel ${1:name} = neu Zettel(${2:0});", { label: "Zettel", detail: "beobachtbarer Wert (Theke v5)", type: "class", boost: 3 }),
   snippetCompletion("Zettel ${name} = Zettel.aus(() -> ${});", { label: "Zettel.aus", detail: "abgeleiteter Zettel (Theke v7)", type: "function", boost: 3 }),
   // Herd (SPEC §18): Grundgerüst eines Spiels
-  snippetCompletion("Herd ${herd} = neu Herd(\"${Mein Spiel}\", breite: ${640}, hoehe: ${360});\n${}\n${herd}.backe(() -> {\n\t\n});",
+  snippetCompletion("Herd ${1:herd} = neu Herd(\"${2:Mein Spiel}\", breite: ${3:640}, hoehe: ${4:360});\n${5}\n${1:herd}.backe(() -> {\n\t\n});",
     { label: "Herd", detail: "Spiel-Engine: Fenster + Spielschleife", type: "class", boost: 3 }),
   snippetCompletion("Vorratskammer ${kammer} = neu Vorratskammer(\"${spielstand}\", namensraum: \"${mein-spiel}\");",
     { label: "Vorratskammer", detail: "persistenter Zustand (mit Namensraum)", type: "class", boost: 3 }),
 ];
 
-function pizzaVervollstaendigung(ctx) {
-  // Text-Argumente: stil("…"), bindeStil("…"), binde("…"), animiere("…") und Stil-Werte
+/** Steht der Cursor in einem Kommentar oder in einem (offenen) Text? Direkt hinter dem Ende zählt nicht mehr. */
+function umgebung(state, pos) {
+  const k = tokenBei(state, pos, -1);
+  if (k.name !== "kommentar" && k.name !== "text") return null;
+  const t = k.to === pos ? state.doc.sliceString(k.from, pos) : "";
+  if (k.name === "text") return /^"(?:[^"\\]|\\.)*"$/.test(t) ? null : "text";
+  return /^\/\*[^]*\*\/$/.test(t) && t.length > 3 ? null : "kommentar";
+}
+
+export function pizzaVervollstaendigung(ctx) {
+  const wo = umgebung(ctx.state, ctx.pos);
+  if (wo === "kommentar") return null;
   const zeile = ctx.state.doc.lineAt(ctx.pos);
-  const txt = textArgumentVorschlaege(zeile.text.slice(0, ctx.pos - zeile.from));
-  if (txt) return { from: zeile.from + txt.von, options: txt.liste.map((w) => ({ label: w, type: txt.art })), validFor: /^[\p{L}]*$/u };
-
-  // Annotationen
-  const anno = ctx.matchBefore(/@[\p{L}_]*/u);
-  if (anno) return { from: anno.from + 1, options: ANNOTATIONEN.map((a) => ({ label: a, type: "annotation", detail: "Annotation" })) };
-
-  // Mitglieder nach Punkt
-  const punkt = ctx.matchBefore(/[\p{L}\p{N}_)\]]+\.[\p{L}_]*/u);
-  if (punkt) {
-    const [obj] = punkt.text.split(".");
-    const from = punkt.from + punkt.text.lastIndexOf(".") + 1;
-    const liste = MITGLIEDER[obj] || ALLE_METHODEN;
-    return { from, options: liste.map((m) => ({ label: m, type: KONSTANTEN.has(m) ? "constant" : "method", apply: m })), validFor: /^[\p{L}\p{N}_]*$/u };
+  const vorher = zeile.text.slice(0, ctx.pos - zeile.from);
+  if (wo === "text") {
+    // Text-Argumente: stil("…"), bindeStil("…"), binde("…"), animiere("…") und Stil-Werte; sonst in Texten nichts
+    const txt = textArgumentVorschlaege(vorher);
+    return txt && { from: zeile.from + txt.von, options: txt.liste.map((w) => ({ label: w, type: txt.art })), validFor: /^[\p{L}]*$/u };
   }
 
-  const wort = ctx.matchBefore(/[\p{L}_][\p{L}\p{N}_]*/u);
+  // Annotationen
+  const anno = ctx.matchBefore(/@[\p{L}\p{M}_]*/u);
+  if (anno) return { from: anno.from + 1, options: ANNOTATIONEN.map((a) => ({ label: a, type: "annotation", detail: "Annotation" })) };
+
+  // Mitglieder nach Punkt – was auch immer davor steht (Name, Klammer, Text, Zeilenumbruch); nicht nach „..“ und „1.“
+  const punkt = /(^|[^.])\.((?:[\p{L}_][\p{L}\p{M}\p{N}_]*)?)$/u.exec(vorher);
+  if (punkt) {
+    const davor = vorher.slice(0, punkt.index + punkt[1].length);
+    if (!punkt[2] && /(?:^|[^\p{L}\p{M}\p{N}_])\d[\d_]*$/u.test(davor)) return null;
+    const obj = /(?:^|[^\p{L}\p{M}\p{N}_.])([\p{L}_][\p{L}\p{M}\p{N}_]*)$/u.exec(davor);
+    const liste = obj && Object.hasOwn(MITGLIEDER, obj[1]) ? MITGLIEDER[obj[1]] : ALLE_METHODEN;
+    return { from: ctx.pos - punkt[2].length, options: liste.map((m) => ({ label: m, type: KONSTANTEN.has(m) ? "constant" : "method", apply: m })), validFor: /^[\p{L}\p{M}\p{N}_]*$/u };
+  }
+
+  const wort = ctx.matchBefore(/[\p{L}_][\p{L}\p{M}\p{N}_]*/u);
   if (!wort && !ctx.explicit) return null;
   const from = wort ? wort.from : ctx.pos;
   const optionen = [
@@ -119,7 +143,7 @@ function pizzaVervollstaendigung(ctx) {
     ...[...BUILTINS].map((k) => ({ label: k, type: /^[a-z]/.test(k) ? "function" : "namespace", detail: "eingebaut" })),
     ...[...ANANAS].map((k) => ({ label: k, type: "class", detail: "Ananas" })),
   ];
-  return { from, options: optionen, validFor: /^[\p{L}\p{N}_]*$/u };
+  return { from, options: optionen, validFor: /^[\p{L}\p{M}\p{N}_]*$/u };
 }
 
 const VERVOLL_ICON = { keyword: "ckeyword", function: "cfunction", method: "cmethod", variable: "cvariable", class: "cclass",
@@ -148,7 +172,7 @@ function lintEintrag(doc, f) {
     von = Math.min(z.from + Math.max(0, (f.spalte || 1) - 1), z.to);
     // bis Wortende markieren
     const rest = doc.sliceString(von, z.to);
-    const m = /^[\p{L}\p{N}_]+|^\S/u.exec(rest);
+    const m = /^[\p{L}\p{M}\p{N}_]+|^\S/u.exec(rest);
     bis = von + (m ? m[0].length : 0);
     if (bis === von && von > z.from) von--;
     if (bis === von) bis = Math.min(von + 1, doc.length);

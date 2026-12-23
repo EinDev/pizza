@@ -12,8 +12,8 @@ export const pizzaTags = {
 };
 
 const ID_START = /[\p{L}_]/u;
-const ID_REST = /^[\p{L}\p{N}_]*/u;
-const DAUER = /^\d[\d_]*(?:\.\d[\d_]*)?(?:ms|min|s|h|d)(?![\p{L}\p{N}_])/u;
+const ID_REST = /^[\p{L}\p{M}\p{N}_]*/u;
+const DAUER = /^\d[\d_]*(?:\.\d[\d_]*)?(?:ms|min|s|h|d)(?![\p{L}\p{M}\p{N}_])/u;
 const ZAHL = /^\d[\d_]*(?:\.\d[\d_]*)?/;
 const OPERATOR = /^(?:->|\.\.|==|!=|<=|>=|&&|\|\||\+\+|--|\+=|-=|\*=|\/=|[+\-*/%<>=!?:])/;
 
