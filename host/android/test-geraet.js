@@ -434,6 +434,31 @@ async function altdaten() {
   if (root) ok(/320\.000/.test(shell('cat', '/data/data/' + paket + '/shared_prefs/fall.xml')), 'die alten Daten liegen noch da');
 }
 
+/** Bedient „Fehler melden“, holt die Datei vom Gerät und stellt sie mit nachstellen.js nach → { text, ausgaben je Lauf }. */
+async function holeBericht(paket, name) {
+  const speichern = await bis(() => schirm(paket).find((k) => /Downloads“ speichern/i.test(k.text)));
+  if (!ok(!!speichern, 'Seite „Fehler melden“')) { foto(name); return null; }
+  foto(name);
+  tippe(speichern);
+  const fertig = await bis(() => schirm(paket).map((k) => /Gespeichert in „Downloads“: (.+\.zip)/.exec(k.text || '')).find(Boolean));
+  if (!ok(!!fertig, 'Bericht gespeichert')) { foto(name + '-fehler'); return null; }
+  const datei = path.join(tmp, name + '.zip');
+  adb(['pull', '/sdcard/Download/' + fertig[1], datei]);
+  shell('rm', '/sdcard/Download/' + fertig[1]);
+  if (bilder) fs.copyFileSync(datei, path.join(bilder, name + '.zip'));
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'nachstellen.js'), datei], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (!ok(r.status === 0, 'alle Läufe ließen sich abspielen')) console.log(r.stdout + r.stderr);
+  const o = path.join(tmp, name + '-bericht');
+  return { text: r.stdout, ausgaben: fs.readdirSync(o).filter((n) => /^\d+$/.test(n)).sort().map((n) => fs.readFileSync(path.join(o, n, 'ausgabe'), 'utf8')) };
+}
+async function wieGeraet(paket, name, mitschrift, muster, was) {
+  const soll = (muster.exec(mitschrift) || [])[0];
+  if (!ok(!!soll, was + ': der eingebaute Fehler tritt auf') || !root) { foto(name); return; }
+  shell('am', 'start', '-W', '-n', paket + '/pizza.huelle.Melden'); // sonst über das App-Symbol; von außen darf das nur root
+  const b = await holeBericht(paket, name);
+  if (b && !ok(b.ausgaben.at(-1).includes(soll), was + ': derselbe Fehler hier, nur aus dem Bericht: ' + soll)) console.log(b.text);
+}
+
 /** Fehler, der nur bei bestimmter Eingabe, Saat, Uhrzeit und gespeichertem Stand auftritt – nachgestellt nur aus der Datei vom Gerät. */
 async function bericht() {
   console.log('\nFehlerbericht');
@@ -459,25 +484,45 @@ async function bericht() {
   if (!ok(!!dialog, 'nach dem Absturz bietet die App den Bericht an')) { foto('bericht-dialog'); return; }
   foto('bericht-dialog');
   tippe(dialog);
-  const speichern = await bis(() => schirm(paket).find((k) => /Downloads“ speichern/i.test(k.text)));
-  if (!ok(!!speichern, 'Seite „Fehler melden“')) { foto('bericht'); return; }
-  foto('bericht');
-  tippe(speichern);
-  const fertig = await bis(() => schirm(paket).map((k) => /Gespeichert in „Downloads“: (.+\.zip)/.exec(k.text || '')).find(Boolean));
-  if (!ok(!!fertig, 'Bericht gespeichert')) { foto('bericht-fehler'); return; }
-  const datei = path.join(tmp, 'bericht.zip');
-  adb(['pull', '/sdcard/Download/' + fertig[1], datei]);
-  shell('rm', '/sdcard/Download/' + fertig[1]);
-  if (bilder) fs.copyFileSync(datei, path.join(bilder, 'bericht.zip'));
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'nachstellen.js'), datei], { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (!ok(r.status === 0, 'alle Läufe ließen sich abspielen')) console.log(r.stdout + r.stderr);
-  const hier = fs.readdirSync(path.join(tmp, 'bericht-bericht')).filter((n) => /^\d+$/.test(n)).sort().map((n) => fs.readFileSync(path.join(tmp, 'bericht-bericht', n, 'ausgabe'), 'utf8'));
+  const eins = await holeBericht(paket, 'bericht');
+  if (!eins) return;
+  const hier = eins.ausgaben;
   for (const [i, m] of mitschriften.entries()) {
     const zeile = /Stand .*/.exec(m)[0];
     ok(hier[i].includes(zeile), 'Lauf ' + (i + 1) + ' hier wie auf dem Gerät: ' + zeile);
   }
   ok(/Würfel \d+ \(Zeile/.test(hier[1]) || /LaufzeitAnanas: Würfel \d+/.test(hier[1]), 'der Fehler tritt auch hier auf');
-  ok(/✗ ABSTURZ[^]*shell-induced crash/.test(r.stdout), 'der Absturz der App steht mit Ursache darin');
+  ok(/✗ ABSTURZ[^]*shell-induced crash/.test(eins.text), 'der Absturz der App steht mit Ursache darin');
+
+  // Dasselbe für Spiel und Theke: Der Fehler hängt an Fingern, Zufall und Uhr
+  const spiel = 'Herd herd = neu Herd("Zufallsfehler", breite: 640, hoehe: 360);\nherd.kreis(320, 180, 60);\nsalami n = 0;\nherd.backe(() -> {\n    falls (herd.maus()) { n = n + Zufall.zahl(1, 9); }\n'
+    + '    falls (n > 40) { wirf neu LaufzeitAnanas(("Bild " + herd.bildnummer() + ", n " + n + ", bei " + herd.mausX() + " " + herd.mausY() + " um " + Uhr.echt())); }\n});\n';
+  const p2 = await installiere('spielfehler', spiel);
+  starte(p2);
+  const { breite: b, hoehe: h } = pixel();
+  let t = '';
+  await bis(() => {
+    shell('input', 'swipe', String(b >> 2), String(h >> 1), String(b >> 1), String((h >> 1) + 50), '500');
+    return BEENDET.test(t = mitschrift(schirm(p2)));
+  }, 90);
+  await wieGeraet(p2, 'spielfehler', t, /Bild \d+, n \d+, bei .* um .*(?= \(Zeile)/, 'Spiel');
+
+  const theke = 'Theke theke = neu Theke("Zufallsfehler");\nsalami n = 0;\nEingabe feld = neu Eingabe(platzhalter: "Wort");\nKnopf k = neu Knopf("Los");\nk.beiKlick(() -> {\n    n = n + Zufall.zahl(1, 1000);\n'
+    + '    falls (n > 1000) { wirf neu LaufzeitAnanas((feld.wert() + " " + n + " um " + Uhr.echt())); }\n});\ntheke.zeige(neu Stapel([feld, k]));\ntheke.bediene();\n';
+  const p3 = await installiere('thekenfehler', theke);
+  starte(p3);
+  const feld = await bis(() => schirm(p3).find((k) => k.klasse === 'android.widget.EditText'), 60);
+  if (!ok(!!feld, 'Theke mit Feld')) return;
+  tippe(feld);
+  await schlafe(700 * FAKTOR);
+  shell('input', 'text', 'Oregano');
+  shell('input', 'keyevent', 'KEYCODE_ESCAPE');
+  await bis(() => {
+    const k = schirm(p3), los = k.find((x) => x.text === 'Los');
+    if (los) tippe(los);
+    return BEENDET.test(t = mitschrift(k));
+  }, 60);
+  await wieGeraet(p3, 'thekenfehler', t, /Oregano \d+ um .*(?= \(Zeile)/, 'Theke');
 }
 
 // ---------------------------------------------------------------- Ablauf

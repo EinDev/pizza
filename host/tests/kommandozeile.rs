@@ -166,3 +166,40 @@ fn verlorene_ausgabe_ist_kein_erfolg() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// K-191: Der aufgezeichnete Lauf wiederholt sich ohne Eingabe und ohne Argumente; eine Abweichung fällt auf.
+#[test]
+fn aufzeichnen_und_abspielen() {
+    use std::io::Write;
+    let dir = ordner("fahrt");
+    let k = karton(&dir, "p.pkarton");
+    let fahrt = dir.join("fahrt");
+    let mit = |option: &str| format!("--{}={}", option, fahrt.display());
+    let mut kind = befehl(env!("CARGO_BIN_EXE_pizza-host"))
+        .args(["--saat=7", "--kein-vorrat", &mit("aufzeichnung")])
+        .arg(&k)
+        .arg("Öl")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    kind.stdin.take().unwrap().write_all("käse\n".as_bytes()).unwrap();
+    let echt = kind.wait_with_output().unwrap();
+    assert_eq!((echt.status.code(), text(&echt.stdout).as_str()), (Some(0), "Öl\nkäse\n"), "{}", text(&echt.stderr));
+
+    let spiele = || befehl(env!("CARGO_BIN_EXE_pizza-host")).args(["--kein-vorrat", &mit("abspielen")]).arg(&k).stdin(Stdio::null()).output().unwrap();
+    let noch = spiele();
+    assert_eq!((noch.status.code(), text(&noch.stdout).as_str()), (Some(0), "Öl\nkäse\n"), "{}", text(&noch.stderr));
+
+    let stand = std::fs::read_to_string(&fahrt).unwrap();
+    std::fs::write(&fahrt, stand.replace("käse", "kohl")).unwrap();
+    let anders = spiele();
+    assert_ne!(anders.status.code(), Some(0), "{}", text(&anders.stderr));
+
+    std::fs::write(&fahrt, "Unsinn").unwrap();
+    let kaputt = spiele();
+    assert_eq!(kaputt.status.code(), Some(2));
+    assert!(text(&kaputt.stderr).starts_with("Aufzeichnung nicht lesbar: "), "{}", text(&kaputt.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
