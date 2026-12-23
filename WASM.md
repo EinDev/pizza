@@ -49,7 +49,9 @@ quelltext ──► Frontend (PizzaLang.parse → Semantik/Typisierung) ──�
   das Programm als kleines Zusatzmodul, das `memory`, Tabelle und `rt_*` aus der Laufzeit importiert (Modulname
   `laufzeit`) – gleicher Code, gleiches Verhalten.
 - **Speicher (Phase 1):** Bump/Arena-Allocator mit fester Obergrenze (Standard 1024 MiB, `speicher_limit_setzen`). Überschreitung →
-  `LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit erreicht).` (fangbar, deterministisch). Ein echter GC
+  `LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit erreicht).` (fangbar, deterministisch). Nach jeder
+  Meldung liegt die Schwelle 16 MiB höher (bis in die Reserve von 64 MiB), damit das Programm nach dem Fangen weiterlaufen kann;
+  große Einzelergebnisse werden vor der Allokation geprüft (`platz`). Ein echter GC
   folgt in Phase 2. Der Interpreter hat kein eigenes festes Limit, meldet aber Engine-Grenzen
   (z. B. V8 „Invalid string length“) mit derselben Ananas (K-089); die genaue Grenze darf je Motor abweichen –
   Differenztests werten das als „speicherlimit“.

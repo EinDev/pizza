@@ -45,49 +45,87 @@ class LaufzeitVorrat {
 
   // Pizza-Wert → JSON-Wert (K-080); wirft TypAnanas für nicht einlagerbare Werte
   einlagern(v) {
-    const nein = () => this.ananas('TypAnanas', '\'' + this.textSicher(v) + '\' lässt sich nicht einlagern (erlaubt: Zahlen, Texte, Wahrheitswerte, karton, Bleche und Speisekarten daraus).');
     if (v === null || v === undefined) return null;
     switch (typeof v) {
-      case 'number': if (!isFinite(v)) throw nein(); return Object.is(v, -0) ? 0 : v;
+      case 'number': if (!isFinite(v)) throw this.nichtEinlagerbar(v); return Object.is(v, -0) ? 0 : v;
       case 'string': case 'boolean': return v;
     }
-    if (Array.isArray(v)) return v.map(x => this.einlagern(x));
-    if (v instanceof Map) {
-      const paare = [];
-      for (const [k, w] of v) {
-        if (typeof k !== 'string') throw nein();
-        paare.push([k, this.einlagern(w)]);
-      }
-      return { speisekarte: paare };
+    if (!Array.isArray(v) && !(v instanceof Map)) throw this.nichtEinlagerbar(v);
+    return this.jeEbene(v, this.einlagernEbene);
+  }
+  einlagernEbene(v) {
+    if (Array.isArray(v)) {
+      const r = [];
+      for (let i = 0; i < v.length; i++) r.push(this.einlagern(v[i]));
+      return r;
     }
-    throw nein();
+    const paare = [];
+    for (const [k, w] of v) {
+      if (typeof k !== 'string') throw this.nichtEinlagerbar(v);
+      paare.push([k, this.einlagern(w)]);
+    }
+    return { speisekarte: paare };
+  }
+  nichtEinlagerbar(v) {
+    return this.ananas('TypAnanas', '\'' + this.textSicher(v) + '\' lässt sich nicht einlagern (erlaubt: Zahlen, Texte, Wahrheitswerte, karton, Bleche und Speisekarten daraus).');
+  }
+  // Geschachtelte Werte zählen je Ebene in T (SPEC §14.4), auch beim Ein- und Auslagern
+  jeEbene(v, f) {
+    if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+    const r = f.call(this, v);
+    this.st--;
+    return r;
   }
 
-  textSicher(v) { try { return this.text(v); } catch (e) { return this.typName(v); } }
+  textSicher(v) { const st0 = this.st; try { return this.text(v); } catch (e) { this.st = st0; return this.typName(v); } }
+
+  // JSON.stringify braucht je Ebene viel Wirt-Stack (eine Speisekarte sind drei Ebenen) und läuft vor T = 1500 über;
+  // dann von Hand mit einem kleinen Rahmen je Ebene
+  jsonText(j) {
+    try { return JSON.stringify(j); } catch (e) { if (!(e instanceof RangeError)) throw e; }
+    return this.jsonTief(j);
+  }
+  jsonTief(j) {
+    if (j === null || typeof j !== 'object') return j === undefined ? 'null' : JSON.stringify(j);
+    const r = [], liste = Array.isArray(j), k = liste ? j : Object.keys(j);
+    for (let i = 0; i < k.length; i++) {
+      const x = liste ? k[i] : j[k[i]];
+      // Paar [Schlüssel, Wert] einer Speisekarte ohne eigenen Rahmen
+      const t = Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' ? '[' + JSON.stringify(x[0]) + ',' + this.jsonTief(x[1]) + ']' : this.jsonTief(x);
+      r.push(liste ? t : JSON.stringify(k[i]) + ':' + t);
+    }
+    return (liste ? '[' : '{') + r.join(',') + (liste ? ']' : '}');
+  }
+  jsonKopie(j) { return JSON.parse(this.jsonText(j)); }
 
   // JSON-Wert → neuer Pizza-Wert (tiefe Kopie)
   auslagern(j) {
     if (j === null || typeof j !== 'object') return j === undefined ? null : j;
-    if (Array.isArray(j)) return j.map(x => this.auslagern(x));
-    if (Array.isArray(j.speisekarte)) {
-      const m = new Map();
-      for (const p of j.speisekarte) if (Array.isArray(p) && typeof p[0] === 'string') m.set(p[0], this.auslagern(p[1]));
-      return m;
+    if (!Array.isArray(j) && !Array.isArray(j.speisekarte)) return null;
+    return this.jeEbene(j, this.auslagernEbene);
+  }
+  auslagernEbene(j) {
+    if (Array.isArray(j)) {
+      const r = [];
+      for (let i = 0; i < j.length; i++) r.push(this.auslagern(j[i]));
+      return r;
     }
-    return null;
+    const m = new Map();
+    for (const p of j.speisekarte) if (Array.isArray(p) && typeof p[0] === 'string') m.set(p[0], this.auslagern(p[1]));
+    return m;
   }
 
   kammerEintraege(k) {
-    return Array.from(k.daten, ([s, w]) => [s, JSON.parse(JSON.stringify(w))]);
+    return Array.from(k.daten, ([s, w]) => [s, this.jsonKopie(w)]);
   }
 
   kammerGeaendert(k, schluessel, wert, rueckgaengig) {
-    const groesse = new TextEncoder().encode(JSON.stringify({ v: 1, name: k.kennung, eintraege: Array.from(k.daten) })).length;
+    const groesse = new TextEncoder().encode(this.jsonText({ v: 1, name: k.kennung, eintraege: Array.from(k.daten) })).length;
     if (groesse > 1048576 && rueckgaengig !== null) {
       rueckgaengig();
       throw this.ananas('LaufzeitAnanas', 'Die Vorratskammer \'' + k.kennung + '\' ist voll (Limit 1 MiB).');
     }
-    this.emit({ typ: 'vorrat', name: k.kennung, schluessel, wert: wert === null ? null : JSON.parse(JSON.stringify(wert)) });
+    this.emit({ typ: 'vorrat', name: k.kennung, schluessel, wert: wert === null ? null : this.jsonKopie(wert) });
     if (this.onVorrat !== null) {
       let ok = true;
       try { ok = this.onVorrat(k.kennung, this.kammerEintraege(k)) !== false; } catch (e) { ok = false; }
@@ -116,7 +154,7 @@ class LaufzeitVorrat {
     if (eintraege && !Array.isArray(eintraege) && Array.isArray(eintraege.eintraege)) eintraege = eintraege.eintraege;
     if (Array.isArray(eintraege)) {
       for (const p of eintraege) {
-        if (Array.isArray(p) && typeof p[0] === 'string') k.daten.set(p[0], JSON.parse(JSON.stringify(p[1] === undefined ? null : p[1])));
+        if (Array.isArray(p) && typeof p[0] === 'string') k.daten.set(p[0], this.jsonKopie(p[1] === undefined ? null : p[1]));
       }
     }
     this.kammern.set(kennung, k);

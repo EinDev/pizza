@@ -329,6 +329,32 @@ pruefe('interner Fehler (Trap): fester Text, detail nur als Feld', () => {
   if (!fe || fe.text !== 'Ungefangene Ananas – LaufzeitAnanas: Interner Fehler im Ofen.' || fe.zeile !== null || typeof fe.detail !== 'string' || fe.text.includes(fe.detail)) throw new Error(JSON.stringify(fe));
   return r.exitCode === 1;
 });
+pruefe('Überlauf des Wirt-Stacks: Text des Stapelüberlaufs, detail als Feld (SPEC §14.4)', () => {
+  // start() ruft sich endlos selbst auf
+  const P2 = (f) => { const p = new K.Puffer(); f(p); return p.fertig(); };
+  const typ = P2(p => { p.u32(2); p.byte(0x60); p.u32(0); p.u32(1); p.byte(0x7f); p.byte(0x60); p.u32(0); p.u32(1); p.byte(0x7c); });
+  const fn = P2(p => { p.u32(3); p.u32(0); p.u32(1); p.u32(1); });
+  const mem = P2(p => { p.u32(1); p.byte(0); p.u32(1); });
+  const ex = P2(p => { p.u32(4); p.name('start'); p.byte(0); p.u32(0); p.name('schritte'); p.byte(0); p.u32(1); p.name('zeitMs'); p.byte(0); p.u32(2); p.name('memory'); p.byte(2); p.u32(0); });
+  const rumpf = (c) => { const b = c.bytes(); const p = new K.Puffer(); p.u32(b.length + 1); p.u32(0); p.bytes(b); return p.fertig(); };
+  const code = K.verbinde([new Uint8Array([3]), rumpf(new K.Code().call(0).end()), rumpf(new K.Code().f64(0).end()), rumpf(new K.Code().f64(0).end())]);
+  const m = new WebAssembly.Module(K.verbinde([new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), K.section(1, typ), K.section(3, fn), K.section(5, mem), K.section(7, ex), K.section(10, code)]));
+  const r = Z._teile.hostJs.fuehreModulAus(m, {});
+  const fe = r.ereignisse.find(e => e.typ === 'fehler');
+  if (!fe || fe.text !== 'Ungefangene Ananas – LaufzeitAnanas: Zu viele Pizzen übereinander (Stapelüberlauf).' || typeof fe.detail !== 'string') throw new Error(JSON.stringify(fe));
+  return r.exitCode === 1;
+});
+pruefe('Blech-Literal mit 50 500 Elementen', () => {
+  const r = Z.run('Blech t = [' + Array.from({ length: 50500 }, (_, i) => i).join(', ') + '];\nBote.sage((t.länge()));', { motor: 'wasm' });
+  const text = r.ereignisse.filter(e => e.typ === 'ausgabe').map(e => e.text).join('');
+  if (r.exitCode !== 0 || text !== '50500') throw new Error(r.exitCode + ' ' + text);
+});
+pruefe('Kühlschrank voll, gefangen: das Programm läuft weiter (K-089)', () => {
+  const q = 'Blech<salami> b = [1 .. 100000];\nprobier { für (salami i = 0; i < 3000; i += 1) { b.kopie(); } } verbrannt (Ananas a) { Bote.sage("voll"); }\nfür (i : [1 .. 5]) { Bote.sage((i)); }';
+  const r = Z.run(q, { motor: 'wasm' });
+  const text = r.ereignisse.filter(e => e.typ === 'ausgabe').map(e => e.text).join(' ');
+  if (r.exitCode !== 0 || text !== 'voll 1 2 3 4 5') throw new Error(r.exitCode + ' ' + text);
+});
 
 console.log('▶ Theke v3 (U-57)');
 pruefe('animiere/uebergang/schwebe kompilieren (kein Fallback mehr)', () => {

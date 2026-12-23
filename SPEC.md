@@ -699,7 +699,13 @@ regelt `EINGABE.md`.
     der Bibliothek (`belege`, `filtere`, `sortiere`, `teig`, `bestelle` …),
   - jedes Aufrufs eines Bibliotheks-Funktionswerts (`teig(…)`, `bestelle(…)`, `zwischenstand(…)`,
     Methodenreferenzen wie `Bote.sage` oder `"abc".länge` als Wert aufgerufen). Direkte Aufrufe wie `Bote.sage(…)`
-    oder `b.länge()` zählen nur über ihren Aufrufknoten.
+    oder `b.länge()` zählen nur über ihren Aufrufknoten,
+  - jeder Ebene der **Textform**: Blech, Speisekarte, Teig, Zustellung, Reste, Ofen-Rohling und Zettel zählen je 1, solange
+    ihr Inhalt in Text gewandelt wird, ebenso das Umwandeln dessen, was ein `alsText` geliefert hat,
+  - jeder Ebene beim Ein- und Auslagern in der Vorratskammer und jedes Behälters im Zutatenbaum der Theke
+    (`zeige`, geänderte Kinder).
+- Behälter, die sich selbst enthalten, werfen damit in ihrer Textform, beim Einlagern und in der Theke die Ananas unten.
+  Ein Blech wird mit dem Inhalt ausgegeben, den es zu Beginn seiner Textform hatte.
 - Würde T **1500** überschreiten, entsteht an genau dieser Stelle die fangbare
   `LaufzeitAnanas: Zu viele Pizzen übereinander (Stapelüberlauf).` Beim Fangen (durch `probier`, einen Ofen oder
   `warte`) springt T auf den Stand beim Eintritt in dieses `probier`/den Ofen/`warte` zurück.

@@ -4,15 +4,23 @@ use crate::namen::NAMEN;
 use crate::wert::*;
 use alloc::vec::Vec;
 
-pub fn neu_text(b: &[u8]) -> W {
-    let q = crate::alloc_roh(16 + b.len() as u32, 8);
+pub fn neu_text(b: &[u8]) -> W { neu_text_mal(b, 1) }
+/// Neuer Text aus `mal` Wiederholungen von `b`; ist der Kühlschrank voll, leerer Text und geworfene Ananas.
+pub fn neu_text_mal(b: &[u8], mal: usize) -> W {
+    let mal = if crate::platz(16 + b.len() as u64 * mal as u64) { mal } else { 0 };
+    let len = b.len() * mal;
+    let q = crate::alloc_roh(16 + len as u32, 8);
     unsafe {
         let t = q as *mut Text;
         (*t).art = A_TEXT;
-        (*t).len = b.len() as u32;
+        (*t).len = len as u32;
         (*t).info = 0;
         (*t).daten = q as u32 + 16;
-        core::ptr::copy_nonoverlapping(b.as_ptr(), q.add(16), b.len());
+        let ziel = q.add(16);
+        if len > 0 { core::ptr::copy_nonoverlapping(b.as_ptr(), ziel, b.len()); }
+        // Wiederholungen: das schon Geschriebene jeweils verdoppeln
+        let mut da = b.len();
+        while da < len { let n = da.min(len - da); core::ptr::copy_nonoverlapping(ziel, ziel.add(da), n); da += n; }
     }
     ptr_w(q as u32)
 }
@@ -40,7 +48,7 @@ pub fn verkette(a: &[u8], b: &[u8], a_w: W) -> W {
                 let mut groesse = core::cmp::max(1u64 << 16, 2 * n as u64);
                 if groesse > u32::MAX as u64 || !crate::speicher_passt(groesse as u32 + 16) { groesse = n as u64; }
                 if groesse > u32::MAX as u64 || !crate::speicher_passt(groesse as u32 + 16) {
-                    crate::ops::wirf_ananas(crate::namen::K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht).");
+                    crate::kuehlschrank_voll();
                     return KARTON;
                 }
                 let groesse = groesse as u32;
@@ -113,11 +121,23 @@ pub fn name_text(id: u32) -> W { unsafe { NAMENS_TEXT[id as usize] } }
 pub struct Tb(pub Vec<u8>);
 impl Tb {
     pub fn neu() -> Tb { Tb(Vec::new()) }
-    pub fn s(&mut self, x: &str) -> &mut Tb { self.0.extend_from_slice(x.as_bytes()); self }
-    pub fn b(&mut self, x: &[u8]) -> &mut Tb { self.0.extend_from_slice(x); self }
-    pub fn t(&mut self, w: W) -> &mut Tb { self.0.extend_from_slice(bytes(w)); self }
-    pub fn n(&mut self, x: f64) -> &mut Tb { crate::zahl::js_text(x, &mut self.0); self }
-    pub fn name(&mut self, id: u32) -> &mut Tb { self.0.extend_from_slice(bytes(name_text(id))); self }
+    /// Schafft Platz für n weitere Bytes. Passt der größere Puffer nicht mehr in den Kühlschrank, wird die Ananas geworfen
+    /// (danach wird nichts mehr angehängt; Schleifen brechen über `sig()` ab) – K-089, kein Trap in `alloc_roh`.
+    pub fn platz(&mut self, n: usize) -> bool {
+        let (len, kap) = (self.0.len(), self.0.capacity());
+        if kap - len >= n { return true; }
+        let mindestens = len as u64 + n as u64;
+        let mut neu = mindestens.max(kap as u64 * 2).max(32);
+        if neu >= 1 << 20 && (neu > i32::MAX as u64 || !crate::speicher_passt(neu as u32)) { neu = mindestens; }
+        if !crate::platz(neu) { return false; }
+        self.0.reserve_exact(neu as usize - len);
+        true
+    }
+    pub fn s(&mut self, x: &str) -> &mut Tb { self.b(x.as_bytes()) }
+    pub fn b(&mut self, x: &[u8]) -> &mut Tb { if self.platz(x.len()) { self.0.extend_from_slice(x); } self }
+    pub fn t(&mut self, w: W) -> &mut Tb { self.b(bytes(w)) }
+    pub fn n(&mut self, x: f64) -> &mut Tb { if self.platz(32) { crate::zahl::js_text(x, &mut self.0); } self }
+    pub fn name(&mut self, id: u32) -> &mut Tb { self.b(bytes(name_text(id))) }
     pub fn fertig(&self) -> W { neu_text(&self.0) }
 }
 

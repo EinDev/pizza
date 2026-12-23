@@ -1,0 +1,9 @@
+// K-089: ein zu großes Ergebnis ist die fangbare Kühlschrank-Ananas, und danach geht es weiter
+probier { Bote.sage(([1, 2].schneide(200000000).länge())); } verbrannt (Ananas a) { Bote.sage((a)); }
+margherita a = "x".wiederhole(40000);
+probier { margherita c = a.ersetze("x", a); Bote.sage((c.länge())); } verbrannt (Ananas a) { Bote.sage((a)); }
+margherita y = "y".wiederhole(1000000);
+probier { margherita c = [1 .. 3000].verbinde(y); Bote.sage((c.länge())); } verbrannt (Ananas a) { Bote.sage((a)); }
+Blech l = [1 .. 3000].belege(x -> y);
+probier { Bote.sage((("" + l).länge())); } verbrannt (Ananas a) { Bote.sage((a)); }
+für (i : [1 .. 3]) { Bote.sage((i)); }

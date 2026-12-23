@@ -88,6 +88,16 @@ pub fn typ_name(v: W, tb: &mut Tb) {
 }
 pub fn typ_name_w(v: W) -> W { let mut t = Tb::neu(); typ_name(v, &mut t); t.fertig() }
 
+/// Eine Ebene tiefer in einem geschachtelten Wert (SPEC §14.4: Textform, Einlagern, Zutatenbaum zählen in T). Liefert die
+/// bisherige Tiefe zum Wiederherstellen; über 1500 Stapelüberlauf-Ananas und None. Hält auch Werte auf, die sich selbst
+/// enthalten – der Stack des Wirts darf nie vorher überlaufen.
+pub fn tiefer() -> Option<i32> {
+    let t = crate::z().tiefe;
+    if t + 1 > MAX_STAPEL { crate::programm::rt_stapel(); return None; }
+    crate::z().tiefe = t + 1;
+    Some(t)
+}
+
 /// `this.text(v)` – hängt an tb an. Kann Benutzercode (alsText) aufrufen → danach sig prüfen.
 pub fn text_in(v: W, tb: &mut Tb) {
     if crate::sig() { return; }
@@ -97,36 +107,10 @@ pub fn text_in(v: W, tb: &mut Tb) {
     if v == AUTO { tb.s("auto"); return; }
     match art(v) {
         A_TEXT => { tb.t(v); }
-        A_BLECH => {
-            tb.s("[");
-            let mut i = 0;
-            while i < blech_v(v).len() {
-                if i > 0 { tb.s(", "); }
-                let x = blech_v(v)[i];
-                text_in(x, tb);
-                if crate::sig() { return; }
-                i += 1;
-            }
-            tb.s("]");
+        A_BLECH | A_KARTE | A_TEIG | A_ZUST | A_RESTE | A_ROH | crate::theke::A_ZETTEL => {
+            if let Some(t) = tiefer() { behaelter_in(v, tb); crate::z().tiefe = t; }
         }
-        A_KARTE => {
-            tb.s("{");
-            let mut i = 0;
-            let mut erst = true;
-            while i < obj::<Karte>(v).k.len() {
-                let (k, w) = { let m = obj::<Karte>(v); (m.k[i], m.v[i]) };
-                if k == UNDEF { i += 1; continue; }
-                if !erst { tb.s(", "); }
-                erst = false;
-                text_in(k, tb);
-                tb.s(": ");
-                text_in(w, tb);
-                if crate::sig() { return; }
-                i += 1;
-            }
-            tb.s("}");
-        }
-        A_DAUER => { zahl::dauer_text(dauer_ms(v), &mut tb.0); }
+        A_DAUER => { if tb.platz(64) { zahl::dauer_text(dauer_ms(v), &mut tb.0); } }
         A_ENUMW => { tb.t(obj::<EnumW>(v).name); }
         A_OBJ => { let t = obj_text(v); if !crate::sig() { tb.t(t); } }
         A_KLASSE => { tb.name(kl(obj::<Ref>(v).id).name); }
@@ -134,11 +118,53 @@ pub fn text_in(v: W, tb: &mut Tb) {
         A_REZEPTUR => { tb.name(rez(obj::<Ref>(v).id).name); }
         A_MODUL => { tb.name(obj::<Ref>(v).id); }
         A_FUNKTION | A_GEBUNDEN | A_NATIV => { tb.s("<Funktion>"); }
+        A_LIEF => { tb.s("Lieferung #").n(obj::<Lief>(v).nr as f64); }
+        A_ZELLE => { text_in(obj::<Zelle>(v).w, tb); }
+        crate::theke::A_THEKE | crate::theke::A_ZUTAT => crate::theke::text_in(v, tb),
+        crate::herd::A_HERD..=crate::herd::A_BILDCHEN | crate::herd::A_MODELL => crate::herd::text_in(v, tb),
+        crate::klang::A_KLANG | crate::klang::A_SPUR => crate::klang::text_in(v, tb),
+        crate::vorrat::A_ZUFALL | crate::vorrat::A_KAMMER => crate::vorrat::text_in(v, tb),
+        _ => { tb.s("?"); }
+    }
+}
+
+/// Elemente für die Textform: wie im Interpreter ein Schnappschuss, denn alsText kann das Blech währenddessen ändern.
+/// Kopiert nur, wenn überhaupt etwas Eigenes darin liegt (die Laufzeit gibt keinen Speicher frei).
+pub fn schnappschuss(b: W) -> alloc::borrow::Cow<'static, [W]> {
+    let v = blech_v(b);
+    if v.iter().all(|&x| !ist_ptr(x) || matches!(art(x), A_TEXT | A_DAUER | A_ENUMW)) { return alloc::borrow::Cow::Borrowed(v); }
+    alloc::borrow::Cow::Owned(crate::std_m::kopie_v(b))
+}
+
+/// `behaelterText(v)`: Textform der Behälter, deren Inhalt wieder Textform braucht (zählt je Ebene in T, siehe `tiefer`)
+fn behaelter_in(v: W, tb: &mut Tb) {
+    match art(v) {
+        A_BLECH => {
+            tb.s("[");
+            for (i, &x) in schnappschuss(v).iter().enumerate() {
+                if i > 0 { tb.s(", "); }
+                text_in(x, tb);
+                if crate::sig() { return; }
+            }
+            tb.s("]");
+        }
+        A_KARTE => {
+            tb.s("{");
+            let m = obj::<Karte>(v);
+            let (k, w) = (crate::karte::schluessel(m), crate::karte::werte(m));
+            for i in 0..k.len() {
+                if i > 0 { tb.s(", "); }
+                text_in(k[i], tb);
+                tb.s(": ");
+                text_in(w[i], tb);
+                if crate::sig() { return; }
+            }
+            tb.s("}");
+        }
         A_TEIG => {
             let t = obj::<Teig>(v);
             if t.fertig != 0 { tb.s("Teig("); text_in(t.wert, tb); tb.s(")"); } else { tb.s("Teig(roh)"); }
         }
-        A_LIEF => { tb.s("Lieferung #").n(obj::<Lief>(v).nr as f64); }
         A_ZUST => {
             let zs = obj::<Zust>(v);
             if zs.puenktlich != 0 {
@@ -149,12 +175,7 @@ pub fn text_in(v: W, tb: &mut Tb) {
         }
         A_RESTE => { tb.s("Reste("); text_in(obj::<Reste>(v).wert, tb); tb.s(")"); }
         A_ROH => { tb.s("Roh("); text_in(obj::<Roh>(v).teil, tb); tb.s(")"); }
-        A_ZELLE => { text_in(obj::<Zelle>(v).w, tb); }
-        crate::theke::A_THEKE | crate::theke::A_ZUTAT | crate::theke::A_ZETTEL => crate::theke::text_in(v, tb),
-        crate::herd::A_HERD..=crate::herd::A_BILDCHEN | crate::herd::A_MODELL => crate::herd::text_in(v, tb),
-        crate::klang::A_KLANG | crate::klang::A_SPUR => crate::klang::text_in(v, tb),
-        crate::vorrat::A_ZUFALL | crate::vorrat::A_KAMMER => crate::vorrat::text_in(v, tb),
-        _ => { tb.s("?"); }
+        _ => { tb.s("Zettel("); text_in(crate::theke::zettel_wert(v), tb); tb.s(")"); }
     }
 }
 
@@ -174,7 +195,8 @@ pub fn obj_text(o: W) -> W {
         if me.fnid >= 0 && fnx(me.fnid as u32).params.len() == 0 {
             let r = rufe_decl(m, o, &[], &[], 0, 0);
             if crate::sig() { return KARTON; }
-            return text(r);
+            // auch das Umwandeln des Ergebnisses zählt in T (alsText, das z. B. `dies` liefert)
+            return match tiefer() { Some(t) => { let r = text(r); crate::z().tiefe = t; r } None => KARTON };
         }
     }
     let mut t = Tb::neu();
