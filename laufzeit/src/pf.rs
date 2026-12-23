@@ -322,6 +322,7 @@ fn cache_teil(v: W, out: &mut Vec<u8>) {
     out.extend_from_slice(&t.0);
 }
 
+#[inline(never)]
 pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: u32) -> W {
     let me = meth(m);
     let rechne = |p: &[W], b: &Ben| -> W {

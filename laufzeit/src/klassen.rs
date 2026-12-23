@@ -420,24 +420,27 @@ pub fn gebunden_liste(g: &Gebunden) -> &'static Vec<u32> {
 pub fn rufe(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
     match art(fw) {
         A_FUNKTION => rufe_lambda(fw, pos, ben),
-        A_GEBUNDEN => {
-            let g = obj::<Gebunden>(fw);
-            let l = gebunden_liste(g);
-            rufe_decl(waehle(l, anzahl(pos, ben)), g.obj, pos, ben, knoten, 0)
-        }
-        A_NATIV => {
-            let t = crate::z().tiefe;
-            if t + 1 > MAX_STAPEL { crate::programm::rt_stapel(); return KARTON; }
-            crate::z().tiefe = t + 1;
-            let r = crate::std_m::nativ_rufen(fw, pos, ben, knoten);
-            crate::z().tiefe = t;
-            r
-        }
+        A_GEBUNDEN => rufe_gebunden(fw, pos, ben, knoten),
+        A_NATIV => rufe_nativ(fw, pos, ben, knoten),
         _ => {
             if fw == KARTON || fw == UNDEF { wirf_leer(); } else { wirf_keine_funktion(fw); }
             KARTON
         }
     }
+}
+#[inline(never)]
+fn rufe_gebunden(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
+    let g = obj::<Gebunden>(fw);
+    rufe_decl(waehle(gebunden_liste(g), anzahl(pos, ben)), g.obj, pos, ben, knoten, 0)
+}
+#[inline(never)]
+fn rufe_nativ(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
+    let t = crate::z().tiefe;
+    if t + 1 > MAX_STAPEL { crate::programm::rt_stapel(); return KARTON; }
+    crate::z().tiefe = t + 1;
+    let r = crate::std_m::nativ_rufen(fw, pos, ben, knoten);
+    crate::z().tiefe = t;
+    r
 }
 #[inline(never)]
 fn wirf_keine_funktion(fw: W) {
@@ -448,16 +451,16 @@ fn wirf_keine_funktion(fw: W) {
 }
 
 /// objMethode(o, name, pos, ben, node, sc)
+#[inline(never)]
+fn feld_wert(o: W, name: u32) -> W { match obj_feld(o, name) { Some(fe) => fe.w, None => KARTON } }
 pub fn obj_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32, mit_sc: bool) -> W {
-    let ob = obj::<Obj>(o);
-    if let Some((_, l)) = finde_methode_liste(ob.klasse as i32, name) {
+    if let Some((_, l)) = finde_methode_liste(obj::<Obj>(o).klasse as i32, name) {
         let m = waehle(l, anzahl(pos, ben));
         if meth(m).sicht != 0 && mit_sc && !pruefe_methoden_zugriff(m, ctxk) { return KARTON; }
         return rufe_decl(m, o, pos, ben, knoten, 0);
     }
-    if let Some(fe) = obj_feld(o, name) {
-        if ist_funktion(fe.w) { return rufe(fe.w, pos, ben, knoten); }
-    }
+    let fw = feld_wert(o, name);
+    if ist_funktion(fw) { return rufe(fw, pos, ben, knoten); }
     // Herd H-K13: eingebaute Methoden der Basisklasse Kniff (teil(), leere Rückrufe)
     obj_nativ(o, name, pos, ben, knoten)
 }
@@ -500,6 +503,8 @@ pub fn rufe_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i3
         A_KLASSE => statischer_aufruf(obj::<Ref>(o).id, name, pos, ben, knoten, ctxk, ctxd, mit_sc),
         A_ENUMT => enum_methode(o, name),
         A_REZEPTUR => { wirf_ananas(K_LAUFZEIT, "Eine Rezeptur kann man nicht aufrufen – sie ist nur ein Rezept."); KARTON }
+        // f.rufe(…) ohne den großen Rahmen der Methodentabelle
+        A_FUNKTION | A_GEBUNDEN | A_NATIV if name == N_RUFE => rufe(o, pos, ben, knoten),
         _ => crate::std_m::tabellen_methode(o, name, pos, ben, knoten, true),
     }
 }
