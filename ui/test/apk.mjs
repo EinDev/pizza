@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
+import * as P12 from "./p12-daten.mjs";
 import { SYMBOLE, liesZip, manifest, png, pruefeSignatur, vorlage, zip } from "./apk-vorlage.mjs";
 
 const require = createRequire(import.meta.url);
@@ -161,6 +162,45 @@ async function frisch(mitSchluessel = true) {
   await nein(kaputt({ zertifikat: fremd.zertifikat, pruefsumme: summe }), /beschädigt/);
 }
 
+// ---------- Vorhandene Schlüssel und fester Paketname (K-189) ----------
+{
+  const { m, s: eigener } = await frisch(), abdruck = (z) => z.fingerprint256.replaceAll(":", "").toLowerCase(), k = m.schluessel;
+  for (const [datei, art] of [[P12.ktEc, "EC"], [P12.ktRsa, "RSA"], [P12.ktAlt, "RSA"]]) {
+    assert.equal(k.erkenne(datei), "p12");
+    const [f] = await k.oeffne(datei, P12.PASSWORT);
+    assert.deepEqual([f.art, f.fremd, f.dauerhaft], [art, true, false]);
+    const apk = await baue({ schluessel: await k.merke(f), paket: "dev.ein.verzugsrechner", versionCode: 5, versionName: "2.0" }), sig = pruefeSignatur(apk);
+    assert.deepEqual([abdruck(sig.v2), abdruck(sig.v3)], [f.fingerabdruck, f.fingerabdruck]);
+    assert.deepEqual([...sig.v2.raw], [...f.zertifikat], "Zertifikat unverändert");
+    const a = liesZip(apk)["AndroidManifest.xml"].daten;
+    assert.ok(a.includes(Buffer.from("dev.ein.verzugsrechner", "utf16le")) && !a.includes(Buffer.from("pizza.app.p", "utf16le")));
+    assert.ok(!Buffer.from(apk).includes(Buffer.from(P12.PASSWORT)));
+    await assert.rejects(crypto.subtle.exportKey("pkcs8", f.privat), "nicht auslesbar");
+  }
+  const liste = await k.fremde();
+  assert.deepEqual(liste.map((f) => f.alias), ["upload", "release", "release"]);
+  await k.vergiss(liste[0].fingerabdruck);
+  assert.equal((await k.fremde()).length, 2);
+  assert.equal((await k.holeOderErzeuge()).fingerabdruck, eigener.fingerabdruck, "der eigene Schlüssel bleibt daneben");
+  assert.ok(!(await (await k.sichern()).text()).includes(liste[1].fingerabdruck), "die Sicherung enthält nur den eigenen");
+
+  await assert.rejects(k.oeffne(P12.ktEc, "falsch-geheim"), (e) => code("PASSWORT_FALSCH")(e) && !e.message.includes("falsch-geheim"));
+  for (const [bytes, muster] of [[Buffer.from("feedfeed00000002", "hex"), /JKS.*keytool -importkeystore/], [Buffer.from("cececece00000002", "hex"), /JCEKS.*keytool/], [Buffer.from("-----BEGIN PRIVATE KEY-----"), /openssl pkcs12/],
+    [Buffer.from("PK\x03\x04"), /keine Schlüsseldatei/], [Buffer.alloc(0), /keine Schlüsseldatei/]]) assert.throws(() => k.erkenne(bytes), code("SCHLUESSEL_UNGUELTIG", muster));
+  assert.equal(k.erkenne(Buffer.from('\ufeff {"art":1}')), "sicherung");
+  { // K-190: Angaben für die Übernahme alter Daten nur, wenn gesetzt
+    const n = "assets/uebernahme.json", u = { kammer: "altdaten", namensraum: "verzugsrechner", einstellungen: "fall", webspeicher: "https://appassets.androidplatform.net" };
+    assert.ok(!liesZip(await baue())[n]);
+    const e = liesZip(await baue({ uebernahme: { fremdes: 1, ...Object.fromEntries(Object.entries(u).reverse()) } }))[n];
+    assert.deepEqual([e.methode, e.daten.toString()], [0, JSON.stringify(u)]);
+    assert.equal(liesZip(await baue({ uebernahme: { kammer: "a", webspeicher: "https://b.c" } }))[n].daten.toString(), '{"kammer":"a","webspeicher":"https://b.c"}');
+    for (const falsch of [{}, { kammer: "a" }, { kammer: 5, einstellungen: "x" }]) await assert.rejects(baue({ uebernahme: falsch }), /uebernahme/);
+  }
+  for (const paket of ["", "eins", "a..b", ".a.b", "a.b.", "a.1b", "a.b-c", "ä.b", "a. b", "a.b\n", "a." + "b".repeat(99), 5]) await assert.rejects(baue({ paket }), code("PAKET_UNGUELTIG"), String(paket));
+  assert.equal(await m.paketname({ paket: "a.B_1" }), "a.B_1");
+  assert.equal(await m.paketname({ projektId: "p1" }), await m.anwendungsId("p1"));
+}
+
 // ---------- Weiche in PizzaExe ----------
 const ziel = { id: "android", name: "Android (APK)", art: "apk", datei: "v.apk", endung: ".apk", groesse: V.length, sha256: crypto.createHash("sha256").update(V).digest("hex"), gruppen: ["vorrat"] };
 let geholt = [];
@@ -173,6 +213,10 @@ const fetch = async (url) => { geholt.push(url); return { ok: true, status: 200,
   assert.deepEqual(geholt, ["bin/v.apk"]);
   await assert.rejects(PizzaExe.baue(pkarton, ziel, { fetch, name: "Test" }), /projektId fehlt/);
   assert.deepEqual(geholt, ["bin/v.apk"], "fehlende Projekt-ID fällt vor dem Download auf");
+  await assert.rejects(PizzaExe.baue(pkarton, ziel, { fetch, paket: "falsch" }), code("PAKET_UNGUELTIG"));
+  assert.deepEqual(geholt, ["bin/v.apk"], "auch ein falscher Paketname");
+  const fest = Buffer.from(await (await PizzaExe.baue(pkarton, ziel, { fetch, name: "T", paket: "dev.ein.test", versionCode: 5 })).arrayBuffer());
+  assert.ok(liesZip(fest)["AndroidManifest.xml"].daten.includes(Buffer.from("dev.ein.test", "utf16le")));
   await assert.rejects(PizzaExe.baue(pkarton, { ...ziel, sha256: "0".repeat(64) }, { fetch, projektId: "p1" }), /Prüfsumme/);
   assert.equal(PizzaExe.dateiname("Süßes Spiel.pizza", ziel), "Süßes-Spiel.apk");
   assert.match(PizzaExe.hinweis(ziel), /aus dieser Quelle/);

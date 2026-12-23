@@ -14,7 +14,7 @@
  * optionen: { basis = "bin/" (URL-Präfix von ziele.json und Binaries), fetch = globalThis.fetch, pruefen = true }
  * Ziele mit `art: "apk"` (Android): baue() lädt js/apk.js nach (PizzaApk: Manifest, ZIP, Signatur) und braucht zusätzlich
  *   { name, projektId (Pflicht: gleiches Projekt = gleiche App), schluessel? (sonst PizzaApk.schluessel.holeOderErzeuge()),
- *     symbol? (PNG-Bytes), versionCode?, versionName? }.
+ *     symbol? (PNG-Bytes), paket? (fester Paketname statt projektId), versionCode?, versionName?, uebernahme? (K-190) }.
  *   PizzaExe.ladeApk() → Promise<PizzaApk> (für Schlüssel sichern/laden, ohne etwas zu bauen)
  * Format (host/README.md): [Host-Binary][pkarton][u64 LE Länge][8 Byte "PKARTON1"].
  * Windows (PE): Subsystem im PE-Kopf = WINDOWS (2) für Programme mit Theke (kein Terminal beim Doppelklick),
@@ -247,14 +247,14 @@
     return ladeApk().then(function (apk) {
       // Vor dem großen Download: kann hier signiert werden, und ist klar, welche App das wird?
       apk.pruefeUmgebung();
-      return apk.anwendungsId(optionen.projektId).then(function () {
+      return apk.paketname(optionen).then(function () {
         return optionen.schluessel || apk.schluessel.holeOderErzeuge();
       }).then(function (schluessel) {
         var geladen = ladeHost(z, o);
         delete zwischenspeicher[o.basis + z.datei]; // drei Architekturen: auf Handys nicht im Speicher behalten (HTTP-Cache reicht)
         return geladen.then(function (vorlage) {
           return apk.baue(vorlage, pkarton, {
-            name: optionen.name, projektId: optionen.projektId, schluessel: schluessel, symbol: optionen.symbol,
+            name: optionen.name, projektId: optionen.projektId, schluessel: schluessel, symbol: optionen.symbol, paket: optionen.paket, uebernahme: optionen.uebernahme,
             versionCode: optionen.versionCode, versionName: optionen.versionName, alsTeile: true
           });
         });

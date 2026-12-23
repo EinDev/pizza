@@ -88,7 +88,8 @@ return {
   projekt: {
     lade: projektLade,
     ausDateien: (dateien) => { const r = ausDateien(dateien); return r.fehler ? { fehler: r.fehler } : r; },
-    pruefePfad
+    pruefePfad,
+    pruefeAndroid
   },
   // Für Compiler-Frontends (pizzaiolo), keine stabile Endnutzer-API; Beschreibung in ARCHITEKTUR §1.
   intern: {

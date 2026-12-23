@@ -128,6 +128,7 @@ PizzaLang.projekt.lade(projekt)        // gemeinsamer Lader (Interpreter UND Com
   //   kiste = Sammlung ohne pruefung/ (Texte normalisiert); quelle darf auch ein Text sein (= Ein-Datei-Programm ohne Sammlung)
   // | { ok: false, fehler: { code, art, text, datei, zeile, spalte } }
 PizzaLang.projekt.ausDateien(dateien)  // pizza.json auswerten → { name, hauptdatei, args, dateien } | { fehler } (P0015/HOST)
+PizzaLang.projekt.pruefeAndroid(android, dateien?)  // Feld `android` (K-189) → null | { feld, grund }; ohne dateien (Editor, Dialog) bleibt offen, ob das Symbol da ist
 PizzaLang.projekt.pruefePfad(pfad)     // → null | Fehlertext (SPEC §2.1; dieselbe Regel in CLI, Playground, Durchreiche)
 ```
 `run(string)` bleibt die Ein-Datei-Abkürzung (läuft durch denselben Lader). Der Wasm-Compiler ruft seit PA2 `projekt.lade` statt

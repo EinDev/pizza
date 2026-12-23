@@ -1857,13 +1857,31 @@
         },
         {
           art: "details",
-          titel: "Als Android-App: Name, Symbol, Installation, Signaturschlüssel",
+          titel: "Als Android-App: Name, Symbol, Paket, Installation, Signaturschlüssel",
           inhalt: [
             { art: "text", md: "Wähl im Dialog **Android (APK)**; auf einem Android-Handy ist es schon gewählt. Die App braucht **Android 8.0 oder neuer** und keine Berechtigungen, auch keinen Internetzugriff. Konsolenprogramme bekommen eine Textansicht mit Eingabezeile, Spiele mit Herd den ganzen Bildschirm, Theke-Programme ihre gewohnte Oberfläche. Im Hintergrund halten Spiele und Klang an." },
             { art: "text", md: "**Name und Symbol:** Ohne Angabe heißt die App wie das Projekt und bekommt eine Pizza als Symbol. Als Symbol geht jedes PNG-, JPEG- oder WebP-Bild, am besten ein quadratisches. Handys beschneiden die Ecken. Beides merkt sich der Playground am Projekt." },
             { art: "text", md: "**Installieren:** Tipp auf dem Handy auf die Download-Mitteilung. Hast du die `.apk` am Rechner gebaut, schick sie dir per USB-Kabel, Cloud oder Messenger. Beim ersten Mal fragt Android, ob der Browser oder die Dateien-App *unbekannte Apps installieren* darf; Google Play Protect warnt eventuell, weil die App nicht aus dem Play Store kommt (*Weitere Details → Trotzdem installieren*)." },
             { art: "text", md: "**Update:** Lade dasselbe Projekt noch einmal herunter und installiere es über die alte App. Ihr Spielstand bleibt. Eine Kopie des Projekts ist dagegen eine eigene App und liegt neben der ersten." },
             { art: "hinweis", ton: "info", md: "**Signaturschlüssel sichern:** Android nimmt ein Update nur an, wenn es mit demselben geheimen Schlüssel unterschrieben ist wie die installierte App. Er entsteht beim ersten Download in deinem Browser und verlässt ihn nicht. Unter *Signaturschlüssel* im Dialog lädst du eine **Sicherungsdatei** herunter. Mit ihr machst du nach gelöschten Browserdaten oder auf einem anderen Gerät weiter: *Sicherung laden*, das Projekt öffnen und bei *Installierte App* die passende wählen. Ohne Schlüssel hilft nur Deinstallieren, und der Spielstand ist weg. Gib die Datei nicht weiter: Wer sie hat, kann Updates in deinem Namen bauen." },
+            { art: "text", md: "**Paket und Version:** Ohne Angabe vergibt der Playground beides selbst. Willst du sie festlegen, trag sie im Dialog ein (gilt für diesen einen Bau) oder dauerhaft in die `pizza.json`:" },
+            { art: "code", sprache: "json", code: z(
+              "{",
+              '  "pizza": 1,',
+              '  "name": "Rechner",',
+              '  "android": {',
+              '    "paket": "dev.beispiel.rechner",',
+              '    "versionCode": 5,',
+              '    "versionName": "2.0",',
+              '    "symbol": "bilder/symbol.png",',
+              '    "name": "Mein Rechner"',
+              "  }",
+              "}"
+            ) },
+            { art: "text", md: "Alle Felder sind freiwillig. `versionCode` ist eine Ganzzahl und darf bei einem Update nicht kleiner werden; `versionName` ist nur Anzeige; `symbol` ist eine PNG-Datei des Projekts. Eine Kopie des Projekts mit demselben `paket` ist dieselbe App und ersetzt sie. Am Programm selbst ändern die Angaben nichts." },
+            { art: "text", md: "**Eine App von woanders aktualisieren:** Hast du eine App schon mit eigenem Schlüssel gebaut, kann ein pizza-Programm sie ablösen. Nötig sind derselbe Paketname, ein höherer Versionscode und derselbe Schlüssel. Wähl unter *Signaturschlüssel* **Vorhandenen Schlüssel laden** und öffne die Datei (`.p12`, `.pfx` oder `.keystore`) mit ihrem Passwort. Es gehen RSA mit 2048 bis 4096 Bit und EC P-256. Eine alte JKS-Datei wandelst du vorher um: `keytool -importkeystore -srckeystore alt.jks -destkeystore neu.p12 -deststoretype PKCS12`." },
+            { art: "text", md: "Der Dialog zeigt den **SHA-256-Fingerabdruck** des Zertifikats. Vergleich ihn mit der installierten App: `apksigner verify --print-certs app.apk` nennt denselben Wert, klein und ohne Doppelpunkte. Ob sie früher nur mit dem alten Verfahren v1 signiert war, ist egal. Kam sie aus dem Play Store, hat sie meist Google mit einem eigenen Schlüssel signiert; dann passt deiner nicht. Hat die App ihren Schlüssel einmal gewechselt, gilt je nach Android-Version der alte oder der neue, und das Update klappt nicht auf jedem Gerät." },
+            { art: "hinweis", ton: "info", md: "Schlüssel und Passwort bleiben in deinem Browser. Das Passwort wird nicht gespeichert, der Schlüssel liegt so im Browser, dass ihn auch die Seite nicht mehr auslesen kann. Heb die Datei und das Passwort deshalb selbst auf, und leg sie nicht ins Projekt." },
             { art: "text", md: "Unterschreiben kann der Browser nur auf einer sicheren Seite: `https://…` oder `http://localhost`." }
           ]
         },

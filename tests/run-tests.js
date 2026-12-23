@@ -294,6 +294,35 @@ function api() {
     gleich([pfad.code, pfad.art, pfad.datei], ['P0015', 'syntax', 'hauptgang.pizza'], 'ungültiger Pfad im bestellt: schon beim Parsen');
   });
 
+  test('Projekte (K-189): android in pizza.json – Angaben für den APK-Bau streng geprüft, zur Laufzeit ohne Wirkung', () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), q = 'Bote.sage(("ja"));\n';
+    const mit = (android) => ({ dateien: { 'hauptgang.pizza': q, 'pizza.json': JSON.stringify({ pizza: 1, android }), 'bilder/symbol.png': png, 'bilder/falsch.png': new Uint8Array(9) } });
+    const voll = { paket: 'dev.ein.verzugsrechner', versionCode: 5, versionName: '2.0', symbol: 'bilder/symbol.png', name: 'Verzugsrechner',
+      uebernahme: { kammer: 'altdaten', namensraum: 'verzugsrechner', einstellungen: 'fall', webspeicher: 'https://appassets.androidplatform.net' } };
+    for (const a of [undefined, {}, voll, { paket: 'a.B_1', fremdes: 1 }, { versionCode: 2100000000 }, { uebernahme: { kammer: 'fall', einstellungen: 'a b.c' } }]) {
+      gleich(P.run(mit(a)).ereignisse, P.run(q).ereignisse, JSON.stringify(a));
+    }
+    const paket = ' ist kein gültiger Paketname (z. B. dev.beispiel.app)', code = ' muss eine Ganzzahl von 1 bis 2100000000 sein', leer = ' darf nicht leer sein', text = ' muss ein Text sein', name40 = ' muss aus 1 bis 40 Zeichen a–z, 0–9 und - bestehen';
+    const u = (x) => ({ uebernahme: Object.assign({ kammer: 'fall', einstellungen: 'fall' }, x) });
+    for (const [a, feld, grund] of [[null, '', ' muss ein Objekt sein'], [[], '', ' muss ein Objekt sein'], ['x', '', ' muss ein Objekt sein'], [{ paket: 5 }, '.paket', text],
+      ...['', 'eins', 'a..b', '.a.b', 'a.b.', 'a.1b', 'a._b', 'a.b-c', 'dev.käse', 'a.b\n', 'a.' + 'b'.repeat(99)].map(p => [{ paket: p }, '.paket', paket]),
+      ...[0, -1, 1.5, 2100000001, '5', null, true].map(v => [{ versionCode: v }, '.versionCode', code]),
+      [{ versionName: 2 }, '.versionName', text], [{ versionName: ' ' }, '.versionName', leer], [{ versionName: 'v'.repeat(51) }, '.versionName', ' ist zu lang'],
+      [{ name: '' }, '.name', leer], [{ name: 'a\nb' }, '.name', ' enthält Steuerzeichen'], [{ name: 'n'.repeat(81) }, '.name', ' ist zu lang'],
+      ...['../a.png', 'Bild.png', 'hauptgang.pizza', 'a.jpg'].map(s => [{ symbol: s }, '.symbol', ' muss der Pfad einer PNG-Datei des Projekts sein']),
+      [{ symbol: 'fehlt.png' }, '.symbol', ' nennt eine Datei, die es im Projekt nicht gibt'], [{ symbol: 'bilder/falsch.png' }, '.symbol', ' nennt eine Datei, die kein PNG-Bild ist'],
+      [{ uebernahme: 'x' }, '.uebernahme', ' muss ein Objekt sein'], [{ uebernahme: { kammer: 'fall' } }, '.uebernahme', ' braucht "einstellungen" oder "webspeicher"'],
+      ...['Fall', 'raum/fall', '', 'x'.repeat(41), 'a\n', 5, undefined].map(k => [u({ kammer: k }), '.uebernahme.kammer', name40]),
+      ...['Raum', 'a/b', '', 'x'.repeat(41), null].map(n => [u({ namensraum: n }), '.uebernahme.namensraum', name40]),
+      [u({ einstellungen: '../x' }), '.uebernahme.einstellungen', ' muss ein Dateiname ohne Pfad sein'], [u({ einstellungen: 7 }), '.uebernahme.einstellungen', text],
+      ...['http://a.b', 'https://a.b/', 'https://u@a.b', 'https://', 5].map(w => [u({ webspeicher: w }), '.uebernahme.webspeicher', ' muss eine Adresse wie https://appassets.androidplatform.net sein'])]) {
+      const f = P.projekt.lade(mit(a)).fehler;
+      gleich(f && [f.code, f.datei, f.text], ['P0015', 'pizza.json', 'PizzaFehler P0015: pizza.json ist ungültig: "android' + feld + '"' + grund + '.'], JSON.stringify(a));
+    }
+    const kb = require('../site/js/pizzaiolo.js').kompiliere(mit({ paket: 'x' }));
+    ja(!kb.ok && kb.fehler && kb.fehler.code === 'P0015' && /android\.paket/.test(kb.fehler.text), 'der Compiler nutzt denselben Lader');
+  });
+
   test('Projekte (PA2): Wasm-Motor kompiliert Projekte; bestellt im Text-Programm → Ladefehler P0015 wie der Interpreter', () => {
     let Z;
     try { Z = require(path.join(ROOT, 'site', 'js', 'pizzaiolo.js')); } catch (e) { return; }
@@ -1099,6 +1128,11 @@ function cli() {
     fs.writeFileSync(path.join(lose, 'pizza.json'), '{ pizza: 1');
     const j = lauf(['--kein-vorrat', '--saat=1', lose]);
     gleich([j.code, j.err], [2, 'PizzaFehler P0015: pizza.json ist ungültig: kein gültiges JSON. (pizza.json)\n']);
+    fs.writeFileSync(path.join(lose, 'pizza.json'), '{ "pizza": 1, "hauptdatei": "start.pizza", "android": { "symbol": "symbol.png" } }');
+    const s = lauf(['--kein-vorrat', '--saat=1', lose]);
+    gleich([s.code, s.err], [2, 'PizzaFehler P0015: pizza.json ist ungültig: "android.symbol" nennt eine Datei, die es im Projekt nicht gibt. (pizza.json)\n']);
+    fs.writeFileSync(path.join(lose, 'symbol.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    gleich(lauf(['--kein-vorrat', '--saat=1', lose]).out, '42\n', 'mit Symbol');
   });
 
   test('Projekte (PD2): Ordner mit Bildern – Vorbacker im Prozess, Bildchen.laden und Kiste, Bildfehler mit Pfad', () => {

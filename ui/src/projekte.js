@@ -467,7 +467,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
 
     // ----- Teilen (PROJEKTE §3.2, §4.4): { id, version, schluessel? } | null; Quelle eines geöffneten Links -----
     setzeTeilen(teilen, id = rec().id) { return setzeFeld(id, (p) => { p.teilen = normalisiereTeilen(teilen); }); },
-    // ----- Android-App (android-dialog.js): { name?, symbol? (PNG), kennung? } – gehört zum Projekt hier, nicht zu ZIP oder Link -----
+    // ----- Android-App (android-dialog.js): { name?, symbol? (PNG), kennung?, schluessel? (Fingerabdruck) } – gehört zum Projekt hier, nicht zu ZIP oder Link -----
     setzeApp(felder, id = rec().id) { return setzeFeld(id, (p) => { p.app = { ...p.app, ...felder }; }); },
     /** Kennungen der Android-Apps aller anderen Projekte (ohne Papierkorb). */
     belegteKennungen: () => new Set(sichtbare().filter((p) => p.id !== rec().id).map((p) => (p.app && p.app.kennung) || p.id)),

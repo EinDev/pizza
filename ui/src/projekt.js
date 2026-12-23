@@ -157,7 +157,7 @@ export function pruefeGrenzen(dateien) {
   return null;
 }
 
-/** Lokale Auswertung von pizza.json (SPEC §2.1) → { name?, hauptdatei?, args? } | { fehler } | null (keine Projektdatei). */
+/** Lokale Auswertung von pizza.json (SPEC §2.1) → { name?, hauptdatei?, args?, android? } | { fehler } | null (keine Projektdatei). */
 export function leseProjektdateiLokal(text) {
   if (text == null) return null;
   const ungueltig = (g) => ({ fehler: `PizzaFehler P0015: pizza.json ist ungültig: ${g}.` });
@@ -172,7 +172,11 @@ export function leseProjektdateiLokal(text) {
   if ("beschreibung" in j && j.beschreibung.length > 500) return ungueltig('"beschreibung" ist zu lang');
   if ("args" in j && (!Array.isArray(j.args) || j.args.some((a) => typeof a !== "string"))) return ungueltig('"args" muss ein Blech aus Texten sein');
   if ("args" in j && (j.args.length > 32 || j.args.some((a) => a.length > 200))) return ungueltig('"args" ist zu lang');
+  const L = lader(); // `android` (K-189): eine Regel, die des Laders; ohne ihn (Node-Tests) ungeprüft
+  const a = "android" in j && L && typeof L.pruefeAndroid === "function" ? L.pruefeAndroid(j.android) : null;
+  if (a) return ungueltig(`"${a.feld}" ${a.grund}`);
   const r = {};
+  if ("android" in j && j.android && typeof j.android === "object") r.android = j.android;
   if ("name" in j) r.name = j.name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
   if ("hauptdatei" in j) r.hauptdatei = j.hauptdatei;
   if ("args" in j) r.args = j.args.slice();
@@ -222,6 +226,12 @@ export function aendereProjektdatei(text, felder) {
   if (!j || typeof j !== "object" || Array.isArray(j)) return null;
   for (const [k, v] of Object.entries(felder)) j[k] = v;
   return JSON.stringify(j, null, 2) + "\n";
+}
+
+/** Angaben des Android-Dialogs prüfen (dieselbe Regel wie `android` in pizza.json) → null | { feld, grund }. */
+export function pruefeAndroidAngaben(angaben) {
+  const L = lader();
+  return L && typeof L.pruefeAndroid === "function" ? L.pruefeAndroid(angaben) : null;
 }
 
 /** Live-Prüfung des Texts einer pizza.json (Editor-Diagnose) → null | Fehlertext. */

@@ -5,16 +5,22 @@
 // Paketname entsteht (projektId, sonst die ID des Projekts in diesem Browser). Nach „Browserdaten gelöscht“ oder auf einem anderen
 // Gerät sind auch die Projekt-IDs neu – deshalb merkt sich der Playground die gebauten Apps ({ kennung, name }), legt sie der
 // Sicherungsdatei bei und bietet Apps ohne Projekt beim Bauen zum Aktualisieren an.
+// Ein fester Paketname (Feld oder pizza.json, K-189) ist selbst die Kennung: Er enthält einen Punkt, Projekt-IDs nie.
+//
+// Vorhandene Schlüssel (.p12, K-189): Datei und Passwort gehen nur an PizzaApk.schluessel.oeffne; das Passwortfeld ist danach
+// leer. Am Projekt steht nur der Fingerabdruck des gewählten Schlüssels.
+import { leseProjektdateiLokal, pruefeAndroidAngaben, PROJEKTDATEI } from "./projekt.js";
+
 const $ = (id) => document.getElementById(id);
 
-export const APPS = "pizza.androidApps";                 // [{ kennung, name, schluessel (Fingerabdruck), gesichert }]
+export const APPS = "pizza.androidApps";                 // [{ kennung, name, schluessel (Fingerabdruck), gesichert, versionCode? }]
 export const SCHLUESSEL_STAND = "pizza.androidSchluessel"; // { fingerabdruck, gesichert: Zeit | null } – nie der Schlüssel selbst
 const MAX_APPS = 300;
 const SYMBOL_GROESSE = 432, SYMBOL_SICHTBAR = 288;       // adaptives Symbol: 108 dp, sichtbar bleiben die mittleren 72 dp
 const SYMBOL_GRUND = "#fbf1dc";                          // wie icon_grund der Vorlage (host/android/res/values/farben.xml)
 
 // ---------------------------------------------------------------- Gemerkte Apps (ohne DOM, Tests: ui/test/android.mjs)
-const istApp = (a) => !!a && typeof a === "object" && typeof a.kennung === "string" && /^[\w-]{1,64}$/.test(a.kennung) && typeof a.name === "string";
+const istApp = (a) => !!a && typeof a === "object" && typeof a.kennung === "string" && /^[\w-]{1,64}$|^(?=.{3,100}$)[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(a.kennung) && typeof a.name === "string";
 
 function leseJson(speicher, k) { try { return JSON.parse(speicher.hole(k) || "null"); } catch (e) { return null; } }
 
@@ -93,6 +99,20 @@ export function fetchMitFortschritt(groesse, melde, holen = (u) => fetch(u)) {
   };
 }
 
+/** Text der Felder → { paket?, versionCode?, versionName?, name } für den Packer; wirft mit dem Text für den Dialog. */
+export function androidAngaben({ paket, versionCode, versionName, name }) {
+  const a = {}, code = versionCode.trim();
+  if (paket.trim()) a.paket = paket.trim();
+  if (code) a.versionCode = /^\d{1,10}$/.test(code) ? Number(code) : NaN;
+  if (versionName.trim()) a.versionName = versionName.trim();
+  const f = pruefeAndroidAngaben(a);
+  if (f) throw new Error({ "android.paket": "„" + a.paket + "“", "android.versionCode": "Der Versionscode", "android.versionName": "Der Versionsname" }[f.feld] + " " + f.grund + ".");
+  return { ...a, name };
+}
+
+/** Fingerabdruck wie bei keytool: Großbuchstaben mit Doppelpunkten. */
+export const zeigeAbdruck = (f) => String(f).toUpperCase().replace(/..(?=.)/g, "$&:");
+
 /** Fehler beim Bauen einer APK → Text für den Dialog. */
 export function androidFehlertext(e) {
   const text = e && e.message ? e.message : String(e);
@@ -118,13 +138,18 @@ async function symbolAus(datei) {
 }
 
 /**
- * @param {{ speicher, frage, ladeDatei(blob, name): void, projekt: { aktiv(): object, setzeApp(felder, id), belegteKennungen(): Set<string> } }} o
+ * @param {{ speicher, frage, ladeDatei(blob, name): void, projekt: { aktiv(): object, inhalt(pfad), setzeApp(felder, id), belegteKennungen(): Set<string> } }} o
  */
 export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   const feld = $("exe-android"), nameFeld = $("android-name"), wahlFeld = $("android-kennung"), dateiFeld = $("android-symbol-datei");
   const bereich = $("android-schluessel");
   let packer = null;       // PizzaApk, sobald geladen
   let symbol = null;       // PNG-Bytes oder null (Symbol der Vorlage)
+  let symbolLaeuft = null; // Promise, solange das Symbol aus pizza.json umgerechnet wird
+  let vorgabe = {};        // `android` aus pizza.json: füllt die Felder vor; was der Dialog daran ändert, gilt nur für diesen Bau
+  let fremde = [];         // geladene vorhandene Schlüssel (PizzaApk.schluessel.fremde)
+  let fremder = null;      // Fingerabdruck des für dieses Projekt gewählten, null = Schlüssel dieses Browsers
+  let p12 = null;          // Bytes der gewählten Schlüsseldatei, bis das Passwort da ist
   let gewaehlt = null;     // von Hand gewählte Kennung, solange der Dialog dasselbe Projekt zeigt
   let fluechtig = null;    // Stand eines Schlüssels, den der Browser nicht dauerhaft behält
 
@@ -137,7 +162,8 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   }
   /** Zeigt den Stand; → true, wenn der Nutzer jetzt sichern sollte. */
   function zeigeStand() {
-    const s = stand();
+    const eigener = zeigeFremde(), s = stand();
+    if (eigener) return false;
     const offen = s ? leseApps(speicher).filter((a) => a.schluessel === s.fingerabdruck && !a.gesichert) : [];
     const datum = s && s.gesichert ? new Date(s.gesichert).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
     let kurz = "", text = "Noch gibt es keinen. Er entsteht beim ersten Download in diesem Browser.", dringend = false;
@@ -154,6 +180,59 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     $("android-schluessel-kurz").classList.toggle("dringend", dringend);
     $("android-schluessel-stand").textContent = text;
     return dringend;
+  }
+  const paketFeld = $("android-paket"), codeFeld = $("android-versioncode"), versionFeld = $("android-versionname"), schluesselWahl = $("android-schluessel-wahl");
+  const gueltigerAbdruck = () => fremder || (stand() || {}).fingerabdruck;
+  /** Auswahl und Stand eines geladenen Schlüssels; → true, wenn das Projekt einen benutzt. */
+  function zeigeFremde() {
+    const s = fremde.find((f) => f.fingerabdruck === fremder), option = (wert, text) => Object.assign(document.createElement("option"), { value: wert, textContent: text });
+    schluesselWahl.replaceChildren(option("", "Schlüssel dieses Browsers"), ...fremde.map((f) => option(f.fingerabdruck, "„" + f.alias + "“ (" + f.art + ", " + f.fingerabdruck.slice(0, 8).toUpperCase() + " …)")));
+    if (fremder && !s) schluesselWahl.append(option(fremder, "fehlt in diesem Browser (" + fremder.slice(0, 8).toUpperCase() + " …)"));
+    schluesselWahl.value = fremder || "";
+    $("android-schluessel-zeile").hidden = !fremde.length && !fremder;
+    $("android-schluessel-sichern").hidden = !!fremder;
+    $("android-schluessel-vergessen").hidden = !s;
+    const abdruck = gueltigerAbdruck();
+    $("android-abdruck-zeile").hidden = !abdruck;
+    $("android-abdruck").textContent = abdruck ? zeigeAbdruck(abdruck) : "";
+    if (!fremder) return false;
+    $("android-schluessel-kurz").textContent = s ? "„" + s.alias + "“" : "Schlüssel fehlt";
+    $("android-schluessel-kurz").classList.toggle("dringend", !s || !s.dauerhaft);
+    $("android-schluessel-stand").textContent = !s ? "Dieses Projekt wird mit einem Schlüssel unterschrieben, der nicht mehr in diesem Browser liegt. Lade seine Datei noch einmal."
+      : (s.dauerhaft ? "Der geladene Schlüssel bleibt in diesem Browser, lässt sich aus ihm aber nicht wieder herunterladen. " : "Dieser Browser kann den Schlüssel nicht behalten (privates Fenster?), nach dem Schließen der Seite musst du ihn neu laden. ") +
+        "Bewahr die Schlüsseldatei und ihr Passwort selbst auf. Der Fingerabdruck muss derselbe sein wie bei der installierten App.";
+    return true;
+  }
+  async function ladeFremde() {
+    try { fremde = await (await holePacker()).schluessel.fremde(); } catch (e) { return; } // beim Bauen noch einmal
+    zeigeStand();
+    zeigeWahl();
+  }
+  function waehleSchluessel(fingerabdruck, id = projekt.aktiv().id) {
+    projekt.setzeApp({ schluessel: fingerabdruck || null }, id);
+    if (projekt.aktiv().id === id) fremder = fingerabdruck || null;
+    zeigeStand();
+    zeigeWahl();
+  }
+  function schliesseP12() { p12 = null; $("android-p12-passwort").value = ""; $("android-p12").hidden = true; }
+  async function oeffneP12() {
+    if (!p12) return;
+    const { bytes, id } = p12, feld = $("android-p12-passwort"), knopf = $("android-p12-oeffnen"), passwort = feld.value;
+    feld.value = "";
+    knopf.disabled = true;
+    meldung("Der Schlüssel wird entschlüsselt …");
+    try {
+      const PA = await holePacker(), liste = [];
+      for (const s of await PA.schluessel.oeffne(bytes, passwort)) liste.push(await PA.schluessel.merke(s));
+      if (p12 && p12.bytes === bytes) schliesseP12();
+      fremde = await PA.schluessel.fremde();
+      waehleSchluessel(liste[0].fingerabdruck, id);
+      meldung(liste.length > 1 ? "Die Datei enthält " + liste.length + " Schlüssel: " + liste.map((s) => "„" + s.alias + "“").join(", ") + ". Wähl oben den richtigen aus."
+        : "Der Schlüssel „" + liste[0].alias + "“ ist geladen.");
+    } catch (e) {
+      meldung(e && e.message ? e.message : String(e), "fehler");
+      if (e && e.code === "PASSWORT_FALSCH") feld.focus(); else schliesseP12();
+    } finally { knopf.disabled = false; }
   }
   function meldung(text, art) {
     const p = $("android-schluessel-meldung");
@@ -176,8 +255,19 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   }
   async function laden(datei) {
     meldung(null);
+    schliesseP12();
+    const id = projekt.aktiv().id;
     try {
-      const PA = await holePacker(), text = await datei.text();
+      if (datei.size > 1 << 20) throw new Error("Diese Datei ist zu groß für eine Schlüsseldatei.");
+      const PA = await holePacker(), bytes = new Uint8Array(await datei.arrayBuffer());
+      if (PA.schluessel.erkenne(bytes) === "p12") {
+        p12 = { bytes, id };
+        $("android-p12-datei").textContent = "„" + datei.name + "“";
+        $("android-p12").hidden = false;
+        $("android-p12-passwort").focus();
+        return;
+      }
+      const text = new TextDecoder().decode(bytes);
       let s;
       try { s = await PA.schluessel.laden(text); } catch (e) {
         if (e.code !== "SCHLUESSEL_VORHANDEN") throw e;
@@ -199,9 +289,9 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   // ---------- Name, Symbol, Kennung ----------
   const name = () => nameFeld.value.trim() || projekt.aktiv().name || "pizza";
   function zeigeWahl() {
-    const p = projekt.aktiv(), s = stand();
+    const p = projekt.aktiv();
     const { wahl, vorwahl } = appWahl({
-      projektId: p.id, kennung: p.app && p.app.kennung, name: name(), apps: leseApps(speicher), fingerabdruck: s && s.fingerabdruck, belegt: projekt.belegteKennungen(),
+      projektId: p.id, kennung: p.app && p.app.kennung, name: name(), apps: leseApps(speicher), fingerabdruck: gueltigerAbdruck(), belegt: projekt.belegteKennungen(),
     });
     wahlFeld.replaceChildren(...wahl.map((w) => {
       const o = document.createElement("option");
@@ -210,7 +300,17 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
       return o;
     }));
     wahlFeld.value = wahl.some((w) => w.kennung === gewaehlt) ? gewaehlt : vorwahl;
-    $("android-kennung-zeile").hidden = wahl.length < 2;
+    zeigePaket();
+  }
+  /** Paket und Version kurz in der Überschrift; ein eigener Paketname entscheidet allein, welche App es ist. */
+  async function zeigePaket() {
+    const eigen = paketFeld.value.trim(), kennung = wahlFeld.value || projekt.aktiv().id;
+    $("android-kennung-zeile").hidden = !!eigen || wahlFeld.length < 2;
+    const kurz = (paket) => { $("android-paket-kurz").textContent = [eigen || paket, codeFeld.value.trim(), versionFeld.value.trim()].filter(Boolean).join(" · "); };
+    kurz(kennung.includes(".") ? kennung : "");
+    let paket = kennung;
+    if (!kennung.includes(".")) { try { paket = await packer.anwendungsId(kennung); } catch (e) { paket = ""; } } // vor dem Laden des Packers leer
+    if (kennung === (wahlFeld.value || projekt.aktiv().id)) paketFeld.placeholder = paket;
   }
   async function zeigeSymbol() {
     const bytes = symbol, c = $("android-symbol-bild");
@@ -229,8 +329,9 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   }
   function symbolMeldung(text) { $("android-symbol-fehler").hidden = !text; $("android-symbol-fehler").textContent = text || ""; }
 
-  wahlFeld.addEventListener("change", () => { gewaehlt = wahlFeld.value; });
-  nameFeld.addEventListener("change", () => { projekt.setzeApp({ name: nameFeld.value.trim() }, projekt.aktiv().id); zeigeWahl(); });
+  wahlFeld.addEventListener("change", () => { gewaehlt = wahlFeld.value; zeigePaket(); });
+  for (const f of [paketFeld, codeFeld, versionFeld]) f.addEventListener("input", zeigePaket);
+  nameFeld.addEventListener("change", () => { if (vorgabe.name === undefined) projekt.setzeApp({ name: nameFeld.value.trim() }, projekt.aktiv().id); zeigeWahl(); });
   $("android-symbol-waehlen").addEventListener("click", () => dateiFeld.click());
   dateiFeld.addEventListener("change", async () => {
     const f = dateiFeld.files[0];
@@ -240,14 +341,31 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     const id = projekt.aktiv().id;
     let neu;
     try { neu = await symbolAus(f); } catch (e) { symbolMeldung("„" + f.name + "“ ist kein Bild, das der Browser lesen kann (PNG, JPEG oder WebP)."); return; }
-    projekt.setzeApp({ symbol: neu }, id);
+    if (vorgabe.symbol === undefined) projekt.setzeApp({ symbol: neu }, id);
     if (projekt.aktiv().id !== id) return; // Dialog inzwischen geschlossen und Projekt gewechselt
+    symbolLaeuft = null;
     symbol = neu;
     zeigeSymbol();
   });
-  $("android-symbol-standard").addEventListener("click", () => { symbol = null; symbolMeldung(null); projekt.setzeApp({ symbol: null }, projekt.aktiv().id); zeigeSymbol(); $("android-symbol-waehlen").focus(); });
+  $("android-symbol-standard").addEventListener("click", () => { symbolLaeuft = null; symbol = null; symbolMeldung(null); if (vorgabe.symbol === undefined) projekt.setzeApp({ symbol: null }, projekt.aktiv().id); zeigeSymbol(); $("android-symbol-waehlen").focus(); });
   $("android-schluessel-sichern").addEventListener("click", sichern);
-  $("android-schluessel-laden").addEventListener("click", () => $("android-schluessel-datei").click());
+  for (const id of ["android-schluessel-laden", "android-schluessel-eigener"]) $(id).addEventListener("click", () => $("android-schluessel-datei").click());
+  schluesselWahl.addEventListener("change", () => { meldung(null); waehleSchluessel(schluesselWahl.value); });
+  $("android-p12-oeffnen").addEventListener("click", oeffneP12);
+  $("android-p12-passwort").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); oeffneP12(); } });
+  $("android-p12-abbrechen").addEventListener("click", () => { schliesseP12(); meldung(null); });
+  $("dialog-exe").addEventListener("close", schliesseP12);
+  $("android-schluessel-vergessen").addEventListener("click", async () => {
+    const weg = fremder;
+    if (!await frage("Schlüssel entfernen?", "Der geladene Schlüssel wird aus diesem Browser gelöscht. Für Updates der damit gebauten Apps brauchst du dann wieder seine Datei und das Passwort.", "Entfernen", "Abbrechen")) return;
+    try {
+      const PA = await holePacker();
+      await PA.schluessel.vergiss(weg);
+      fremde = await PA.schluessel.fremde();
+      waehleSchluessel(null);
+      meldung("Der Schlüssel ist aus diesem Browser entfernt.");
+    } catch (e) { meldung(e && e.message ? e.message : String(e), "fehler"); }
+  });
   $("android-schluessel-datei").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) laden(f); });
 
   async function holePacker() {
@@ -261,14 +379,28 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   return {
     /** Beim Öffnen des Dialogs: Felder aus dem aktiven Projekt. */
     fuelle() {
-      const p = projekt.aktiv(), app = p.app || {};
-      nameFeld.value = app.name || "";
+      const p = projekt.aktiv(), app = p.app || {}, pj = leseProjektdateiLokal(projekt.inhalt(PROJEKTDATEI));
+      vorgabe = (pj && pj.android) || {}; // ungültige pizza.json: der Bau meldet den Fehler
+      nameFeld.value = vorgabe.name || app.name || "";
+      paketFeld.value = vorgabe.paket || "";
+      codeFeld.value = vorgabe.versionCode || "";
+      versionFeld.value = vorgabe.versionName || "";
+      fremder = typeof app.schluessel === "string" ? app.schluessel : null;
       nameFeld.placeholder = p.name;
-      symbol = app.symbol instanceof Uint8Array ? app.symbol : null;
+      symbol = vorgabe.symbol === undefined && app.symbol instanceof Uint8Array ? app.symbol : null;
+      symbolLaeuft = null;
       gewaehlt = null;
       bereich.open = false;
+      $("android-paket-bereich").open = false;
       symbolMeldung(null);
       meldung(null);
+      schliesseP12();
+      const bild = vorgabe.symbol && projekt.inhalt(vorgabe.symbol);
+      if (bild instanceof Uint8Array) {
+        const text = "„" + vorgabe.symbol + "“ aus der pizza.json ist kein Bild, das der Browser lesen kann.";
+        const laeuft = symbolLaeuft = symbolAus(new Blob([bild], { type: "image/png" })).catch(() => { throw Object.assign(new Error(text), { code: "SYMBOL_UNGUELTIG" }); });
+        laeuft.then((neu) => { if (symbolLaeuft === laeuft) { symbolLaeuft = null; symbol = neu; zeigeSymbol(); } }, () => { if (symbolLaeuft === laeuft) symbolMeldung(text); });
+      }
       zeigeSymbol();
       zeigeWahl();
       zeigeStand();
@@ -277,27 +409,41 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     async zeige(an) {
       feld.hidden = !an;
       if (!an) return null;
-      try { (await holePacker()).pruefeUmgebung(); } catch (e) { return e.code === "KEIN_WEBCRYPTO" ? e.message : null; } // Ladefehler: beim Bauen noch einmal versuchen
+      try { (await holePacker()).pruefeUmgebung(); await ladeFremde(); } catch (e) { return e.code === "KEIN_WEBCRYPTO" ? e.message : null; } // Ladefehler: beim Bauen noch einmal versuchen
       return null;
     },
     sperre(an) { feld.disabled = an; },
     /** Was gebaut wird, beim Klick festgehalten: Der Dialog lässt sich schließen und das Projekt wechseln, während gebaut wird. */
-    plan: () => ({ id: projekt.aktiv().id, name: name(), kennung: wahlFeld.value || projekt.aktiv().id, symbol }),
+    plan() {
+      const a = androidAngaben({ paket: paketFeld.value, versionCode: codeFeld.value, versionName: versionFeld.value, name: name() });
+      return { ...a, id: projekt.aktiv().id, kennung: a.paket || wahlFeld.value || projekt.aktiv().id, symbol: symbolLaeuft || symbol, fremder, uebernahme: vorgabe.uebernahme };
+    },
     /** Schlüssel holen und Optionen für PizzaExe.baue; null = der Nutzer hat abgebrochen. `melde(anteil 0…1)`: Vorlage laden. */
     async vorbereiten(plan, ziel, melde) {
       const PA = await holePacker(), { kennung } = plan;
       PA.pruefeUmgebung();
-      const schluessel = await PA.schluessel.holeOderErzeuge();
+      const bild = await plan.symbol;
+      const schluessel = plan.fremder ? (await PA.schluessel.fremde()).find((s) => s.fingerabdruck === plan.fremder) : await PA.schluessel.holeOderErzeuge();
+      if (!schluessel) {
+        bereich.open = true;
+        throw Object.assign(new Error("Der Schlüssel dieses Projekts liegt nicht mehr in diesem Browser. Lade unter „Signaturschlüssel“ seine Datei noch einmal oder wähl einen anderen."), { code: "SCHLUESSEL_FEHLT" });
+      }
+      const versionCode = plan.versionCode || PA.versionsnummer(), fest = kennung.includes(".");
       const alt = leseApps(speicher).find((a) => a.kennung === kennung);
-      merkeStand(schluessel);
+      if (!plan.fremder) merkeStand(schluessel);
+      if (alt && alt.versionCode > versionCode) {
+        const ja = await frage("Niedrigerer Versionscode", "„" + alt.name + "“ wurde zuletzt mit dem Versionscode " + alt.versionCode + " gebaut, jetzt wären es " + versionCode +
+          ". Android nimmt die neue Datei nicht als Update an, wenn die höhere Version installiert ist.", "Trotzdem bauen", "Abbrechen");
+        if (!ja) return null;
+      }
       if (alt && alt.schluessel !== schluessel.fingerabdruck) {
         const ja = await frage("Anderer Schlüssel", "„" + alt.name + "“ wurde zuletzt mit einem anderen Schlüssel gebaut. Android nimmt die neue Datei nicht als Update an: " +
-          "Du müsstest die installierte App erst deinstallieren und verlierst dabei ihre Spielstände. Hast du eine Sicherung des alten Schlüssels, brich ab und lade sie.", "Trotzdem bauen", "Abbrechen");
+          "Du müsstest die installierte App erst deinstallieren und verlierst dabei ihre Spielstände. Hast du den alten Schlüssel oder seine Sicherung, brich ab und lade ihn.", "Trotzdem bauen", "Abbrechen");
         if (!ja) { bereich.open = true; zeigeStand(); return null; }
       }
       return {
-        app: { kennung, name: plan.name, schluessel: schluessel.fingerabdruck, gesichert: !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck) }, projekt: plan.id,
-        optionen: { name: plan.name, projektId: kennung, schluessel, symbol: plan.symbol || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
+        app: { kennung, name: plan.name, schluessel: schluessel.fingerabdruck, gesichert: !!plan.fremder || !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck), versionCode }, projekt: plan.id,
+        optionen: { name: plan.name, projektId: kennung, paket: fest ? kennung : undefined, versionCode, versionName: plan.versionName, uebernahme: plan.uebernahme, schluessel, symbol: bild || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
       };
     },
     /** Nach dem Download: App merken, bei Bedarf an die Sicherung erinnern. */

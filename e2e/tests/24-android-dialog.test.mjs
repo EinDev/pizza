@@ -6,7 +6,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { e2e, seite, setzeCode, screenshot, SCHMAL } from "../hilfen.mjs";
+import { e2e, seite, setzeCode, screenshot, projektBefehl, warteAufProjekt, SCHMAL } from "../hilfen.mjs";
+import { schreibeZip, leseZip } from "../../ui/src/zip.js";
+import * as P12 from "../../ui/test/p12-daten.mjs";
 import { liesZip, pruefeSignatur, png, vorlage, SYMBOLE } from "../../ui/test/apk-vorlage.mjs";
 
 const V = vorlage();
@@ -51,7 +53,7 @@ async function binAbfangen(page, antwort = {}) {
 }
 async function dialogOeffnen(page) {
   await page.waitForFunction(() => document.getElementById("knopf-exe").getAttribute("aria-disabled") === "false", { timeout: 15_000, polling: 50 });
-  await page.click("#knopf-exe");
+  if (await page.$eval("#knopf-exe", (k) => k.checkVisibility())) await page.click("#knopf-exe"); else await projektBefehl(page, "projekt-exe"); // schmal: im Projektmenü
   await page.waitForSelector("#dialog-exe[open]", { timeout: 15_000 });
 }
 const waehle = (page, id) => page.click(`#exe-ziele input[value="${id}"]`);
@@ -257,4 +259,115 @@ e2e("Android: Projekt während des Bauens gewechselt – jede App bleibt bei ihr
   assert.equal(await page.$eval("#android-name", (f) => f.value), "", "das neue Projekt hat noch keine App");
   assert.equal((await baue(page)).fehler, null);
   assert.notEqual(manifestTexte((await letzterDownload(page)).daten).paket, manifestTexte(erste.daten).paket, "andere App");
+});
+
+e2e("Android: Angaben aus pizza.json, vorhandener Schlüssel aus .p12/.keystore je Projekt, nichts Geheimes verlässt den Dialog (K-189)", { timeout: 120_000, viewport: SCHMAL, vorLaden: downloadsHalten }, async ({ page, oeffne }) => {
+  const anfragen = [], meldungen = [];
+  page.on("request", (r) => anfragen.push(r.url() + "\n" + (r.postData() || "")));
+  page.on("console", (m) => meldungen.push(m.text()));
+  await binAbfangen(page);
+  await oeffne();
+  const android = { paket: "dev.ein.verzugsrechner", versionCode: 5, versionName: "2.0", symbol: "bilder/symbol.png", name: "Verzugsrechner",
+    uebernahme: { kammer: "altdaten", namensraum: "verzugsrechner", einstellungen: "fall", webspeicher: "https://appassets.androidplatform.net" } };
+  fs.writeFileSync(path.join(TMP, "rechner.zip"), schreibeZip({ "hauptgang.pizza": 'Bote.sage(("Verzug"));\n', "pizza.json": JSON.stringify({ pizza: 1, name: "rechner", android }), "bilder/symbol.png": new Uint8Array(png(300)) }));
+  const [waehler] = await Promise.all([page.waitForFileChooser(), projektBefehl(page, "projekt-zip-import")]);
+  await waehler.accept([path.join(TMP, "rechner.zip")]);
+  await warteAufProjekt(page, "rechner", 10_000);
+  await dialogOeffnen(page);
+  await waehle(page, "android");
+  const werte = () => page.evaluate(() => Object.fromEntries(["name", "paket", "versioncode", "versionname"].map((f) => [f, document.getElementById("android-" + f).value])));
+  const pj = { name: "Verzugsrechner", paket: android.paket, versioncode: "5", versionname: "2.0" };
+  assert.deepEqual(await werte(), pj);
+  assert.equal(await text(page, "#android-paket-kurz"), "dev.ein.verzugsrechner · 5 · 2.0");
+  await page.waitForFunction(() => !document.getElementById("android-symbol-bild").hidden, { timeout: 10_000, polling: 50 });
+
+  // Falsche Angaben: verständlich, ohne zu bauen
+  await page.$eval("#android-paket-bereich", (d) => { d.open = true; });
+  const setze = (id, wert) => page.evaluate((i, w) => { const f = document.getElementById(i); f.value = w; f.dispatchEvent(new Event("input")); f.dispatchEvent(new Event("change")); }, id, wert);
+  await setze("android-paket", "rechner");
+  await page.click("#exe-los");
+  assert.match(await text(page, "#exe-fehler"), /„rechner“ ist kein gültiger Paketname/);
+  await setze("android-paket", android.paket);
+
+  // Schlüssel laden: JKS, falsches Passwort, richtiges
+  await page.$eval("#android-schluessel", (d) => { d.open = true; });
+  const datei = await page.$("#android-schluessel-datei"), meldung = (muster) => page.waitForFunction((m) => new RegExp(m).test(document.getElementById("android-schluessel-meldung").textContent), { timeout: 20_000, polling: 50 }, muster);
+  const ladeSchluessel = async (name, bytes) => { fs.writeFileSync(path.join(TMP, name), bytes); await datei.uploadFile(path.join(TMP, name)); };
+  await ladeSchluessel("alt.jks", Buffer.from("feedfeed0000000200000000", "hex"));
+  await meldung("JKS.*keytool -importkeystore");
+  assert.equal(await sichtbar(page, "#android-p12"), false);
+  await ladeSchluessel("release.keystore", P12.ktAlt);
+  await page.waitForSelector("#android-p12:not([hidden])");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "android-p12-passwort");
+  await page.keyboard.type("ganz-falsch");
+  await page.keyboard.press("Enter");
+  await meldung("Passwort passt nicht");
+  assert.equal(await page.$eval("#android-p12-passwort", (f) => f.value), "", "Feld geleert");
+  await page.type("#android-p12-passwort", P12.PASSWORT);
+  await page.click("#android-p12-oeffnen");
+  await meldung("„release“ ist geladen");
+  assert.equal(await sichtbar(page, "#android-p12"), false);
+  const soll = new crypto.X509Certificate((await import("../../site/js/p12.js").then((m) => m.default.lies(P12.ktAlt, P12.PASSWORT)))[0].zertifikat).fingerprint256;
+  assert.equal(await text(page, "#android-abdruck"), soll);
+  const m = await page.$eval("#dialog-exe", (d) => { const b = d.getBoundingClientRect(); return { rechts: b.right, breite: innerWidth, zuBreit: [...d.querySelectorAll("*")].filter((e) => e.checkVisibility() && !e.closest(".sr-only") && e.getBoundingClientRect().right > b.right + 1).map((e) => e.id || e.className) }; });
+  assert.ok(m.rechts <= m.breite);
+  assert.deepEqual(m.zuBreit, []);
+  if (process.env.E2E_BILDER) await screenshot(page, "android-dialog-schluessel");
+
+  let r = await baue(page);
+  assert.equal(r.fehler, null);
+  const erste = (await letzterDownload(page)).daten, sig = pruefeSignatur(erste), man = liesZip(erste)["AndroidManifest.xml"].daten;
+  assert.equal(sig.v2.fingerprint256, soll);
+  assert.equal(sig.v2.publicKey.asymmetricKeyType, "rsa");
+  for (const t of ["dev.ein.verzugsrechner", "2.0", "Verzugsrechner"]) assert.ok(man.includes(Buffer.from(t, "utf16le")), t);
+  assert.deepEqual(JSON.parse(liesZip(erste)["assets/uebernahme.json"].daten), android.uebernahme);
+  const code5 = Buffer.alloc(5); code5[0] = 0x10; code5[1] = 5;
+  assert.ok(man.includes(code5), "versionCode 5");
+  assert.equal(liesZip(erste)[SYMBOLE[1]].daten.readUInt32BE(16), 432, "Symbol aus dem Projekt");
+
+  // Nach Neuladen: Schlüssel und Wahl sind noch da, Änderungen im Dialog galten nur für den einen Bau
+  await setze("android-name", "Nur dieses Mal");
+  await page.reload();
+  await page.waitForSelector("body.bereit");
+  await dialogOeffnen(page);
+  assert.deepEqual(await werte(), pj);
+  await page.waitForFunction((a) => document.getElementById("android-abdruck").textContent === a && document.getElementById("android-schluessel-kurz").textContent === "„release“", { timeout: 10_000, polling: 50 }, soll);
+  // Kleinerer Versionscode als zuletzt: Rückfrage
+  await setze("android-versioncode", "4");
+  await page.click("#exe-los");
+  await page.waitForSelector("#dialog-frage[open]", { timeout: 20_000 });
+  assert.match(await text(page, "#dialog-text"), /Versionscode 5 gebaut, jetzt wären es 4/);
+  await page.click('#dialog-frage button[value="nein"]');
+  await page.waitForFunction(() => !document.getElementById("exe-los").disabled, { polling: 50 });
+
+  // Weder Passwort noch Schlüssel irgendwo: Speicher, Seite, Anfragen, Konsole, ZIP
+  const ablage = await page.evaluate(async () => {
+    const aus = { local: JSON.stringify({ ...localStorage }), seite: document.documentElement.outerHTML + [...document.querySelectorAll("input,textarea")].map((f) => f.value).join("\n"), db: [], auslesbar: [] };
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise((ok, nein) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result); q.onerror = nein; });
+      for (const laden of db.objectStoreNames) {
+        const alle = await new Promise((ok, nein) => { const q = db.transaction(laden).objectStore(laden).getAll(); q.onsuccess = () => ok(q.result); q.onerror = nein; });
+        aus.db.push(JSON.stringify(alle));
+        for (const e of alle) if (e && e.privat) aus.auslesbar.push(e.privat.extractable);
+      }
+      db.close();
+    }
+    return aus;
+  });
+  assert.deepEqual(ablage.auslesbar, [false]);
+  await page.click("#exe-abbrechen");
+  await projektBefehl(page, "projekt-zip-export");
+  const zip = Buffer.from((await letzterDownload(page)).daten), alles = [ablage.local, ablage.seite, ...ablage.db, ...anfragen, ...meldungen, zip.toString("latin1")];
+  for (const geheim of [P12.PASSWORT, "ganz-falsch"]) assert.ok(alles.every((t) => !t.includes(geheim)), "„" + geheim + "“ taucht nirgends auf");
+  assert.deepEqual(JSON.parse((await leseZip(new Uint8Array(zip))).dateien["pizza.json"]).android, android, "pizza.json reist unverändert mit");
+
+  // Entfernen: zurück zum Schlüssel dieses Browsers
+  await dialogOeffnen(page);
+  await page.$eval("#android-schluessel", (d) => { d.open = true; });
+  await page.waitForSelector("#android-schluessel-vergessen:not([hidden])", { timeout: 10_000 });
+  await page.click("#android-schluessel-vergessen");
+  await page.waitForSelector("#dialog-frage[open]", { timeout: 10_000 });
+  await page.click("#dialog-ja");
+  await meldung("entfernt");
+  assert.equal(await sichtbar(page, "#android-schluessel-zeile"), false);
 });

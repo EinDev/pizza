@@ -1070,22 +1070,31 @@ button.k-meldung:hover { border-color: currentColor; }
 .android-symbol canvas { width: 100%; height: 100%; }
 .android-angaben { flex: 1 1 auto; min-width: 0; }
 .exe-android label { display: block; margin-bottom: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-.exe-android input[type="text"], .exe-android select {
+.exe-android input[type="text"], .exe-android input[type="password"], .exe-android select {
   width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--rand-stark);
   background: var(--flaeche); color: var(--text); font: 14px var(--sans);
 }
 .android-symbol-knoepfe { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 .android-symbol-knoepfe .knopf { padding: 0; }
 .android-kennung { margin-bottom: 12px; }
+.exe-android .android-paket { margin-bottom: 12px; }
+.exe-android summary span:not(:empty)::before { content: "· "; }
+.exe-android summary span { overflow-wrap: anywhere; font-weight: 500; }
+.android-paket p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; }
+.android-paket > input { margin-bottom: 10px; }
+.android-version { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.android-version > div { min-width: 0; }
+#android-abdruck { overflow-wrap: anywhere; font-size: 11.5px; }
+.android-p12 input { margin-bottom: 8px; }
+.android-p12 label { overflow-wrap: anywhere; }
 .exe-android .android-schluessel { margin-bottom: 0; }
 .android-schluessel p, .dialog-exe .android-schluessel p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; }
 .android-schluessel-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .android-schluessel-knoepfe .knopf { border: 1px solid var(--rand-stark); }
 .android-schluessel summary .dringend { color: var(--warn); }
-.android-schluessel summary span:not(:empty)::before { content: "· "; }
 .android-schluessel .android-meldung.fehler { color: var(--fehler); }
 /* iOS und Android vergrößern die Seite, wenn ein Feld kleiner als 16 px ist */
-@media (pointer: coarse) { .exe-android input[type="text"], .exe-android select { font-size: 16px; } }
+@media (pointer: coarse) { .exe-android input[type="text"], .exe-android input[type="password"], .exe-android select { font-size: 16px; } }
 
 /* ---------------- Einheitliches Iconset ---------------- */
 .icon { width: 16px; height: 16px; flex: none; display: block; }
