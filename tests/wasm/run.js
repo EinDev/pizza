@@ -356,6 +356,8 @@ require('./herd.js').pruefe(pruefe);
 require('./klang.js').pruefe(pruefe);
 // Projekte (PA2: ABI v2, Mehrdatei, Kiste, Bildchen.laden; H-K16: Modell.laden) – bisher nicht eingehängt
 require('./projekte.js').pruefe(pruefe);
+// Speicher und Aufwand der Laufzeit (Zwischenablagen, Verketten, Zutaten, Bindungen, wennDa, zeichen)
+require('./speicher.js').pruefe(pruefe);
 
 console.log('▶ e2e');
 const stat = { gleich: 0, fallback: 0, syntax: 0 };
