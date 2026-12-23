@@ -135,7 +135,9 @@ const BLECH_M = tabelle({
   },
   'verbinde': function (b, pos) {
     const t = pos.length ? this.text(pos[0]) : '';
-    return b.map(x => this.text(x)).join(t);
+    let s = '';
+    for (let i = 0; i < b.length; i++) s += (i ? t : '') + this.text(b[i]);   // alsText() darf das Blech ändern
+    return s;
   },
   'istLeer': function (b) { return b.length === 0; },
   'schneide': function (b, pos) {
