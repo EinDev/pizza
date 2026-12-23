@@ -346,7 +346,7 @@ nach §2.6.
 
 - **Projektmenü** (≡): Neues Projekt · Projekt öffnen (Liste mit Suche, zuletzt geändert zuerst) · Umbenennen · Duplizieren · Löschen
   (mit Rückfrage im Seiten-Dialog, kein Browser-Popup) · Als ZIP herunterladen · ZIP importieren · Als EXE … · Teilen …
-- **Dateibaum** (links, einklappbar; Handy: Schublade): Datei/Ordner anlegen, umbenennen (Pfadregeln live geprüft), verschieben per
+- **Dateibaum** (links, einklappbar; Handy: Schublade, schließt per ×, Esc oder Tippen daneben): Datei/Ordner anlegen, umbenennen (Pfadregeln live geprüft), verschieben per
   Drag & Drop, löschen, „Als Hauptdatei“ (★). Bilder per Drag & Drop oder „Datei hinzufügen“ hochladen. Nicht erreichbare `.pizza`-Dateien
   grau mit Hinweis „wird von keiner Datei bestellt“. `pizza.json` erscheint als normale Datei (Text, mit Prüfung).
 - **Tabs** = geöffnete Dateien des aktiven Projekts (bestehende Tab-Funktionen: Anheften, Schließen, Wiederherstellen, Drag & Drop,

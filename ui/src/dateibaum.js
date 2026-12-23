@@ -110,6 +110,8 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
   knopf("filePlus", "Neue Datei", "baum-neue-datei", () => starteBearbeitung({ art: "neu-datei", ordner: "" }));
   knopf("folderPlus", "Neuer Ordner", "baum-neuer-ordner", () => starteBearbeitung({ art: "neu-ordner", ordner: "" }));
   knopf("upload", "Dateien hinzufügen (Bilder, Texte, .pizza, ZIP)", "baum-hochladen", () => dateiDialog(""));
+  // Die Schublade verdeckt ihren Umschalter – sie braucht einen eigenen Knopf (auf breiten Bildschirmen per CSS verborgen)
+  knopf("x", "Dateibaum schließen", "baum-schliessen", () => umschalten(false)).classList.add("baum-zu");
   const liste = el("div", "baum-liste");
   liste.setAttribute("role", "tree");
   liste.setAttribute("aria-label", "Dateien des Projekts");
@@ -137,10 +139,21 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
   function umschalten(an = !sichtbar()) {
     if (schmal.matches) wurzel.classList.toggle("schublade-offen", an);
     else speicher.setze(BAUM, an ? "1" : "0");
+    // Fokus nicht im verborgenen Baum verlieren
+    if (!an && umschalter && wurzel.contains(document.activeElement)) umschalter.focus();
     wendeAn();
     if (an) { const a = liste.querySelector(".baum-eintrag.aktiv") || liste.querySelector(".baum-eintrag"); if (a) a.focus(); }
   }
   if (umschalter) umschalter.addEventListener("click", () => umschalten());
+  const schubladeOffen = () => schmal.matches && sichtbar();
+  /** Schublade schließen (eine Datei wurde geöffnet); auf breiten Bildschirmen bleibt der Baum stehen. */
+  function schubladeZu() { if (schubladeOffen()) umschalten(false); }
+  // Tippen neben die Schublade schließt sie – außer im Kontextmenü des Baums und in Rückfragen
+  document.addEventListener("pointerdown", (e) => {
+    if (!schubladeOffen() || wurzel.contains(e.target) || (umschalter && umschalter.contains(e.target))) return;
+    if (e.target.closest && e.target.closest(".menue, dialog")) return;
+    umschalten(false);
+  }, true);
   schmal.addEventListener("change", () => { wurzel.classList.remove("schublade-offen"); wendeAn(); });
 
   // ---------- Zeichnen ----------
@@ -205,7 +218,7 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
     e.addEventListener("click", () => {
       if (art === "ordner") { if (eingeklappt.has(pfad)) eingeklappt.delete(pfad); else eingeklappt.add(pfad); zeichne(); return; }
       tabs.oeffneDatei(pfad);
-      if (schmal.matches) umschalten(false);
+      schubladeZu();
     });
     e.addEventListener("contextmenu", (ev) => { ev.preventDefault(); menue(pfad, art, { x: ev.clientX, y: ev.clientY }); });
     e.addEventListener("keydown", (ev) => {
@@ -309,7 +322,7 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
         let f = null;
         if (b.art === "neu-datei") {
           f = projekte.neueDatei(v, v === PROJEKTDATEI ? '{\n  "pizza": 1,\n  "name": ' + JSON.stringify(projekte.aktiv.name) + ',\n  "hauptdatei": ' + JSON.stringify(projekte.aktiv.hauptdatei) + "\n}\n" : "");
-          if (!f) tabs.oeffneDatei(v);
+          if (!f) { tabs.oeffneDatei(v); schubladeZu(); }
         } else if (b.art === "neu-ordner") f = projekte.neuerOrdner(v);
         else if (v !== b.pfad) f = projekte.verschiebe(b.pfad, v);
         if (f) { toast(f, "fehler"); bearbeitung = b; b.wert = eingabe.value; fertig = false; }
@@ -408,7 +421,7 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
     }
     meldungen.push(...hinweise);
     for (const x of neu) { const f = projekte.neueDatei(x.pfad, x.inhalt); if (f) meldungen.push(f); }
-    if (neu.length === 1) tabs.oeffneDatei(neu[0].pfad);
+    if (neu.length === 1) { tabs.oeffneDatei(neu[0].pfad); schubladeZu(); }
     if (meldungen.length) toast(meldungen.join(" "), "fehler");
     else if (neu.length) toast(neu.length === 1 ? "„" + neu[0].pfad + "“ hinzugefügt." : neu.length + " Dateien hinzugefügt.", "ok");
     for (const z of zip) await beiZip(z);
@@ -423,6 +436,7 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
     zeichne,
     umschalten,
     get sichtbar() { return sichtbar(); },
+    get schubladeOffen() { return schubladeOffen(); },
     neueDatei: (ordner = "") => starteBearbeitung({ art: "neu-datei", ordner }),
     neuerOrdner: (ordner = "") => starteBearbeitung({ art: "neu-ordner", ordner }),
     dateiDialog,

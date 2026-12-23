@@ -109,6 +109,7 @@ export function startApp(wert) {
   const vorschau = erstelleVorschau({
     beiEreignis: (ev) => { if (herd.aktiv && ev && ev.typ === "geschlossen") herd.nutzerSchliesst(); else ausfuehrung.uiEreignis(ev); },
     beiZu: null, vollbild: true,
+    beiVerdeckt: (an) => { konsoleEl.inert = an; },
   });
   // Herd (H6): Spielfeld bildschirmfüllend, seitentreu (die Glut passt ein); ohne Statuszeile
   const herd = erstelleHerdAnzeige({ vorschau, vollbild: true, status: false, beiMeldung: (text) => { konsole.system(text, "fehler"); hatAusgabe = true; } });
@@ -170,9 +171,10 @@ export function startApp(wert) {
     },
     beiEingabeAnfrage(ev) {
       zeigeKonsole();
-      konsole.frageEingabe(ev, (text) => ausfuehrung.antworte(text));
+      vorschau.eingabe(true);
+      konsole.frageEingabe(ev, (text) => { vorschau.eingabe(false); ausfuehrung.antworte(text); });
     },
-    beiEingabeEnde() { konsole.versteckeEingabe(); },
+    beiEingabeEnde() { konsole.versteckeEingabe(); vorschau.eingabe(false); },
     beiPanik() { /* Hawaii erscheint wie im Playground als Fehlerausgabe */ },
     beiEnde(info) {
       laeuft = false;
