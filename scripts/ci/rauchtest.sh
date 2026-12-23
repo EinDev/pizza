@@ -2,7 +2,7 @@
 # Rauchtest der fertigen Images im gehärteten Betrieb aus compose.yaml.
 #   docker compose build && sh scripts/ci/rauchtest.sh
 # Prüft: beide Dienste healthy, Startseite, Sicherheits-Header, Größengrenze, Android-Vorlage (PIZZA_MIT_ANDROID=1: muss da sein),
-# Teilen einmal hin und zurück.
+# Teilen einmal hin und zurück, Stammtisch (Handschlag durch nginx, Herkunft).
 set -eu
 cd "$(dirname "$0")/../.."
 PIZZA_PORT=${PIZZA_PORT:-8080}
@@ -48,5 +48,16 @@ sha=$(sha256sum "$aus/datei" | cut -d' ' -f1)
 s=$(status -X PUT -H 'Content-Type: application/octet-stream' --data-binary @"$aus/datei" "$U/api/blob/$sha")
 [ "$s" = 201 ] || fehler "Hochladen: HTTP $s"
 curl -fsS "$U/api/blob/$sha" | cmp - "$aus/datei" || fehler "Zurücklesen weicht ab"
+
+# Stammtisch: WebSocket-Handschlag durch nginx; fremde Herkunft bleibt draußen, ohne Upgrade gibt es 426
+ws() {
+  curl -sS -o /dev/null -w '%{http_code}' --http1.1 --max-time 3 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+    -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$@" "$U/api/stammtisch" 2>/dev/null || true
+}
+[ "$(ws)" = 101 ] || fehler "Stammtisch: kein Handschlag"
+[ "$(ws -H "Origin: $U")" = 101 ] || fehler "Stammtisch: eigene Herkunft abgelehnt"
+[ "$(ws -H 'Origin: https://pizza.example.com' -H 'Host: pizza.example.com')" = 101 ] || fehler "Stammtisch: Herkunft hinter einem Proxy mit TLS abgelehnt"
+[ "$(ws -H 'Origin: https://fremd.example')" = 403 ] || fehler "Stammtisch: fremde Herkunft nicht abgelehnt"
+[ "$(status "$U/api/stammtisch")" = 426 ] || fehler "Stammtisch ohne Upgrade nicht 426"
 
 echo "Rauchtest ok"

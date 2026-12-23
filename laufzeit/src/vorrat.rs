@@ -124,7 +124,7 @@ pub fn neu_zufall(pos: &[W], ben: &Ben) -> W {
 #[derive(Clone)]
 pub enum J { Null, Bool(bool), Num(f64), Str(String), Arr(Vec<J>), Obj(Vec<(String, J)>) }
 
-fn j_text(s: &str, out: &mut String) {
+pub fn j_text(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {

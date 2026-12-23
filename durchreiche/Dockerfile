@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Durchreiche – interner Teilen-Dienst des pizza-Playgrounds (PROJEKTE.md §4, K-143).
+# Durchreiche – interner Teilen-Dienst des pizza-Playgrounds (PROJEKTE.md §4, K-143) und Stammtisch (SPEC §19).
 # Node ohne Abhängigkeiten (kein npm ci), läuft als USER node, Root-Dateisystem read_only (compose.yaml);
 # beschreibbar ist nur das Volume /daten.
 #
@@ -18,13 +18,13 @@ RUN apk upgrade --no-cache && \
            /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 LABEL org.opencontainers.image.title="pizza-durchreiche" \
-      org.opencontainers.image.description="Teilen-Dienst des pizza-Playgrounds (Blobs + Manifeste, Versionen)"
+      org.opencontainers.image.description="Teilen-Dienst des pizza-Playgrounds (Blobs + Manifeste, Versionen) und Stammtisch (WebSocket-Räume)"
 
 # /daten gehört node: Docker übernimmt Besitzer und Rechte beim ersten Einhängen eines leeren benannten Volumes.
 RUN mkdir -p /daten && chown node:node /daten && chmod 700 /daten
 
 WORKDIR /app
-COPY regeln.mjs lager.mjs server.mjs ./
+COPY regeln.mjs lager.mjs websocket.mjs stammtisch.mjs server.mjs ./
 
 ENV NODE_ENV=production \
     PORT=8291 \

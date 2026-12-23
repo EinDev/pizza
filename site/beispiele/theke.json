@@ -70,6 +70,26 @@
       "tier": 1,
       "schlagworte": ["Theke", "Haken", "Klasse", "Speisekarte"],
       "theke": true
+    },
+    {
+      "id": "meowqueens",
+      "titel": "MeowQueens",
+      "beschreibung": "Katzenrätsel mit eigenem Brettbäcker, erklärten Hinweisen, Klängen und Räumen zum Mitspielen, Zuschauen und Plaudern.",
+      "ordner": "theke/meowqueens",
+      "dateien": ["pizza.json", "hauptgang.pizza", "baecker.pizza", "brett.pizza", "brettfeld.pizza", "hinweise.pizza", "klaenge.pizza", "klaenge/fauchen-1.ogg", "klaenge/fauchen-2.ogg", "klaenge/fegen.ogg", "klaenge/gloeckchen.ogg", "klaenge/huschen.ogg", "klaenge/klappern.ogg", "klaenge/melodie.ogg", "klaenge/miau-1.ogg", "klaenge/miau-2.ogg", "klaenge/miau-3.ogg", "klaenge/plopp.ogg", "klaenge/quellen.md", "klaenge/schnurren-1.ogg", "klaenge/schnurren-2.ogg", "klaenge/schnurren-3.ogg", "klaenge/tapser-1.ogg", "klaenge/tapser-2.ogg", "klaenge/tapser-3.ogg", "klaenge/trillern.ogg", "klaenge/wischen.ogg", "lage.pizza", "menue.pizza", "partie.pizza", "raum.pizza", "regal.pizza", "spiel.pizza", "tafeln.pizza"],
+      "tier": 1,
+      "schlagworte": ["Theke", "Raster", "Dialog", "Stammtisch", "Link", "Klang", "Spiel", "Mehrspieler", "Vorratskammer"],
+      "theke": true
+    },
+    {
+      "id": "einkaufsliste",
+      "titel": "Einkaufsliste",
+      "beschreibung": "Eine Liste für alle: Wer den Code kennt, hakt mit ab, streicht Eingekauftes und schreibt den anderen.",
+      "ordner": "theke/einkaufsliste",
+      "dateien": ["pizza.json", "hauptgang.pizza"],
+      "tier": 2,
+      "schlagworte": ["Theke", "Stammtisch", "Mehrspieler", "binde", "beiEnter", "Haken"],
+      "theke": true
     }
   ]
 }

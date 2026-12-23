@@ -1,4 +1,4 @@
-# pizza-Playground + interner Teilen-Dienst „Durchreiche“ (PROJEKTE.md §4).
+# pizza-Playground + interner Dienst „Durchreiche“: Teilen (PROJEKTE.md §4) und Stammtisch (WebSocket-Räume, SPEC §19).
 #
 # Coolify (Build-Pack "Docker Compose"): nur EINE Domain, für den Service pizza:
 #   pizza -> https://pizza.example.com:8080
@@ -24,7 +24,7 @@ services:
     environment:
       # Domain dieses Service (wird von Coolify aus der UI-Domain verwaltet)
       SERVICE_URL_PIZZA_8080: /
-      # Interner Upstream für /api/ (leer = Teilen aus, /api/konfig meldet {"teilen":false};
+      # Interner Upstream für /api/ (leer = Teilen und Stammtisch aus, /api/konfig meldet {"teilen":false};
       # deshalb „-“ statt „:-“: Der Standard gilt nur, wenn die Variable gar nicht gesetzt ist)
       TEILEN_URL: ${TEILEN_URL-http://durchreiche:8291}
     read_only: true
@@ -65,6 +65,11 @@ services:
       TEILEN_MAX_PIZZA_BYTES: ${TEILEN_MAX_PIZZA_BYTES:-524288}
       TEILEN_MAX_MANIFEST_BYTES: ${TEILEN_MAX_MANIFEST_BYTES:-65536}
       TEILEN_MAX_VERSIONEN: ${TEILEN_MAX_VERSIONEN:-200}
+      # Stammtisch: Räume liegen nur im Speicher (mem_limit unten beachten); weitere Grenzen im README
+      STAMMTISCH_MAX_VERBINDUNGEN: ${STAMMTISCH_MAX_VERBINDUNGEN:-1000}
+      STAMMTISCH_JE_IP: ${STAMMTISCH_JE_IP:-64}
+      STAMMTISCH_MAX_RAEUME: ${STAMMTISCH_MAX_RAEUME:-2000}
+      STAMMTISCH_SPEICHER_MB: ${STAMMTISCH_SPEICHER_MB:-64}
     volumes:
       - durchreiche-daten:/daten
     read_only: true

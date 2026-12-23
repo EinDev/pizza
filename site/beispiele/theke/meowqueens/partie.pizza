@@ -1,0 +1,101 @@
+// Eine Partie: das Brett, die Katzen und Pfoten darauf und der Verlauf zum Zurücknehmen.
+//
+// Allein und im Raum gilt derselbe Weg: Jeder Zug ist ein Blech von Änderungen – mit Auto-Block auch mal zwanzig auf einmal –
+// und immer genau ein Schritt im Verlauf.
+
+bestellt "brett.pizza";
+
+klasse Aenderung {
+    salami feld;
+    salami wert;
+    diavolo vonSelbst;                     // Pfote vom Auto-Block, nicht von Hand
+    salami vorher = 0;
+    diavolo vorherVonSelbst = nein;
+
+    Aenderung(salami feld, salami wert, diavolo vonSelbst) {
+        dies.feld = feld;
+        dies.wert = wert;
+        dies.vonSelbst = vonSelbst;
+    }
+}
+
+klasse Partie {
+    Brett brett;
+    Blech<salami> zellen;
+    Blech<diavolo> vonSelbst;              // Feld → liegt dort eine Pfote vom Auto-Block?
+    Blech<Blech<Aenderung>> verlauf = [];
+    Blech<Blech<Aenderung>> zukunft = [];
+    Dauer beginn;
+    Dauer ende = karton;                   // gesetzt, solange das Brett gelöst ist
+
+    Partie(Brett brett) {
+        dies.brett = brett;
+        zellen = voll(brett.felder, LEER);
+        vonSelbst = zellen.belege(z -> nein);
+        beginn = Uhr.echt();
+    }
+
+    Dauer zeit() { serviere ((ende == karton ? Uhr.echt() : ende) - beginn); }
+    diavolo leeresBrett() { serviere (!zellen.enthält(PFOTE) && !zellen.enthält(KATZE)); }
+
+    // Setzt Änderungen als einen Schritt. Liefert die, die wirklich etwas ändern.
+    Blech<Aenderung> setze(Blech<Aenderung> zug) {
+        Blech<Aenderung> echte = zug.filtere(a -> zellen.stück(a.feld) != a.wert);
+        falls (echte.istLeer()) { serviere (echte); }
+        für (Aenderung a : echte) {
+            a.vorher = zellen.stück(a.feld);
+            a.vorherVonSelbst = vonSelbst.stück(a.feld);
+            lege(a.feld, a.wert, a.vonSelbst);
+        }
+        verlauf.hinzu(echte);
+        zukunft = [];
+        serviere (echte);
+    }
+    // Ändert ein Feld ohne Verlauf (so kommen auch die Züge der anderen an).
+    leer lege(salami feld, salami wert, diavolo selbst) {
+        zellen.setze(feld, wert);
+        vonSelbst.setze(feld, selbst && wert == PFOTE);
+    }
+
+    // Liefern den zurückgenommenen bzw. wiederholten Schritt oder karton.
+    Blech<Aenderung> zurueck() {
+        falls (verlauf.istLeer()) { serviere (karton); }
+        Blech<Aenderung> zug = verlauf.entferne(verlauf.länge());
+        für (Aenderung a : zug) { lege(a.feld, a.vorher, a.vorherVonSelbst); }
+        zukunft.hinzu(zug);
+        serviere (zug);
+    }
+    Blech<Aenderung> vor() {
+        falls (zukunft.istLeer()) { serviere (karton); }
+        Blech<Aenderung> zug = zukunft.entferne(zukunft.länge());
+        für (Aenderung a : zug) { lege(a.feld, a.wert, a.vonSelbst); }
+        verlauf.hinzu(zug);
+        serviere (zug);
+    }
+    leer leere() {
+        für (salami i = 1; i <= brett.felder; i++) { lege(i, LEER, nein); }
+        vergiss();
+    }
+    leer vergiss() { verlauf = []; zukunft = []; }
+
+    // ----------------------------------------------------------------------------------------------- Auto-Block
+
+    // Der Zug, der „wert“ auf „feld“ setzt: Mit Auto-Block sperrt eine neue Katze alles, was sie sieht; geht eine Katze,
+    // gehen mit ihr die selbst gesetzten Pfoten, die nur wegen ihr da lagen.
+    Blech<Aenderung> zugAuf(salami feld, salami wert, diavolo autoBlock) {
+        Blech<Aenderung> zug = [neu Aenderung(feld, wert, nein)];
+        falls (wert == KATZE && autoBlock) {
+            für (salami i = 1; i <= brett.felder; i++) {
+                falls (i != feld && zellen.stück(i) == LEER && brett.sieht(feld, i)) { zug.hinzu(neu Aenderung(i, PFOTE, ja)); }
+            }
+        } sonst falls (wert != KATZE && zellen.stück(feld) == KATZE) {
+            Blech<salami> andere = brett.katzen(zellen).filtere(k -> k != feld);
+            für (salami i = 1; i <= brett.felder; i++) {
+                falls (vonSelbst.stück(i) && brett.sieht(feld, i) && andere.filtere(k -> brett.sieht(k, i)).istLeer()) {
+                    zug.hinzu(neu Aenderung(i, LEER, nein));
+                }
+            }
+        }
+        serviere (zug);
+    }
+}

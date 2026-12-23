@@ -199,6 +199,52 @@ function ablageRueckruf(sab) {
   };
 }
 
+/* ---------- Stammtisch (SPEC §19): Befehle als Nachricht an die Seite, Ereignisse aus einem Ringpuffer ----------
+ * Den Puffer legt der Worker beim ersten Befehl an (Aufbau: ui/src/stammtisch.js): Int32 [0] geschrieben, [1] gelesen, [2] = 1 die
+ * Seite wartet auf Platz; ab Byte 16 je Ereignis vier Bytes Länge + JSON. Lesen wartet nie; ein großes Ereignis kommt in Stücken,
+ * und nach jedem Stück weckt die Seite eine wartende Theke. */
+function tischBruecke() {
+  var KOPF = 16, GROESSE = 256 * 1024;
+  var kopf = null, daten = null, dekoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  var laenge = new Uint8Array(4), teil = laenge, voll = 0;   // teil: gerade gelesenes Stück (Länge oder JSON)
+  function stueck() {
+    while (voll < teil.length) {
+      var g = Atomics.load(kopf, 1), da = (Atomics.load(kopf, 0) - g) >>> 0;
+      if (da === 0) return false;
+      var ab = (g >>> 0) % daten.length, n = Math.min(da, teil.length - voll, daten.length - ab);
+      teil.set(daten.subarray(ab, ab + n), voll);
+      voll += n;
+      Atomics.store(kopf, 1, (g + n) | 0);
+      if (Atomics.compareExchange(kopf, 2, 1, 0) === 1) { sende({ typ: "stammtisch-platz" }); flush(); }
+    }
+    voll = 0;
+    return true;
+  }
+  return {
+    tu: function (befehl) {
+      var n = { typ: "stammtisch-tu", befehl: befehl };
+      if (kopf === null) {
+        n.puffer = new SharedArrayBuffer(KOPF + GROESSE);
+        kopf = new Int32Array(n.puffer, 0, 3); daten = new Uint8Array(n.puffer, KOPF);
+      }
+      sende(n);
+      flush();
+      return true;
+    },
+    lies: function () {
+      if (kopf === null) return null;
+      if (teil === laenge) {
+        if (!stueck()) return null;
+        teil = new Uint8Array(new DataView(laenge.buffer).getUint32(0, true));
+      }
+      if (!stueck()) return null;
+      var t = dekoder.decode(teil);
+      teil = laenge;
+      return JSON.parse(t);
+    }
+  };
+}
+
 /* ---------- Herd (HERD.md §7.2): Takt-Weg über den Herd-Puffer, Bildpakete über den Port ----------
  * Puffer (Int32): [0] Folgenummer (Render-Worker zählt hoch), [1] geschlossen, [2] Länge, ab Byte 16 JSON-Takt.
  * Port → Render-Worker: SharedArrayBuffer (Bildfach, einmal je Fenster) · Zahl n (Paket = n Bytes im Fach) · ArrayBuffer
@@ -393,6 +439,7 @@ function starte(d, pool, brigade) {
     return thekeWarte ? thekeWarte() : null;
   } : undefined;
   var genutzterMotor = function () { return ergebnis && ergebnis.motor ? ergebnis.motor : (PZ && motor !== "interpreter" && !nurIp ? "wasm" : "interpreter"); };
+  var tisch = thekeWarte ? tischBruecke() : null;
   var opt = projektOptionen(d, {
     args: Array.isArray(d.args) ? d.args : [],
     eingabe: Array.isArray(d.eingabe) ? d.eingabe.map(String) : undefined,
@@ -406,6 +453,10 @@ function starte(d, pool, brigade) {
     onVorrat: d.vorratAktiv ? vorratRueckruf(typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer ? d.eingabePuffer : null) : undefined,
     onEingabe: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? eingabeRueckruf(d.eingabePuffer) : undefined,
     onZwischenablage: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? ablageRueckruf(d.eingabePuffer) : undefined,
+    // pruefung/stammtisch eines Beispiels (E2E: window.__laufUhr) ersetzt den Dienst
+    stammtischEreignisse: Array.isArray(d.stammtischEreignisse) ? d.stammtischEreignisse : undefined,
+    onStammtisch: tisch ? tisch.tu : undefined,
+    onStammtischLies: tisch ? tisch.lies : undefined,
     // Link (K-205 … K-207): Basis und Werte von der Seite; Link.setze sagt nur im App-Link zu (linkSetzbar) – das Ereignis link
     // ({ werte, ok: true }) trägt die neuen Werte zur Seite, der Worker wartet nicht
     link: d.link && typeof d.link === "object" ? d.link : undefined,

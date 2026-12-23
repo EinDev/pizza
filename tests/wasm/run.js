@@ -76,6 +76,9 @@ pruefe('optionale Importgruppen (HOST-ABI §2)', () => {
   if (!t.includes('ui_senden') || !t.includes('ui_warte') || t.includes('vorrat_lesen')) throw new Error('Theke: ' + t);
   const ablage = (q) => imp(q).split(',').includes('zwischenablage_lege');
   if (!ablage('Zwischenablage.lege("a");') || !ablage('leer f() { Zwischenablage.lege(text: "a"); }')) throw new Error('Zwischenablage fehlt');
+  const tisch = (q) => ['stammtisch_tu', 'stammtisch_lies'].filter((n) => imp(q).split(',').includes(n)).length;
+  if (tisch('Stammtisch t = neu Stammtisch("a");') !== 2) throw new Error('Stammtisch fehlt');
+  if (tisch('Bote.sage(("Stammtisch"));') || tisch('klasse Stammtisch { }\nStammtisch t = neu Stammtisch();')) throw new Error('Stammtisch zu viel');
   if (ablage('Bote.sage(("Zwischenablage"));')) throw new Error('Zwischenablage zu viel');
   const link = (q) => imp(q).split(',').filter(n => n.startsWith('link_')).join(',');
   if (link('Link.setze();') !== 'link_lies,link_setze' || link('belag l = Link;') !== 'link_lies,link_setze') throw new Error('Link fehlt');

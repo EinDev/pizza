@@ -549,6 +549,7 @@ Exit-Code: 39
 | `Kiste` | Projektdateien lesen: `text(pfad)`, `zeilen(pfad)`, `gibts(pfad)`, `liste(ordner = "")` – §11.2 (K-146, offen) |
 | `Json` | JSON lesen und schreiben: `lies(text)`, `schreibe(wert, einzug: 0)` – §11.3 (K-188) |
 | `Zwischenablage` | Text kopieren: `lege(text)` → `ja` = kopiert – §11.4 (K-187) |
+| `Stammtisch` | Räume für mehrere Gäste: gemeinsamer Zustand, Nachrichten, Gästeliste – §19 (K-200 … K-204) |
 | `Link` | Werte aus der Adresse eines App-Links: `werte()`, `wert(schlüssel[, ersatz])`, `mit([speisekarte])`, `setze([speisekarte])` – §11.5 (K-205 … K-207) |
 | Zahl | `währung(symbol)` → `8.währung("€")` = `"8,00 €"` (K-127), `runden()` / `runden(n)`, `abs()`, `alsText()`, `ganz()` (abschneiden) |
 | Text | `länge()`, `groß()`, `klein()`, `enthält(s)`, `zerlege(trenner)` → Blech, `ersetze(a, b)`, `trimme()`, `zeichen(i)` (ab 1), `wiederhole(n)`, `beginntMit(s)`, `alsZahl()` |
@@ -1802,6 +1803,7 @@ gefangene Wache kostet so viele Schritte wie die gelungene Zuweisung (`y = x + 1
 | `neu Theke`/`neu <Zutat>` und jede Methode einer Theke oder Zutat | `KüchenAnanas: Die Theke gibt es nur in der Hauptküche.` |
 | `neu Vorratskammer(…)` | `KüchenAnanas: Neue Vorratskammern gibt es nur in der Hauptküche.` |
 | `Zwischenablage.lege` | `KüchenAnanas: Die Zwischenablage gibt es nur in der Hauptküche.` |
+| `neu Stammtisch(…)` und jede Methode eines Stammtischs | `KüchenAnanas: Den Stammtisch gibt es nur in der Hauptküche.` |
 
 Eingabe und Theke warten auf den Menschen und sind an genau einen Ort gebunden (eine Theke pro Programm, K-062); neue Kammern
 lesen vom Host. Ein Leseversuch in der Küche verbraucht keine Eingabe und erzeugt kein `eingabe`-Ereignis. S4 betrifft nur
@@ -2317,3 +2319,105 @@ H-K19b auch **OGG Vorbis**) der Kiste **geladen** (`Klang.laden`, K-163). `Klang
   ein Gerät, eine Meldung und das Programm läuft stumm weiter. Räumlich (`setzeLage`): Hörer = Kamera des Herds; Lautstärke bis 1 m voll, dann
   1/Abstand, ab 60 % der Reichweite weich auf 0; Panorama aus der Richtung zur Rechts-Achse des Hörers; Tiefpass 18 kHz nah bis 900 Hz an der
   Reichweite. Tests und JSON-Modus geben nie Ton aus (nativ: `--klang-datei=x.wav` schreibt die Mischung im Takt der Herd-Bilder).
+
+## 19. `Stammtisch` – Räume für mehrere Gäste (Tier 2; K-200 … K-204, Importgruppe `stammtisch`)
+
+Mehrere Läufe desselben Programms (Browser, App-Link, EXE) treffen sich in einem **Raum**: gemeinsamer Zustand, Nachrichten, Gästeliste.
+Die Verbindung hält der Host, der Dienst `durchreiche` ordnet; die Raumlogik (Sicht, offene Schreibvorgänge, Rückkehr) liegt im
+Programm und ist in Interpreter und Wasm Schritt für Schritt gleich.
+
+```pizza
+Stammtisch tisch = neu Stammtisch("mein-spiel");
+tisch.beiStatus(s -> { Bote.sage((s)); });
+tisch.beiAenderung((schlüssel, wert, von) -> { Bote.sage((schlüssel + " = " + wert)); });
+tisch.betrete("", {"name": "Anna"});
+```
+
+### 19.1 Raum und Gäste (K-200)
+
+- `neu Stammtisch(bereich)` – `bereich` `[a-z0-9-]{1,40}` trennt Programme voneinander: Derselbe Code in zwei Bereichen sind zwei Räume.
+  Sonst `LaufzeitAnanas: Ungültiger Bereich 'X' (erlaubt: a–z, 0–9, '-', 1–40 Zeichen).` Höchstens einer je Programm, sonst
+  `LaufzeitAnanas: Es gibt nur einen Stammtisch pro Programm.` Eine eigene Klasse `Stammtisch` hat Vorrang.
+- `betrete(code = "", profil = karton, zuschauen: nein)` – `""` legt einen Raum mit frischem Code an; sonst der Raum mit diesem Code,
+  unbekannt → wird angelegt. Der Code besteht aus 4 Zeichen `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`; Leerraum am Rand fällt weg, Kleinbuchstaben
+  werden groß, sonst `LaufzeitAnanas: Ungültiger Raumcode 'X' (vier Zeichen: A–Z ohne I und O, 2–9).` Wer schon in einem Raum ist,
+  verlässt ihn. Kehrt sofort zurück; Fortgang über `beiStatus`.
+- `verlasse()`; das Programmende verlässt den Raum von selbst. Danach sind Zustand, Gäste und Code weg.
+- `status()`: `"zu"` | `"verbindet"` | `"offen"` | `"getrennt"`. `grund()`: warum es nach `betrete` wieder `"zu"` ist – `"voll"` (Raum hat 32
+  Gäste), `"überlastet"` (Grenze des Dienstes), `"nicht erreichbar"` – sonst `karton`.
+- `code()` (`karton` außerhalb eines Raums), `ich()` (eigene Gast-ID), `istNeu()` (`ja`: dieser Gast hat den Raum gerade angelegt und
+  soll ihn füllen).
+- `gaeste()` → Blech von Speisekarten `{id, platz, profil, zuschauen}` in Beitrittsreihenfolge, der eigene Gast ist dabei; `platz` = kleinste
+  freie Nummer ab 1. Es sind Kopien.
+- `setzeProfil(p)`, `setzeZuschauen(d)`. Gleicher Wert → nichts; ohne `betrete` → nichts.
+
+Alle ändernden Methoden liefern den Stammtisch. **Werte** wie in der Vorratskammer (§15.4), Kopien, höchstens 100 Ebenen
+(`LaufzeitAnanas: Der Wert ist zu tief geschachtelt (höchstens 100 Ebenen).`). Der Code ist **kein Passwort**: Wer ihn kennt oder errät,
+liest und schreibt mit.
+
+### 19.2 Nachrichten und gemeinsamer Zustand (K-201)
+
+- `sende(wert)`: flüchtig an alle anderen, auch von Zuschauern; nur bei Status `"offen"`, sonst verfällt sie. Über 16 KiB (JSON, UTF-8)
+  `LaufzeitAnanas: Die Nachricht ist zu groß (höchstens 16 KiB).` Profil über 1 KiB → `… Das Profil ist zu groß (höchstens 1 KiB).`
+- `lege(schlüssel, wert)`, `legeAlle(speisekarte, ersetze: nein)`, `entferne(schlüssel)`: der Schlüssel ist ein Text. Der Wert `karton` entfernt
+  den Schlüssel, auch in `legeAlle`. `legeAlle` ist ein Schritt; mit `ersetze: ja` tauscht es den ganzen Zustand aus.
+- `hole(schlüssel, ersatz)`, `schlüssel()` (sortiert nach Codepunkten).
+- **Ordnung:** Der Dienst bringt alle Schreibvorgänge eines Raums in eine Folge, die alle sehen; die letzte gewinnt. Eigene wirken bei einem
+  selbst sofort und liegen über dem bestätigten Stand, bis der Dienst sie quittiert. Lehnt er ab, gilt wieder der bestätigte Stand.
+- **Bündeln:** Was ein Rückruf schreibt, geht als ein Schritt hinaus, sobald das Programm wieder Ereignisse holt (am Herd nach dem Bild).
+  Höchstens 8 Schritte warten auf Quittung, weitere werden zusammengefasst. Vor `sende`, `setzeZuschauen`, `verlasse` und am
+  Programmende gehen offene Schreibvorgänge zuerst hinaus.
+- `legeWennFrei(schlüssel, wert)`: gilt nur, wenn es den Schlüssel beim Dienst noch nicht gibt. Wirkt darum lokal erst mit der Antwort.
+- **Zuschauer** ändern den Zustand nicht: lokal nichts, keine Ananas; der Dienst weist es zusätzlich ab. Dasselbe gilt außerhalb eines Raums.
+- **Grenze:** 256 KiB (Schlüssel und Werte als JSON) und 2000 Schlüssel → `LaufzeitAnanas: Der Zustand am Stammtisch ist voll (höchstens
+  256 KiB und 2000 Schlüssel).`, der Schreibvorgang entfällt ganz. Lehnt der Dienst ab, weil andere den Platz gefüllt haben, gibt es keine
+  Ananas.
+
+### 19.3 Zustellung (K-202)
+
+- Rückrufe: `beiStatus(fn(status))`, `beiGaesten(fn())`, `beiNachricht(fn(wert, von))`, `beiAenderung(fn(schlüssel, wert, von))` – je einer, der letzte gilt.
+  Sie laufen in `theke.bediene()` wie Theke-Ereignisse bzw. in `herd.backe` vor `fn` des nächsten Takts, sonst nie. `von` ist eine Gast-ID;
+  `karton`, wenn die Änderung keinen Urheber hat (Unterschied nach einer Rückkehr, vom Dienst abgelehnt).
+- Beim Übergang nach `"offen"` sind Code, Gäste und Zustand schon vollständig lesbar. Beim **ersten** Betreten melden `beiGaesten` und
+  `beiAenderung` den vorgefundenen Bestand nicht; danach nur Änderungen, nach einer Rückkehr die Unterschiede.
+- Reihenfolge einer Meldung: Status, Gäste, Schlüssel (nach Codepunkten). `beiAenderung` kommt je Schlüssel einmal mit dem **aktuellen** Wert
+  (`karton` = entfernt), auch für eigene Änderungen, und nur, wenn er sich vom zuletzt gemeldeten unterscheidet. Nachrichten kommen
+  vollzählig in ihrer Reihenfolge, nach den Änderungen, die der Dienst vor ihnen eingeordnet hat.
+- Je Abholung höchstens 256 Ereignisse des Dienstes, dann ist die Oberfläche wieder dran. Jedes Ereignis beginnt mit frischem
+  Schrittbudget (K-083).
+- Getter dürfen in Bindungen stehen (K-116) und lösen sie aus; ändernde Methoden dort → `LaufzeitAnanas: Eine Bindung rechnet nur – 'lege' ist
+  darin nicht erlaubt.` In einer Küche ist alles gesperrt (§17.3 S4).
+
+### 19.4 Verbindung (K-203)
+
+- Bricht sie ab, wird der Status `"getrennt"`; Zustand und Gäste bleiben lesbar. Neuer Versuch nach 0,5 s, verdoppelt bis 8 s (±20 %), ohne
+  Ende, mit demselben Code, Profil und Zuschauen. Gelingt es, sitzt der Gast mit derselben ID und demselben Platz wieder da; was inzwischen
+  geschrieben wurde, wird nachgereicht (der letzte Wert je Schlüssel). Nachrichten der Zwischenzeit sind verloren.
+- Kennt der Dienst den Raum nicht mehr (Neustart), stellt ihn der erste Rückkehrer mit seinem letzten Stand wieder her. Leere Räume leben
+  5 Minuten.
+- Scheitert schon die erste Verbindung viermal: `"zu"`, `grund()` = `"nicht erreichbar"`.
+- **Kein Stammtisch** (CLI, Tests ohne Vorgabe, Browser ohne `SharedArrayBuffer`, EXE ohne Adresse): Status bleibt `"zu"`, `betrete` meldet einmal je
+  Lauf `W0105: Kein Stammtisch verfügbar – der Raum bleibt zu.`
+
+### 19.5 Dienst
+
+WebSocket `/api/stammtisch` (gleiche Herkunft; native Programme ohne `Origin`), JSON-Texte mit `"v": 1`:
+
+| Richtung | Nachrichten |
+|---|---|
+| Gast → Dienst | `betrete{bereich, code, profil, zuschauen[, marke, platz, stand]}` · `sende{wert}` · `lege{nr, paare[, weg][, ersetze]}` · `entferne{nr, schluessel}` · `frei{nr, schluessel, wert}` · `profil{profil}` · `zuschauen{zuschauen}` |
+| Dienst → Gast | `raum{code, ich, marke, neu, bestaetigt, gaeste, stand}` · `unbekannt` (Raum weg: mit `stand` wiederkommen) · `abgelehnt{grund: "voll"\|"ueberlastet"}` · `gast{gast}` · `ging{id}` · `nachricht{von, wert}` · `zustand{von, paare[, weg][, ersetze]}` · `quittung{nr, ok}` · `puls` |
+
+`paare`/`stand` = `[[schlüssel, wert], …]`. `marke` ist das geheime Rückkehrrecht des Gasts, `bestaetigt` die letzte ausgeführte `nr` – so
+wird nach einem Abbruch nichts doppelt ausgeführt. Der Dienst prüft Größen, Rechte und Raten selbst (README „Stammtisch“).
+
+### 19.6 Schnittstellen und Tests (K-204)
+
+- Befehle Programm → Host: `{"tu":"verbinde","nr":g}`, `{"tu":"sende","nr":g,"n":{…}}`, `{"tu":"trenne","nr":g}`; `g` zählt die Verbindungen. Ereignisse Host →
+  Programm: `{"typ":"verbunden"|"getrennt"|"fehlt","nr":g}`, `{"typ":"dienst","nr":g,"n":{…}}`; Ereignisse mit alter `nr` gelten nicht. `verbinde` mit
+  Antwort `false`/`0` = kein Stammtisch.
+- Optionen: `onStammtisch(befehlText)` → boolean, `onStammtischLies()` → nächstes Ereignis oder `null` (wartet nie). Liegt etwas bereit, während die
+  Theke wartet, legt der Host `{"typ":"stammtisch"}` in deren Ereignisse.
+- Tests: `stammtischEreignisse` (Liste; `null` = beim Abholen gerade nichts) statt der Rückrufe; jeder Befehl entsteht dann als Ereignis
+  `{ typ: "stammtisch", befehl }`. Dateien `<name>.stammtisch` und `<name>.stammtisch-erwartet` bzw. `pruefung/stammtisch`, Doku-Feld
+  `stammtischEreignisse`.

@@ -1,0 +1,112 @@
+// Das Brett auf der Theke: zeichnet die Partie und macht aus Klicks, Ziehen und Tasten Züge.
+
+bestellt "brett.pizza";
+bestellt "hinweise.pizza";
+bestellt "raum.pizza";
+bestellt "spiel.pizza";
+
+klasse Brettfeld {
+    Spiel spiel;
+    Raster raster = neu Raster(8, 8, name: "MeowQueens-Brett", id: "brett");
+    salami malwert = PFOTE;                // was das Ziehen gerade malt
+    Speisekarte<salami, Blech<Mitspieler>> zeigerAuf = neu Speisekarte();
+
+    Brettfeld(Spiel spiel) {
+        dies.spiel = spiel;
+        raster.binde("aktiv", () -> spiel.darf.wert());
+        raster.beiKlick((z, s) -> { spiel.wechsle(feld(z, s)); });
+        raster.beiZiehen((z, s, erste) -> {
+            salami i = feld(z, s);
+            // Auf einer Pfote begonnen: wegwischen, sonst Pfoten malen. Katzen bleiben immer sitzen.
+            falls (erste) { malwert = spiel.partie.zellen.stück(i) == PFOTE ? LEER : PFOTE; }
+            falls (spiel.partie.zellen.stück(i) != KATZE) { spiel.setze(i, malwert); }
+        });
+        raster.beiUeber((z, s) -> { spiel.raum.zeigeAuf(feld(z, s)); });
+        raster.beiFokus((z, s) -> { spiel.raum.zeigeAuf(feld(z, s)); });
+        raster.beiTaste((taste, z, s) -> { druecke(taste, feld(z, s)); });
+        spiel.beiNeuemBrett = () -> { zeigerAuf = neu Speisekarte(); zeichneNeu(); };
+        spiel.beiFeldern = felder -> { zeichneZeiger(); für (salami i : felder) { zeichne(i); } falls (spiel.geloest.wert()) { feiere(); } };
+    }
+
+    salami feld(salami z, salami s) { serviere (spiel.partie.brett.feld(z, s)); }
+
+    leer druecke(margherita taste, salami i) {
+        salami jetzt = spiel.partie.zellen.stück(i);
+        falls (taste == "Enter" || taste == "Leertaste") { spiel.wechsle(i); }
+        sonst falls (taste == "x" || taste == "X") { spiel.setze(i, jetzt == PFOTE ? LEER : PFOTE); }
+        sonst falls (taste == "c" || taste == "C") { spiel.setze(i, jetzt == KATZE ? LEER : KATZE); }
+        sonst falls (taste == "Entfernen" || taste == "Rücktaste") { spiel.setze(i, LEER); }
+    }
+
+    leer zeichneNeu() {
+        Brett b = spiel.partie.brett;
+        gefeiert = nein;
+        raster.setzeGroesse(b.n, b.n);
+        für (salami i = 1; i <= b.felder; i++) {
+            salami g = b.gebiet.stück(i);
+            raster.zelle(b.zeile(i), b.spalte(i), farbe: GEBIETSFARBEN.stück(g), gruppe: g);
+            zeichne(i);
+        }
+    }
+
+    leer zeichne(salami i) {
+        Brett b = spiel.partie.brett;
+        salami w = spiel.partie.zellen.stück(i);
+        diavolo faucht = spiel.streit.enthält(i);
+        margherita rahmen = karton;
+        margherita art = "einfach";
+        margherita dazu = "";
+        Hinweis h = spiel.hinweis.wert();
+        falls (h != karton) {
+            falls (h.ziele.enthält(i)) {
+                rahmen = h.art == "katze" ? "#0b7a3b" : "#c1121f";
+                art = "doppelt";
+                dazu = ", Ziel des Hinweises";
+            } sonst falls (h.katzen.enthält(i)) {
+                rahmen = "#7a4d00";
+                dazu = ", Grund des Hinweises";
+            } sonst falls (h.belege.enthält(i)) {
+                rahmen = "#1d4ed8";
+                art = "gestrichelt";
+                dazu = ", Beleg des Hinweises";
+            }
+        }
+        margherita was = wähle (w) { fall 0 -> "leer"; fall 1 -> "Pfote"; standard -> (faucht ? "Katze, faucht" : "Katze"); };
+        raster.zelle(b.zeile(i), b.spalte(i),
+            zeichen: wähle (w) { fall 0 -> ""; fall 1 -> "🐾"; standard -> (faucht ? "🙀" : "🐈"); },
+            toenung: faucht ? "#ff3b30" : karton, rahmen: rahmen, rahmenart: art,
+            hinweis: FARBNAMEN.stück(b.gebiet.stück(i)) + ", " + was + dazu);
+    }
+
+    // Fremde Zeiger sitzen als Katzen in der Ecke des Felds.
+    leer zeichneZeiger() {
+        Speisekarte<salami, Blech<Mitspieler>> neue = neu Speisekarte();
+        für (margherita k : spiel.raum.zeiger.schlüssel()) {
+            Mitspieler m = spiel.raum.wer(k);
+            salami i = spiel.raum.zeiger.hole(k).feld;
+            falls (m != karton && i <= spiel.partie.brett.felder) {
+                falls (!neue.hat(i)) { neue.lege(i, []); }
+                neue.hole(i).hinzu(m);
+            }
+        }
+        für (salami i : zeigerAuf.schlüssel()) { falls (!neue.hat(i)) { ecke(i, "", karton); } }
+        für (salami i : neue.schlüssel()) {
+            ecke(i, neue.hole(i).belege(m -> m.katze).verbinde(""), neue.hole(i).stück(1).farbe);
+        }
+        zeigerAuf = neue;
+    }
+    leer ecke(salami i, margherita text, margherita farbe) {
+        raster.zelle(spiel.partie.brett.zeile(i), spiel.partie.brett.spalte(i), ecke: text, eckfarbe: farbe);
+    }
+
+    // Eine Welle läuft schräg über das gelöste Brett.
+    diavolo gefeiert = nein;
+    leer feiere() {
+        falls (gefeiert) { serviere; }
+        gefeiert = ja;
+        Brett b = spiel.partie.brett;
+        für (salami i = 1; i <= b.felder; i++) {
+            raster.animiereZelle(b.zeile(i), b.spalte(i), "huepfen", verzoegerung: (b.zeile(i) + b.spalte(i)) * 40ms);
+        }
+    }
+}

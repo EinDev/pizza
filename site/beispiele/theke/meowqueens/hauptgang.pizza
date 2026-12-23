@@ -1,0 +1,150 @@
+// MeowQueens – ein Katzenrätsel für dich allein oder ein ganzes Rudel.
+//
+// In jede Zeile, jede Spalte und jedes farbige Gebiet kommt genau eine Katze, und keine zwei dürfen sich berühren.
+// Aufbau: brett/lage/hinweise/baecker sind die Logik, partie/regal/raum/klaenge/spiel der Ablauf, der Rest ist Oberfläche.
+// Hier stehen nur Fenster, Anordnung (Schreibtisch oder Telefon) und die Takte.
+
+bestellt "brett.pizza";
+bestellt "spiel.pizza";
+bestellt "brettfeld.pizza";
+bestellt "tafeln.pizza";
+bestellt "menue.pizza";
+
+Theke theke = neu Theke("MeowQueens", breite: 1080, hoehe: 800);
+Spiel spiel = neu Spiel();
+Brettfeld feld = neu Brettfeld(spiel);
+Spielmenue menue = neu Spielmenue(spiel);
+
+// ------------------------------------------------------------------------------------------------- gemeinsame Teile
+
+Abschnitt gewonnen = neu Abschnitt("", [
+    neu Schild("😻 🐈 😺").stil("schrift", "riesig").stil("ausrichtung", "mitte"),
+    neu Schild("Schnurrfekt gelöst!", id: "gewonnen-titel").stil("schrift", "gross").stil("ausrichtung", "mitte"),
+    neu Schild("").stil("ausrichtung", "mitte").binde("text", () ->
+        "Jede Katze hat ihr Kissen – in " + (spiel.zeit.wert() / 60).ganz() + " min " + spiel.zeit.wert() % 60 + " s."),
+    neuknopf(spiel, "🔀 Noch eins", "⏳ Brüte …", () -> { }, "noch-eins").stil("farbe", "tomate").stil("ausrichtung", "mitte")
+        .binde("sichtbar", () -> spiel.darf.wert()),
+], id: "gewonnen");
+gewonnen.binde("sichtbar", () -> spiel.geloest.wert());
+Ueberzug spielbrett = neu Ueberzug(feld.raster, gewonnen).stil("anteil", 1);
+
+Schild zuschauer = neu Schild("", id: "zuschauer").stil("hintergrund", "basilikum");
+zuschauer.binde("sichtbar", () -> spiel.raum.schautZu.wert());
+
+Abschnitt hinweis = hinweistafel(spiel).stil("anteil", 1);
+Raumtafel raumtafel = neu Raumtafel(spiel);
+Chattafel chattafel = neu Chattafel(spiel);
+
+// ------------------------------------------------------------------------------------------------- Schreibtisch
+
+Dialog einstellungsfeld = neu Dialog("Einstellungen", einstellungen(spiel, ""), art: "klein", id: "einstellungen").stil("breite", 340);
+Dialog regelfeld = neu Dialog("So geht’s 🐾", regeln(), id: "regeln");
+Reihe kopf = neu Reihe([
+    neu Schild("🐈 MeowQueens").stil("schrift", "gross").stil("anteil", 1),
+    neu Knopf("So geht’s 🐾", () -> { regelfeld.oeffne(); }, id: "regeln-auf").stil("farbe", "mozzarella"),
+    neu Stapel([
+        neu Knopf("⚙", () -> { falls (einstellungsfeld.offen()) { einstellungsfeld.schliesse(); } sonst { einstellungsfeld.oeffne(); } }, id: "einstellungen-auf")
+            .stil("farbe", "mozzarella").hinweis("Einstellungen"),
+        einstellungsfeld,
+    ]),
+    neu Knopf("🐾 Mit Freunden spielen", () -> { menue.oeffne(); }, id: "freunde").stil("farbe", "tomate"),
+]);
+Reihe stand = standzeile(spiel);
+Stapel tischknoepfe = knoepfe(spiel, "", () -> { });
+Abschnitt solo = solotafel(spiel, () -> { menue.oeffne(); });
+
+Stapel links = neu Stapel([]).stil("anteil", 2);
+Stapel rechts = neu Stapel([]).stil("anteil", 1);
+Stapel schreibtisch = neu Stapel([kopf, regelfeld, neu Reihe([links, rechts]).stil("senkrecht", "oben").stil("abstand", 20)]);
+
+// ------------------------------------------------------------------------------------------------- Telefon
+
+belag blattZu = () -> { blatt.schliesse(); };
+Stapel raumplatz = neu Stapel([]);         // Raum und Chat wohnen je nach Ansicht hier oder neben dem Brett
+Stapel blattknoepfe = knoepfe(spiel, "blatt-", blattZu);
+Knopf vollbild = neu Knopf("", () -> { theke.vollbild(!theke.vollbild()); }, id: "vollbild").stil("farbe", "mozzarella");
+vollbild.binde("text", () -> (theke.vollbild() ? "⤓ Vollbild aus" : "⤢ Vollbild"));
+vollbild.binde("sichtbar", () -> theke.kannVollbild());
+Dialog blatt = neu Dialog("🐈 Menü", neu Stapel([
+    neu Abschnitt("Spiel", [blattknoepfe]),
+    neu Abschnitt("Einstellungen", [einstellungen(spiel, "blatt-")]),
+    neu Reihe([
+        neu Knopf("🐾 Mit Freunden spielen", () -> { blatt.schliesse(); menue.oeffne(); }, id: "blatt-freunde").stil("farbe", "tomate"),
+        vollbild,
+    ]),
+    raumplatz,
+    neu Abschnitt("So geht’s 🐾", [regeln()]).klappbar(ja).zu(ja),
+]), art: "unten", id: "blatt");
+Reihe leiste = neu Reihe([
+    neu Knopf("☰", () -> { blatt.oeffne(); }, id: "blatt-auf").stil("farbe", "mozzarella").hinweis("Menü"),
+    kurzstand(spiel).stil("anteil", 1),
+    hinweisknopf(spiel, "💡", () -> { }, "leiste-hinweis"),
+    spielknopf(spiel, "↶", "Zurück", () -> { spiel.zurueck(); }, "leiste-zurueck"),
+    spielknopf(spiel, "↷", "Vor", () -> { spiel.vor(); }, "leiste-vor"),
+    neuknopf(spiel, "🔀", "⏳", () -> { }, "leiste-neu"),
+]).stil("abstand", 6);
+
+Stapel telefonbrett = neu Stapel([]).stil("abstand", 8);
+Reihe quer = neu Reihe([]).stil("senkrecht", "oben");     // Telefon quer gehalten: Hinweis neben dem Brett
+Stapel telefon = neu Stapel([leiste, telefonbrett, blatt]).stil("abstand", 8);
+
+// ------------------------------------------------------------------------------------------------- Fenster
+
+// Ein schmales Fenster oder ein quer gehaltenes Telefon bekommt die Telefon-Ansicht.
+Zettel schmal = neu Zettel(karton);
+schreibtisch.binde("sichtbar", () -> schmal.wert() == nein);
+telefon.binde("sichtbar", () -> schmal.wert() == ja);
+
+margherita lage = "";
+
+leer ordneAn() {
+    margherita jetzt = theke.fensterHoehe() <= 500 ? "quer" : (theke.fensterBreite() <= 720 ? "hoch" : "tisch");
+    falls (jetzt == lage) { serviere; }
+    lage = jetzt;
+    schmal.setze(jetzt != "tisch");
+    // Brett, Hinweis, Raum und Chat gibt es nur einmal – sie ziehen in die andere Ansicht um.
+    für (Stapel s : [links, rechts, telefonbrett, raumplatz]) { s.leeren(); }
+    quer.leeren();
+    falls (jetzt == "tisch") {
+        links.hinzu(zuschauer).hinzu(stand).hinzu(tischknoepfe).hinzu(spielbrett);
+        rechts.hinzu(hinweis).hinzu(solo).hinzu(raumtafel.tafel).hinzu(chattafel.tafel);
+    } sonst {
+        raumplatz.hinzu(raumtafel.tafel).hinzu(chattafel.tafel);
+        telefonbrett.hinzu(zuschauer);
+        falls (jetzt == "quer") { telefonbrett.hinzu(quer); quer.hinzu(spielbrett).hinzu(hinweis); }
+        sonst { telefonbrett.hinzu(spielbrett).hinzu(hinweis); }
+    }
+}
+
+zuschauer.binde("text", () -> (schmal.wert() == ja ? "👀 Du schaust zu"
+    : "👀 Du schaust zu. In der Raumtafel kannst du jederzeit mitspielen."));
+// Das Brett bleibt ganz im Bild: so hoch wie das Fenster ohne das, was darüber steht.
+feld.raster.bindeStil("hoechsthoehe", () -> Mathe.max(240, theke.fensterHoehe() - (schmal.wert() == ja ? 76 : 230) - (spiel.raum.schautZu.wert() ? 60 : 0)));
+
+// Die Adresse folgt dem Raum, damit Neuladen und Teilen funktionieren.
+Zettel raumcode = Zettel.aus(() -> spiel.raum.tisch.code());
+margherita inAdresse = Link.wert("raum", "");
+
+leer pflegeAdresse() {
+    margherita soll = raumcode.wert() == karton ? "" : raumcode.wert();
+    falls (soll == inAdresse) { serviere; }
+    inAdresse = soll;
+    Link.setze(soll == "" ? neu Speisekarte() : neu Speisekarte().lege("raum", soll));
+}
+
+Tastatur tasten = neu Tastatur(taste -> {
+    falls (taste == "Strg+z") { spiel.zurueck(); }
+    sonst falls (taste == "Strg+Umschalt+z") { spiel.vor(); }
+}, kuerzel: ja, id: "tasten");
+Takt uhr = neu Takt(250ms, () -> { spiel.sekunde(); pflegeAdresse(); });
+// Gebacken wird in Häppchen; wartet jemand, mit drei Öfen statt einem.
+Takt backofen = neu Takt(100ms, () -> { spiel.arbeite(); }).binde("aktiv", () -> spiel.arbeitet.wert() || spiel.gruebelt.wert());
+Blech<Takt> eilige = [1 .. 2].belege(i -> neu Takt(100ms, () -> { spiel.arbeite(); })
+    .binde("aktiv", () -> spiel.bruetet.wert() || spiel.gruebelt.wert()));
+
+theke.beiGroesse((b, h) -> { ordneAn(); });
+ordneAn();
+spiel.beginne();
+theke.zeige(neu Stapel([schreibtisch, telefon, menue.dialog, tasten, uhr, backofen, eilige.stück(1), eilige.stück(2), spiel.klaenge.nachklang]));
+falls (inAdresse != "") { menue.oeffneMit(inAdresse); }
+theke.bediene();

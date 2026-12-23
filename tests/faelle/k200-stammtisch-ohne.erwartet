@@ -1,0 +1,21 @@
+[zu, nicht erreichbar, karton, [], 5]
+[zu, karton]
+zweiter: LaufzeitAnanas: Es gibt nur einen Stammtisch pro Programm.
+Bereich: LaufzeitAnanas: Ungültiger Bereich 'Groß' (erlaubt: a–z, 0–9, '-', 1–40 Zeichen).
+Code: LaufzeitAnanas: Ungültiger Raumcode 'ABC' (vier Zeichen: A–Z ohne I und O, 2–9).
+Code mit O: LaufzeitAnanas: Ungültiger Raumcode 'ABCO' (vier Zeichen: A–Z ohne I und O, 2–9).
+Funktion: TypAnanas: beiStatus() braucht eine Funktion, z. B. () -> { … }.
+Schlüssel: TypAnanas: Schlüssel am Stammtisch müssen Texte sein, nicht 1.
+Schlüssel hole: TypAnanas: Schlüssel am Stammtisch müssen Texte sein, nicht ja.
+Wert: TypAnanas: 'Stammtisch(a-1)' lässt sich nicht einlagern (erlaubt: Zahlen, Texte, Wahrheitswerte, karton, Bleche und Speisekarten daraus).
+legeAlle: TypAnanas: legeAlle() braucht eine Speisekarte, nicht [1].
+Zuschauen: TypAnanas: Erwartet diavolo (ja/nein), bekam 1.
+Profil 1 KiB: LaufzeitAnanas: Das Profil ist zu groß (höchstens 1 KiB).
+Nachricht 16 KiB: LaufzeitAnanas: Die Nachricht ist zu groß (höchstens 16 KiB).
+100 Ebenen: geht
+101 Ebenen: LaufzeitAnanas: Der Wert ist zu tief geschachtelt (höchstens 100 Ebenen).
+Methode: LaufzeitAnanas: Methode 'tanze' gibt es auf Stammtisch nicht.
+Küche: KüchenAnanas: Den Stammtisch gibt es nur in der Hauptküche.
+Karton: geht
+Typ: TypAnanas: 's' ist Stammtisch, aber der Wert 5 ist kein(e) Stammtisch.
+Typ karton: geht

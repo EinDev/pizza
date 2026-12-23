@@ -1,0 +1,10 @@
+{"typ":"verbunden","nr":1}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"abgelehnt","grund":"voll"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"abgelehnt","grund":"voll"}}
+{"typ":"verbunden","nr":2}
+{"typ":"dienst","nr":2,"n":{"v":1,"typ":"raum","code":"EFGH","ich":"ich","marke":"0123456789012345678901","neu":false,"bestaetigt":0,"gaeste":[{"id":"ich","platz":3,"profil":null,"zuschauen":true}],"stand":[["a",1]]}}
+{"typ":"getrennt","nr":2}
+{"typ":"verbunden","nr":2}
+{"typ":"dienst","nr":2,"n":{"v":1,"typ":"unbekannt"}}
+{"typ":"dienst","nr":2,"n":{"v":1,"typ":"raum","code":"EFGH","ich":"ich","marke":"0123456789012345678901","neu":false,"bestaetigt":0,"gaeste":[{"id":"ich","platz":3,"profil":null,"zuschauen":true}],"stand":[["a",1]]}}
+{"typ":"dienst","nr":2,"n":{"v":1,"typ":"gast","gast":{"id":"anna","platz":1,"profil":null,"zuschauen":false}}}

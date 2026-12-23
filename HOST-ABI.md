@@ -50,6 +50,8 @@ so bei allen Programmen aus genau einer `.pizza`-Datei (SPEC §2.6). Der Host se
 | `vorrat_lesen` | `(name_ptr i32, name_len i32, puffer_ptr i32, puffer_kap i32) -> i32` | Vorratskammer: gespeicherten Inhalt lesen (K-081), siehe unten |
 | `vorrat_schreiben` | `(name_ptr i32, name_len i32, json_ptr i32, json_len i32, ereignis_ptr i32, ereignis_len i32) -> i32` | Vorratskammer: Änderung melden + speichern; Ereignis `{ typ: "vorrat", name, schluessel, wert }` |
 | `zwischenablage_lege` | `(ptr i32, len i32) -> i32` | `Zwischenablage.lege` (SPEC §11.4, K-187): Text (UTF-8) in die Zwischenablage, `1` = kopiert, sonst `0`; siehe unten |
+| `stammtisch_tu` | `(ptr i32, len i32) -> i32` | Stammtisch (SPEC §19, K-204): Befehl (UTF-8-JSON), siehe unten |
+| `stammtisch_lies` | `(puffer_ptr i32, puffer_kap i32) -> i32` | Stammtisch: nächstes Ereignis (UTF-8-JSON) ohne Warten, siehe unten |
 | `link_lies` | `(puffer_ptr i32, puffer_kap i32) -> i32` | `Link` (SPEC §11.5, K-205): Adresse und Werte des App-Links als JSON, siehe unten |
 | `link_setze` | `(ptr i32, len i32) -> i32` | `Link.setze`: neue Werte, fertig kodiert (`raum=ABCD&name=…`); `1` = Adresse geändert, sonst `0`; siehe unten |
 
@@ -71,6 +73,8 @@ Ein `.pkarton` importiert **nur, was das Programm braucht**:
   `klang_senden` – nur wenn das Programm `Klang` nennt (`Klang.…` oder als Wert, ohne eigene Klasse `Klang`). Siehe unten „Klang“.
 - **Gruppe `zwischenablage` (SPEC §11.4, K-187):** `zwischenablage_lege` – nur wenn das Programm `Zwischenablage` nennt (ohne eigene Klasse
   dieses Namens).
+- **Gruppe `stammtisch` (SPEC §19, K-204):** `stammtisch_tu`, `stammtisch_lies` – nur wenn das Programm `neu Stammtisch(…)` enthält (ohne eigene
+  Klasse dieses Namens).
 - **Gruppe `link` (SPEC §11.5, K-205):** `link_lies`, `link_setze` – nur wenn das Programm `Link` nennt (ohne eigene Klasse dieses Namens).
 - **Gruppe `kueche` (SPEC §17, K-100, K-104):** `kueche_auftrag`, `kueche_bericht` – nur wenn das Programm `brigade` aufruft
   (Methodenaufruf oder Methodenreferenz `….brigade`); dazu der Export `kueche_stueck` (§3). Siehe unten „Küchenbrigade“.
@@ -132,6 +136,17 @@ Nachricht `op: "vollbild"` und meldet den neuen Stand auf diesem Weg. Ohne `groe
 Zwischenablage, abgelehnt, CLI, Tests), ist das `0`, nie ein Trap. JS-Host: Option `onZwischenablage(text)`, nur `true` zählt; fehlt sie
 oder wirft sie → `0`. pizza-host: `Optionen.zwischenablage` (Rückruf der Hülle, `src/zwischenablage.rs`), `None` → `0`.
 
+**`stammtisch_tu(ptr, len)`** (K-204): Befehl als JSON, `nr` zählt die Verbindungen des Laufs.
+- `{"tu":"verbinde","nr":g}` – neue Verbindung zum Dienst; `1`, auch wenn sie erst noch entsteht, `0` = dieser Host hat keinen Stammtisch (→ W0105).
+- `{"tu":"sende","nr":g,"n":{…}}` – Nachricht an den Dienst (`n` unverändert weiterreichen); `{"tu":"trenne","nr":g}` – Verbindung schließen, vorher
+  Gesendetes noch ausliefern. Befehle zu einer alten `nr` ohne Wirkung. Der Rückgabewert zählt nur bei `verbinde`.
+
+**`stammtisch_lies(puffer, kap)`**: Länge des nächsten Ereignisses, `0` = gerade keins (wartet nie), `> kap` = nötige Größe, das Ereignis bleibt. Ereignisse:
+`{"typ":"verbunden","nr":g}` · `{"typ":"getrennt","nr":g}` (der Host versucht es selbst weiter: 0,5 s, verdoppelt bis 8 s) · `{"typ":"fehlt","nr":g}` (nie
+verbunden, nach 4 Versuchen aufgegeben) · `{"typ":"dienst","nr":g,"n":{…}}` (Nachricht des Dienstes unverändert, außer `puls`). Kommt etwas an, während das
+Programm in `ui_warte` steht, liefert der Host dort `{"typ":"stammtisch"}`; am Herd ist das unnötig (Abholung je Takt).
+JS-Host: `onStammtisch(text)`, `onStammtischLies()`; Tests: `stammtischEreignisse`. pizza-host: `Optionen.stammtisch` (`src/stammtisch.rs`), Adresse aus dem
+Wasm-Abschnitt `pizza-stammtisch` (Inhalt: `wss://…` als UTF-8), `--stammtisch=<adresse>` oder `PIZZA_STAMMTISCH`.
 **`link_lies(puffer_ptr, puffer_kap)`** (K-205): schreibt `{"basis":<Text oder null>,"werte":[["raum","ABCD"],…]}` (UTF-8) und liefert die
 Länge; `0` = keine Adresse, keine Werte. Mehr als `puffer_kap` = benötigte Größe, nichts geschrieben (die Laufzeit ruft noch einmal).
 Gelesen wird einmal je Lauf, beim ersten Zugriff. Die Werte prüft der Host, nicht die Laufzeit.

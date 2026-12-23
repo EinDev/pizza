@@ -23,6 +23,7 @@ pub mod herd;
 pub mod klang;
 pub mod kiste;
 pub mod json;
+pub mod stammtisch;
 pub mod zwischenablage;
 pub mod link;
 

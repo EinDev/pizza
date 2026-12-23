@@ -204,6 +204,7 @@ fn karton_art(w: W) -> Option<&'static str> {
         A_RESTE => Some("Reste"),
         crate::vorrat::A_ZUFALL => Some("Ein Zufall"),
         crate::vorrat::A_KAMMER => Some("Eine Vorratskammer"),
+        crate::stammtisch::A_TISCH => Some("Ein Stammtisch"),
         crate::theke::A_THEKE | crate::theke::A_ZUTAT => Some("Eine Theke-Zutat"),
         crate::theke::A_ZETTEL => Some("Ein Zettel"),
         crate::herd::A_HERD..=crate::herd::A_BILDCHEN | crate::herd::A_MODELL => Some(crate::herd::karton_art(w)),

@@ -77,6 +77,7 @@ function laufOptionen(opt) {
   if (opt && opt.args) o.args = opt.args.slice();
   if (opt && opt.eingabe) o.eingabe = opt.eingabe.slice();
   if (opt && opt.uiEreignisse) o.uiEreignisse = JSON.parse(JSON.stringify(opt.uiEreignisse));
+  if (opt && opt.stammtischEreignisse) o.stammtischEreignisse = JSON.parse(JSON.stringify(opt.stammtischEreignisse));
   if (opt && opt.zufallsSaat !== undefined) o.zufallsSaat = opt.zufallsSaat;
   if (opt && opt.vorrat) o.vorrat = JSON.parse(JSON.stringify(opt.vorrat));
   if (opt && opt.echtzeit !== undefined) o.echtzeit = opt.echtzeit;
@@ -94,6 +95,7 @@ function benoetigteOptionen(opt) {
   if (opt && opt.vorrat) f.push('vorrat');
   if (opt && opt.echtzeit !== undefined) f.push('echtzeit');
   if (opt && opt.zone !== undefined) f.push('zone');
+  if (opt && opt.stammtischEreignisse) f.push('stammtischEreignisse');
   return f;
 }
 
@@ -304,7 +306,7 @@ function hostHilfe() {
   }
   return _hostHilfe;
 }
-const HOST_FLAG = { zufallsSaat: '--saat', vorrat: '--vorrat', echtzeit: '--echtzeit', zone: '--zone' };
+const HOST_FLAG = { zufallsSaat: '--saat', vorrat: '--vorrat', echtzeit: '--echtzeit', zone: '--zone', stammtischEreignisse: '--stammtisch-ereignisse' };
 function hostKann(option) { return hostHilfe().includes(HOST_FLAG[option]); }
 
 /** Vorrat-Eingangszustand { kennung: eintraege | {v,name,eintraege} } → Dateien <name>.json bzw. <raum>/<name>.json (K-080/K-106). */
@@ -364,6 +366,12 @@ const host = {
       fs.writeFileSync(uiDatei, opt.uiEreignisse.map(e => JSON.stringify(e) + '\n').join(''));
       argv.push('--ui-ereignisse', uiDatei);
     }
+    let tischDatei = null;
+    if (opt && Array.isArray(opt.stammtischEreignisse)) {
+      tischDatei = path.join(tmpDir, 'p' + (tmpZaehler++) + '.stammtisch');
+      fs.writeFileSync(tischDatei, opt.stammtischEreignisse.map(e => JSON.stringify(e) + '\n').join(''));
+      argv.push('--stammtisch-ereignisse', tischDatei);
+    }
     let vorratOrdner = null;
     // K-077: keine Ganzzahl → wie fehlende Saat (42); --saat lehnt das (wie bin/pizza.js) ab, der JSON-Modus nutzt ohne --saat 42.
     if (opt && Number.isInteger(opt.zufallsSaat)) argv.push('--saat=' + opt.zufallsSaat);
@@ -394,7 +402,7 @@ const host = {
       p.status = erst.status;
     }
     const ms = jetzt() - t0;
-    try { fs.unlinkSync(datei); if (uiDatei) fs.unlinkSync(uiDatei); if (vorratOrdner) fs.rmSync(vorratOrdner, { recursive: true, force: true }); } catch (_) {}
+    try { fs.unlinkSync(datei); if (uiDatei) fs.unlinkSync(uiDatei); if (tischDatei) fs.unlinkSync(tischDatei); if (vorratOrdner) fs.rmSync(vorratOrdner, { recursive: true, force: true }); } catch (_) {}
     if (p.error) return { status: 'wurf', fehler: 'Host-Start: ' + p.error.message };
     let ev;
     try { ev = parseHostAusgabe(p.stdout); }

@@ -1,0 +1,37 @@
+// Ohne Host kein Stammtisch: Status bleibt "zu", eine Warnung, alles läuft weiter
+Stammtisch t = neu Stammtisch("a-1");
+t.beiStatus(s -> { Bote.sage(("nie: " + s)); });
+t.betrete("", "ich").lege("a", 1).sende("x");
+t.betrete("abcd");
+Bote.sage(([t.status(), t.grund(), t.code(), t.schlüssel(), t.hole("a", 5)]));
+t.verlasse();
+Bote.sage(([t.status(), t.grund()]));
+
+oregano versuch = (was, f) -> {
+  probier { f(); Bote.sage((was + ": geht")); } verbrannt (Ananas a) { Bote.sage((was + ": " + a.typ() + ": " + a.nachricht())); }
+};
+versuch("zweiter", () -> neu Stammtisch("b"));
+versuch("Bereich", () -> neu Stammtisch("Groß"));
+versuch("Code", () -> t.betrete("ABC"));
+versuch("Code mit O", () -> t.betrete("ABCO"));
+versuch("Funktion", () -> t.beiStatus(5));
+versuch("Schlüssel", () -> t.lege(1, 2));
+versuch("Schlüssel hole", () -> t.hole(ja));
+versuch("Wert", () -> t.lege("a", t));
+versuch("legeAlle", () -> t.legeAlle([1]));
+versuch("Zuschauen", () -> t.betrete("", karton, zuschauen: 1));
+margherita lang = "0123456789abcdef";
+für (salami i : [1 .. 6]) { lang = lang + lang; }
+versuch("Profil 1 KiB", () -> t.setzeProfil(lang));
+margherita gross = lang;
+für (salami i : [1 .. 4]) { gross = gross + gross; }
+versuch("Nachricht 16 KiB", () -> t.sende(gross));
+oregano tief = [1];
+für (salami i : [1 .. 99]) { tief = [tief]; }
+versuch("100 Ebenen", () -> t.sende(tief));
+versuch("101 Ebenen", () -> t.sende([tief]));
+versuch("Methode", () -> t.tanze());
+versuch("Küche", () -> [1, 2].brigade(x -> t.status()));
+versuch("Karton", () -> [1, 2].brigade(x -> { oregano y = t; serviere (x); }));
+versuch("Typ", () -> { Stammtisch s = 5; });
+versuch("Typ karton", () -> { Stammtisch s = karton; });

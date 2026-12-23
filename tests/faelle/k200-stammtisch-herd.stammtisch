@@ -1,0 +1,9 @@
+{"typ":"verbunden","nr":1}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"raum","code":"AB2D","ich":"ich","marke":"0123456789012345678901","neu":true,"bestaetigt":0,"gaeste":[{"id":"ich","platz":1,"profil":null,"zuschauen":false}],"stand":[]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"anna","paare":[["a",5]]}}
+null
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"anna","paare":[["b",6]]}}
+null
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"anna","wert":"schluss"}}

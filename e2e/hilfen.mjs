@@ -56,6 +56,9 @@ const THEKE_UHR = () => {
       ...opt,
       zeitgeber: opt.zeitgeber || { jetzt: uhr.jetzt, setzeIntervall: uhr.setzeIntervall, loescheIntervall: uhr.loescheIntervall },
       sende: (ev, ...rest) => {
+        // Mit fester Ereignisliste des Stammtischs (pruefung/stammtisch) zählt jedes Abholen: Die Größe, die die Theke von selbst
+        // meldet, steht nicht in der Liste und verschöbe sie. Das Programm rechnet dann wie im Prüflauf mit der Größe des Konstruktors.
+        if (ev && ev.typ === "groesse" && window.__laufUhr && window.__laufUhr.stammtisch) return undefined;
         if ((ev && ev.typ === "takt") || ev === "takt") uhr.taktGesendet++;
         return opt.sende(ev, ...rest);
       },
@@ -946,12 +949,13 @@ export async function taktIntervall(page, id) {
 
 /**
  * Feste Wanduhr/Zeitzone eines Beispiels (Manifestfelder echtzeit/zone, K-087/K-154) für die folgenden Läufe setzen – die Seite
- * reicht window.__laufUhr an den Worker (wie tests/run-tests.js laufFelder). Ohne Felder: Systemzeit (null).
+ * reicht window.__laufUhr an den Worker (wie tests/run-tests.js laufFelder); ebenso pruefung/stammtisch. Ohne Felder: Systemzeit (null).
  */
 export function setzeLaufUhr(page, b) {
   const u = {};
   if (b && typeof b.echtzeit === "number") u.echtzeit = b.echtzeit;
   if (b && typeof b.zone === "number") u.zone = b.zone;
+  if (b && b.leser && b.leser.stammtisch) u.stammtisch = b.leser.stammtisch;   // vorgegebene Ereignisse statt des Dienstes (SPEC §19)
   return page.evaluate((x) => { window.__laufUhr = Object.keys(x).length ? x : null; }, u);
 }
 

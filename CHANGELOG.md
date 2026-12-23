@@ -19,6 +19,11 @@ dorthin.
 Versionsstufe). Die Kennungen im Code (`--version`, `PizzaLang.version`, Crates, Logos) stehen noch auf 3.1.0 und werden bei der
 Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
+### Neu – Beispiel „MeowQueens“
+
+- Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
+  eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
+
 ### Neu – Theke v8: Bretter, Dialoge, Vollbild (K-193 … K-199)
 
 - **`Raster`:** Spielbretter bis 64 × 64 mit Zeichen, Farben, Gruppenlinien, Rahmen und Ecken je Zelle. Klick, Ziehen, Überfahren und Pfeiltasten kommen als
@@ -29,6 +34,15 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Stile:** Farben als `#rrggbb`, `hoechsthoehe`, `rollen` (bleibt am Ende stehen) und `anteil`; `Reihe(…, umbruch: ja)` für schmale Fenster.
 - **Fenster:** `theke.fensterBreite()`, `fensterHoehe()`, `beiGroesse(fn)`, `vollbild(ja)`, `kannVollbild()` – im Browser und unter Windows und Linux.
 - **Beispiel „Lichter aus“** zeigt Raster, Dialog und Kürzel. Fehlertexte zu Stilen und Farben nennen die neuen Namen.
+
+### Neu – Stammtisch: Räume für mehrere Gäste (K-200 … K-204)
+
+- **`neu Stammtisch(bereich)`** bringt mehrere Geräte in einen Raum mit vierstelligem Code: gemeinsamer Zustand (`lege`, `legeAlle`, `legeWennFrei`, `entferne`, `hole`),
+  Nachrichten (`sende`), Gästeliste mit Profilen und Zuschauern. Der Dienst ordnet alle Änderungen, eigene wirken sofort (SPEC §19).
+- **Verbindungsabbrüche** übersteht das Programm von selbst: gleicher Platz, inzwischen Geschriebenes wird nachgereicht, auch nach einem Neustart des Dienstes.
+- Geht im Playground, im App-Link und im heruntergeladenen Programm (Windows, Linux). Getter sind bindbar, am Herd laufen die Rückrufe vor jedem Takt.
+- Beispiel „Einkaufsliste“. Betrieb: WebSocket `/api/stammtisch` am Dienst `durchreiche`, neue Variablen `STAMMTISCH_*` (README). Neue Importgruppe `stammtisch`,
+  neue Warnung `W0105`.
 
 ### Neu – App-Links mit Werten (K-205 … K-207)
 

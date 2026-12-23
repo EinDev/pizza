@@ -27,7 +27,7 @@
   const THEKE = new Set(['Theke', 'Schild', 'Knopf', 'Eingabe', 'Haken', 'Stapel', 'Reihe', 'Zutat', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel']);
   const UNTERSTUETZTE_TYPEN = new Set(['salami', 'funghi', 'margherita', 'diavolo', 'Dauer', 'Blech', 'Speisekarte',
     'Teig', 'Lieferung', 'Zustellung', 'Reste', 'Rohling', 'hawaii', 'Theke', 'Zutat', 'Schild', 'Knopf', 'Eingabe',
-    'Haken', 'Stapel', 'Reihe', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel', 'Zufall', 'Vorratskammer', 'Kniff', 'Klang', 'Spur']);
+    'Haken', 'Stapel', 'Reihe', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel', 'Zufall', 'Vorratskammer', 'Stammtisch', 'Kniff', 'Klang', 'Spur']);
   // Eingebaute Typen der Referenz, die der Compiler noch nicht kennt → ehrlicher Fallback
   const TYPEN_REFERENZ = new Set((typeof require === 'function' && typeof module === 'object' ? (function () { try { return require('../pizza.js').TYPEN; } catch (e) { return []; } })() : ((typeof self !== 'undefined' && self.PizzaLang && self.PizzaLang.TYPEN) || [])));
   // Herd (SPEC §18): Klassennamen nur für die Importgruppe `herd` – Verhalten und Komponenten kommen zur Laufzeit
@@ -333,6 +333,7 @@
       const g = [];
       for (const t of this.neuTypen) if (THEKE.has(t) && !this.klassenNamen.has(t)) { g.push('theke'); break; }
       if (this.neuTypen.has('Vorratskammer') && !this.klassenNamen.has('Vorratskammer')) g.push('vorrat');
+      if (this.neuTypen.has('Stammtisch') && !this.klassenNamen.has('Stammtisch')) g.push('stammtisch');   // SPEC §19
       if (this.nutztEcht) g.push('echtzeit');
       if (this.nutztBrigade) g.push('kueche');
       if (this.herdNoetig() || Array.from(this.neuTypen).some(t => HERD_TYPEN.has(t) && !this.klassenNamen.has(t))

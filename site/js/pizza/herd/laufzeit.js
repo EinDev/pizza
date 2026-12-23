@@ -528,6 +528,11 @@ const HERD_LAUFZEIT = {
       const a = ev.anzahl;
       const n = typeof a === 'number' && Number.isInteger(a) && a >= 1 ? Math.min(a, 4) : 1;
       for (let i = 0; i < n; i++) {
+        // Stammtisch (SPEC §19): Rückrufe vor fn dieses Takts
+        if (this.tisch !== null) {
+          this.herdRueckruf(h, () => this.tischAbholen(node, () => h.schliessen || !h.offen));
+          if (!h.offen) return;
+        }
         h.bildnummer++;
         h.erster = i === 0;
         // H-K12 (K-151): Eingabezustand an den Kern – je Takt vor fn() (UI-Bausteine, Blick.mausX)
@@ -556,6 +561,7 @@ const HERD_LAUFZEIT = {
         }
       }
       this.herdBild(h);
+      if (this.tisch !== null) this.tischSchicke(this.tisch, false);
     }
   },
   // Programmende (wie K-061): offenes Fenster schließen

@@ -1,0 +1,84 @@
+// Gemeinsame Einkaufsliste: Wer denselben Code eingibt, sieht dieselbe Liste und kann sich nebenbei schreiben.
+// Der Stammtisch hält den gemeinsamen Zustand: Schlüssel = Ware, Wert = ja, wenn sie schon im Korb liegt.
+// Zum Ausprobieren die App in zwei Browserfenstern öffnen.
+
+Stammtisch tisch = neu Stammtisch("einkaufsliste");
+Theke theke = neu Theke("Einkaufsliste", breite: 420, hoehe: 560);
+
+// ---- Eingang: neue Liste oder mit Code dazukommen
+Eingabe name = neu Eingabe(platzhalter: "Dein Name", id: "name");
+Eingabe code = neu Eingabe(platzhalter: "Code (leer = neue Liste)", id: "code");
+Schild hinweis = neu Schild("", id: "hinweis");
+Knopf los = neu Knopf("Los", id: "los");
+Stapel eingang = neu Stapel([neu Schild("Wer kauft ein?"), name, code, los, hinweis], id: "eingang");
+
+// ---- Die Liste
+Schild kopf = neu Schild("", id: "kopf");
+kopf.stil("schrift", "gross");
+Schild dabei = neu Schild("", id: "dabei");
+Eingabe ware = neu Eingabe(platzhalter: "Was fehlt? Enter fügt hinzu", id: "ware");
+Stapel waren = neu Stapel([], id: "waren");
+Knopf aufraeumen = neu Knopf("Eingekauftes streichen", id: "aufraeumen");
+Eingabe text = neu Eingabe(platzhalter: "Nachricht an alle", id: "text");
+Schild plausch = neu Schild("", id: "plausch");
+Stapel liste = neu Stapel([kopf, dabei, ware, waren, aufraeumen, text, plausch], id: "liste");
+liste.sichtbar(nein);
+
+// Status, Code und Gäste sind bindbar: Die Schilder folgen von selbst.
+kopf.binde("text", () -> tisch.status() == "getrennt" ? "Verbindung weg – ich versuche es weiter …" : "Liste " + tisch.code());
+dabei.binde("text", () -> "Dabei: " + tisch.gaeste().belege(g -> g.hole("profil")).verbinde(", "));
+
+// Jede Ware ein Haken. Eigene Änderungen kommen genauso an wie fremde, also genügt eine Stelle zum Zeichnen.
+leer zeichne() {
+    waren.leeren();
+    für (margherita w : tisch.schlüssel()) {
+        Haken h = neu Haken(w, tisch.hole(w));
+        h.beiAenderung(an -> { tisch.lege(w, an); });
+        waren.hinzu(h);
+    }
+}
+tisch.beiAenderung((w, wert, von) -> zeichne());
+
+Blech<margherita> zeilen = [];
+leer schreibe(margherita wer, margherita was) {
+    zeilen.hinzu((wer + ": " + was));
+    falls (zeilen.länge() > 5) { zeilen.entferne(1); }
+    plausch.setzeText((zeilen.verbinde("\n")));
+}
+tisch.beiNachricht((was, von) -> {
+    für (Speisekarte<margherita, margherita> g : tisch.gaeste()) {
+        falls (g.hole("id") == von) { schreibe(g.hole("profil"), was); }
+    }
+});
+
+tisch.beiStatus(s -> {
+    falls (s == "offen") { zeichne(); }                       // auch nach einer Rückkehr
+    falls (s == "verbindet") { hinweis.setzeText(("Moment …")); }
+    falls (s == "zu") { hinweis.setzeText(("Das hat nicht geklappt: " + tisch.grund())); }
+    eingang.sichtbar(s == "zu" || s == "verbindet");
+    liste.sichtbar(s == "offen" || s == "getrennt");
+});
+
+los.beiKlick(() -> {
+    margherita wer = name.wert().trimme();
+    probier {
+        tisch.betrete(code.wert(), wer.istLeer() ? "Gast" : wer);
+        falls (tisch.status() == "zu") { hinweis.setzeText(("Hier gibt es gerade keinen Stammtisch.")); }
+    } verbrannt (LaufzeitAnanas a) { hinweis.setzeText((a.nachricht())); }
+});
+ware.beiEnter(w -> {
+    ware.setzeWert("");
+    falls (!w.trimme().istLeer()) { tisch.legeWennFrei(w.trimme(), nein); }   // steht sie schon da, bleibt sie, wie sie ist
+});
+aufraeumen.beiKlick(() -> {
+    für (margherita w : tisch.schlüssel()) { falls (tisch.hole(w)) { tisch.entferne(w); } }
+});
+text.beiEnter(t -> {
+    text.setzeWert("");
+    tisch.sende(t);
+    schreibe("Ich", t);
+});
+
+theke.zeige(neu Stapel([eingang, liste]));
+theke.bediene();
+Bote.sage(("Auf der Liste: " + tisch.schlüssel().verbinde(", ")));

@@ -501,7 +501,7 @@
                 ["`Bote.sage` & Co.", "ja – die Ausgaben erscheinen in der Reihenfolge der Elemente"],
                 ["Variable oder Feld der Hauptküche ändern (`=`, `+=`, `++`)", "nein → `KüchenAnanas`"],
                 ["`hinzu`/`entferne`/`setze` auf einem Blech der Hauptküche", "nein → `KüchenAnanas` (nimm eine `kopie()`)"],
-                ["`Bestellannahme`, `Theke`, `Zwischenablage`, `Link`, `neu Vorratskammer(…)`", "nein – gibt es nur in der Hauptküche"],
+                ["`Bestellannahme`, `Theke`, `Stammtisch`, `Zwischenablage`, `Link`, `neu Vorratskammer(…)`", "nein – gibt es nur in der Hauptküche"],
                 ["Funktion, Teig, Lieferung oder Zufall-Objekt **servieren**", "nein – nur Werte passen in den Karton"]
               ]
             },

@@ -1,0 +1,53 @@
+[Stammtisch(test), zu, karton, karton, nein, [], [], 7, karton]
+[]
+verbindet karton
+Status: verbindet, Code karton, neu nein
+Status: offen, Code AB2D, neu nein
+Gäste: [{id: anna, platz: 1, profil: {name: Anna}, zuschauen: nein}, {id: ich, platz: 2, profil: {name: Ich}, zuschauen: nein}]
+Änderung a = 5 von anna
+Änderung b = karton von anna
+Änderung c = [1] von anna
+Änderung b = 1 von anna
+Nachricht von anna: antworte
+sofort: [1, 2.5, {k: karton}]
+Änderung antwort = [1, 2.5, {k: karton}] von ich
+Gäste: [{id: anna, platz: 1, profil: {name: Anna}, zuschauen: nein}, {id: ich, platz: 2, profil: {name: Ich}, zuschauen: nein}, {id: bert, platz: 3, profil: karton, zuschauen: ja}]
+Gäste: [{id: ich, platz: 2, profil: {name: Ich}, zuschauen: nein}, {id: bert, platz: 3, profil: karton, zuschauen: ja}]
+Nachricht von bert: doppelt
+Änderung a = 2 von ich
+Änderung b = karton von ich
+Änderung a = verdeckt von karton
+Änderung b = 1 von karton
+Nachricht von bert: alles neu
+Änderung a = karton von ich
+Änderung antwort = karton von ich
+Änderung b = karton von ich
+Änderung c = karton von ich
+Änderung z = 1 von ich
+Änderung ä = 2 von ich
+Änderung 🍕 = 3 von ich
+Änderung a = 0 von bert
+Änderung z = karton von bert
+Änderung ä = karton von bert
+Änderung 🍕 = karton von bert
+Nachricht von bert: frei
+platz: karton
+Änderung platz = berts von bert
+Änderung platz = karton von bert
+Nachricht von bert: frei
+platz: karton
+Änderung platz = meiner von ich
+Nachricht von bert: doppelt
+Änderung a = 2 von ich
+Status: getrennt, Code AB2D, neu nein
+Status: offen, Code AB2D, neu nein
+Gäste: [{id: ich, platz: 2, profil: {name: Ich}, zuschauen: nein}]
+Änderung fremd = 1 von karton
+Nachricht von bert: profil
+Gäste: [{id: ich, platz: 2, profil: Neu, zuschauen: nein}]
+Nachricht von bert: schau zu
+Gäste: [{id: ich, platz: 2, profil: Neu, zuschauen: ja}]
+Nachricht von bert: geh
+Status: zu, Code karton, neu nein
+Gäste: []
+Ende: zu []

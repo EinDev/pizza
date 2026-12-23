@@ -1,0 +1,63 @@
+// Klänge: Miauen, Tapser, Fauchen, Schnurren (klaenge/*.ogg, Herkunft in klaenge/quellen.md).
+//
+// Jeder Klang hat ein paar Fassungen und klingt jedes Mal ein wenig höher oder tiefer, damit nichts nach Automat klingt.
+
+klasse Geraeusch {
+    Blech<Klang> fassungen;
+    funghi lautstaerke;
+    funghi tief;                           // Tonhöhe: Zufall zwischen tief und hoch
+    funghi hoch;
+    salami zuletzt = 0;                    // keine Fassung zweimal hintereinander
+    Dauer gespielt = 0s;
+
+    Geraeusch(Blech<margherita> dateien, funghi lautstaerke, funghi tief, funghi hoch) {
+        fassungen = dateien.belege(d -> Klang.laden("klaenge/" + d + ".ogg"));
+        dies.lautstaerke = lautstaerke;
+        dies.tief = tief;
+        dies.hoch = hoch;
+    }
+
+    leer spiele() {
+        Dauer jetzt = Uhr.echt();
+        falls (jetzt - gespielt < 45ms) { serviere; }     // beim Ziehen kommen sonst zu viele auf einmal
+        gespielt = jetzt;
+        salami i = Zufall.zahl(1, fassungen.länge());
+        falls (i == zuletzt) { i = i % fassungen.länge() + 1; }
+        zuletzt = i;
+        fassungen.stück(i).spiele(lautstaerke, tonhoehe: Zufall.kommazahl(tief, hoch));
+    }
+}
+
+klasse Klangkiste {
+    Zettel an;                             // der Schalter „Töne“
+    Speisekarte<margherita, Geraeusch> kiste = neu Speisekarte();
+    Takt nachklang;                        // die Katze schnurrt, wenn die Melodie verklingt (gehört in den Baum der Theke)
+
+    Klangkiste(Zettel an) {
+        dies.an = an;
+        kiste.lege("katze", neu Geraeusch(["miau-1", "miau-2", "miau-3"], 0.45, 0.95, 1.12));
+        kiste.lege("pfote", neu Geraeusch(["tapser-1", "tapser-2", "tapser-3"], 0.4, 0.92, 1.1));
+        kiste.lege("leer", neu Geraeusch(["wischen"], 0.35, 0.95, 1.05));
+        kiste.lege("zurueck", neu Geraeusch(["huschen"], 0.35, 0.95, 0.95));
+        kiste.lege("vor", neu Geraeusch(["huschen"], 0.35, 1.25, 1.25));
+        kiste.lege("leeren", neu Geraeusch(["fegen"], 0.5, 0.95, 1.05));
+        kiste.lege("hinweis", neu Geraeusch(["trillern"], 0.5, 0.95, 1.05));
+        kiste.lege("neu", neu Geraeusch(["klappern"], 0.45, 0.95, 1.05));
+        kiste.lege("mitspieler", neu Geraeusch(["tapser-1", "tapser-2", "tapser-3"], 0.2, 1.3, 1.5));
+        kiste.lege("gast", neu Geraeusch(["gloeckchen"], 0.45, 0.95, 1.05));
+        kiste.lege("nachricht", neu Geraeusch(["plopp"], 0.45, 0.95, 1.05));
+        kiste.lege("streit", neu Geraeusch(["fauchen-1", "fauchen-2"], 0.7, 0.95, 1.1));
+        kiste.lege("melodie", neu Geraeusch(["melodie"], 0.6, 1, 1));
+        kiste.lege("schnurren", neu Geraeusch(["schnurren-1", "schnurren-2", "schnurren-3"], 0.9, 0.95, 1.05));
+        nachklang = neu Takt(1800ms, () -> { nachklang.aktiv(nein); spiele("schnurren"); });
+        nachklang.aktiv(nein);
+    }
+
+    leer spiele(margherita name) {
+        falls (an.wert()) { kiste.hole(name).spiele(); }
+    }
+    leer feiere() {
+        spiele("melodie");
+        nachklang.aktiv(ja);
+    }
+}

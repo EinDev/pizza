@@ -1,0 +1,308 @@
+// Hinweise: sucht den einfachsten Schritt, der sich logisch begründen lässt, und erklärt ihn.
+//
+// Der Grübler arbeitet mit der Reihenfolge eines geduldigen Menschen: einziger Platz → von einer Katze gesperrt → Engstellen
+// (1 bis 4 Linien) → „nähme jemandem den letzten Platz“ → Gedankenspiel. Zuerst zählt nur, was die Katzen beweisen; erst wenn
+// das nichts hergibt, vertraut er auch den Pfoten. Dieselbe Suche bewertet beim Backen neue Bretter (baecker.pizza).
+
+bestellt "brett.pizza";
+bestellt "lage.pizza";
+
+klasse Hinweis {
+    margherita art;                        // "katze" setzen, "sperre" setzen, "entferne" oder "warnung"
+    margherita technik;
+    margherita titel;
+    margherita grund;
+    Blech<salami> ziele;                   // Felder, um die es geht
+    Blech<salami> belege;                  // Felder, auf die sich die Begründung stützt
+    Blech<salami> katzen;                  // sitzende Katzen, auf die sie sich stützt
+    diavolo gespickt = nein;               // aus der Lösung abgeschrieben statt gefolgert
+    diavolo pfoteWeg = nein;               // bei "entferne": eine Pfote statt einer Katze
+
+    Hinweis(margherita art, margherita technik, margherita titel, margherita grund, Blech<salami> ziele, Blech<salami> belege, Blech<salami> katzen) {
+        dies.art = art;
+        dies.technik = technik;
+        dies.titel = titel;
+        dies.grund = grund;
+        dies.ziele = ziele;
+        dies.belege = belege.filtere(i -> !ziele.enthält(i));
+        dies.katzen = katzen;
+    }
+
+    // Alle Felder, die er auf dem Brett hervorhebt
+    Blech<salami> felder() { serviere (vereint([ziele, belege, katzen])); }
+}
+
+klasse Gruebler {
+    Brett b;
+    Lage lage;
+    Blech<salami> zellen;
+
+    // der letzte Fund
+    margherita technik = "";
+    Blech<salami> ziele = [];
+    salami zielzahl = 0;
+    salami linie = 0;                      // Linie mit einzigem Platz bzw. Linie, die leer ausginge
+    salami katze = 0;                      // Katze, die ihre Umgebung sperrt
+
+    // wo die Suche steht
+    diavolo vertraut = nein;               // zählt er auch die Pfoten?
+    salami schritt = 1;
+    salami x = 1;                          // nächstes Feld bzw. nächste Breite einer Engstelle in diesem Schritt
+
+    Gruebler(salami n) {
+        lage = neu Lage(n);
+        zellen = voll(n * n, LEER);
+        ziele = voll(n * n, 0);
+    }
+
+    leer beginne(Brett b, Blech<salami> stand) {
+        dies.b = b;
+        für (salami i = 1; i <= b.felder; i++) { zellen.setze(i, stand.stück(i)); }
+        vonVorn(nein);
+    }
+
+    // Beginnt die Suche neu – nur mit den Katzen oder auch mit den Pfoten.
+    leer vonVorn(diavolo mitPfoten) {
+        vertraut = mitPfoten;
+        schritt = 1;
+        x = 1;
+        lage.lies(b.gebiet);
+        für (salami i = 1; i <= b.felder; i++) { falls (zellen.stück(i) == KATZE) { lage.setzeKatze(i); } }
+        falls (vertraut) { für (salami i = 1; i <= b.felder; i++) { falls (zellen.stück(i) == PFOTE) { lage.streicheWennFrei(i); } } }
+    }
+
+    // Sucht weiter, bis etwas gefunden ist (ja) oder die Programmuhr „bis“ erreicht (nein – dann einfach noch einmal rufen).
+    diavolo suche(Dauer bis) {
+        zielzahl = 0;
+        solange (ja) {
+            falls (schritt == 1) {
+                linie = lage.knappeLinie();
+                falls (linie > 0) { technik = "einzig"; serviere (finde(lage.erstesFreie(linie))); }
+                naechster();
+            } sonst falls (schritt == 2) {
+                falls (gesperrtVonKatze()) { technik = "gesperrt"; serviere (ja); }
+                naechster();
+            } sonst falls (schritt == 3) {
+                falls (x > 4) { naechster(); }
+                sonst falls (lage.enge(x, zellen)) { sammleOpfer(); technik = "enge"; serviere (ja); }
+                sonst { x++; }
+            } sonst falls (schritt <= 5) {
+                falls (x > b.felder) { naechster(); }
+                sonst {
+                    salami feld = x;
+                    x++;
+                    falls (lage.frei.stück(feld) && zellen.stück(feld) != PFOTE) {
+                        linie = schritt == 4 ? lage.sofortLeer(feld) : lage.wasWaere(feld);
+                        falls (linie > 0) { technik = schritt == 4 ? "nachbar" : "gedankenspiel"; serviere (finde(feld)); }
+                        falls (Uhr.jetzt() > bis) { serviere (nein); }
+                    }
+                }
+            } sonst falls (!vertraut) {
+                vonVorn(ja);
+            } sonst {
+                technik = "gespickt";
+                serviere (finde(ersteOffene()));
+            }
+        }
+    }
+    leer naechster() { schritt++; x = 1; }
+    diavolo finde(salami feld) { zielzahl = 1; ziele.setze(1, feld); serviere (ja); }
+
+    // Erste Katze, um die herum noch etwas leer ist: alle diese Felder.
+    diavolo gesperrtVonKatze() {
+        für (salami k = 1; k <= b.felder; k++) {
+            falls (zellen.stück(k) == KATZE) {
+                für (salami i = 1; i <= b.felder; i++) {
+                    falls (zellen.stück(i) == LEER && b.sieht(k, i)) { zielzahl++; ziele.setze(zielzahl, i); }
+                }
+                falls (zielzahl > 0) { katze = k; serviere (ja); }
+            }
+        }
+        serviere (nein);
+    }
+    leer sammleOpfer() {
+        lage.ordneZiele();
+        für (salami t = 1; t <= lage.engeZahl; t++) {
+            salami l = (lage.engeNach - 1) * b.n + lage.ziele.stück(t);
+            für (salami f = 1; f <= lage.linienlaenge(l); f++) {
+                salami i = lage.feldAuf(l, f);
+                falls (lage.istOpfer(i, zellen)) { zielzahl++; ziele.setze(zielzahl, i); }
+            }
+        }
+    }
+    // Lösungsfeld der ersten Zeile, deren Katze noch nicht sitzt.
+    salami ersteOffene() {
+        für (salami z = 1; z <= b.n; z++) {
+            salami i = b.feld(z, b.loesung.stück(z));
+            falls (zellen.stück(i) != KATZE) { serviere (i); }
+        }
+        serviere (0);
+    }
+
+    // ----------------------------------------------------------------------------------------------- Bewerten
+
+    diavolo setztKatze() { serviere (technik == "einzig" || technik == "gespickt"); }
+
+    // Wie schwer war der letzte Fund? 1 leicht, 2 mittel, 3 schwer.
+    salami schwere() {
+        falls (technik == "einzig" || technik == "gesperrt") { serviere (1); }
+        falls (technik == "nachbar") { serviere (2); }
+        falls (technik == "enge") { serviere (lage.engeZahl == 1 ? 1 : (lage.engeZahl <= 3 ? 2 : 3)); }
+        serviere (3);
+    }
+
+    // Sitzen alle? (Der Grübler setzt nur richtige Katzen.)
+    diavolo geloest() {
+        serviere (ersteOffene() == 0);
+    }
+
+    // Führt den letzten Fund aus und sucht von dort weiter. Solange nur Pfoten dazukommen, bleibt alles gültig, was die
+    // Katzen schon beweisen: Die Suche muss nicht von vorn beginnen.
+    leer uebernimm() {
+        falls (setztKatze()) {
+            zellen.setze(ziele.stück(1), KATZE);
+            vonVorn(nein);
+            serviere;
+        }
+        für (salami t = 1; t <= zielzahl; t++) {
+            zellen.setze(ziele.stück(t), PFOTE);
+            falls (vertraut) { lage.streicheWennFrei(ziele.stück(t)); }
+        }
+        falls (vertraut) { schritt = 1; x = 1; }
+    }
+
+    // ----------------------------------------------------------------------------------------------- Erklären
+
+    margherita gebietsname(salami g) { serviere ("Gebiet " + FARBNAMEN.stück(g)); }
+    margherita linienname(salami l) {
+        falls (l <= b.n) { serviere (gebietsname(l)); }
+        serviere (l <= 2 * b.n ? "Zeile " + (l - b.n) : "Spalte " + (l - 2 * b.n));
+    }
+    margherita platz(salami i) { serviere ("Zeile " + b.zeile(i) + ", Spalte " + b.spalte(i)); }
+
+    // „Rosa + Gelb“ bzw. „3, 5“ für mehrere Linien einer Art
+    margherita aufzaehlung(Blech<salami> nummern, salami art) {
+        falls (art == 1) { serviere (nummern.belege(g -> FARBNAMEN.stück(g)).verbinde(" + ")); }
+        serviere (nummern.verbinde(", "));
+    }
+
+    // Macht aus dem letzten Fund einen Hinweis zum Anzeigen.
+    Hinweis erklaere() {
+        Blech<salami> felder = [];
+        für (salami t = 1; t <= zielzahl; t++) { felder.hinzu(ziele.stück(t)); }
+        Hinweis h = wähle (technik) {
+            fall "einzig" -> einzigerPlatz(felder);
+            fall "gesperrt" -> neu Hinweis("sperre", technik, "Von einer Katze gesperrt",
+                "Diese Katze belegt schon Zeile " + b.zeile(katze) + ", Spalte " + b.spalte(katze) + " und " + gebietsname(b.gebiet.stück(katze))
+                + ", und keine andere darf sie berühren. Auf den übrigen freien Feldern dort und direkt um sie herum kann also keine Katze sitzen.",
+                felder, [], [katze]);
+            fall "enge" -> engstelle(felder);
+            fall "nachbar" -> neu Hinweis("sperre", technik, "Hier ginge etwas kaputt",
+                "Säße hier eine Katze, nähme sie " + linienname(linie) + " alle noch offenen Felder (gleiche Zeile, Spalte, gleiches Gebiet oder Berührung). "
+                + linienname(linie) + " bekäme nie eine Katze. Dieses Feld muss leer bleiben.",
+                felder, lage.freieAuf(linie), []);
+            fall "gedankenspiel" -> sackgasse(felder);
+            standard -> neu Hinweis("katze", technik, "Kein einfacher Schluss",
+                "Aus diesem Stand finde ich keinen einfachen Schluss – hier hilft nur eine lange Kette oder Ausprobieren. Damit du nicht festhängst, habe ich in der Lösung nachgesehen: Auf "
+                + platz(felder.erstes()) + " sitzt eine Katze.", felder, [], []);
+        };
+        h.gespickt = technik == "gespickt";
+        falls (vertraut && !h.gespickt) { h.grund += " (Das baut auf deinen Pfoten auf – sie stimmen alle.)"; }
+        serviere (h);
+    }
+
+    Hinweis einzigerPlatz(Blech<salami> felder) {
+        serviere (neu Hinweis("katze", technik, "Nur noch ein Platz",
+            "Alle anderen Felder von " + linienname(linie) + " sind durch die sitzenden Katzen ausgeschlossen. Die Katze von " + linienname(linie) + " kann nur hier sitzen.",
+            felder, lage.alleAuf(linie), []));
+    }
+
+    Hinweis engstelle(Blech<salami> felder) {
+        salami k = lage.engeZahl;
+        Blech<salami> von = [];
+        Blech<salami> nach = [];
+        Blech<salami> belege = [];
+        für (salami t = 1; t <= k; t++) {
+            von.hinzu(lage.quellen.stück(t));
+            nach.hinzu(lage.ziele.stück(t));
+            für (salami i : lage.alleAuf((lage.engeVon - 1) * b.n + lage.quellen.stück(t))) { belege.hinzu(i); }
+        }
+        nach = nach.sortiere();
+        margherita titel;
+        margherita grund;
+        falls (k == 1) {
+            margherita q = linienname((lage.engeVon - 1) * b.n + von.erstes());
+            margherita z = linienname((lage.engeNach - 1) * b.n + nach.erstes());
+            titel = "Es wird eng für " + q;
+            grund = q + " hat nur noch offene Felder in " + z + ", also sitzt die Katze von " + q + " in " + z + ". Damit ist die Katze von " + z
+                + " vergeben: Alle anderen offenen Felder von " + z + " fallen weg.";
+        } sonst {
+            Blech<margherita> arten = ["Gebiete", "Zeilen", "Spalten"];
+            margherita q = arten.stück(lage.engeVon);
+            margherita z = arten.stück(lage.engeNach);
+            titel = k + " " + q + " teilen sich " + k + " " + z;
+            grund = "Die " + q + " " + aufzaehlung(von, lage.engeVon) + " haben nur noch offene Felder in den " + (lage.engeNach == 1 ? "Gebieten " : z + " ")
+                + aufzaehlung(nach, lage.engeNach) + ". Ihre " + k + " Katzen füllen genau diese " + k + " " + z
+                + (lage.engeVon == 1 ? " – kein anderes Gebiet kann dort eine Katze unterbringen." : " – anderswo ist in diesen Gebieten kein Platz mehr für eine Katze.");
+        }
+        serviere (neu Hinweis("sperre", "enge-" + k, titel, grund, felder, belege, []));
+    }
+
+    Hinweis sackgasse(Blech<salami> felder) {
+        lage.wasWaere(felder.erstes());                 // noch einmal, für die Kette der erzwungenen Katzen
+        Blech<salami> belege = [];
+        für (salami k = 2; k <= lage.kettenlaenge; k++) { belege.hinzu(lage.kette.stück(k)); }
+        margherita folgen = belege.istLeer() ? "Verfolgt man die Folgen, " : "Verfolgt man die Folgen (die markierten Felder zeigen erzwungene Katzen), ";
+        für (salami i : lage.alleAuf(linie)) { falls (zellen.stück(i) != KATZE) { belege.hinzu(i); } }
+        serviere (neu Hinweis("sperre", technik, "Eine Katze hier führt in die Sackgasse",
+            "Stell dir hier eine Katze vor. " + folgen + "bleibt für " + linienname(linie) + " am Ende kein Platz. Das geht nicht, also sitzt hier keine Katze.",
+            felder, belege, []));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Eigene Fehler gehen vor: erst Katzen, die sich anfauchen, dann falsche Katzen, dann Pfoten auf einem Lösungsfeld.
+// ---------------------------------------------------------------------------------------------------------------------
+
+Hinweis findeFehler(Brett b, Blech<salami> zellen) {
+    Blech<salami> streit = b.streit(zellen);
+    Blech<salami> falsch = streit.filtere(i -> !b.inLoesung(i));
+    falls (falsch.istLeer()) { falsch = b.katzen(zellen).filtere(i -> !b.inLoesung(i)); }
+    falls (!falsch.istLeer()) { serviere (falscheKatze(b, zellen, falsch.erstes())); }
+    für (salami z = 1; z <= b.n; z++) {
+        salami i = b.feld(z, b.loesung.stück(z));
+        falls (zellen.stück(i) == PFOTE) {
+            Hinweis h = neu Hinweis("entferne", "falsche-pfote", "Diese Pfote muss weg",
+                "Du hast hier „keine Katze“ notiert, aber das Feld wird gebraucht: Die Katze von Zeile " + z + " gehört in Spalte "
+                + b.loesung.stück(z) + " (Gebiet " + FARBNAMEN.stück(b.gebiet.stück(i)) + "). Nimm die Pfote weg, damit du den richtigen Platz nicht ausschließt.",
+                [i], [], []);
+            h.pfoteWeg = ja;
+            serviere (h);
+        }
+    }
+    serviere (karton);
+}
+
+Hinweis falscheKatze(Brett b, Blech<salami> zellen, salami katze) {
+    Blech<salami> gegner = [];
+    Blech<salami> belege = [];
+    Blech<margherita> streitereien = [];
+    für (salami k : b.katzen(zellen)) {
+        falls (k != katze && b.sieht(k, katze)) {
+            Blech<margherita> warum = [];
+            falls (b.zeile(k) == b.zeile(katze)) { warum.hinzu("Zeile " + b.zeile(k)); }
+            falls (b.spalte(k) == b.spalte(katze)) { warum.hinzu("Spalte " + b.spalte(k)); }
+            falls (b.gebiet.stück(k) == b.gebiet.stück(katze)) {
+                warum.hinzu("Gebiet " + FARBNAMEN.stück(b.gebiet.stück(k)));
+                für (salami i = 1; i <= b.felder; i++) { falls (b.gebiet.stück(i) == b.gebiet.stück(k)) { belege.hinzu(i); } }
+            }
+            falls (warum.istLeer()) { warum.hinzu("Nachbarfeld"); }
+            gegner.hinzu(k);
+            streitereien.hinzu("der Katze in Zeile " + b.zeile(k) + ", Spalte " + b.spalte(k) + " (" + warum.verbinde(" und ") + ")");
+        }
+    }
+    margherita grund = gegner.istLeer()
+        ? "Diese Katze gehört nicht zur Lösung: Sie streitet zwar mit keiner anderen, aber solange sie hier sitzt, geht das Rätsel nicht auf. Nimm sie hoch."
+        : "Diese Katze streitet mit " + streitereien.verbinde(" und mit ") + ". Katzen teilen weder Zeile noch Spalte noch Gebiet und dürfen sich nicht berühren – eine muss weichen, und diese hier gehört nicht zur Lösung.";
+    serviere (neu Hinweis("entferne", "falsche-katze", "Diese Katze muss weg", grund, [katze], belege, gegner));
+}
