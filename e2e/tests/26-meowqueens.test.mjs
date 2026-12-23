@@ -152,8 +152,11 @@ e2e("MeowQueens im Raum: Einladung, Koop, Zeiger, Chat, Zuschauen, neues Brett, 
 
 e2e("MeowQueens am Telefon: Brett füllt die Breite, Tippen, Hinweis, Blatt von unten", { viewport: SCHMAL, timeout: 60_000 }, async ({ page, basis }) => {
   await starte(page, basis + APP);
-  const breite = await page.$eval(Z("brett") + " .theke-raster-brett", (e) => e.getBoundingClientRect().width);
-  assert.ok(breite > 330 && breite <= 390, "Brettbreite " + breite);
+  // Die Fenstergröße kennt das Programm erst nach dem ersten Bild, dann stellt es auf die Telefon-Ansicht um
+  await bis("Brett füllt die Breite", async () => {
+    const breite = await page.$eval(Z("brett") + " .theke-raster-brett", (e) => e.getBoundingClientRect().width);
+    return breite > 330 && breite <= 390;
+  });
   await page.tap(Z("leiste-hinweis"));
   await bis("Hinweis unter dem Brett", () => text(page, "hinweis-grund"));
   await page.tap(Z("hinweis-uebernehmen"));
