@@ -117,6 +117,8 @@ jobs:
       FUZZ_SEED: "42"
       FUZZ_ANZAHL: "1000"
       FUZZ_ROBUST: "500"
+      # Genannte Motoren müssen da sein – sonst rot statt „übersprungen“ (tests/differenz/motoren.js)
+      PIZZA_MOTOREN: interpreter-chaos,wasm,wasm-koeche4,wasm-chaos,wasm-rueck
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,6 +333,36 @@ jobs:
           workspaces: herd
       - working-directory: herd
         run: cargo test --locked
+
+  # ---------------------------------------------------------------------------
+  # Alle Tests nutzen die eingecheckten .wasm – hier baut die CI die Quellen dazu (sonst wären Updates in laufzeit/ und den
+  # reinen Wasm-Teilen von herd/ ungeprüft). Kein Bytevergleich: Die eingecheckten Dateien stammen von einer festen Toolchain.
+  wasm-quellen:
+    name: Rust → Wasm (laufzeit, herd)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: wasm32v1-none,wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            laufzeit
+            herd
+      - name: Laufzeit bauen
+        working-directory: laufzeit
+        run: cargo build --release --locked
+      - name: Kern, Vorbacker und Klang
+        working-directory: herd
+        run: cargo check --locked --target wasm32v1-none -p herd-kern-wasm -p herd-teigling-wasm -p herd-klang-wasm
+      - name: Browser-Glut
+        working-directory: herd
+        run: cargo check --locked --target wasm32-unknown-unknown -p herd-glut-web
 
   # ---------------------------------------------------------------------------
   docker:

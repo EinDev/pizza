@@ -4,6 +4,7 @@
 //   node pruefstand/run.js [A|B] [filter] [-v]
 // Teil A: Black-Box-Konformitätstests gegen site/js/pizza.js (nur öffentliche API).
 // Teil B: Interpreter-freie Prüfungen (Manifeste, Doku, SVGs, index.html, CDN).
+// Exit 1 auch, wenn der Interpreter nicht lädt oder ein Filter auf keinen einzigen Fall passt.
 // Quelle aller Erwartungen: SPEC.md, ARCHITEKTUR.md und die verbindlichen Klarstellungen – nicht der Interpreter.
 
 const fs = require("fs");
@@ -186,6 +187,8 @@ function bewerte(f, res) {
 // im `ende` ist Metadatum. Jeder Fall mit brigade läuft deshalb zusätzlich mit anderen Köche-/Chaos-Optionen und muss
 // dieselbe Folge (ohne `koeche`), denselben Exit-Code und dieselben schritte/zeitMs liefern.
 const BRIGADE = /\.\s*brigade\b/;
+// Projekte ({ dateien }): alle .pizza-Texte zusammen
+const quelltext = (code) => (typeof code === "string" ? code : Object.keys(code.dateien).filter((p) => p.endsWith(".pizza")).map((p) => code.dateien[p]).join("\n"));
 const KOECHE_VARIANTEN = [{ koeche: 4, kuechenChaos: 7 }, { koeche: 1, kuechenChaos: 0 }, { koeche: "auto" }];
 const ohneKoeche = (ev) => (ev || []).map((e) => { if (!e || !("koeche" in e)) return e; const k = Object.assign({}, e); delete k.koeche; return k; });
 async function koecheGegenprobe(aus, code, optionen, basis) {
@@ -295,18 +298,21 @@ async function teilA() {
   console.log(fett("\n══ Teil A – Konformitätstests (Black-Box gegen site/js/pizza.js) ══"));
   let lang = null;
   if (!fs.existsSync(INTERPRETER)) {
-    console.log(gelb("übersprungen – Interpreter fehlt (site/js/pizza.js)"));
-    return { übersprungen: true, ok: 0, fail: 0, gruppen: [] };
+    const grund = "Interpreter fehlt (site/js/pizza.js)";
+    console.log(rot("✗ " + grund));
+    return { grund, ok: 0, fail: 0, gruppen: [] };
   }
   try {
     lang = require(INTERPRETER);
   } catch (e) {
-    console.log(gelb("übersprungen – Interpreter fehlt/lädt nicht: " + (e && e.message)));
-    return { übersprungen: true, ok: 0, fail: 0, gruppen: [] };
+    const grund = "Interpreter lädt nicht: " + (e && e.message);
+    console.log(rot("✗ " + grund));
+    return { grund, ok: 0, fail: 0, gruppen: [] };
   }
   if (!lang || typeof lang.run !== "function" || typeof lang.parse !== "function") {
-    console.log(gelb("übersprungen – Interpreter fehlt (keine run/parse-Funktion exportiert)"));
-    return { übersprungen: true, ok: 0, fail: 0, gruppen: [] };
+    const grund = "Interpreter exportiert keine run/parse-Funktion";
+    console.log(rot("✗ " + grund));
+    return { grund, ok: 0, fail: 0, gruppen: [] };
   }
 
   const alle = [...ladeFälle(), ...beispielFälle(), ...dokuFälle()].filter((f) => passt(f.p, f.name));
@@ -353,7 +359,7 @@ async function teilA() {
             else if (j(m2.res.ereignisse) !== j(m.res.ereignisse)) err.push("zweiter Lauf liefert andere Ereignisse (nicht deterministisch)");
           }
           // Köche-Gegenprobe (SPEC §17.7, K-100, THREADS §5 Punkt 3/4): koeche/kuechenChaos dürfen nichts ändern
-          if (BRIGADE.test(f.code) && !err.length) err.push(...await koecheGegenprobe(aus, f.code, optionen, m.res));
+          if (BRIGADE.test(quelltext(f.code)) && !err.length) err.push(...await koecheGegenprobe(aus, f.code, optionen, m.res));
         }
       }
       if (f.offen) {
@@ -377,7 +383,7 @@ async function teilA() {
     statistik.push({ p, ok: gOk, n: fälle.length, offen: istOffen });
   }
   aus.stop();
-  return { übersprungen: false, ok, fail, offenOk, offenRot, gruppen: statistik };
+  return { grund: null, ok, fail, offenOk, offenRot, gruppen: statistik };
 }
 
 // ───────────────────────── Teil B ─────────────────────────
@@ -403,12 +409,13 @@ function teilBausführen() {
 
 // ───────────────────────── main ─────────────────────────
 (async () => {
-  let fehlgeschlagen = false;
+  let fehlgeschlagen = false, anzahl = 0;
   const zus = [];
   if (teil.includes("A")) {
     const a = await teilA();
-    if (a.übersprungen) zus.push("Teil A: übersprungen – Interpreter fehlt");
+    if (a.grund) { zus.push(rot("Teil A: nicht gelaufen – " + a.grund)); fehlgeschlagen = true; }
     else {
+      for (const g of a.gruppen) anzahl += g.n;
       zus.push(`Teil A: ${a.ok}/${a.ok + a.fail} Fälle bestanden` + (a.fail ? rot(` (${a.fail} Abweichungen)`) : ""));
       if (a.offenOk + a.offenRot) {
         zus.push(`Teil A offen: ${a.offenOk}/${a.offenOk + a.offenRot} Klärungsfälle mit ausstehender Umsetzung bereits grün` +
@@ -421,7 +428,9 @@ function teilBausführen() {
     const b = teilBausführen();
     zus.push(`Teil B: ${b.ok}/${b.ok + b.fail} Prüfungen bestanden` + (b.fail ? rot(` (${b.fail} mit Fehlern)`) : ""));
     if (b.fail) fehlgeschlagen = true;
+    anzahl += b.ok + b.fail;
   }
+  if (!anzahl && !fehlgeschlagen) { zus.push(rot(`Kein Fall passt zu „${filter}“.`)); fehlgeschlagen = true; }
   console.log(fett("\n══ Zusammenfassung ══"));
   for (const z of zus) console.log("  " + z);
   process.exitCode = fehlgeschlagen ? 1 : 0;

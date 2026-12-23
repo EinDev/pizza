@@ -10,7 +10,7 @@
  *
  * Verglichen werden Ereignisfolge (ohne motor-Ereignis/-Feld), Exit-Code, schritte, zeitMs.
  * Motoren, die (noch) fehlen, werden übersprungen. Fallbacks (nichtUnterstuetzt) werden separat gezählt.
- * Exit-Code 1 bei Abweichung, Absturz, verletzter Invariante oder falscher Exit-Erwartung.
+ * Exit-Code 1, wenn ein vorhandener Motor nicht lädt oder ein in PIZZA_MOTOREN genannter fehlt, sowie bei Abweichung, Absturz, verletzter Invariante oder falscher Exit-Erwartung.
  */
 'use strict';
 const fs = require('fs');
@@ -40,6 +40,7 @@ const faelle = K.lade(nur.length ? nur : null, w => warnungen.push(w)).filter(x 
 
 console.log(fett('pizza Differenztests') + grau('  (' + faelle.length + ' Fälle)'));
 for (const m of MOTOREN) console.log('  Motor ' + m.name.padEnd(17) + (m.verfuegbar ? gruen('verfügbar') : gelb('übersprungen') + grau(' – ' + m.grund)));
+if (M.maengel.length) { for (const g of M.maengel) console.error(rot('✗ ' + g)); process.exit(1); }
 for (const w of warnungen) console.log(gelb('  Hinweis: ') + w);
 
 const stat = {};

@@ -1208,6 +1208,78 @@ function cli() {
       'Ungefangene Ananas – LaufzeitAnanas: bilder/kaputt.png ist kein lesbares Bild (PNG oder JPEG). (Zeile 4, Spalte 1)\n']);
   });
 
+  // ---- Werkzeuge: Ein Testlauf, der nichts prüft oder zu viel löscht, darf nicht grün sein
+  const node = (args, opt) => {
+    const r = spawnSync(process.execPath, args, Object.assign({ encoding: 'utf8', env: Object.assign({}, process.env, { NO_COLOR: '1' }, opt && opt.env) }));
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  // Kleines Wegwerf-Projekt mit einem Skript aus scripts/ – ROOT der Skripte ist der Ordner darüber
+  const probeProjekt = (name, skript, dateien) => {
+    const wurzel = path.join(tmp, name);
+    const inhalt = Object.assign({ ['scripts/' + skript]: fs.readFileSync(path.join(ROOT, 'scripts', skript)) }, dateien);
+    for (const [rel, text] of Object.entries(inhalt)) {
+      fs.mkdirSync(path.dirname(path.join(wurzel, rel)), { recursive: true });
+      fs.writeFileSync(path.join(wurzel, rel), text);
+    }
+    return wurzel;
+  };
+
+  test('scripts/coverage.js: --aus löscht nie das Projekt oder fremde Dateien', () => {
+    const wurzel = probeProjekt('coverage-probe', 'coverage.js', { 'package.json': '{}', 'tests/run-tests.js': 'console.log("lief");', 'site/notiz.txt': 'bleibt', 'site/lcov.info': 'alt' });
+    for (const aus of ['', '.', './', '..', wurzel, path.dirname(wurzel), path.parse(wurzel).root]) {
+      const r = node([path.join(wurzel, 'scripts', 'coverage.js'), '--aus=' + aus, 'interpreter']);
+      gleich([r.code, /^--aus braucht einen eigenen Ordner/.test(r.err)], [2, true], '--aus=' + aus + ': ' + r.err);
+      gleich(fs.readFileSync(path.join(wurzel, 'site', 'lcov.info'), 'utf8'), 'alt', '--aus=' + aus);
+    }
+    node([path.join(wurzel, 'scripts', 'coverage.js'), '--aus=site', 'interpreter']);
+    gleich(fs.readFileSync(path.join(wurzel, 'site', 'notiz.txt'), 'utf8'), 'bleibt', 'fremde Datei im Ausgabeordner');
+    gleich(fs.existsSync(path.join(wurzel, 'site', '.lauf')), false, 'Hilfsordner aufgeräumt');
+  });
+
+  test('scripts/test-alles.js: Theke und Herd laufen mit, Übersprungenes steht in der Schlusszeile', () => {
+    const wurzel = probeProjekt('alles-probe', 'test-alles.js', {
+      'package.json': '{ "scripts": { "test": "node -e 0" } }', 'tests/theke/node_modules/da': '',
+      'tests/theke/package.json': '{ "scripts": { "test": "node -e \\"process.exit(+(process.env.PROBE_ROT || 0))\\"" } }',
+    });
+    const alles = (rot) => node([path.join(wurzel, 'scripts', 'test-alles.js')], { env: { PROBE_ROT: rot } });
+    const g = alles('0');
+    gleich([g.code, /^ {2}theke +ok/m.test(g.out), g.out.trim().split('\n').pop()], [0, true, '✓ Gegessen – ohne: pruefstand, wasm, differenz, fuzz, ui, herd, host, e2e.'], g.out);
+    const r = alles('1');
+    gleich([r.code, /^ {2}theke +FEHLGESCHLAGEN/m.test(r.out)], [1, true], r.out);
+  });
+
+  test('Prüfstand: Interpreter lädt nicht oder kein Fall passt → Exit 1; Köche-Gegenprobe auch für Projekte', () => {
+    const lauf = (args, interpreter) => node([path.join(ROOT, 'pruefstand', 'run.js'), ...args], { env: interpreter ? { PRUEFSTAND_INTERPRETER: interpreter } : {} });
+    for (const [name, code, grund] of [['wirft', 'throw new Error("kaputt");', 'Interpreter lädt nicht: kaputt'], ['leer', 'module.exports = {};', 'Interpreter exportiert keine run/parse-Funktion']]) {
+      const r = lauf(['A'], datei('interpreter-' + name + '.js', code));
+      gleich([r.code, r.out.includes('Teil A: nicht gelaufen – ' + grund)], [1, true], name + ': ' + r.out);
+    }
+    const r = lauf(['A', 'diesen-fall-gibt-es-nicht']);
+    gleich([r.code, r.out.includes('Kein Fall passt zu')], [1, true], r.out);
+    // Interpreter, dessen Schritte von koeche abhängen: Die Gegenprobe muss es im Projekt kuechenbrigade merken
+    const falsch = datei('interpreter-koeche.js', 'const P = require(' + JSON.stringify(path.join(ROOT, 'site', 'js', 'pizza.js')) + ');\n' +
+      'module.exports = Object.assign({}, P, { run(q, o) { const r = P.run(q, o); if (o && o.koeche === 4) r.schritte++; return r; } });\n');
+    const k = lauf(['A', 'kuechenbrigade'], falsch);
+    gleich([k.code, k.out.includes('Köche-Variante')], [1, true], k.out);
+  });
+
+  test('Differenztests: unbekannter oder fehlender Motor in PIZZA_MOTOREN und kaputtes pizzaiolo.js → Exit 1', () => {
+    const run = path.join(ROOT, 'tests', 'differenz', 'run.js');
+    const u = node([run, 'korpus', '--filter', 'gibtsnicht'], { env: { PIZZA_MOTOREN: 'interpreter-chaos,quatsch' } });
+    gleich([u.code, /unbekannter Motor quatsch/.test(u.err)], [1, true], u.err);
+    const h = node([run, 'korpus', '--filter', 'gibtsnicht'], { env: { PIZZA_MOTOREN: 'host', PIZZA_HOST: path.join(tmp, 'kein-host') } });
+    gleich([h.code, /Motor host ist nicht verfügbar/.test(h.err)], [1, true], h.err);
+    const wurzel = path.join(tmp, 'differenz-probe');
+    for (const d of ['tests/differenz', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(wurzel, d), { recursive: true });
+    fs.mkdirSync(path.join(wurzel, 'site', 'js'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'site', 'js', 'pizza.js'), path.join(wurzel, 'site', 'js', 'pizza.js'));
+    const probe = () => node([path.join(wurzel, 'tests', 'differenz', 'run.js'), 'korpus', '--filter', 'gibtsnicht'], { env: { PIZZA_MOTOREN: '' } });
+    gleich(probe().code, 0, 'fehlender Compiler wird weiter übersprungen');
+    fs.writeFileSync(path.join(wurzel, 'site', 'js', 'pizzaiolo.js'), 'throw new Error("kaputt");');
+    const p = probe();
+    gleich([p.code, /pizzaiolo\.js lädt nicht: kaputt/.test(p.err)], [1, true], p.err);
+  });
+
   for (const [name, fn] of tests) {
     if (!passt(name)) continue;
     try { fn(); ergebnis('cli', name, null); }

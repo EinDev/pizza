@@ -12,6 +12,8 @@
  *   lcov.info              maschinenlesbar (z. B. für Editor-Plugins / genhtml)
  *   zusammenfassung.md     Tabelle + größte ungetestete Bereiche (landet in CI im Job-Summary)
  *   zusammenfassung.json   dieselben Zahlen als JSON
+ * Nur diese Dateien (und .lauf/) werden dort ersetzt; alles andere im Ordner bleibt. Das Projekt selbst oder ein Ordner
+ * darüber wird abgelehnt.
  * Exit-Code != 0, wenn eine der ausgeführten Suiten fehlschlägt.
  */
 'use strict';
@@ -23,6 +25,12 @@ const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
 const ausArg = args.find(a => a.startsWith('--aus='));
 const AUS = path.resolve(ROOT, ausArg ? ausArg.slice(6) : 'coverage');
+// Relativer Weg vom Ausgabeordner zum Projekt ohne ".." → er ist das Projekt selbst oder enthält es
+const zumProjekt = path.relative(AUS, ROOT);
+if ((ausArg && ausArg.length === 6) || !(zumProjekt.split(path.sep)[0] === '..' || path.isAbsolute(zumProjekt))) {
+  console.error('--aus braucht einen eigenen Ordner für den Bericht, nicht ' + (ausArg.length === 6 ? 'einen leeren Wert' : AUS) + '.');
+  process.exit(2);
+}
 const gewuenscht = args.filter(a => !a.startsWith('--'));
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -48,7 +56,7 @@ if (!auswahl.length) { console.error('Keine Suite vorhanden.'); process.exit(2);
 
 // Für jede Suite eine winzige Test-Datei, die das Kommando startet.
 const LAUF = path.join(AUS, '.lauf');
-fs.rmSync(AUS, { recursive: true, force: true });
+for (const d of ['.lauf', 'lcov.info', 'zusammenfassung.md', 'zusammenfassung.json']) fs.rmSync(path.join(AUS, d), { recursive: true, force: true });
 fs.mkdirSync(LAUF, { recursive: true });
 const dateien = auswahl.map(s => {
   const [cmd, cargs] = SUITEN[s];

@@ -27,6 +27,8 @@ const SUITEN = [
   ['differenz', () => hatSkript('test:differenz'), () => npmRun('test:differenz')],
   ['fuzz', () => hatSkript('test:fuzz'), () => npmRun('test:fuzz')],
   ['ui', () => da('ui/package.json') && da('ui/node_modules'), () => ['npm', ['test'], path.join(ROOT, 'ui')]],
+  ['theke', () => da('tests/theke/node_modules'), () => ['npm', ['test'], path.join(ROOT, 'tests/theke')]],
+  ['herd', () => da('herd/Cargo.toml') && hatCargo(), () => ['cargo', ['test', '--quiet', '--locked'], path.join(ROOT, 'herd')]],
   ['host', () => da('host/Cargo.toml') && hatCargo(), () => ['cargo', ['test', '--quiet'], path.join(ROOT, 'host')]],
   ['e2e', () => mitE2e && hatSkript('test:e2e'), () => npmRun('test:e2e')],
 ];
@@ -47,5 +49,6 @@ for (const [name, vorhanden, kommando] of SUITEN) {
 console.log('\n━━━ Zusammenfassung ━━━');
 for (const [n, s, ms] of ergebnisse) console.log('  ' + n.padEnd(12) + s + (ms ? '  (' + (ms / 1000).toFixed(1) + ' s)' : ''));
 const rot = ergebnisse.filter(e => e[1].startsWith('FEHL')).length;
-console.log(rot ? '\n✗ ' + rot + ' Suite(n) fehlgeschlagen.' : '\n✓ Alles gegessen.');
+const ohne = ergebnisse.filter(e => e[1] === 'übersprungen').map(e => e[0]);
+console.log(rot ? '\n✗ ' + rot + ' Suite(n) fehlgeschlagen.' : ohne.length ? '\n✓ Gegessen – ohne: ' + ohne.join(', ') + '.' : '\n✓ Alles gegessen.');
 process.exitCode = rot ? 1 : 0;
