@@ -12,6 +12,8 @@ function el(tag, klasse, text) {
   return e;
 }
 
+export const menueOffen = () => !!offenesMenue;
+
 export function schliesseMenue() {
   if (offenesMenue) offenesMenue.schliessen();
 }

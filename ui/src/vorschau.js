@@ -31,7 +31,8 @@ export function ladeRenderer() {
   return rendererVersprechen;
 }
 
-export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
+export function erstelleVorschau({ beiEreignis, beiZu, beiVerdeckt = null, vollbild = false }) {
+  // beiVerdeckt(an): das Fenster füllt den Bildschirm – die Seite dahinter darf den Fokus nicht mehr bekommen (inert)
   // vollbild (App-Link): Größe/Position macht das CSS, nichts messen und nichts für den Playground merken
   const fenster = document.getElementById("vorschau");
   const kopf = document.getElementById("vorschau-kopf");
@@ -53,7 +54,17 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
   const themaJetzt = () => (document.documentElement.dataset.theme === "dark" ? "dunkel" : "hell");
   function merke() { if (vollbild) return; try { sessionStorage.setItem(MERKER, JSON.stringify(geo)); } catch (e) { /* egal */ } }
 
+  let eingabeOffen = false;   // das Programm wartet auf eine Zeile in der Konsole
+  /** Bildschirmfüllend ist das Fenster modal; fragt das Programm über die Konsole, liegt diese so lange darüber (css/app.css). */
+  function wendeModalAn() {
+    const voll = offen && (vollbild || mobil());
+    fenster.setAttribute("aria-modal", String(voll && !eingabeOffen));
+    document.body.classList.toggle("eingabe-ueber-fenster", voll && eingabeOffen);
+    if (beiVerdeckt) beiVerdeckt(voll && !eingabeOffen);
+  }
+
   function wende() {
+    wendeModalAn();
     if (!geo || mobil() || vollbild) { fenster.style.left = fenster.style.top = fenster.style.width = fenster.style.height = ""; return; }
     const vw = window.innerWidth, vh = window.innerHeight;
     geo.w = Math.max(240, Math.min(geo.w, vw - 16));
@@ -114,8 +125,9 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
     });
     const liste = warteschlange; warteschlange = [];
     for (const n of liste) theke.empfange(n);
-    // Fokus ins Fenster (erstes bedienbares Element)
+    // Fokus ins Fenster (erstes bedienbares Element) – nicht, wenn das Programm schon auf eine Eingabe wartet
     requestAnimationFrame(() => {
+      if (eingabeOffen) return;
       const ziel = inhalt.querySelector("input, button, [tabindex]:not([tabindex='-1'])");
       (ziel || fenster).focus({ preventScroll: true });
     });
@@ -126,6 +138,7 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
     offen = false;
     const hatteFokus = fenster.contains(document.activeElement);
     fenster.hidden = true;
+    wendeModalAn();
     if (hatteFokus && beiZu) beiZu();
   }
 
@@ -136,6 +149,7 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
     warteschlange = [];
     inhalt.textContent = "";
     fenster.classList.remove("herd");
+    eingabeOffen = false;
     schliesseFenster();
   }
 
@@ -203,6 +217,13 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
       }
       fensterInfo(info, "Herd");
       return inhalt;
+    },
+    /** Das Programm wartet auf eine Konsoleneingabe (an) bzw. hat sie bekommen: im Vollbild kommt die Konsole so lange nach vorn. */
+    eingabe(an) {
+      const lag = document.body.classList.contains("eingabe-ueber-fenster");
+      eingabeOffen = an;
+      wendeModalAn();
+      if (lag && !an && offen) (inhalt.querySelector("canvas") || fenster).focus({ preventScroll: true });
     },
     /** Neuer Lauf / Lauf beendet / abgebrochen → Fenster schließen und aufräumen. */
     beenden: aufraeumen,

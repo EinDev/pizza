@@ -301,7 +301,6 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
   // ---------- Hilfen ----------
   const rec = () => aktiv.rec;
   const datensatz = (id) => (aktiv && aktiv.rec.id === id ? rec() : datensaetze.get(id));
-  /** Nur den Datensatz ändern (Teilen-Felder), ohne „zuletzt geändert“ zu berühren. */
   const istProjektdateiGueltig = () => {
     const t = aktiv.dateien.get(PROJEKTDATEI);
     const r = t ? leseProjektdateiLokal(t.inhalt) : null;

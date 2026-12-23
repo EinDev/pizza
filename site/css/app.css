@@ -12,10 +12,10 @@
   --rand-stark: #d3c7b4;
   --text: #2b2520;
   --text-2: #675d53;
-  --text-3: #8f8477;
+  --text-3: #6f6559;
   --akzent: #c8382a;
   --akzent-hover: #ad2d20;
-  --akzent-weich: #f9e3dd;
+  --akzent-weich: #fdeeea;
   --akzent-text: #ffffff;
   --erfolg: #2f7a3b;
   --erfolg-weich: #e2f0df;
@@ -42,7 +42,7 @@
   --tk-dauer: #0a7d86;
   --tk-zahl: #1d6fb8;
   --tk-text: #6b7d1d;
-  --tk-kommentar: #8f8477;
+  --tk-kommentar: #6f6559;
   --tk-pizza: #c8382a;
   --tk-pizza-bg: #fbe1d9;
   --tk-builtin: #0f6d8f;
@@ -67,10 +67,10 @@
   --rand-stark: #3a3e46;
   --text: #ebe7e1;
   --text-2: #aaa39a;
-  --text-3: #7d776f;
+  --text-3: #9b948b;
   --akzent: #f0604a;
   --akzent-hover: #ff7660;
-  --akzent-weich: #3a2420;
+  --akzent-weich: #36211d;
   --akzent-text: #1a0f0c;
   --erfolg: #78c46b;
   --erfolg-weich: #1f2e1f;
@@ -93,7 +93,7 @@
   --tk-dauer: #5fd0d8;
   --tk-zahl: #7fb6ff;
   --tk-text: #c3d97a;
-  --tk-kommentar: #7d776f;
+  --tk-kommentar: #9b948b;
   --tk-pizza: #ff8a73;
   --tk-pizza-bg: #3c2420;
   --tk-builtin: #67c8e6;
@@ -192,7 +192,7 @@ a.knopf { text-decoration: none; }
 /* ---------------- Kopfzeile ---------------- */
 .kopf {
   display: flex; align-items: center; gap: 12px;
-  padding: 0 14px;
+  padding: 0 calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left)); /* Kerbe im Querformat */
   background: var(--flaeche);
   border-bottom: 1px solid var(--rand);
   min-width: 0;
@@ -205,7 +205,8 @@ a.knopf { text-decoration: none; }
   font: 600 11px/1 var(--mono); color: var(--text-2);
   padding: 4px 6px; border-radius: 5px; background: var(--flaeche-2); border: 1px solid var(--rand);
 }
-.kopf-mitte { display: flex; align-items: center; gap: 10px; margin-left: 18px; flex: 1 1 auto; min-width: 0; }
+/* schrumpft nicht: sonst ragte der Motor über die Werkzeuge – nachgeben soll der Projektname */
+.kopf-mitte { display: flex; align-items: center; gap: 10px; margin-left: 18px; flex: 1 0 auto; }
 .kopf-mitte .knopf { min-width: 112px; }
 .kbd-hinweis { display: inline-flex; gap: 3px; opacity: .85; }
 .kopf-aktionen { display: flex; align-items: center; gap: 4px; flex: none; }
@@ -220,6 +221,7 @@ a.knopf { text-decoration: none; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6px var(--panel-breite);
   min-height: 0; min-width: 0;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   transition: grid-template-columns .22s cubic-bezier(.2, .7, .2, 1);
 }
 .arbeitsbereich.panel-zu { grid-template-columns: minmax(0, 1fr) 0 0; }
@@ -780,22 +782,27 @@ button.k-meldung:hover { border-color: currentColor; }
 .bsp-fuss:empty { display: none; }
 .schlagwort { font-size: 11px; color: var(--text-2); background: var(--flaeche-2); border-radius: 5px; padding: 1px 6px; }
 
+/* Mittlere Breiten (kleines Notebook, halbes Fenster): Werkzeuge nur als Symbole, sonst passt der Kopf nicht nebeneinander */
+@media (max-width: 1199.98px) {
+  .kbd-hinweis { display: none; }
+  .kopf-aktionen .knopf-text { display: none; }
+  .kopf-aktionen .knopf { width: 34px; padding: 0; }
+}
+
 /* ---------------- Schmale Bildschirme: Panel als Sheet ---------------- */
 .panel-schleier { display: none; }
 @media (max-width: 899.98px) {
   :root { --kopf-hoehe: 52px; }
-  .kopf { gap: 6px; padding: 0 8px; }
+  .kopf { gap: 6px; padding: 0 calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); }
   .kopf-mitte { margin-left: 6px; }
   .kopf-mitte .knopf { min-width: 0; }
-  .kbd-hinweis, .version { display: none; }
-  .kopf-aktionen .knopf-text { display: none; }
-  .kopf-aktionen .knopf { width: 34px; padding: 0; }
+  .version { display: none; }
 
   .arbeitsbereich, .arbeitsbereich.panel-zu { grid-template-columns: minmax(0, 1fr); transition: none; }
   .trenner-v { display: none; }
   .panel {
     position: fixed; z-index: 40; left: 0; right: 0; bottom: 0;
-    height: min(86dvh, 760px);
+    height: min(86dvh, 760px); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-radius: 16px 16px 0 0; border-top: 1px solid var(--rand-stark);
     box-shadow: var(--schatten-gross);
     transform: translateY(0); transition: transform .26s cubic-bezier(.2, .7, .2, 1), visibility .26s;
@@ -902,11 +909,12 @@ button.k-meldung:hover { border-color: currentColor; }
   .motor-wahl select { padding: 0 20px 0 26px; max-width: 108px; }
   .motor-badge { max-width: 150px; }
 }
-@media (max-width: 520px) {
+@media (max-width: 619.98px) { /* Motor nur als Symbol, sonst ragt „Doku & Beispiele“ aus dem Bild */
   .motor-wahl select { width: 32px; padding: 0; color: transparent; background-image: none; }
   .motor-wahl svg { left: 8px; }
-  .lauf-info { display: none; }
+  #knopf-palette { display: none; }
 }
+@media (max-width: 520px) { .lauf-info { display: none; } }
 /* Kopf auf Handys: Backen/Abbrechen, Motor und Werkzeuge passen nicht mehr nebeneinander und lagen übereinander (Tippen auf
    „Backen“ traf den Nachbarn). Es weichen: Programm-Download und – während eines Laufs – der Motor, dann das Logo, dann GitHub. */
 @media (max-width: 460px) {
@@ -1009,10 +1017,10 @@ button.k-meldung:hover { border-color: currentColor; }
 @media (max-width: 520px) { .palette-gruppe { display: none; } .palette { margin-top: 8vh; } }
 
 /* ---------------- Interaktive Eingabe ---------------- */
-.konsole { grid-template-rows: 38px minmax(0, 1fr) auto; }
+.konsole { grid-template: 38px minmax(0, 1fr) auto / minmax(0, 1fr); }
 .konsole.zu .k-eingabe { display: none; }
 .k-eingabe {
-  display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px;
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)) 12px;
   border-top: 1px solid var(--rand); background: var(--flaeche-2);
 }
 .k-eingabe-marke { font: 700 15px var(--mono); color: var(--akzent); }
@@ -1108,7 +1116,6 @@ button.k-meldung:hover { border-color: currentColor; }
 @media (max-width: 520px) {
   .marke.mit-bild .logo-bild { display: none; }
   .marke.mit-bild .logo { display: block; }
-  #knopf-palette { display: none; }
   .kopf-mitte .knopf, .kopf-mitte .motor-wahl { flex: none; }
   .kopf-mitte { gap: 6px; }
 }
@@ -1176,7 +1183,15 @@ button.k-meldung:hover { border-color: currentColor; }
 .vorschau.herd .vorschau-hinweis { color: #ddd; }
 @media (max-width: 599.98px), (max-height: 499.98px) and (pointer: coarse) {
   .vorschau { inset: 0 !important; width: auto !important; height: auto !important; max-width: none; max-height: none; border-radius: 0; border: 0; resize: none; }
-  .vorschau-kopf { cursor: default; height: 48px; }
+  .vorschau-kopf { cursor: default; height: 48px; padding: 0 calc(6px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); }
+  .vorschau:not(.herd) .vorschau-inhalt { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}
+/* Das Programm fragt über die Konsole, während sein Fenster den Bildschirm füllt (Handy, App-Link; vorschau.js): Die Konsole
+   liegt so lange als Blatt über dem Fenster – sonst sähe man weder Frage noch Eingabezeile. */
+body.eingabe-ueber-fenster .konsole {
+  position: fixed; z-index: 65; left: 0; right: 0; bottom: 0; height: min(45dvh, 320px);
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  border-top: 1px solid var(--rand-stark); box-shadow: var(--schatten-gross);
 }
 @media (max-height: 499.98px) and (pointer: coarse) { .vorschau.herd .vorschau-kopf { height: 40px; } }
 
@@ -1241,7 +1256,9 @@ button.k-meldung:hover { border-color: currentColor; }
   .lauf-popover { position: fixed; left: 12px; right: 12px; bottom: 12px; width: auto; }
   .knopf-lauf .knopf-text { display: none; }
   .konsole-toggle span { display: none; }
+  .exit-badge { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 }
+@media (max-width: 388px) { .motor-badge { display: none; } } /* sonst ragt „Leeren“ aus dem Bild */
 
 /* ---------------- Teilen: zwei Links (Code öffnen / App starten) ---------------- */
 .dialog-teilen p.teilen-link-titel { margin: 0 0 6px; font-size: 13px; }
@@ -1365,6 +1382,7 @@ button.k-meldung:hover { border-color: currentColor; }
 .baum-knopf { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--text-3); cursor: pointer; flex: none; }
 .baum-knopf svg { width: 15px; height: 15px; }
 .baum-knopf:hover { color: var(--akzent); background: var(--flaeche-2); }
+.baum-zu { display: none; } /* nur in der Schublade */
 .baum-liste { flex: 1 1 auto; overflow: auto; padding: 4px 0 12px; overscroll-behavior: contain; }
 .baum-liste.drop-ziel { box-shadow: inset 0 0 0 2px var(--akzent); }
 .baum-eintrag {
@@ -1423,9 +1441,10 @@ button.k-meldung:hover { border-color: currentColor; }
   .knopf-projekt .projekt-name { display: none; }
   .knopf-projekt .projekt-pfeil { display: none; }
   .dateibaum {
-    position: fixed; z-index: 45; left: 0; top: var(--kopf-hoehe); bottom: 0; width: min(78vw, 300px);
-    box-shadow: var(--schatten-gross);
+    position: fixed; z-index: 45; left: 0; top: var(--kopf-hoehe); bottom: 0; width: calc(min(78vw, 300px) + env(safe-area-inset-left));
+    padding-left: env(safe-area-inset-left); box-shadow: var(--schatten-gross);
   }
+  .baum-zu { display: grid; }
 }
 
 /* Teilen mit Versionen (PROJEKTE §4.4, PB2) */

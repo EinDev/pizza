@@ -109,6 +109,9 @@ function projektOptionen(d, opt) {
 
 var puffer = [];
 var BATCH = 200;
+// Einzelne Ereignisse gehen sofort hinaus: Während das Programm rechnet, kann kein Timer den Rest nachreichen, und „Abbrechen“
+// verwirft, was hier noch liegt. Gebündelt wird erst eine Flut (mehr als DIREKT Sendungen je FENSTER_MS).
+var DIREKT = 50, FENSTER_MS = 16, fensterStart = -Infinity, gesendet = 0;
 function flush() {
   if (!puffer.length) return;
   if (puffer.length === 1) self.postMessage(puffer[0]);
@@ -117,31 +120,39 @@ function flush() {
 }
 function sende(ereignis) {
   puffer.push(ereignis);
-  if (ereignis.typ === "panik" || ereignis.typ === "ende" || ereignis.typ === "fehler" || ereignis.typ === "motor" || ereignis.typ === "leeren" || puffer.length >= BATCH) flush();
+  var t = jetzt();
+  if (t - fensterStart >= FENSTER_MS) { fensterStart = t; gesendet = 0; }
+  if (gesendet < DIREKT) { gesendet++; flush(); return; }
+  if (ereignis.typ === "vorrat-speichern" || ereignis.typ === "panik" || ereignis.typ === "ende" || ereignis.typ === "fehler" || ereignis.typ === "motor" || ereignis.typ === "leeren" || puffer.length >= BATCH) flush();
 }
 function jetzt() { return (self.performance && performance.now) ? performance.now() : Date.now(); }
 function meldung(e) { return e && e.message ? e.message : String(e); }
 
 /* ---------- Interaktive Eingabe (EINGABE.md §3) ----------
- * Geteilter Puffer: Int32 [0] = Status (0 wartet, 1 Daten, 2 EOF, 3 Abbruch), [1] = Länge in Bytes, ab Byte 8 UTF-8-Daten. */
+ * Geteilter Puffer: Int32 [0] = Status (0 wartet, 1 Daten, 2 EOF, 3 Abbruch, 4 passt nicht), [1] = Länge in Bytes, ab Byte 8
+ * UTF-8-Daten. Status 4 (Retry wie K-013, keine Kürzung): [1] = nötige Länge; der Worker legt einen passenden Puffer an, schickt
+ * ihn als { typ: "antwort-puffer", puffer } und wartet darauf – die Seite schreibt dieselbe Antwort vollständig hinein. */
+/** Wartet auf die Antwort der Seite; liefert den Text oder null (EOF/Abbruch). */
+function warteAntwort(sab, dekoder) {
+  var ctrl = new Int32Array(sab, 0, 2);
+  while (Atomics.load(ctrl, 0) === 0) Atomics.wait(ctrl, 0, 0);
+  var status = Atomics.load(ctrl, 0), n = Atomics.load(ctrl, 1);
+  if (status === 4) {
+    var gross = new SharedArrayBuffer(8 + n);
+    self.postMessage({ typ: "antwort-puffer", puffer: gross });
+    return warteAntwort(gross, dekoder);
+  }
+  return status === 1 ? dekoder.decode(new Uint8Array(sab, 8, n).slice()) : null;
+}
 function eingabeRueckruf(sab) {
   var ctrl = new Int32Array(sab, 0, 2);
-  var daten = new Uint8Array(sab, 8);
   var dekoder = new TextDecoder("utf-8", { ignoreBOM: true });
   return function (anfrage) {
     Atomics.store(ctrl, 0, 0);
     Atomics.store(ctrl, 1, 0);
     sende({ typ: "eingabe-anfrage", prompt: anfrage && anfrage.prompt != null ? String(anfrage.prompt) : null, art: anfrage && anfrage.art === "zahl" ? "zahl" : "zeile" });
     flush();
-    while (Atomics.load(ctrl, 0) === 0) Atomics.wait(ctrl, 0, 0);
-    var status = Atomics.load(ctrl, 0);
-    if (status === 1) {
-      var n = Math.min(Atomics.load(ctrl, 1), daten.length);
-      var kopie = new Uint8Array(n);
-      kopie.set(daten.subarray(0, n));
-      return dekoder.decode(kopie);
-    }
-    return null; // EOF oder Abbruch
+    return warteAntwort(sab, dekoder); // null = EOF oder Abbruch
   };
 }
 
@@ -149,19 +160,14 @@ function eingabeRueckruf(sab) {
  * Gleicher Puffer wie bei der Eingabe (die beiden Wartezustände schließen sich aus). Status 1 = JSON-Ereignis, 2/3 = kein Ereignis. */
 function uiWarteRueckruf(sab) {
   var ctrl = new Int32Array(sab, 0, 2);
-  var daten = new Uint8Array(sab, 8);
   var dekoder = new TextDecoder();
   return function () {
     Atomics.store(ctrl, 0, 0);
     Atomics.store(ctrl, 1, 0);
     sende({ typ: "ui-warte" });
     flush();
-    while (Atomics.load(ctrl, 0) === 0) Atomics.wait(ctrl, 0, 0);
-    if (Atomics.load(ctrl, 0) !== 1) return null;
-    var n = Math.min(Atomics.load(ctrl, 1), daten.length);
-    var kopie = new Uint8Array(n);
-    kopie.set(daten.subarray(0, n));
-    try { return JSON.parse(dekoder.decode(kopie)); } catch (e) { return null; }
+    var text = warteAntwort(sab, dekoder);
+    return text === null ? null : JSON.parse(text);
   };
 }
 

@@ -21,6 +21,7 @@ import { klangAnbinden, klangLaufVorbereiten, nutztKlang } from "./klang.js";
 import { zerlegeArgumente, ARGUMENTE_HILFE } from "./argumente.js";
 import { VORRAT, VORRAT_BEISPIEL, vorratPraefix, vorratVerfuegbar, vorratLaden, vorratSpeichern as vorratSchreiben, vorratNamen, vorratEntfernen, vorratSchluessel, vorratKaputtText } from "./vorrat.js";
 import { startApp } from "./app.js";
+import { menueOffen, schliesseMenue } from "./menue.js";
 import {
   teile, ladeGeteilt, holeLink, loescheLink, holeKonfig, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, dauerText, umfangText,
   ohneErzeugteProjektdatei, gehoertZuLink, neuerSchluessel, istStand, TeilenFehler, ALT_TEXT,
@@ -216,12 +217,14 @@ async function start() {
   });
   const knopfBacken = $("knopf-backen"), knopfAbbr = $("knopf-abbrechen");
   let laufName = "";
+  let fensterVoll = false;   // das Programmfenster füllt den Bildschirm (Handy)
 
   // Theke-Vorschaufenster (UI-Ereignisse gehen über die Ausführung zurück ans Programm)
   const vorschau = erstelleVorschau({
     // Herd (H6): Schließen-Knopf → „geschlossen“ über den Herd-Puffer; sonst Theke-Ereignisse an das Programm
     beiEreignis: (ev) => { if (herd.aktiv && ev && ev.typ === "geschlossen") herd.nutzerSchliesst(); else ausfuehrung.uiEreignis(ev); },
     beiZu: () => editor.view.focus(),
+    beiVerdeckt: (an) => { fensterVoll = an; wendeInertAn(); },
   });
   const herd = erstelleHerdAnzeige({ vorschau, beiMeldung: (text) => konsole.system(text, "fehler") });
   // Klang (K-153): Wiedergabe mit WebAudio, Stummschalter im Kopf des Vorschaufensters
@@ -270,13 +273,15 @@ async function start() {
       konsoleOeffnen();
       $("exit-badge").className = "exit-badge wartet";
       $("exit-badge").textContent = "wartet auf Eingabe";
+      vorschau.eingabe(true);
       konsole.frageEingabe(ev, (text) => {
+        vorschau.eingabe(false);
         ausfuehrung.antworte(text);
         $("exit-badge").className = "exit-badge laeuft";
         $("exit-badge").textContent = "im Ofen …";
       });
     },
-    beiEingabeEnde() { konsole.versteckeEingabe(); },
+    beiEingabeEnde() { konsole.versteckeEingabe(); vorschau.eingabe(false); },
   });
 
   // ---------- Motor (Wasm / Interpreter) ----------
@@ -633,6 +638,14 @@ async function start() {
   let panelOffen = schmal.matches ? false : speicher.hole("pizza.panel") !== "0";
   let fokusVorPanel = null;
 
+  /** Was das Sheet oder ein bildschirmfüllendes Programmfenster verdeckt, bekommt keinen Fokus (inert). */
+  function wendeInertAn() {
+    // liegt die Konsole gerade über dem Programmfenster (vorschau.js), muss sie auch bei offenem Sheet bedienbar sein
+    const frage = document.body.classList.contains("eingabe-ueber-fenster");
+    const verdeckt = fensterVoll || (schmal.matches && panelOffen && !frage);
+    for (const e of [document.querySelector(".skip-link"), document.querySelector(".kopf"), werkbank]) e.inert = verdeckt;
+    panel.inert = fensterVoll || !panelOffen;
+  }
   function wendePanelAn() {
     const max = Math.max(300, Math.min(window.innerWidth * 0.7, window.innerWidth - 360));
     panelBreite = Math.min(Math.max(300, panelBreite), max);
@@ -641,7 +654,7 @@ async function start() {
     bereich.classList.toggle("panel-sheet", schmal.matches);
     panel.hidden = false;
     panel.setAttribute("aria-hidden", String(!panelOffen));
-    panel.inert = !panelOffen;
+    wendeInertAn();
     if (schmal.matches) {
       panel.setAttribute("role", "dialog");
       panel.setAttribute("aria-modal", String(panelOffen));
@@ -1262,6 +1275,14 @@ async function start() {
   }, true);
 
   // ---------- Tastenkürzel (Capture: vor CodeMirror) ----------
+  /** Esc, das ein Element selbst braucht: Theke-Fenster (tut nichts), Umbenennen/neue Datei, gefüllte Suchfelder im Panel,
+   *  offene Suchleiste und Vervollständigung des Editors. */
+  function escGehoertDemZiel(ziel) {
+    if (!ziel || !ziel.closest) return false;
+    if (ziel.closest("#vorschau, .etab-eingabe, .baum-eingabe, .cm-panel.cm-search")) return true;
+    if (ziel.closest("#panel") && ziel.matches("input") && ziel.value) return true;
+    return !!ziel.closest("#editor") && !!document.querySelector("#editor .cm-tooltip-autocomplete, #editor .cm-search");
+  }
   window.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const taste = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1284,9 +1305,13 @@ async function start() {
     if ((mod || e.altKey) && taste === "PageDown") { stopp(); tabs.naechster(1); return; }
     if ((mod || e.altKey) && taste === "PageUp") { stopp(); tabs.naechster(-1); return; }
     if (e.key === "Escape") {
-      if (e.target && e.target.closest && e.target.closest("#vorschau")) return; // Esc im Theke-Fenster: nichts tun
-      if (ausfuehrung.laeuft) { e.preventDefault(); ausfuehrung.abbrechen(); return; }
-      if (schmal.matches && panelOffen) { e.preventDefault(); setzePanel(false); }
+      // Esc schließt immer nur das Oberste; erst wenn nichts offen ist, bricht es den Lauf ab
+      if (menueOffen()) { stopp(); schliesseMenue(); return; }
+      if (!laufPopover.hidden) { stopp(); laufOptionenSchliessen(true); return; }
+      if (escGehoertDemZiel(e.target)) return;
+      if (schmal.matches && panelOffen) { stopp(); setzePanel(false); return; }
+      if (baum.schubladeOffen) { stopp(); baum.umschalten(false); return; }
+      if (ausfuehrung.laeuft) { e.preventDefault(); ausfuehrung.abbrechen(); }
     }
   }, true);
 
