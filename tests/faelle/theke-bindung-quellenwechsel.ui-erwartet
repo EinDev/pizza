@@ -1,0 +1,11 @@
+{"v":1,"op":"fenster","titel":"Quellen","breite":480,"hoehe":360}
+{"v":1,"op":"baum","wurzel":{"id":"z1","art":"stapel","kinder":[{"id":"k","art":"knopf","text":"weiter"},{"id":"wahl","art":"schild","text":"a0"},{"id":"frei","art":"schild","text":"frei","hinweis":"ha0"},{"id":"liste","art":"stapel","kinder":[{"id":"fuss","art":"schild","text":"a0/b0 a0"}]}]}}
+{"v":1,"op":"aendere","aenderungen":[{"id":"fuss","text":"a0/b1 a0"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"wahl","text":"b1"},{"id":"fuss","text":"a0/b1 b1"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"fuss","text":"a3/b1 b1"},{"id":"frei","hinweis":"ha3"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"wahl","text":"a3"},{"id":"fuss","text":"a3/b4 a3"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"liste","kinder":[]},{"id":"wahl","text":"a5"},{"id":"frei","hinweis":"ha5"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"liste","kinder":[{"id":"fuss","art":"schild","text":"a5/b4 a5"}]}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"frei","hinweis":"neu b4"},{"id":"wahl","text":"a7"},{"id":"fuss","text":"a7/b4 a7"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"frei","hinweis":"von Hand"},{"id":"fuss","text":"a7/b8 a7"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"fuss","text":"a7/b9 a7"}]}

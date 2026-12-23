@@ -15,11 +15,14 @@ const GELOESCHT: u32 = u32::MAX;
 pub fn neu_karte() -> W { neu_w(Karte { art: A_KARTE, n: 0, k: Vec::new(), v: Vec::new(), idx: Vec::new() }) }
 pub fn karte(w: W) -> &'static mut Karte { obj::<Karte>(w) }
 
+fn hash_text(t: &[u8]) -> u32 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in t { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
+    (h ^ (h >> 32)) as u32
+}
 fn hash(k: W) -> u32 {
     let mut h: u64 = 0xcbf29ce484222325;
-    if art(k) == A_TEXT {
-        for &b in bytes(k) { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
-    } else {
+    if art(k) == A_TEXT { return hash_text(bytes(k)); } else {
         let mut x = k;
         if ist_zahl(k) && f(k) == 0.0 { x = 0; }
         h ^= x; h = h.wrapping_mul(0x100000001b3);
@@ -75,6 +78,20 @@ pub fn finde(m: &mut Karte, key: W) -> Option<usize> {
             let i = (e - 1) as usize;
             if gleich_svz(m.k[i], key) { return Some(i); }
         }
+        p = (p + 1) & maske;
+    }
+}
+
+/// Wert zu einem Textschlüssel, ohne dafür einen Text anzulegen (Zutat-IDs der Theke)
+pub fn hole_text(m: &Karte, key: &[u8]) -> Option<W> {
+    let gleich = |i: usize| art(m.k[i]) == A_TEXT && bytes(m.k[i]) == key;
+    if m.idx.is_empty() { return (0..m.k.len()).find(|&i| gleich(i)).map(|i| m.v[i]); }
+    let maske = m.idx.len() - 1;
+    let mut p = hash_text(key) as usize & maske;
+    loop {
+        let e = m.idx[p];
+        if e == FREI { return None; }
+        if e != GELOESCHT && gleich(e as usize - 1) { return Some(m.v[e as usize - 1]); }
         p = (p + 1) & maske;
     }
 }
