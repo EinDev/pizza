@@ -1,0 +1,8 @@
+// unten(…) nur in einem Zweig: Der Basiskonstruktor liefe mal einmal, mal zweimal
+klasse A { A() { } A(salami x) { } }
+klasse B erbt A {
+    B(diavolo b) {
+        falls (b) { unten(1); }
+    }
+}
+Bote.sage(("läuft nicht"));

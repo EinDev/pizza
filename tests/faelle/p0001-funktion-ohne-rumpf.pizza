@@ -1,0 +1,4 @@
+// Eine oberste Funktion braucht einen Rumpf, ';' ist nur für Rohling-Methoden da
+leer f(salami x) { Bote.sage(("f " + x)); }
+leer f();
+f(1);

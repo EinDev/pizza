@@ -105,8 +105,8 @@ class Parser {
     if (this.istKw('klasse') || this.istKw('rezeptur') || this.istKw('quattrostagioni')) {
       return this.typDekl(annos, mods, tok);
     }
-    if (this.istOp('<')) { this.generikaUeberspringen(); return this.methode(annos, mods, tok); }
-    if ((this.istKw('leer') && this.sieh(1).t === 'name') || this.siehtFunktion()) return this.methode(annos, mods, tok);
+    if (this.istOp('<')) { this.generikaUeberspringen(); return this.methode(annos, mods, tok, 'Funktion'); }
+    if ((this.istKw('leer') && this.sieh(1).t === 'name') || this.siehtFunktion()) return this.methode(annos, mods, tok, 'Funktion');
     if (annos.length || mods.length) {
       const v = this.varDekl(mods, this.c);
       this.erwarteSemi();
@@ -284,11 +284,12 @@ class Parser {
         ktoren.push({ k: 'Ktor', z: nt.z, s: nt.s, name: nt.v, params, body, mods: md, annos: an, wirft });
         continue;
       }
-      if (this.istKw('leer')) { methoden.push(this.methode(an, md, mt)); continue; }
+      const rumpf = mods.includes('rohling') || md.includes('rohling') ? null : 'Methode';   // nur Rohlinge kommen ohne aus
+      if (this.istKw('leer')) { methoden.push(this.methode(an, md, mt, rumpf)); continue; }
       const s = this.p;
       this.typ(false);
       const n = this.erwarteName('für das Mitglied');
-      if (this.istOp('(')) { this.p = s; methoden.push(this.methode(an, md, mt)); continue; }
+      if (this.istOp('(')) { this.p = s; methoden.push(this.methode(an, md, mt, rumpf)); continue; }
       this.p = s;
       const typ = this.typ(false);
       const decls = [];
@@ -317,11 +318,12 @@ class Parser {
     return r;
   }
 
-  methode(annos, mods, tok) {
-    return this.mitKontext(false, false, () => this.methodeIntern(annos, mods, tok));
+  // rumpf: 'Funktion' | 'Methode' = ein Rumpf ist Pflicht (Wort für die Meldung), sonst darf auch ';' stehen (Rohling, Rezeptur)
+  methode(annos, mods, tok, rumpf) {
+    return this.mitKontext(false, false, () => this.methodeIntern(annos, mods, tok, rumpf));
   }
 
-  methodeIntern(annos, mods, tok) {
+  methodeIntern(annos, mods, tok, rumpf) {
     let typ = null;
     if (this.istKw('leer')) this.p++;
     else typ = this.typ(false);
@@ -329,8 +331,10 @@ class Parser {
     const params = this.parameter();
     const wirft = this.wirftKlausel();
     let body = null;
-    if (this.istOp(';')) this.p++;
-    else body = this.blockPflicht('für den Rumpf der Methode \'' + n.v + '\'');
+    if (this.istOp(';')) {
+      if (rumpf) this.fehler(rumpf + ' \'' + n.v + '\' hat keinen Rumpf { … } – nur Rohling-Methoden enden mit \';\'');
+      this.p++;
+    } else body = this.blockPflicht('für den Rumpf der Methode \'' + n.v + '\'');
     return { k: 'Methode', z: tok.z, s: tok.s, nz: n.z, ns: n.s, name: n.v, typ, params, body, mods, annos, wirft };
   }
 

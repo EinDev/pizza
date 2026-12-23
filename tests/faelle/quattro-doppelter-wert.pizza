@@ -1,5 +1,0 @@
-// Derselbe Wertname zweimal: der erste gilt (alle Motoren)
-quattrostagioni Q { A, A, B, C }
-Bote.sage((Q.A.position()));
-Bote.sage((Q.A == Q.werte().stück(1)));
-wähle (Q.werte().stück(2)) { fall A -> Bote.sage(("A")); standard -> Bote.sage(("?")); }

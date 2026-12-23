@@ -131,6 +131,13 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
 ### Geändert – Regeln und Kleinigkeiten nach der Fehlersuche (2026-12-23)
 
+- **Doppelte Namen sind ein klarer Fehler (P0016, K-177):** Zwei Klassen, Rezepturen oder `quattrostagioni` gleichen Namens in
+  einer Datei, doppelte Felder, doppelte `quattrostagioni`-Werte und zwei Methoden, Konstruktoren oder Funktionen mit gleich vielen
+  Parametern werden vor dem Start gemeldet. Bisher galt still eine davon.
+- **Funktionen brauchen einen Rumpf (K-177):** `leer f();` ist ein Syntaxfehler; `;` statt Rumpf gibt es nur für Rohling- und
+  Rezeptur-Methoden.
+- **`unten(…)` auf jedem Weg oder gar nicht (P0022, K-178):** Ruft ein Konstruktor `unten(…)` nur in manchen Zweigen, in einer
+  Schleife oder zweimal auf, meldet pizza das vor dem Start, statt die Basisklasse mehrfach oder gar nicht zu backen.
 - **Dauer als Schlüssel (K-179):** Gleiche Dauern sind derselbe Schlüssel einer Speisekarte: `m.lege(5s, 1); m.hole(5000ms)`
   findet den Eintrag. Die Zahl `5000` bleibt ein anderer Schlüssel.
 - **`@Kühlschrank` (K-180):** Ein unbekannter Parametername oder ein fehlendes Argument wirft jetzt auch dann, wenn das Ergebnis

@@ -1,7 +1,7 @@
 /*
  * pizzaiolo – Frontend: AST (gemeinsamer Lader PizzaLang.projekt.lade) → IR (IR.md).
  * Namensauflösung (lokal / Zelle / global / dynamisch), Closure-Fänge, Schritte (st) und Stapeltiefe (tf) je Knoten.
- * Statische Warnungen (W0666, W0032 …) und die Startprüfung (Q0004, P0010, P0011, R0001, A0001, P0013, Herd-Erkennung) kommen
+ * Statische Warnungen (W0666, W0032 …) und die Startprüfung (P0016, P0022, Q0004, P0010, P0011, R0001, A0001, P0013, Herd-Erkennung) kommen
  * aus denselben Funktionen wie im Interpreter (PizzaLang.intern.analysiere/startpruefung, PROJEKTE PA2) – keine eigenen Ports.
  */
 (function (root, fabrik) {
@@ -399,7 +399,7 @@
       }
       for (const kd of d.ktoren) {
         const fn = this.methode(kd, { klasse: ir.idx, ktor: true }, 'ktor');
-        const m = { art: 'ktor', klasse: ir.idx, name: d.name, fn: fn.id, hatUnten: this.PL.intern.untenSicher(kd.body.body), sicht: sichtbarkeit(kd.mods), mid: this.methodenListe.length };
+        const m = { art: 'ktor', klasse: ir.idx, name: d.name, fn: fn.id, hatUnten: this.PL.intern.hatUnten(kd.body.body), sicht: sichtbarkeit(kd.mods), mid: this.methodenListe.length };
         this.methodenListe.push(m);
         k.ktoren.push(m);
       }

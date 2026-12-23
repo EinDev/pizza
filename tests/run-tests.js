@@ -356,8 +356,64 @@ function api() {
     fehlerorte([
       ['klasse K { }\nrezeptur K { }\nBote.sage((1));', "PizzaFehler P0016: 'K' gibt es zweimal – als klasse (Zeile 1) und als rezeptur (Zeile 2).", 2, 1],
       ['klasse K { }\nquattrostagioni K { A, B, C, D }\nleer K() { }', "PizzaFehler P0016: 'K' gibt es zweimal – als klasse (Zeile 1) und als quattrostagioni (Zeile 2).", 2, 1],
+      ['rezeptur K { }\nklasse K { }', "PizzaFehler P0016: 'K' gibt es zweimal – als rezeptur (Zeile 1) und als klasse (Zeile 2).", 2, 1],
     ]);
-    gleich(P.run('rezeptur K { } klasse K { } Bote.sage((neu K()));').exitCode, 0, 'umgekehrt läuft es wie bisher');
+  });
+
+  test('Startprüfung: doppelte Namen in einer Datei → P0016 an der späteren Stelle (K-177)', () => {
+    const p = (t) => 'PizzaFehler P0016: ' + t;
+    fehlerorte([
+      ['klasse A { klasse K { } }\nklasse B {\n  rezeptur K { }\n}', p("'K' gibt es zweimal – als klasse (Zeile 1) und als rezeptur (Zeile 3)."), 3, 3],
+      ['klasse B erbt K { }\nklasse K { }\nrezeptur K { }', p("'K' gibt es zweimal – als klasse (Zeile 2) und als rezeptur (Zeile 3)."), 3, 1],
+      ['quattrostagioni Q { A, B,\n  A }', p("Wert 'A' gibt es in 'Q' zweimal (Zeile 1 und Zeile 2)."), 2, 3],
+      ['klasse K { salami a = 1, a; }', p("Feld 'a' gibt es in 'K' zweimal (Zeile 1 und Zeile 1)."), 1, 26],
+      ['klasse K {\n  tiefkühl salami a;\n  margherita a;\n}', p("Feld 'a' gibt es in 'K' zweimal (Zeile 2 und Zeile 3)."), 3, 14],
+      ['klasse K {\n  leer m(salami x) { }\n  leer m(margherita y) { }\n}', p("Methode 'm' in 'K' mit 1 Parameter gibt es zweimal (Zeile 2 und Zeile 3)."), 3, 3],
+      ['klasse K {\n  K() { }\n  K() { }\n}', p("Konstruktor von 'K' mit 0 Parametern gibt es zweimal (Zeile 2 und Zeile 3)."), 3, 3],
+      ['leer f() { }\nleer f() { }', p("Funktion 'f' mit 0 Parametern gibt es zweimal (Zeile 1 und Zeile 2)."), 2, 1],
+    ]);
+    gleich(P.run('klasse K { Funktion m; K() { } K(salami x) { } leer m() { } leer m(salami x) { } } leer f() { } leer f(salami x) { } leer K() { } salami f = 1;').exitCode, 0, 'Überladungen und Feld neben Methode bleiben erlaubt');
+  });
+
+  test('parse: Rumpf ist Pflicht außer bei Rohlingen und in Rezepturen (K-177)', () => {
+    const t = (was) => 'PizzaFehler P0001: ' + was + " hat keinen Rumpf { … } – nur Rohling-Methoden enden mit ';'";
+    fehlerorte([
+      ['leer f();', t("Funktion 'f'"), 1, 9],
+      ['@Kühlschrank salami\n  f(salami x);', t("Funktion 'f'"), 2, 14],
+      ['rohling leer f();', t("Funktion 'f'"), 1, 17],
+      ['leer hauptgang();', t("Funktion 'hauptgang'"), 1, 17],
+      ['klasse K { salami m(); }', t("Methode 'm'"), 1, 22],
+    ]);
+    ja(P.parse('klasse K { rohling leer m(); } rohling klasse L { leer m(); salami n(); } rezeptur R { leer m(); }').ok, 'Rohlinge');
+  });
+
+  test('Startprüfung: unten(…) auf jedem Weg genau einmal oder gar nicht → P0022 (K-178)', () => {
+    const kopf = 'klasse A { A() { } A(salami x) { } } leer t() { }\nklasse B erbt A { B(diavolo b) {\n';
+    const wege = 'muss auf jedem Weg oder gar nicht stehen.', lose = 'muss auf jedem Weg oder gar nicht stehen – nicht in einer Schleife, einem Lambda oder einem Ausdruck.', einmal = 'darf auf jedem Weg nur einmal stehen.';
+    fehlerorte([
+      ['falls (b) { unten(1); }', wege, 13],
+      ['falls (b) { unten(1); wirf neu Ananas("x"); } t();', wege, 13],
+      ['falls (b) { serviere; } unten(1);', wege, 25],
+      ['für (x : [1]) { serviere; } unten(1);', wege, 29],
+      ['wähle (b) { fall ja -> unten(1); }', wege, 24],
+      ['wähle (b) { fall ja -> { falls (b) { abbrechen; } unten(1); } standard -> unten(2); }', wege, 51],
+      ['probier { unten(1); } verbrannt (e) { t(); }', wege, 11],
+      ['probier { serviere; } rand { t(); } unten(1);', wege, 37],
+      ['solange (b) { unten(1); abbrechen; }', lose, 15],
+      ['Funktion f = () -> unten(1);', lose, 20],
+      ['ofen(zeit: 1s) { unten(1); } roh (r) { };', lose, 18],
+      ['unten(1); unten(2);', einmal, 11],
+      ['probier { unten(1); t(); } verbrannt (e) { unten(2); }', einmal, 44],
+    ].map(([q, text, spalte]) => [kopf + q + '\n} }', "PizzaFehler P0022: Konstruktor von 'B': unten(…) " + text, 3, spalte]));
+    for (const q of ['', 't();', 'falls (b) { unten(1); } sonst { unten(); }', 'falls (b) { wirf neu Ananas("x"); } unten(1);', 'falls (b) { unten(1); serviere; } unten(2);',
+      'wähle (b) { fall ja -> { unten(1); abbrechen; } standard -> unten(2); }', 'probier { unten(1); } verbrannt (e) { unten(2); }',
+      'probier { unten(1); t(); } verbrannt (e) { wirf e; }', 'probier { serviere; } rand { unten(1); }', 'unten(1); solange (b) { abbrechen; } probier { t(); } verbrannt (e) { t(); }']) {
+      gleich(P.run(kopf + q + '\n} } neu B(nein);').exitCode, 0, q);
+    }
+    // verschachteltes rand rechnet jeden Zustand nur einmal
+    let tief = 't();';
+    for (let i = 0; i < 40; i++) tief = 'probier { t(); } rand { ' + tief + ' }';
+    gleich(P.run(kopf + tief + ' unten(1);\n} }').exitCode, 0, 'tief verschachtelt');
   });
 
   test('Fehlerort: Bedingung nach dem ersten Durchlauf und Rest des Ausdrucks nach ofen/wähle (SPEC §14.7)', () => {

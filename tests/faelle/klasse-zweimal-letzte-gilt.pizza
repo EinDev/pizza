@@ -1,7 +1,0 @@
-// Zwei Klassen gleichen Namens in einer Datei: die letzte gilt, geprüft wird jede für sich (keine erbt von der anderen)
-rezeptur R { leer x(); }
-klasse B { leer z() {} }
-klasse A erbt B erfüllt R { @PizzaÜberschreibt leer x() {} @PizzaÜberschreibt leer z() {} }
-klasse A { leer m() { Bote.sage(("letzte")); } }
-neu A().m();
-neu A().z();

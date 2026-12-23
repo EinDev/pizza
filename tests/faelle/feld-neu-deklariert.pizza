@@ -5,9 +5,5 @@ klasse Stilltier erbt Tier { salami laut; }
 Bote.sage((neu Zahltier().laut));
 Bote.sage((neu Zahltier().kilo));
 Bote.sage((neu Stilltier().laut));
-// zweimal in derselben Klasse: der spätere Wert gilt
-klasse Doppelt { salami x = 1; margherita x = "a"; tiefkühl salami y = 1; tiefkühl margherita y = "b"; }
-Bote.sage((neu Doppelt().x));
-Bote.sage((Doppelt.y));
 klasse Falsch erbt Tier { salami laut = "wuff"; }
 neu Falsch();

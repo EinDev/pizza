@@ -1,0 +1,4 @@
+// Zwei Klassen gleichen Namens in einer Datei: Fehler vor dem Start (früher galt still die letzte)
+klasse A { leer x() {} }
+Bote.sage(("läuft nicht"));
+klasse A { leer m() {} }

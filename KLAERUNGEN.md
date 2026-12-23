@@ -2733,11 +2733,11 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   4. Überladungen werden die Klassenkette aufwärts gesucht: Eine geerbte Überladung, deren Anzahl die Unterklasse nicht
      deklariert, bleibt erreichbar. Passt keine Anzahl, gilt weiter die erste Deklaration der untersten Klasse.
   5. `unten(…)` in Zweigen ersetzt den Basiskonstruktor ohne Argumente, wenn jeder Weg `unten(…)` ruft oder wirft. Ein nur
-     möglicher Aufruf (`falls` ohne `sonst`, Schleifen, ein Zweig, der vorher mit `serviere` oder `abbrechen` enden kann) verhält
-     sich wie bisher.
+     möglicher Aufruf (`falls` ohne `sonst`, Schleifen, ein Zweig, der vorher mit `serviere` oder `abbrechen` enden kann) ist
+     seit K-178 ein Startfehler (P0022).
   6. `unten.m` als Wert ist die gebundene Methode der Basisklasse; Felder über `unten` sind die des Objekts.
 - **Betroffen:** SPEC §3, §14.5, §14.9.
-- **Status:** fest; Punkt 5 für nur mögliche Aufrufe offen.
+- **Status:** fest; Punkt 5 für nur mögliche Aufrufe in K-178 entschieden.
 
 ### K-172 Klang: Uhrwechsel bei `neu Herd`, Schall und Fensterende (ergänzt K-153, K-164)
 - **Frage:** Welche Zeit gilt für eine Spur, die vor `neu Herd` startet – und was wird aus einem `Schall` in Schleife, wenn das
@@ -2798,6 +2798,36 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Entscheidung:** Setzbare Teil-Felder, deren Ziel im kopierten Teilbaum liegt, zeigen in der Kopie auf die Kopie dieses Teils
   (wie Unitys `Instantiate`), allgemein aus dem Schema; Verweise nach außen und Lesefelder bleiben.
 - **Status:** fest.
+
+### K-177 Doppelte Namen in einer Datei und Funktionen ohne Rumpf sind Fehler (ergänzt K-140)
+- **Frage:** In einer Datei galt bei zwei Klassen gleichen Namens still die letzte, bei zwei quattrostagioni-Werten der erste, bei zwei
+  Feldern der spätere Wert, bei zwei Methoden mit gleicher Parameterzahl die erste. `leer f();` war oben erlaubt und warf erst beim Aufruf.
+- **Entscheidung (Nutzer):** Alles Startfehler, gemeldet an der späteren Stelle.
+  1. **P0016** für Typnamen (auch verschachtelt), Felder einer Klasse (`tiefkühl` oder nicht), quattrostagioni-Werte sowie Methoden,
+     Konstruktoren und oberste Funktionen mit gleichem Namen **und** gleicher Parameterzahl – die zweite wäre nie erreichbar.
+  2. Erlaubt bleiben: Überladungen mit anderer Parameterzahl, Feld und Methode gleichen Namens, Funktion oder Variable neben einer
+     Klasse gleichen Namens, neu deklarierte Variablen, mehrfach genannte Methoden in einer Rezeptur (ohne Wirkung).
+  3. Ohne Rumpf (`;`) stehen nur `rohling`-Methoden, Methoden in `rohling`-Klassen und Rezeptur-Methoden; sonst **P0001** am `;`.
+  4. P0016/P0022 kommen vor Q0004/P0010/P0011: Erst wenn jeder Name eindeutig ist, sagt „diese Klasse gibt es nicht“ die Wahrheit.
+- **Betroffen:** SPEC §2.4, §3, §14.5, §14.7; Parser und Startprüfung des Interpreters, die auch der Compiler nutzt.
+- **Status:** fest; umgesetzt.
+
+### K-178 `unten(…)` auf jedem Weg genau einmal oder gar nicht: P0022 (löst K-171 Punkt 5 ab)
+- **Frage:** Ein nur manchmal erreichtes `unten(…)` ließ den Basiskonstruktor je nach Weg ein- oder zweimal laufen.
+- **Entscheidung (Nutzer):** Startfehler **P0022**. Steht `unten(…)` im Konstruktor, ruft es jeder Weg genau einmal; Wege, die werfen,
+  sind frei. Bedingungen werden nicht ausgerechnet (`falls (ja)` hat zwei Wege), Schleifen gelten als verlassbar.
+  1. `falls` ohne `sonst`, `wähle` ohne `standard` (auch wenn alle vier Werte da stehen) und ein vorheriges `serviere`/`abbrechen` sind
+     Wege ohne Aufruf → Fehler. Das trifft auch `falls (x) { serviere; } unten(1);`: Bisher lief dort die Basis gar nicht.
+  2. In Schleifen, Lambdas, `ofen`-Blöcken und als Teil eines Ausdrucks ist `unten(…)` immer ein Fehler.
+  3. Zwei Aufrufe auf einem Weg sind ein Fehler (die Basis entstünde zweimal).
+  4. `probier`: Der Fang kann vor jeder Anweisung des Blocks beginnen. `probier { unten(a); } verbrannt (e) { unten(b); }` ist also
+     richtig, ein Fang ohne Aufruf und ohne `wirf` nicht, und steht hinter `unten(a)` noch etwas, das werfen kann, wäre es doppelt.
+     `rand` läuft auf jedem Weg.
+  5. Ein Zweig, der `unten(…)` ruft und dann wirft, während der Rest es nicht ruft, ist auch ein Fehler: Der Basiskonstruktor ohne
+     Argumente liefe vor dem Zweig trotzdem.
+- **Folge:** Der Basiskonstruktor ohne Argumente entfällt genau dann, wenn `unten(…)` im Rumpf steht (`intern.hatUnten`).
+- **Betroffen:** SPEC §3, §14.7, §14.9; Startprüfung des Interpreters, die auch der Compiler nutzt.
+- **Status:** fest; umgesetzt.
 
 ### K-179 Dauer als Schlüssel einer Speisekarte zählt nach Wert (ändert K-017)
 - **Frage:** `m.lege(5s, 1); m.hole(5s)` fand nichts, weil jede Dauer ein eigenes Objekt ist. Sollen gleiche Dauern derselbe

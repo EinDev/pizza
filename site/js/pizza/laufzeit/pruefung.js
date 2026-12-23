@@ -1,43 +1,96 @@
 // pizza-Interpreter · Deklarationen registrieren und Startprüfungen (SPEC §14.7)
 // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
-// Ruft jeder Weg durch den Konstruktorrumpf unten(…)? Dann entfällt der Basiskonstruktor ohne Argumente (§14.9). Auch vom Compiler
-// genutzt. Ein unten(…) direkt im Rumpf gilt immer, auch hinter einem vorzeitigen serviere.
-function untenSicher(body) { return body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall') || untenWege(body) === 2; }
+// Alle unten(…) in einem Konstruktorrumpf, auch in Ausdrücken und Lambdas, in Quelltextreihenfolge
+function untenAufrufe(body) {
+  const r = [], stapel = [body];
+  while (stapel.length) {
+    const n = stapel.pop();
+    if (n.k === 'UntenCall') r.push(n);
+    for (const key in n) { const x = n[key]; if (x !== null && typeof x === 'object') stapel.push(x); }
+  }
+  return r.sort((a, b) => a.z - b.z || a.s - b.s);
+}
+// Steht unten(…) im Rumpf, entfällt der Basiskonstruktor ohne Argumente (§14.9); dass es dann auf jedem Weg genau einmal steht,
+// prüft untenFehler vor dem Start. Auch vom Compiler genutzt.
+function hatUnten(body) { return untenAufrufe(body).length > 0; }
 
-// 2 = jeder Weg ruft unten(…) oder wirft, 1 = jeder Weg wirft (ohne unten), 0 = es gibt einen Weg ohne beides
-function untenWege(body) {
-  const arm = (b) => untenWege(b.k === 'Block' ? b.body : [b]);
-  const alle = (arme) => arme.includes(0) ? 0 : Math.max(...arme);
-  const weg = (st) => {
+// Wege durch einen Konstruktorrumpf (P0022, K-178) → null | { text, n }. Ein Zustand ist eine Menge von Wegen als Bits:
+// 1 = es gibt einen Weg hierher ohne unten(…), 2 = einen mit. Wege, die werfen, sind frei.
+function untenFehler(body) {
+  const alle = untenAufrufe(body);
+  if (!alle.length) return null;
+  const gesehen = new Set();
+  let doppelt = null, schleifen = 0;
+  // Wege aus dem gerade betrachteten Stück: serviere, abbrechen, weiter und Würfe (für die Fänge eines probier)
+  let raus = { serviere: 0, abbrechen: 0, weiter: 0, wurf: 0 };
+  const stueck = (fn) => {
+    const alt = raus, r = raus = { serviere: 0, abbrechen: 0, weiter: 0, wurf: 0 };
+    r.ende = fn();
+    raus = alt;
+    return r;
+  };
+  const dazu = (r, ...arten) => { for (const a of arten) raus[a] |= r[a]; };
+  const folge = (body, w) => { for (const st of body) w = weg(st, w); return w; };
+  // rand läuft hinter jeder Art, den Block zu verlassen; springt er selbst heraus, gilt das. Je Zustand einmal gerechnet (verschachtelt)
+  const raender = new Map();
+  const rand = (block, w) => {
+    if (!raender.has(block)) raender.set(block, []);
+    const je = raender.get(block);
+    if (je[w] === undefined) je[w] = stueck(() => weg(block, w));
+    dazu(je[w], 'serviere', 'abbrechen', 'weiter', 'wurf');
+    return je[w].ende;
+  };
+  // Wege w vor der Anweisung → Wege dahinter
+  const weg = (st, w) => {
     switch (st.k) {
-      case 'AusdrAnw': return st.e.k === 'UntenCall' ? 2 : 0;
-      case 'Wirf': return 1;
-      case 'Block': return untenWege(st.body);
-      case 'Falls': return st.sonst !== null ? alle([arm(st.dann), arm(st.sonst)]) : 0;
-      case 'Waehle': return st.faelle.some(c => c.labels === null) ? alle(st.faelle.map(c => arm(c.body))) : 0;
+      case 'Leer': return w;
+      case 'Block': return folge(st.body, w);
+      case 'Abbrechen': raus.abbrechen |= w; return 0;
+      case 'Weiter': raus.weiter |= w; return 0;
+      case 'Serviere': if (st.e !== null) raus.wurf |= w; raus.serviere |= w; return 0;
       case 'Probier': {
-        const r = st.rand !== null ? arm(st.rand) : 0;
-        if (r === 0 && springtRaus(st.rand)) return 0;
-        return Math.max(r, alle([arm(st.block), ...st.faenge.map(f => arm(f.block))]));
+        const b = stueck(() => folge(st.block.body, w));
+        const f = stueck(() => st.faenge.reduce((e, x) => e | weg(x.block, b.wurf), 0));
+        f.ende |= b.ende;
+        f.wurf |= b.wurf;   // kein Fang passt
+        for (const a of ['serviere', 'abbrechen', 'weiter']) f[a] |= b[a];
+        if (st.rand !== null) for (const a of ['ende', 'serviere', 'abbrechen', 'weiter', 'wurf']) f[a] = rand(st.rand, f[a]);
+        dazu(f, 'serviere', 'abbrechen', 'weiter', 'wurf');
+        return f.ende;
       }
     }
-    return 0;
+    raus.wurf |= w;   // jede andere Anweisung kann werfen – unten(…) selbst, bevor es zählt
+    switch (st.k) {
+      case 'Wirf': return 0;
+      case 'AusdrAnw':
+        if (st.e.k !== 'UntenCall') return w;
+        if (schleifen === 0) gesehen.add(st.e);
+        if ((w & 2) && doppelt === null) doppelt = st.e;
+        return w ? 2 : 0;
+      case 'Falls': return weg(st.dann, w) | (st.sonst !== null ? weg(st.sonst, w) : w);
+      case 'Waehle': {
+        const r = stueck(() => st.faelle.reduce((e, c) => e | weg(c.body, w), st.faelle.some(c => c.labels === null) ? 0 : w));
+        dazu(r, 'serviere', 'weiter', 'wurf');
+        return r.ende | r.abbrechen;
+      }
+      case 'Solange': case 'Fuer': case 'FuerJedes': {
+        // null Durchläufe sind immer möglich; ein unten(…) darin ist ein Fehler (unten)
+        schleifen++;
+        const r = stueck(() => weg(st.body, w));
+        schleifen--;
+        dazu(r, 'serviere', 'wurf');
+        return w;
+      }
+    }
+    return w;
   };
-  for (const st of body) {
-    const w = weg(st);
-    if (w > 0) return w;
-    if (springtRaus(st)) return 0;   // vor dem unten(…) kann der Weg schon enden
-  }
-  return 0;
-}
-
-// Enthält die Anweisung serviere, abbrechen oder weiter? (Lambdas sind Ausdrücke und zählen nicht)
-function springtRaus(st) {
-  if (Array.isArray(st)) return st.some(springtRaus);
-  if (st === null || st === undefined) return false;
-  if (st.k === 'Serviere' || st.k === 'Abbrechen' || st.k === 'Weiter') return true;
-  return [st.body, st.dann, st.sonst, st.block, st.rand, st.faelle, st.faenge].some(springtRaus);
+  const ende = folge(body, 1) | raus.serviere;
+  const lose = alle.find(u => !gesehen.has(u));
+  if (lose) return { text: 'unten(…) muss auf jedem Weg oder gar nicht stehen – nicht in einer Schleife, einem Lambda oder einem Ausdruck.', n: lose };
+  if (ende & 1) return { text: 'unten(…) muss auf jedem Weg oder gar nicht stehen.', n: alle[0] };
+  if (doppelt !== null) return { text: 'unten(…) darf auf jedem Weg nur einmal stehen.', n: doppelt };
+  return null;
 }
 
 // Laufzeit: Deklarationen und Startprüfung
@@ -69,7 +122,7 @@ class LaufzeitPruefung {
         for (const kd of d.ktoren) {
           const m = new Methode(kd, k);
           m.statisch = false;
-          m.hatUnten = untenSicher(kd.body.body);
+          m.hatUnten = hatUnten(kd.body.body);
           k.ktoren.push(m);
         }
         this.klassen.set(d.name, k);
@@ -87,7 +140,7 @@ class LaufzeitPruefung {
       }
       case 'Enum': {
         const e = new EnumTyp(d.name);
-        d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); if (!e.nachName.has(w.n)) e.nachName.set(w.n, ew); });   // doppelter Name: der erste gilt (wie in der Wasm-Laufzeit)
+        d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); e.nachName.set(w.n, ew); });
         this.klassen.set(d.name, e);
         break;
       }
@@ -109,17 +162,12 @@ class LaufzeitPruefung {
     const dekls = [];
     const sammle = (d) => { dekls.push(d); if (d.k === 'Klasse') for (const i of d.innere) sammle(i); };
     for (const d of this.ast.body) if (DEKL.has(d.k)) sammle(d);
+    this.pruefeEinzeln(dekls);
     // Durchgang 1: Q0004, Basisklassen, P0011
     for (const d of dekls) {
       if (d.k === 'Enum') {
         if (d.werte.length !== 4) throw this.pf('Q0004', 'quattrostagioni braucht genau 4 Werte, nicht ' + d.werte.length + '.', d);
       } else if (d.k === 'Klasse') {
-        // Gleicher Name in einer Datei: der spätere gilt (SPEC §2.4), geprüft wird jede Deklaration für sich. Nur eine Klasse, deren
-        // Name danach an etwas anderes geht, kann es nicht geben.
-        if (!(this.klassen.get(d.name) instanceof Klasse)) {
-          const x = dekls.filter(e => e.k !== 'Methode' && e.name === d.name).pop();
-          throw this.pf('P0016', '\'' + d.name + '\' gibt es zweimal – als klasse (Zeile ' + d.z + ') und als ' + (x.k === 'Enum' ? 'quattrostagioni' : 'rezeptur') + ' (Zeile ' + x.z + ').', x);
-        }
         const k = this.vonDekl.get(d);
         if (d.basis) {
           const b = this.klassen.get(d.basis.name);
@@ -182,6 +230,39 @@ class LaufzeitPruefung {
     }
     this.pruefeHerd();
     this.pruefeKlang();
+  }
+
+  // Was jede Deklaration für sich falsch macht: P0016 (Name zweimal in einer Datei, K-177), P0022 (unten(…) nur auf manchen Wegen, K-178)
+  pruefeEinzeln(dekls) {
+    const ART = { Klasse: 'klasse', Rezeptur: 'rezeptur', Enum: 'quattrostagioni' };
+    const typen = new Map(), funktionen = new Map();
+    const einmal = (m, key, n, z, s, text) => {
+      const a = m.get(key);
+      if (a !== undefined) throw this.pf('P0016', text(a), { z, s, di: n.di });
+      m.set(key, n);
+    };
+    const zahl = (n) => n + (n === 1 ? ' Parameter' : ' Parametern');
+    // Überladungen unterscheiden sich in der Parameterzahl – bei gleicher Zahl käme die zweite nie dran
+    const rezept = (m, d, was) => einmal(m, d.name + ' ' + d.params.length, d, d.z, d.s,
+      a => was + ' mit ' + zahl(d.params.length) + ' gibt es zweimal (Zeile ' + a.z + ' und Zeile ' + d.z + ').');
+    const mitglied = (m, w, name, was, wo) => einmal(m, name, w, w.z, w.s, a => was + ' \'' + name + '\' gibt es in \'' + wo + '\' zweimal (Zeile ' + a.z + ' und Zeile ' + w.z + ').');
+    for (const d of dekls) {
+      if (d.k === 'Methode') { rezept(funktionen, d, 'Funktion \'' + d.name + '\''); continue; }
+      einmal(typen, d.name, d, d.z, d.s, a => '\'' + d.name + '\' gibt es zweimal – als ' + ART[a.k] + ' (Zeile ' + a.z + ') und als ' + ART[d.k] + ' (Zeile ' + d.z + ').');
+      if (d.k === 'Enum') {
+        const werte = new Map();
+        for (const w of d.werte) mitglied(werte, w, w.n, 'Wert', d.name);
+      } else if (d.k === 'Klasse') {
+        const felder = new Map(), methoden = new Map(), ktoren = new Map();
+        for (const f of d.felder) for (const x of f.decls) mitglied(felder, x, x.name, 'Feld', d.name);
+        for (const m of d.methoden) rezept(methoden, m, 'Methode \'' + m.name + '\' in \'' + d.name + '\'');
+        for (const kd of d.ktoren) {
+          rezept(ktoren, kd, 'Konstruktor von \'' + d.name + '\'');
+          const u = untenFehler(kd.body.body);
+          if (u !== null) throw this.pf('P0022', 'Konstruktor von \'' + d.name + '\': ' + u.text, u.n);
+        }
+      }
+    }
   }
 
   rezepturMethoden(r, gesehen) {
