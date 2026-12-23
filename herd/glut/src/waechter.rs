@@ -167,3 +167,26 @@ fn vertex_attribute() {
     }
     assert!(fehler.is_empty(), "Vertex-Attribute über dem WebGL2-Minimum:\n{}", fehler.join("\n"));
 }
+
+/// Kein Feld als lokale Variable: Der OpenGL-ES-Übersetzer des Android-Emulators liest daraus mit veränderlichem Index nur Unsinn, das
+/// Bild bliebe leer. Rechnen (`viereck_ecke`) oder ein Uniform-Block tun es auch.
+#[test]
+fn keine_felder_in_funktionen() {
+    for (programm, quelle) in [
+        ("flach", quelltext(true, FLACH)),
+        ("himmel", quelltext(true, HIMMEL)),
+        ("licht", quelltext(true, LICHT)),
+        ("schatten", quelltext(true, SCHATTEN)),
+        ("funken", quelltext(true, FUNKEN)),
+        ("nachbild", NACHBILD.to_string()),
+        ("bildraum", quelltext(true, BILDRAUM)),
+        ("wasser", quelltext(true, WASSER)),
+    ] {
+        let modul = naga::front::wgsl::parse_str(&quelle).unwrap();
+        for f in modul.functions.iter().map(|(_, f)| f).chain(modul.entry_points.iter().map(|e| &e.function)) {
+            for (_, v) in f.local_variables.iter() {
+                assert!(!matches!(modul.types[v.ty].inner, naga::TypeInner::Array { .. }), "{programm}: Feld {:?} in {:?}", v.name, f.name);
+            }
+        }
+    }
+}

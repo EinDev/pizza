@@ -109,11 +109,7 @@ fn teilchen_licht(p: vec3<f32>) -> vec3<f32> {
 
 @vertex
 fn vs_funke(e: EinFunke) -> AusFunke {
-    var ecken = array<vec2<f32>, 6>(
-        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
-        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
-    );
-    let c = ecken[e.ecke % 6u];
+    let c = viereck_ecke(e.ecke);
     let m = szene.ansicht_proj;
     let rechts = normalize(vec3<f32>(m[0][0], m[1][0], m[2][0]));
     let oben = normalize(vec3<f32>(m[0][1], m[1][1], m[2][1]));

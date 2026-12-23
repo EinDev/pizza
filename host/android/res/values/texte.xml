@@ -31,4 +31,10 @@
     <string name="exit_39_lang">Exit-Code 39 – Hawaii (Ananas auf der Pizza)</string>
     <string name="exit_sonst">Exit · %1$d</string>
     <string name="exit_sonst_lang">Exit-Code %1$d</string>
+
+    <!-- Herd-Fenster -->
+    <string name="spielfeld">Herd-Spielfeld</string>
+    <string name="sprung">Sprung</string>
+    <string name="steuerung_hilfe">Links laufen · rechts wischen zum Umsehen</string>
+    <string name="steuerung_quer">" · Quer halten für ein größeres Bild"</string>
 </resources>

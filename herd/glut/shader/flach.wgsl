@@ -32,11 +32,7 @@ struct AusFlach {
 
 @vertex
 fn vs_flach(e: EinFlach) -> AusFlach {
-    var ecken = array<vec2<f32>, 6>(
-        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
-        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
-    );
-    let c = ecken[e.ecke % 6u];
+    let c = viereck_ecke(e.ecke);
     let art = e.art & 255u;
     let m = mat2x2<f32>(e.m.xy, e.m.zw);
     // Saum für die Kantenglättung: ein Gerätepixel (mindestens ein Spielfeldpixel) in lokalen Einheiten

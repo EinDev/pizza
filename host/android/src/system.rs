@@ -30,6 +30,14 @@ extern "C" {
     fn setpriority(was: c_int, wer: u32, nice: c_int) -> c_int;
 }
 
+/// Gibt dem rufenden Faden den Vorrang eines Anzeige-Fadens (`Process.THREAD_PRIORITY_DISPLAY`).
+pub fn vorrang() {
+    const PRIO_PROCESS: c_int = 0;
+    const DISPLAY: c_int = -4;
+    // 0 = nur dieser Faden (Linux); lehnt das System ab, bleibt alles, wie es war
+    unsafe { setpriority(PRIO_PROCESS, 0, DISPLAY) };
+}
+
 /// Fläche einer `SurfaceView`. Hält das `ANativeWindow` fest, bis der Letzte loslässt.
 #[derive(Debug)]
 pub struct NativesFenster(NonNull<c_void>);

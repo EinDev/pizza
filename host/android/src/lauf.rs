@@ -12,6 +12,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -22,6 +23,7 @@ use pizzahost::wiedergabe::Wiedergabe;
 
 use crate::konsole::{Konsole, KonsolenAnzeige, KonsolenQuelle};
 use crate::post::{art, Post};
+use crate::steuerung::braucht_sprung;
 use crate::theke::Theke;
 use crate::zeichner::{AnHerd, Grafik, Zeichner};
 use crate::{klang, sperre, vorrat as kammern};
@@ -67,6 +69,8 @@ pub struct Lauf {
     zustand: Mutex<Zustand>,
     herd: Mutex<Sender<AnHerd>>,
     herd_von: Mutex<Option<Receiver<AnHerd>>>,
+    /// So oft hat der UI-Faden die Herd-Fläche abgemeldet; der Herd-Faden sieht daran, dass seine nichts mehr taugt
+    pub abgemeldet: AtomicU32,
 }
 
 impl Lauf {
@@ -80,6 +84,7 @@ impl Lauf {
             zustand: Mutex::default(),
             herd: Mutex::new(herd),
             herd_von: Mutex::new(Some(herd_von)),
+            abgemeldet: AtomicU32::new(0),
         })
     }
 
@@ -101,7 +106,7 @@ impl Lauf {
         }
     }
 
-    fn programm<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &[u8], vorrat: Option<PathBuf>, grafik: fn() -> G) {
+    fn programm<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &'static [u8], vorrat: Option<PathBuf>, grafik: fn() -> G) {
         #[cfg(target_os = "android")]
         crate::system::gewoehnlicher_vorrang();
         if let Some(o) = &vorrat {
@@ -129,7 +134,9 @@ impl Lauf {
                 l.an_herd(AnHerd::Programm(n));
             }));
             if let Some(rx) = sperre(&self.herd_von).take() {
-                self.faden("pizza-herd", 8 * 1024 * 1024, move |l| Zeichner::neu(l.clone(), tx, grafik()).schleife(rx));
+                self.faden("pizza-herd", 8 * 1024 * 1024, move |l| {
+                    Zeichner::neu(l.clone(), tx, grafik()).mit_sprung(braucht_sprung(pkarton)).schleife(rx)
+                });
             }
         } else if gruppen.theke {
             self.haupt(Ansicht::Theke);

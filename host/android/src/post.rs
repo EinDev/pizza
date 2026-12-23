@@ -26,8 +26,10 @@ pub mod art {
 
     /// Titel des Herd-Fensters
     pub const TITEL: i32 = 200;
-    /// `herd.mausFangen`: `zahl` 1 = gewünscht, 0 = nicht
+    /// `herd.mausFangen`: `zahl` 0 = nicht gewünscht, 1 = gewünscht, 2 = gewünscht, Handy-Steuerung mit Sprungknopf
     pub const MAUSFANG: i32 = 201;
+    /// Seitenverhältnis des Spielfelds (Breite / Höhe) als Text; kommt vor [`TITEL`]
+    pub const FELD: i32 = 202;
 
     /// JavaScript-Aufruf für die Theke-Seite (`evaluateJavascript`)
     pub const THEKE: i32 = 300;
