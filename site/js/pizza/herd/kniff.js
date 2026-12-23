@@ -90,7 +90,21 @@ const HERD_KNIFF = {
       for (const k of this.kniffAn.get(id)) { this.kniffZ.get(k).teil = 0; weg.push(k); }
       this.kniffAn.delete(id);
     }
-    for (const k of weg) this.kniffRufe(k, 'beimEntfernen', [], node);
+    // eine Ananas hält die übrigen nicht auf (sie hängen schon nirgends mehr, ihr Aufräumen käme nie): die erste fliegt am Ende.
+    // Panik, Schrittlimit und Budget brechen sofort ab
+    let wurf = null;
+    const st0 = this.st;
+    for (const k of weg) {
+      try {
+        this.kniffRufe(k, 'beimEntfernen', [], node);
+      } catch (e0) {
+        this.st = st0;
+        const x = this.normalisiere(e0);
+        if (!(x instanceof AnanasWurf)) throw x;
+        if (wurf === null) wurf = x;
+      }
+    }
+    if (wurf !== null) throw wurf;
   },
   // überschriebener Rückruf? (die Basisklasse Kniff hat keine Methoden-Deklarationen – ihre Rückrufe sind leer)
   kniffHat(k, name) { return this.findeMethodeListe(k.klasse, name) !== null; },
@@ -128,6 +142,8 @@ const HERD_KNIFF = {
           if (fh === 0) continue;
           for (const anderes of this.herdHole(fh, fu, f)) {
             if (z.teil !== id) break;
+            // ein früherer Rückruf hat das Teil inzwischen entfernt: es fällt aus der Liste
+            if (this.herdF(e.teil_hole(anderes.id, KNIFF_TEIL_ENTFERNT)) !== 0) continue;
             this.kniffRufe(kn, name, [anderes], node);
             if (h.schliessen) return;
           }

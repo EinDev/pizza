@@ -70,11 +70,8 @@ fn klemme01(x: f64) -> f64 {
 }
 
 fn nachlauf(w: &mut Welt, s: &mut Speicher) {
-    for z in 0..s.len() {
-        if !ruht(w, s.teil[z]) {
-            s.zahl_mut(GEAENDERT)[z] = 0.0; // H-K8: ruhende Regler behalten ihren Stand
-        }
-    }
+    // auch bei ruhenden Reglern (H-K8): `wert` behalten sie, `geaendert` gilt nur in einem Takt
+    s.zahl_mut(GEAENDERT).fill(0.0);
     let g = w.eingabe.gefangen;
     if g == 0 || w.eingabe.knoepfe & 1 == 0 {
         return;
@@ -87,7 +84,10 @@ fn nachlauf(w: &mut Welt, s: &mut Speicher) {
     let br = s.zahl(BREITE)[z];
     let a = if br > 0.0 { klemme01((l[0] + br * 0.5) / br) } else { 0.0 };
     let (von, bis) = (s.zahl(VON)[z], s.zahl(BIS)[z]);
-    let neu = von + a * (bis - von);
+    // am Anschlag genau `bis`, dazwischen nie über die Grenzen hinaus (die Rundung kann knapp darüber landen)
+    let neu = if a >= 1.0 { bis } else { von + a * (bis - von) };
+    let (lo, hi) = if von < bis { (von, bis) } else { (bis, von) };
+    let neu = if neu < lo { lo } else if neu > hi { hi } else { neu };
     if neu.to_bits() != s.zahl(WERT)[z].to_bits() {
         s.zahl_mut(WERT)[z] = neu;
         s.zahl_mut(GEAENDERT)[z] = 1.0;

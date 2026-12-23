@@ -1,0 +1,54 @@
+// Herd §18.4 (K-152): schon entfernte Teile bekommt kein beimBetreten/beimVerlassen mehr, auch wenn sie ein früherer Rückruf
+// desselben Takts entfernt hat; eine Ananas in beimEntfernen hält die übrigen beimEntfernen nicht auf, die erste fliegt am Ende
+Herd herd = neu Herd("Kniff-Entfernt", breite: 320, hoehe: 180);
+
+klasse Schiff erbt Kniff {
+    leer beimBetreten(Teil a) { Bote.sage(("Treffer " + a.id())); a.eltern().entferne(); }
+}
+klasse Wand erbt Kniff {
+    leer beimVerlassen(Teil a) { Bote.sage(("weg " + a.id())); a.eltern().entferne(); }
+}
+klasse Aufraeumer erbt Kniff {
+    salami nr;
+    Aufraeumer(salami nr) { dies.nr = nr; }
+    leer beimEntfernen() {
+        Bote.sage(("räumt " + nr + " " + (teil() == karton)));
+        falls (nr == 2 || nr == 3) { wirf neu LaufzeitAnanas("bumm " + nr); }
+    }
+}
+
+// zwei Trefferflächen eines Gegners berühren das Schiff im selben Takt
+Teil gegner = herd.gruppe(100, 90);
+für (salami i = 0; i < 2; i++) {
+    Teil k = herd.kreis(i * 10, 0, 10);
+    k.haenge(gegner);
+    k.mit(neu Fuehler());
+}
+Teil schiff = herd.kreis(105, 90, 10);
+schiff.mit(neu Fuehler());
+schiff.mit(neu Schiff());
+
+// zwei Flächen verlassen die Wand im selben Takt
+Teil paar = herd.gruppe(250, 90);
+für (salami i = 0; i < 2; i++) {
+    Teil k = herd.kreis(i * 10, 0, 10);
+    k.haenge(paar);
+    k.mit(neu Fuehler());
+}
+Teil wand = herd.kreis(255, 90, 10);
+wand.mit(neu Fuehler());
+wand.mit(neu Wand());
+
+herd.backe(() -> {
+    falls (herd.bildnummer() == 3) { paar.setzeLage(250, 20); }
+});
+Bote.sage(("Gegner weg " + gegner.entfernt() + ", Paar weg " + paar.entfernt()));
+
+Teil gruppe = herd.gruppe();
+für (salami i = 1; i <= 4; i++) {
+    Teil a = herd.kreis(1, 1, 1);
+    a.haenge(gruppe);
+    a.mit(neu Aufraeumer(i));
+}
+probier { gruppe.entferne(); } verbrannt (LaufzeitAnanas x) { Bote.sage(("gefangen: " + x.nachricht())); }
+Bote.sage(("fertig"));

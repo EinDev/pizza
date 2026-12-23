@@ -5,7 +5,7 @@
 //! Je Takt (Takt-System nach `Schwung`, Figuren nach Teil-ID):
 //! 1. **Welt**: alle 3D-Fühler-Formen wie in der Physik ([`kollision3d::ziele`]). Hindernisse sind alle Fühler mit
 //!    `ausloeser: nein` (Masken beidseitig): feste, kinematische und dynamische Körper, Netze, Gelände und die übrigen Figuren
-//!    (frühere schon an ihrer neuen Lage). Wie Unitys CharacterController drückt die Figur dynamische Körper nicht von selbst weg –
+//!    (frühere schon an ihrer neuen Lage) – außer dem, was die Figur selbst trägt ([`traeger`], z. B. ein Schild am Arm). Wie Unitys CharacterController drückt die Figur dynamische Körper nicht von selbst weg –
 //!    `schieben` stößt sie an; für `Schwung` ist die Figur ein fester Körper.
 //! 2. **Mitfahren**: stand die Figur im Vortakt auf einem Teil, wird der damals gemerkte Punkt durch dessen aktuelle Welt-Matrix
 //!    gerechnet – der Unterschied verschiebt die Figur (kinematischer Schwung, Ablauf, Gleiten, Programm – alles, was den Boden bewegt).
@@ -389,10 +389,11 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
         let (lo, hi) = (minus(plus(c0, delta), [weite; 3]), plus(plus(c0, delta), [weite; 3]));
         let ueberlappt = |zl: &Ziel| (0..3).all(|k| zl.lo[k] <= hi[k] && lo[k] <= zl.hi[k]);
         let spuert = |zl: &Ziel| zl.teil != teil && maske & zl.gruppe != 0 && zl.maske & gruppe != 0;
-        let kand: Vec<usize> = (0..ziele.len()).filter(|&i| !ziele[i].ausloeser && spuert(&ziele[i]) && ueberlappt(&ziele[i])).collect();
+        let mut kand: Vec<usize> = (0..ziele.len()).filter(|&i| !ziele[i].ausloeser && spuert(&ziele[i]) && ueberlappt(&ziele[i])).collect();
+        kand.retain(|&i| traeger(w, si.map(|si| &w.speicher[si]), ziele[i].teil) != teil); // was sie selbst trägt, hält sie nicht auf
         let schieben = s.zahl(SCHIEBEN)[z];
         let dynamische: Vec<usize> =
-            if schieben > 0.0 { (0..ziele.len()).filter(|&i| !ziele[i].ausloeser && ziele[i].dynamisch && spuert(&ziele[i]) && ueberlappt(&ziele[i])).collect() } else { Vec::new() };
+            if schieben > 0.0 { kand.iter().copied().filter(|&i| ziele[i].dynamisch).collect() } else { Vec::new() };
         let (c_end, b_end, grounded, wand, decke, stoesse) = {
             let umgebung = Umgebung { ressourcen: &w.ressourcen, gelaende: gi.map(|g| &w.speicher[g]) };
             let lauf_w = Lauf { ziele: &ziele, u: &umgebung, kand, halb, r: re, cos_hang: libm::cos(s.zahl(HANG)[z] * GRAD), stufe };

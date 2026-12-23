@@ -647,7 +647,10 @@ impl Kern {
                 }
                 _ => return typfehler(&zahl_text(wert)),
             }
-            w.speicher[a].zahl_mut(f)[z] = wert;
+            let alt = core::mem::replace(&mut w.speicher[a].zahl_mut(f)[z], wert);
+            if let Some(g) = w.arten[a].gesetzt.filter(|_| alt != wert) {
+                g(&mut w.speicher[a], z, f);
+            }
             // Ruhe-Komponente (H-K8/H-K9, z. B. `Kulisse.aktiv`): vererbte Ruhe sofort nachführen
             if w.arten[a].ruhe.is_some() {
                 if let Some(tz) = w.zeile_opt(w.speicher[a].teil[z]).filter(|_| w.speicher[a].teil[z] != 0) {
@@ -1492,11 +1495,15 @@ pub fn szenen_hash(w: &mut Welt) -> u64 {
             }
         }
     };
-    for id in 1..w.zeile_von.len() as u32 {
-        let Some(z) = w.zeile_opt(id) else {
-            h.u8(0);
-            continue;
-        };
+    // Lebende Teile nach ID; eine Lücke aus k entfernten zählt wie k Null-Bytes. So kostet ein Bild nur, was lebt – IDs werden
+    // nie wiederverwendet, `zeile_von` und `komp_ort` wachsen mit jedem erzeugten Teil
+    let mut ids = w.teile.id.clone();
+    ids.sort_unstable();
+    let mut naechste = 1u32;
+    for id in ids {
+        h.nullen(id - naechste);
+        naechste = id + 1;
+        let z = w.zeile_von[id as usize] as usize;
         h.u8(1);
         h.u8(w.teile.drei_d[z] as u8);
         h.u32(w.teile.eltern[z]);
@@ -1516,12 +1523,15 @@ pub fn szenen_hash(w: &mut Welt) -> u64 {
             }
         }
     }
-    // lose Komponenten (an keinem Teil)
-    for kh in 1..w.komp_ort.len() as u32 {
-        let o = w.komp_ort[kh as usize];
-        if o.art != 0 && w.speicher[o.art as usize - 1].teil[o.zeile as usize] == 0 {
-            schreib_komp(&mut h, w, kh);
-        }
+    h.nullen(w.zeile_von.len() as u32 - naechste);
+    // lose Komponenten (an keinem Teil), nach Handle
+    let mut lose: Vec<u32> = Vec::new();
+    for s in &w.speicher {
+        lose.extend(s.teil.iter().zip(&s.komp).filter(|(t, _)| **t == 0).map(|(_, k)| *k));
+    }
+    lose.sort_unstable();
+    for kh in lose {
+        schreib_komp(&mut h, w, kh);
     }
     h.0
 }

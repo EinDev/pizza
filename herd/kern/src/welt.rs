@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use crate::fehler::{self, Erg};
 use crate::komponenten::{Art, Huelle};
 use crate::ressourcen::Ressourcen;
-use crate::schema::Speicher;
+use crate::schema::{Spalte, Speicher, Typ};
 
 /// Markierung „keine Zeile“ (Teil entfernt bzw. nie angelegt).
 pub const KEIN: u32 = u32::MAX;
@@ -120,6 +120,8 @@ pub struct Welt {
     pub stand: u64,
     /// Zwischenergebnisse der `Strahl`-Abfragen für [`Welt::stand`] (H-K20; nicht im Szenen-Hash)
     pub abfragen: crate::komponenten::strahl::Abfragen,
+    /// Arbeitsspeicher für die Wege durch die Hierarchie (`markiere`, `aktualisiere`); dazwischen leer
+    stapel: Vec<u32>,
 }
 
 fn rot2(g: f64) -> (f64, f64) {
@@ -151,6 +153,7 @@ impl Welt {
             eingabe: Eingabe::default(),
             stand: 0,
             abfragen: Default::default(),
+            stapel: Vec::new(),
         };
         // Teil 1: Kamera (0, 3, 8) → schaut auf (0, 0, 0); Teil 2: Sonne, Lage = Richtung zur Sonne.
         let kamera = w.teil_neu(true);
@@ -222,19 +225,25 @@ impl Welt {
         id
     }
 
-    /// Markiert die Welt-Matrix eines Teils und seines ganzen Teilbaums als veraltet.
+    /// Markiert die Welt-Matrix eines Teils und seines ganzen Teilbaums als veraltet. Alle Wege durch die Hierarchie laufen mit
+    /// eigenem Stapel statt rekursiv: die Tiefe ist nicht begrenzt, der Aufrufstapel je Motor verschieden groß.
     pub fn markiere(&mut self, z: usize) {
         if !self.teile.gueltig[z] {
             return;
         }
         self.teile.gueltig[z] = false;
-        let n = self.teile.kinder[z].len();
-        for i in 0..n {
-            let k = self.teile.kinder[z][i];
-            if let Some(kz) = self.zeile_opt(k) {
-                self.markiere(kz);
+        if self.teile.kinder[z].is_empty() {
+            return;
+        }
+        let mut stapel = core::mem::take(&mut self.stapel);
+        stapel.extend_from_slice(&self.teile.kinder[z]);
+        while let Some(k) = stapel.pop() {
+            if let Some(kz) = self.zeile_opt(k).filter(|&kz| self.teile.gueltig[kz]) {
+                self.teile.gueltig[kz] = false;
+                stapel.extend_from_slice(&self.teile.kinder[kz]);
             }
         }
+        self.stapel = stapel;
     }
 
     /// Bringt die Welt-Matrix einer Zeile (und ihrer Vorfahren) auf den neuesten Stand.
@@ -242,12 +251,31 @@ impl Welt {
         if self.teile.gueltig[z] {
             return;
         }
+        // veraltete Vorfahren zuerst, von oben nach unten
+        let mut stapel = core::mem::take(&mut self.stapel);
+        let mut oben = z;
+        while let Some(pz) = self.elternzeile(oben).filter(|&pz| !self.teile.gueltig[pz]) {
+            stapel.push(pz as u32);
+            oben = pz;
+        }
+        while let Some(pz) = stapel.pop() {
+            self.rechne_welt(pz as usize);
+        }
+        self.stapel = stapel;
+        self.rechne_welt(z);
+    }
+
+    /// Zeile des Eltern-Teils (`None`: hängt nirgends).
+    #[inline]
+    fn elternzeile(&self, z: usize) -> Option<usize> {
         let e = self.teile.eltern[z];
-        let (pm, ps) = match self.zeile_opt(e).filter(|_| e != 0) {
-            Some(pz) => {
-                self.aktualisiere(pz);
-                (Some(self.teile.welt[pz]), self.teile.welt_sichtbar[pz])
-            }
+        self.zeile_opt(e).filter(|_| e != 0)
+    }
+
+    /// Welt-Matrix und vererbte Sichtbarkeit einer Zeile; die der Eltern sind aktuell.
+    fn rechne_welt(&mut self, z: usize) {
+        let (pm, ps) = match self.elternzeile(z) {
+            Some(pz) => (Some(self.teile.welt[pz]), self.teile.welt_sichtbar[pz]),
             None => (None, true),
         };
         let l = self.teile.lage[z];
@@ -368,18 +396,25 @@ impl Welt {
         if let Some(ez) = self.zeile_opt(e).filter(|_| e != 0) {
             self.teile.kinder[ez].retain(|k| *k != id);
         }
-        self.entferne_rek(id);
+        // Kinder vor ihren Eltern, in Kindreihenfolge: rückwärts durch „Eltern zuerst, letztes Kind zuerst“
+        let mut folge: Vec<u32> = Vec::new();
+        let mut stapel = vec![id];
+        while let Some(t) = stapel.pop() {
+            if let Some(z) = self.zeile_opt(t) {
+                folge.push(t);
+                stapel.extend_from_slice(&self.teile.kinder[z]);
+            }
+        }
+        for &t in folge.iter().rev() {
+            self.entferne_eines(t);
+        }
         Ok(())
     }
 
-    fn entferne_rek(&mut self, id: u32) {
+    /// Entfernt ein Teil mit seinen Komponenten; seine Kinder sind schon weg.
+    fn entferne_eines(&mut self, id: u32) {
         let Some(z) = self.zeile_opt(id) else { return };
-        let kinder = core::mem::take(&mut self.teile.kinder[z]);
-        for k in kinder {
-            self.entferne_rek(k);
-        }
         // Komponenten zerstören
-        let z = self.zeile_opt(id).unwrap_or(z);
         let n = self.arten.len();
         for a in 0..n {
             let h = self.teile.komp[z * n + a];
@@ -388,7 +423,6 @@ impl Welt {
             }
         }
         // Zeile entfernen (swap_remove; die nachrückende Zeile umtragen)
-        let z = self.zeile_opt(id).unwrap_or(z);
         let t = &mut self.teile;
         let letzte = t.id.len() - 1;
         t.id.swap_remove(z);
@@ -413,21 +447,39 @@ impl Welt {
         self.zeile_von[id as usize] = KEIN;
     }
 
-    /// Kopie eines Teils samt Komponenten und Kindern; die Kopie hängt am selben Eltern-Teil.
+    /// Kopie eines Teils samt Komponenten und Kindern; die Kopie hängt am selben Eltern-Teil. Verweise zwischen Teilen des
+    /// kopierten Teilbaums (`Leine.ziel`, `Koerper.belag` …) zeigen in der Kopie auf die kopierten Teile, alle anderen bleiben.
     pub fn kopie(&mut self, id: u32) -> Erg<u32> {
         let z = self.zeile(id)?;
         let e = self.teile.eltern[z];
-        let neu = self.kopie_rek(id, true);
+        // (Original, Kopie) in der Reihenfolge der neuen IDs: Eltern zuerst, Kinder in Kindreihenfolge
+        let mut paare: Vec<(u32, u32)> = Vec::new();
+        let mut stapel = vec![(id, 0)];
+        while let Some((alt, eltern)) = stapel.pop() {
+            let neu = self.kopie_eines(alt, paare.is_empty());
+            paare.push((alt, neu));
+            let nz = self.zeile(neu)?;
+            let mut geerbt = false;
+            if let Some(ez) = self.zeile_opt(eltern).filter(|_| eltern != 0) {
+                self.teile.eltern[nz] = eltern;
+                self.teile.kinder[ez].push(neu);
+                geerbt = self.teile.welt_ruht[ez];
+            }
+            self.teile.welt_ruht[nz] = geerbt || self.ruht_selbst(nz);
+            let z = self.zeile(alt)?;
+            stapel.extend(self.teile.kinder[z].iter().rev().map(|&k| (k, neu)));
+        }
+        let neu = paare[0].1;
+        self.verweise_umtragen(paare);
         if e != 0 {
             self.haenge(neu, e)?;
-        } else if let Some(nz) = self.zeile_opt(neu) {
-            self.ruhe_neu(nz);
         }
         Ok(neu)
     }
 
-    /// `wurzel`: Komponenten mit `Art::kopie_ohne` (Vorlage) kommen nicht mit (nur an der kopierten Wurzel).
-    fn kopie_rek(&mut self, id: u32, wurzel: bool) -> u32 {
+    /// Kopiert ein Teil mit seinen Komponenten, ohne Eltern und Kinder. `wurzel`: Komponenten mit `Art::kopie_ohne` (Vorlage)
+    /// kommen nicht mit (nur an der kopierten Wurzel).
+    fn kopie_eines(&mut self, id: u32, wurzel: bool) -> u32 {
         let z = self.zeile_opt(id).expect("lebt");
         let neu = self.teil_neu(self.teile.drei_d[z]);
         let nz = self.zeile_opt(neu).expect("neu");
@@ -446,15 +498,41 @@ impl Welt {
                 self.teile.komp[nz * n + a] = kh;
             }
         }
-        let kinder = self.teile.kinder[z].clone();
-        for k in kinder {
-            let kk = self.kopie_rek(k, false);
-            let nz = self.zeile_opt(neu).expect("neu");
-            let kz = self.zeile_opt(kk).expect("kk");
-            self.teile.eltern[kz] = neu;
-            self.teile.kinder[nz].push(kk);
-        }
         neu
+    }
+
+    /// Setzt in den Komponenten der Kopien alle setzbaren Teil-Felder um, deren Ziel mitkopiert wurde (`paare`: Original, Kopie).
+    /// Lesefelder schreibt ihr System im nächsten Takt neu.
+    fn verweise_umtragen(&mut self, mut paare: Vec<(u32, u32)>) {
+        let kopien: Vec<u32> = paare.iter().map(|p| p.1).collect();
+        paare.sort_unstable();
+        let um = |t: u32| paare.binary_search_by_key(&t, |p| p.0).ok().map(|i| paare[i].1);
+        let arten = self.arten;
+        for (a, art) in arten.iter().enumerate() {
+            for (f, fd) in art.schema.felder.iter().enumerate() {
+                if fd.lesen || !matches!(fd.typ, Typ::Teil | Typ::TeilListe) {
+                    continue;
+                }
+                for &t in &kopien {
+                    let Some(kz) = self.zeile_opt(t).and_then(|z| self.komp_zeile(z, a)) else { continue };
+                    match &mut self.speicher[a].spalten[f] {
+                        Spalte::Zahl(v) => {
+                            if let Some(neu) = um(v[kz] as u32) {
+                                v[kz] = neu as f64;
+                            }
+                        }
+                        Spalte::Liste(v) => {
+                            for x in v[kz].iter_mut() {
+                                if let Some(neu) = um(*x) {
+                                    *x = neu;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Komponenten
@@ -577,20 +655,15 @@ impl Welt {
             Some(ez) => self.teile.welt_ruht[ez],
             None => false,
         };
-        self.ruhe_rek(z, geerbt);
-    }
-
-    fn ruhe_rek(&mut self, z: usize, geerbt: bool) {
-        let r = geerbt || self.ruht_selbst(z);
-        if self.teile.welt_ruht[z] != r {
+        let mut stapel = vec![(z, geerbt)];
+        while let Some((z, geerbt)) = stapel.pop() {
+            let r = geerbt || self.ruht_selbst(z);
+            if self.teile.welt_ruht[z] == r {
+                continue; // darunter stimmt schon alles
+            }
             self.teile.welt_ruht[z] = r;
             self.markiere(z);
-        }
-        for i in 0..self.teile.kinder[z].len() {
-            let k = self.teile.kinder[z][i];
-            if let Some(kz) = self.zeile_opt(k) {
-                self.ruhe_rek(kz, r);
-            }
+            stapel.extend(self.teile.kinder[z].iter().filter_map(|&k| self.zeile_opt(k)).map(|kz| (kz, r)));
         }
     }
 

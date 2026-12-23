@@ -110,6 +110,9 @@ pub type RuheFn = fn(&Speicher, usize) -> bool;
 /// Lesefeld, das beim Lesen berechnet statt gespeichert wird (H-K12, `Blick.mausX`): (Art-Index, Speicherzeile, Feld-Index) →
 /// Wert, `None` = Spalte lesen. Die Spalte bleibt unverändert – und damit der Szenen-Hash.
 pub type LiesFn = fn(&mut Welt, usize, usize, usize) -> Option<f64>;
+/// Nach dem Setzen eines Zahlfelds (`setze_zahl`) auf einen **anderen** Wert: (Speicher, Zeile, Feld). `Schwung` weckt so einen
+/// Schläfer, wenn sich seine `schwerkraft` ändert.
+pub type GesetztFn = fn(&mut Speicher, usize, usize);
 
 /// Beschreibung einer Komponentenart. Literale schreiben `Art { schema: …, takt: …, ..Art::LEER }` (HERD.md §12.1 Regel 9),
 /// damit neue Felder von `Art` keine Komponenten-Datei ändern.
@@ -130,6 +133,8 @@ pub struct Art {
     pub kopie_ohne: bool,
     /// berechnete Lesefelder (H-K12), siehe [`LiesFn`]
     pub lies: Option<LiesFn>,
+    /// Das Programm hat ein Zahlfeld auf einen anderen Wert gesetzt, siehe [`GesetztFn`]
+    pub gesetzt: Option<GesetztFn>,
 }
 
 impl Art {
@@ -144,6 +149,7 @@ impl Art {
         ruhe: None,
         kopie_ohne: false,
         lies: None,
+        gesetzt: None,
     };
 }
 
@@ -238,6 +244,25 @@ pub fn sichtbar(w: &Welt, teil: u32) -> Option<usize> {
     } else {
         None
     }
+}
+
+/// Das Teil, das `teil` starr mit sich trägt: es selbst oder der nächste Vorfahre mit dynamischem `Schwung` (dessen Speicher
+/// `schwung`) oder `Figur`; 0 = keines. Ein Fühler stößt nicht an den Körper, der ihn trägt – ein festes Kind-Teil schöbe seinen
+/// eigenen Körper sonst in jedem Takt vor sich her.
+pub fn traeger(w: &Welt, schwung: Option<&Speicher>, teil: u32) -> u32 {
+    let (si, gi) = (w.art_index("Schwung"), w.art_index("Figur"));
+    let mut t = teil;
+    while let Some(z) = w.zeile_opt(t).filter(|_| t != 0) {
+        let dynamisch = match (si.and_then(|si| w.komp_zeile(z, si)), schwung) {
+            (Some(sz), Some(s)) => s.zahl(schwung::ART_FELD)[sz] as u32 == schwung::art::DYNAMISCH,
+            _ => false,
+        };
+        if dynamisch || gi.is_some_and(|gi| w.komp_zeile(z, gi).is_some()) {
+            return t;
+        }
+        t = w.teile.eltern[z];
+    }
+    0
 }
 
 /// Zeile des Teils, wenn es lebt und **wach** ist (H-K8: ruht nicht durch eine `Vorlage` an ihm oder einem Vorfahren).

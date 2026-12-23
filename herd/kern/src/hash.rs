@@ -27,6 +27,10 @@ impl Fnv {
     pub fn u8(&mut self, x: u8) {
         self.bytes(&[x]);
     }
+    /// `k` Null-Bytes in O(log k): x ^ 0 = x, es bleibt h · PRIM^k.
+    pub fn nullen(&mut self, k: u32) {
+        self.0 = self.0.wrapping_mul(PRIM.wrapping_pow(k));
+    }
     #[inline]
     pub fn u32(&mut self, x: u32) {
         self.bytes(&x.to_le_bytes());
@@ -70,6 +74,11 @@ mod tests {
     fn bekannte_werte() {
         assert_eq!(super::fnv(b""), 0xcbf29ce484222325);
         assert_eq!(super::fnv(b"a"), 0xaf63dc4c8601ec8c);
+        for k in [0usize, 1, 2, 7, 1000] {
+            let mut h = super::Fnv(super::fnv(b"a"));
+            h.nullen(k as u32);
+            assert_eq!(h.0, super::fnv(&[&b"a"[..], &vec![0; k]].concat()), "{} Nullen", k);
+        }
         assert_eq!(&super::hex(0x0123456789abcdef), b"0123456789abcdef");
     }
 }

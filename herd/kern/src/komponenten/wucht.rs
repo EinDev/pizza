@@ -7,7 +7,8 @@
 //!    tempo ·= (1 − daempfung)^dt; `kinematisch` – tempo bleibt. `stoss` wird danach 0; `fest` bewegt sich nie.
 //! 2. **Kontakte** an der Lage zu Beginn des Takts: feste Fühler sammeln ([`fuehler::sammle_wenn`], Formen in Weltlage
 //!    achsenparallel), Breitphase [`fuehler::breitphase`] (Masken beidseitig, Paare nach (kleinere ID, größere ID)), je Paar mit
-//!    mindestens einem dynamischen Körper Normale und Tiefe ([`kontakt`]: Kreis–Kreis, Kreis–Rechteck, Rechteck–Rechteck).
+//!    mindestens einem dynamischen Körper Normale und Tiefe ([`kontakt`]: Kreis–Kreis, Kreis–Rechteck, Rechteck–Rechteck; an den
+//!    Fugen bündiger fester Rechtecke und Kacheln keine Seitenkontakte, [`verdeckt`]).
 //! 3. **Lösen** ([`loese`]): Warmstart mit den Impulsen desselben Paars aus dem letzten Takt (verborgene Spalte `kontakte`), feste
 //!    **4 Iterationen Impuls** (sequenziell, aufsummierte Impulse ≥ 0; Abprall aus der Annäherung vor dem Lösen, erst ab
 //!    [`ABPRALL_AB`], größerer Wert der beiden; Reibung Coulomb mit √(reibung_a · reibung_b)), dann Weg = tempo · dt, dann feste
@@ -276,6 +277,58 @@ pub fn kachel_kontakt(lo: [f64; 2], hi: [f64; 2], offen: [bool; 4], koerper: &Hu
     }
 }
 
+/// Ein festes Rechteck (Fühler, der sich nie bewegt, oder feste Kachel) unter einem dynamischen Rechteck; `teil` = Fühler- bzw.
+/// Fliesen-Teil.
+#[derive(Clone, Copy, Debug)]
+struct Festes {
+    teil: u32,
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+
+/// Welche Seiten von `f` (oben, unten, links, rechts) verdeckt für den Körper `b0`–`b1` ein bündig anschließendes festes
+/// Rechteck eines anderen Teils? Verdeckt = der Nachbar schließt außen an die Seite an und reicht über die ganze Strecke, auf der
+/// der Körper sie überlappt (je auf [`SPIEL`] genau). Eine verdeckte Seite liegt im Inneren von Boden oder Wand: an ihr hakte ein
+/// Körper, der über die Fuge gleitet – sie schiebt nicht (dasselbe wie `fliesen::offene_seiten` im Raster).
+fn verdeckt(f: &Festes, b0: [f64; 2], b1: [f64; 2], nachbarn: &[Festes]) -> [bool; 4] {
+    let mut aus = [false; 4];
+    for (s, v) in aus.iter_mut().enumerate() {
+        // d: Achse der Normale, q: entlang der Seite
+        let (d, q) = if s < 2 { (1, 0) } else { (0, 1) };
+        let vorn = s % 2 == 0; // oben, links: außen ist die kleinere Koordinate
+        let seite = if vorn { f.lo[d] } else { f.hi[d] };
+        let von = if b0[q] > f.lo[q] { b0[q] } else { f.lo[q] };
+        let bis = if b1[q] < f.hi[q] { b1[q] } else { f.hi[q] };
+        *v = nachbarn.iter().any(|n| {
+            let anschluss = if vorn { n.lo[d] < seite - SPIEL && n.hi[d] >= seite - SPIEL } else { n.hi[d] > seite + SPIEL && n.lo[d] <= seite + SPIEL };
+            n.teil != f.teil && anschluss && n.lo[q] <= von + SPIEL && n.hi[q] >= bis - SPIEL
+        });
+    }
+    aus
+}
+
+/// Kontakt eines dynamischen Rechtecks mit dem festen Rechteck `f`: wie [`kontakt`]; ist die Seite, über die er ginge, verdeckt,
+/// gilt die nächste Seite der anderen Achse, ist auch die verdeckt, gibt es keinen. Normale von `f` zum Körper.
+fn kontakt_fest(f: &Festes, b0: [f64; 2], b1: [f64; 2], nachbarn: &[Festes]) -> Option<([f64; 2], f64)> {
+    let (n, tiefe) = kontakt(&Huelle::Rechteck(f.lo, f.hi), &Huelle::Rechteck(b0, b1))?;
+    if nachbarn.len() < 2 {
+        return Some((n, tiefe));
+    }
+    let zu = verdeckt(f, b0, b1, nachbarn);
+    let seite = |n: [f64; 2]| if n[1] < 0.0 { 0 } else if n[1] > 0.0 { 1 } else if n[0] < 0.0 { 2 } else { 3 };
+    if !zu[seite(n)] {
+        return Some((n, tiefe));
+    }
+    let d = if n[1] != 0.0 { 0 } else { 1 };
+    let mut n2 = [0.0; 2];
+    n2[d] = if b0[d] + b1[d] >= f.lo[d] + f.hi[d] { 1.0 } else { -1.0 };
+    if zu[seite(n2)] {
+        return None;
+    }
+    let t = (if b1[d] < f.hi[d] { b1[d] } else { f.hi[d] }) - (if b0[d] > f.lo[d] { b0[d] } else { f.lo[d] });
+    Some((n2, t))
+}
+
 /// Löst die Kontakte (sortiert nach Teil-IDs): [`ITERATIONEN`] Impuls-Durchgänge, `weg` = tempo · dt der beweglichen Körper,
 /// [`ITERATIONEN`] Durchgänge Positionskorrektur auf `weg`. Gerade Durchgänge laufen vorwärts, ungerade rückwärts. Stehen in
 /// `impuls`/`reibimpuls` schon Werte (Warmstart aus dem letzten Takt), wirken sie zuerst. Setzt `am_boden` der Körper, die ein
@@ -408,23 +461,24 @@ fn warmstart(liste: &[f64], partner: f64, c: &mut Kontakt) {
     }
 }
 
-/// Kontakte der dynamischen Körper (Gruppe 1 in der Maske) mit festen Kacheln aller sichtbaren 2D-`Fliesen` (H-K10), hinten an
-/// `kontakte` gehängt in der Reihenfolge (Körper-Teil-ID, Fliesen-Teil-ID, Zeile, Spalte). Je Kontakt ein eigener fester Körper
-/// ([`Koerper::FEST`]; Kachel = `a`, Körper = `b`); Warmstart-Schlüssel −(Fliesen-ID · 2²¹ + Kachelindex + 1) – kollidiert nie
-/// mit einer Teil-ID. Ohne `Fliesen` (oder ohne feste Kacheln) ändert sich nichts.
-#[allow(clippy::too_many_arguments)]
-fn kachel_kontakte(
-    w: &mut Welt,
-    k: &[Kandidat],
-    koerper: &mut Vec<Koerper>,
-    zeile_von: &mut Vec<usize>,
-    schluessel: &mut Vec<f64>,
-    kontakte: &mut Vec<Kontakt>,
-    cache: &[Vec<f64>],
-) {
-    let Some(li) = w.art_index("Fliesen") else { return };
+/// Eine feste Kachel unter der Hülle eines dynamischen Körpers.
+struct Kachel {
+    /// Index des Körpers
+    koerper: usize,
+    /// Schlüssel für den Warmstart
+    schluessel: f64,
+    r: Festes,
+    offen: [bool; 4],
+}
+
+/// Feste Kacheln aller sichtbaren 2D-`Fliesen` (H-K10) unter den Hüllen der dynamischen Körper (Gruppe 1 in der Maske) in der
+/// Reihenfolge (Körper-Teil-ID, Fliesen-Teil-ID, Zeile, Spalte). Warmstart-Schlüssel −(Fliesen-ID · 2²¹ + Kachelindex + 1) –
+/// kollidiert nie mit einer Teil-ID. Ohne `Fliesen` (oder ohne feste Kacheln) leer.
+fn feste_kacheln(w: &mut Welt, k: &[Kandidat], koerper: &[Koerper]) -> Vec<Kachel> {
+    let mut aus = Vec::new();
+    let Some(li) = w.art_index("Fliesen") else { return aus };
     if w.speicher[li].is_empty() {
-        return;
+        return aus;
     }
     let fl = core::mem::take(&mut w.speicher[li]);
     // Raster: (Teil, Welt-Matrix, kachel, spalten, zeilen, feste Nummern, Speicherzeile)
@@ -462,20 +516,14 @@ fn kachel_kontakte(
                     }
                     let Huelle::Rechteck(tlo, thi) = fliesen::kachel_huelle(m, *kachel, c, r) else { continue };
                     let offen = fliesen::offene_seiten(m, karte, feste, *spalten, *zeilen, c, r);
-                    let Some((normale, tiefe)) = kachel_kontakt(tlo, thi, offen, &k[i].huelle) else { continue };
-                    let a = koerper.len();
-                    let key = -(*teil as f64 * 2_097_152.0 + (r * *spalten + c) as f64 + 1.0);
-                    koerper.push(Koerper::FEST);
-                    zeile_von.push(usize::MAX);
-                    schluessel.push(key);
-                    let mut kt = Kontakt::neu(a, i, normale, tiefe);
-                    warmstart(&cache[zeile_von[i]], key, &mut kt);
-                    kontakte.push(kt);
+                    let schluessel = -(*teil as f64 * 2_097_152.0 + (r * *spalten + c) as f64 + 1.0);
+                    aus.push(Kachel { koerper: i, schluessel, r: Festes { teil: *teil, lo: tlo, hi: thi }, offen });
                 }
             }
         }
     }
     w.speicher[li] = fl;
+    aus
 }
 
 fn takt(w: &mut Welt, s: &mut Speicher) {
@@ -558,9 +606,33 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
                 schluessel.push(c.teil as f64);
             }
             let mut kontakte: Vec<Kontakt> = Vec::new();
-            for (i, j) in fuehler::breitphase(&k) {
+            let paare = fuehler::breitphase(&k);
+            let kacheln = feste_kacheln(w, &k, &koerper);
+            // feste Rechtecke unter jedem dynamischen Rechteck: an den Fugen zwischen ihnen gibt es keine Seitenkontakte
+            let mut feste: Vec<Vec<Festes>> = vec![Vec::new(); k.len()];
+            let fest = |kp: &Koerper| kp.inv_masse == 0.0 && !kp.beweglich;
+            for &(i, j) in &paare {
+                for (d, f) in [(i, j), (j, i)] {
+                    if let (true, true, Huelle::Rechteck(..), Huelle::Rechteck(lo, hi)) = (koerper[d].inv_masse > 0.0, fest(&koerper[f]), k[d].huelle, k[f].huelle) {
+                        feste[d].push(Festes { teil: k[f].teil, lo, hi });
+                    }
+                }
+            }
+            for t in &kacheln {
+                if let Huelle::Rechteck(..) = k[t.koerper].huelle {
+                    feste[t.koerper].push(t.r);
+                }
+            }
+            for (i, j) in paare {
                 if koerper[i].inv_masse + koerper[j].inv_masse > 0.0 {
-                    if let Some((normale, tiefe)) = kontakt(&k[i].huelle, &k[j].huelle) {
+                    let treffer = match (k[i].huelle, k[j].huelle) {
+                        (Huelle::Rechteck(b0, b1), Huelle::Rechteck(lo, hi)) if fest(&koerper[j]) => {
+                            kontakt_fest(&Festes { teil: k[j].teil, lo, hi }, b0, b1, &feste[i]).map(|(n, t)| ([-n[0], -n[1]], t))
+                        }
+                        (Huelle::Rechteck(lo, hi), Huelle::Rechteck(b0, b1)) if fest(&koerper[i]) => kontakt_fest(&Festes { teil: k[i].teil, lo, hi }, b0, b1, &feste[j]),
+                        (a, b) => kontakt(&a, &b),
+                    };
+                    if let Some((normale, tiefe)) = treffer {
                         let mut c = Kontakt::neu(i, j, normale, tiefe);
                         // Warmstart: beim dynamischen Körper mit der kleineren ID nach dem Partner suchen
                         let (halter, partner) = if zeile_von[i] != usize::MAX { (zeile_von[i], schluessel[j]) } else { (zeile_von[j], schluessel[i]) };
@@ -569,8 +641,25 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
                     }
                 }
             }
-            // feste Kacheln (H-K10): je dynamischem Körper die Kacheln unter seiner Hülle
-            kachel_kontakte(w, &k, &mut koerper, &mut zeile_von, &mut schluessel, &mut kontakte, cache);
+            // feste Kacheln (H-K10): je Kontakt ein eigener fester Körper (Kachel = `a`, Körper = `b`), hinten angehängt
+            for t in &kacheln {
+                let i = t.koerper;
+                let mut offen = t.offen;
+                if let Huelle::Rechteck(b0, b1) = k[i].huelle {
+                    let zu = verdeckt(&t.r, b0, b1, &feste[i]);
+                    for s in 0..4 {
+                        offen[s] = offen[s] && !zu[s];
+                    }
+                }
+                let Some((normale, tiefe)) = kachel_kontakt(t.r.lo, t.r.hi, offen, &k[i].huelle) else { continue };
+                let a = koerper.len();
+                koerper.push(Koerper::FEST);
+                zeile_von.push(usize::MAX);
+                schluessel.push(t.schluessel);
+                let mut c = Kontakt::neu(a, i, normale, tiefe);
+                warmstart(&cache[zeile_von[i]], t.schluessel, &mut c);
+                kontakte.push(c);
+            }
             // 3. Lösen (ohne Kontakte bewegt Schritt 4 alle mit tempo · dt)
             for liste in cache.iter_mut() {
                 liste.clear();

@@ -1455,10 +1455,20 @@ fn kniff_entferne(tid: i32, knoten: i32) {
             for &ko in l.iter() { if let Some(z) = kz(ko) { z.teil = 0; } liste.push(ko); }
         }
     }
+    // eine Ananas hält die übrigen nicht auf (sie hängen schon nirgends mehr, ihr Aufräumen käme nie): die erste fliegt am Ende.
+    // Panik, Schrittlimit und Budget brechen sofort ab
+    let mut wurf: Option<(W, i32)> = None;
     for ko in liste {
         kniff_rufe(ko, KN_ENTFERNEN, &[], knoten);
-        if sig() { return; }
+        if sig() {
+            unsafe {
+                if z().sig != crate::ops::SIG_ANANAS { return; }
+                if wurf.is_none() { wurf = Some((crate::ops::WURF_OBJ, crate::ops::WURF_POS)); }
+                z().sig = 0;
+            }
+        }
     }
+    if let Some((o, pos)) = wurf { crate::ops::wirf_obj(o, pos); }
 }
 /// überschriebener Rückruf? (die Basisklasse Kniff hat keine Methoden-Deklarationen – ihre Rückrufe sind leer)
 fn kniff_hat(ko: W, n: usize) -> bool { finde_methode_liste(obj::<Obj>(ko).klasse as i32, unsafe { KNIFF_N[n] }).is_some() }
@@ -1503,6 +1513,8 @@ fn kniff_phase(knoten: i32) {
                 let andere = match lies_liste(|p, kap| unsafe { k_hole_liste(fh as i32, f.nummer as i32, p, kap) }) { Some(l) => l, None => { fehler(); return; } };
                 for &anderes in andere.iter() {
                     if kniff_teil(kn) != id { break; }
+                    // ein früherer Rückruf hat das Teil inzwischen entfernt: es fällt aus der Liste
+                    match hf(unsafe { k_teil_hole(anderes as i32, TF_ENTFERNT) }) { Some(x) => if x != 0.0 { continue; }, None => return }
                     kniff_rufe(kn, n, &[teil_obj(anderes)], knoten);
                     if kniff_halt() { return; }
                 }
