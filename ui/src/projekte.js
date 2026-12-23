@@ -11,6 +11,7 @@ import {
 import { oeffneAblage } from "./ablage.js";
 import { migriereTabs, leseAlteTabs, ALTE_TABS, MAX_PAPIERKORB } from "./migration.js";
 
+const SCHLUESSEL = /^[A-Za-z0-9_-]{43}$/;   // Bearbeitungsschlüssel eines geteilten Links
 export const AKTIV_SCHLUESSEL = "pizza.projekt";
 const SPEICHER_VERZOEGERUNG = 400;
 
@@ -80,6 +81,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     r.args = typeof r.args === "string" ? r.args : "";
     r.name = projektNameAus(r.name);
     r.teilen = normalisiereTeilen(r.teilen);
+    if (!SCHLUESSEL.test(String(r.teilenSchluessel))) delete r.teilenSchluessel;
     return r;
   }
   async function sicher(fn) {
@@ -191,6 +193,12 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
 
   // ---------- Hilfen ----------
   const rec = () => aktiv.rec;
+  const datensatz = (id) => (aktiv && aktiv.rec.id === id ? rec() : datensaetze.get(id));
+  /** Nur den Datensatz ändern (Teilen-Felder), ohne „zuletzt geändert“ zu berühren. */
+  function speichereDatensatz(p) {
+    if (p === rec()) { aendereRec(false); return speichern(); }
+    return sicher(() => ablage.schreibeProjekt(p));
+  }
   const istProjektdateiGueltig = () => {
     const t = aktiv.dateien.get(PROJEKTDATEI);
     const r = t ? leseProjektdateiLokal(t.inhalt) : null;
@@ -457,11 +465,21 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
 
     // ----- Teilen (PROJEKTE §3.2, §4.4): { id, version, schluessel? } | null; Quelle eines geöffneten Links -----
     setzeTeilen(teilen, id = rec().id) {
-      const p = aktiv && aktiv.rec.id === id ? rec() : datensaetze.get(id);
+      const p = datensatz(id);
       if (!p) return;
       p.teilen = normalisiereTeilen(teilen);
-      if (p === rec()) { aendereRec(false); return speichern(); }
-      return sicher(() => ablage.schreibeProjekt(p));
+      if (p.teilen && p.teilen.schluessel === p.teilenSchluessel) delete p.teilenSchluessel;   // Antwort ist da
+      return speichereDatensatz(p);
+    },
+    /**
+     * Schlüssel für einen neuen Link, VOR dem Senden gespeichert (`teilenSchluessel`): Geht die Antwort verloren, trifft der
+     * nächste Versuch mit demselben Schlüssel denselben Link. Fällt weg, sobald `setzeTeilen` ihn übernimmt.
+     */
+    async schluesselFuerNeuenLink(erzeuge, id = rec().id) {
+      const p = datensatz(id);
+      if (!p) return erzeuge();
+      if (!p.teilenSchluessel) { p.teilenSchluessel = erzeuge(); await speichereDatensatz(p); }
+      return p.teilenSchluessel;
     },
     setzeQuelle(quelle) { rec().quelle = quelle || null; aendereRec(false); },
     /**
@@ -502,7 +520,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
 export function normalisiereTeilen(t) {
   if (!t || typeof t !== "object" || !/^[0-9A-Za-z]{12}$/.test(String(t.id))) return null;
   const r = { id: t.id, version: Number.isSafeInteger(t.version) && t.version > 0 ? t.version : null };
-  if (typeof t.schluessel === "string" && /^[A-Za-z0-9_-]{43}$/.test(t.schluessel)) r.schluessel = t.schluessel;
+  if (typeof t.schluessel === "string" && SCHLUESSEL.test(t.schluessel)) r.schluessel = t.schluessel;
   return r;
 }
 

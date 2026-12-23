@@ -23,7 +23,7 @@ import { VORRAT, VORRAT_BEISPIEL, vorratPraefix, vorratVerfuegbar, vorratLaden, 
 import { startApp } from "./app.js";
 import {
   teile, ladeGeteilt, holeLink, loescheLink, holeKonfig, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, dauerText, umfangText,
-  ohneErzeugteProjektdatei, TeilenFehler, ALT_TEXT,
+  ohneErzeugteProjektdatei, gehoertZuLink, neuerSchluessel, istStand, TeilenFehler, ALT_TEXT,
 } from "./teilen.js";
 import { leseKoeche, speichereKoeche, koecheFuerLauf, koecheMoeglich, KOECHE_SCHLUESSEL } from "./koeche.js";
 
@@ -798,7 +798,9 @@ async function start() {
   const teilenDlg = $("dialog-teilen");
   const teilenOpt = { basis: "" };
   let teilenGeteilt = null;   // { id, version, schluessel? } des zuletzt erstellten Links (Fertig-Schritt)
-  let teilenProjektId = null;
+  let teilenProjektId = null; // Projekt, das der Dialog gerade zeigt
+  let teilenNeuere = null;    // neueste Version auf dem Server (Schritt „neuer“)
+  const teilenLaeufe = new Map(); // Projekt-ID → { text }: laufendes Teilen, höchstens eines je Projekt – auch bei geschlossenem Dialog
   function teilenSchritt(name) {
     teilenDlg.querySelectorAll(".teilen-schritt").forEach((s) => { s.hidden = s.dataset.schritt !== name; });
   }
@@ -807,7 +809,8 @@ async function start() {
   }
   let konfigVersprechen = null;
   function holeTeilenKonfig() {
-    if (!konfigVersprechen) konfigVersprechen = holeKonfig(teilenOpt);
+    // Nur eine gute Antwort gilt bis zum Neuladen: nach einem Ausfall fragt das nächste Öffnen des Dialogs wieder nach
+    if (!konfigVersprechen) konfigVersprechen = holeKonfig(teilenOpt).then((k) => { if (!k.teilen || k.tage === undefined) konfigVersprechen = null; return k; });
     return konfigVersprechen;
   }
   /** Link-ID, zu der dieses Projekt gehört (eigener Link oder geöffneter Code-Link), und ob wir den Schlüssel haben. */
@@ -837,7 +840,7 @@ async function start() {
     teilenDlg.querySelectorAll('input[name="teilen-wahl"]').forEach((r) => { r.onchange = () => { $("teilen-senden").textContent = wahlNeu() ? "Link erstellen" : "Neue Version teilen"; }; });
     teilenSchritt("frage");
   }
-  function zeigeFertig(t, { unveraendert = false, kopiert = false } = {}) {
+  function zeigeFertig(t, projektname, { unveraendert = false, kopiert = false } = {}) {
     const basis = location.href.split("#")[0];
     const a = linkAdressen(basis, t.id, t.version);
     $("teilen-url").value = a.code;
@@ -850,7 +853,7 @@ async function start() {
     $("teilen-schluessel-bereich").open = false;
     for (const id of ["teilen-kopieren", "teilen-kopieren-fest", "teilen-kopieren-app-fest", "teilen-schluessel-kopieren"]) $(id).textContent = id === "teilen-schluessel-kopieren" ? "Bearbeitungsschlüssel kopieren" : "Kopieren";
     $("teilen-kopieren-app").textContent = kopiert ? "Kopiert ✓" : "Kopieren";
-    const name = "„" + projekte.aktiv.name + "“";
+    const name = "„" + projektname + "“";
     $("teilen-fertig-text").textContent = (unveraendert
       ? name + " ist unverändert – Version v" + t.version + " gilt weiter."
       : name + " ist gespeichert" + (t.version > 1 ? " – Version v" + t.version + " unter demselben Link." : ".")) +
@@ -862,18 +865,31 @@ async function start() {
     teilenSchritt("fehler");
     $("teilen-nochmal").focus();
   }
-  async function linkErstellen() {
+  function teilenLaeuft(lauf) {
+    $("teilen-status-text").textContent = lauf.text;
+    teilenSchritt("laeuft");
+  }
+  /** `bekannt`: neueste Version, von der der Nutzer weiß („Trotzdem teilen“), sonst die des Projekts. */
+  async function linkErstellen({ bekannt = null } = {}) {
     const P = projekte.aktiv;
+    if (teilenLaeufe.has(P.id)) { teilenLaeuft(teilenLaeufe.get(P.id)); return; }
     teilenProjektId = P.id;
+    // Alles Geteilte VOR dem ersten Warten festhalten: Der Dialog lässt sich schließen und das Projekt wechseln, während es läuft
+    const name = P.name;
+    const alle = projekte.alleInhalte();
+    const { projekt } = projekte.sammlung({ mitProjektdatei: true });
     const l = linkVon(P);
     const neueVersion = !!(l && l.schluessel) && !$("teilen-wahl").hidden && teilenDlg.querySelector('input[name="teilen-wahl"]:checked').value === "version";
-    teilenSchritt("laeuft");
-    const status = $("teilen-status-text");
-    status.textContent = neueVersion ? "Neue Version wird geteilt …" : "Link wird erstellt …";
+    const sichtbar = () => teilenDlg.open && teilenProjektId === P.id;
+    const lauf = { text: neueVersion ? "Neue Version wird geteilt …" : "Link wird erstellt …" };
+    const status = (text) => { lauf.text = text; if (sichtbar()) $("teilen-status-text").textContent = text; };
+    // Fehler: im Dialog, wenn er dieses Projekt noch zeigt, sonst als Meldung
+    const fehler = (text) => { teilenLaeufe.delete(P.id); if (sichtbar()) teilenFehler(text); else toast("„" + name + "“: " + text, "fehler"); };
+    teilenLaeufe.set(P.id, lauf);
+    teilenLaeuft(lauf);
     try {
       const k = await holeTeilenKonfig();
       // Bilder: Kopf/Größe wie beim Hinzufügen, Teigmenge wie beim Lauf (F8) – vor dem Hochladen
-      const alle = projekte.alleInhalte();
       for (const [pfad, i] of Object.entries(alle)) {
         if (!(i instanceof Uint8Array)) continue;
         if (dateiArt(pfad) === "bild") {
@@ -889,45 +905,65 @@ async function start() {
           if (!m.ok && m.fehler) throw new TeilenFehler(m.fehler, { art: "grenze" });
         }
       }
-      const { projekt } = projekte.sammlung({ mitProjektdatei: true });
       const r = await teile({
-        ...teilenOpt, projekt, grenzen: k.grenzen, link: neueVersion ? { id: l.id, schluessel: l.schluessel } : null,
+        ...teilenOpt, projekt, grenzen: k.grenzen,
+        ...(neueVersion ? { link: { id: l.id, schluessel: l.schluessel, version: bekannt || l.version } }
+          : { schluessel: await projekte.schluesselFuerNeuenLink(neuerSchluessel, P.id) }),
         fortschritt(schritt, i, n) {
-          if (schritt === "hochladen") status.textContent = "Datei " + i + " von " + n + " wird hochgeladen …";
-          else if (schritt === "speichern") status.textContent = neueVersion ? "Neue Version wird gespeichert …" : "Link wird gespeichert …";
+          if (schritt === "hochladen") status("Datei " + i + " von " + n + " wird hochgeladen …");
+          else if (schritt === "speichern") status(neueVersion ? "Neue Version wird gespeichert …" : "Link wird gespeichert …");
         },
       });
       const t = { id: r.id, version: r.version, schluessel: neueVersion ? l.schluessel : r.schluessel };
       await projekte.setzeTeilen(t, P.id);
-      teilenGeteilt = t;
-      try { history.replaceState(null, "", "#h=" + t.id); } catch (e) { /* egal */ }
-      letzterHash = location.hash;
+      if (projekte.aktiv.id === P.id) {
+        try { history.replaceState(null, "", "#h=" + t.id); } catch (e) { /* egal */ }
+        letzterHash = location.hash;
+      }
       const tageText = dauerText(k);
       $("teilen-dauer-fertig").textContent = tageText;
       $("teilen-dauer-fertig").hidden = !tageText;
       // Der App-Link ist der, den man meistens weitergibt → er landet automatisch in der Zwischenablage
       const kopiert = await kopiere(linkAdressen(location.href.split("#")[0], t.id).app);
-      zeigeFertig(t, { unveraendert: !!r.unveraendert, kopiert });
+      teilenLaeufe.delete(P.id);
+      if (!sichtbar()) {
+        toast("„" + name + "“ ist geteilt" + (kopiert ? " – der App-Link ist in der Zwischenablage." : "."), "ok");
+        return;
+      }
+      teilenGeteilt = t;
+      zeigeFertig(t, name, { unveraendert: neueVersion && !!r.unveraendert, kopiert });
       $("teilen-url-app").focus();
       $("teilen-url-app").select();
     } catch (e) {
-      if (!(e instanceof TeilenFehler)) { console.error(e); teilenFehler("Teilen ist gerade nicht möglich. Bitte versuch es später erneut."); return; }
+      if (!(e instanceof TeilenFehler)) { console.error(e); fehler("Teilen ist gerade nicht möglich. Bitte versuch es später erneut."); return; }
       if (neueVersion && e.art === "weg") {
         // eigener Link abgelaufen oder gelöscht → Verbindung lösen (§4.4)
         await projekte.setzeTeilen(null, P.id);
-        teilenFehler("Der Link ist abgelaufen oder gelöscht. „Erneut versuchen“ erstellt einen neuen Link.");
+        fehler("Der Link ist abgelaufen oder gelöscht. „Erneut versuchen“ erstellt einen neuen Link.");
         return;
       }
-      if (e.art === "schluessel") {
+      if (neueVersion && e.art === "neuer" && sichtbar()) {
+        teilenLaeufe.delete(P.id);
+        teilenNeuere = e.version;
+        $("teilen-neuer-text").textContent = "Unter diesem Link gibt es schon Version v" + e.version + ", vielleicht von einem anderen Gerät. Dein Stand" +
+          (l.version ? " beruht auf v" + (bekannt || l.version) : " kennt sie nicht") + ". Teilst du trotzdem, zeigt der Link nur noch deinen Stand.";
+        teilenSchritt("neuer");
+        $("teilen-neuer-laden").focus();
+        return;
+      }
+      if (neueVersion && e.art === "schluessel") {
         await projekte.setzeTeilen({ id: l.id, version: l.version }, P.id);   // falscher Schlüssel → vergessen, neu eingeben
-        teilenFehler(e.message + " Gib ihn neu ein oder teile einen neuen Link.");
+        fehler(e.message + " Gib ihn neu ein oder teile einen neuen Link.");
         return;
       }
-      teilenFehler(e.message);
+      fehler(e.message);
+    } finally {
+      teilenLaeufe.delete(P.id);
     }
   }
   $("knopf-teilen").addEventListener("click", () => {
     const P = projekte.aktiv;
+    teilenProjektId = P.id;
     const { projekt } = projekte.sammlung({ mitProjektdatei: true });
     let bytes = 0;
     for (const i of Object.values(projekt.dateien)) bytes += groesse(i);
@@ -935,13 +971,22 @@ async function start() {
     $("teilen-umfang").textContent = umfangText(Object.keys(projekt.dateien).length, bytes);
     setzeTeilenVerfuegbar(null);
     holeTeilenKonfig().then(setzeTeilenVerfuegbar);
-    frageZeigen();
+    if (teilenLaeufe.has(P.id)) teilenLaeuft(teilenLaeufe.get(P.id)); else frageZeigen();
     if (typeof teilenDlg.showModal !== "function") { teilenDlg.setAttribute("open", ""); return; }
     teilenDlg.showModal();
     $("teilen-abbrechen").focus();
   });
-  $("teilen-senden").addEventListener("click", linkErstellen);
-  $("teilen-nochmal").addEventListener("click", linkErstellen);
+  $("teilen-senden").addEventListener("click", () => linkErstellen());
+  $("teilen-nochmal").addEventListener("click", () => linkErstellen());
+  $("teilen-trotzdem").addEventListener("click", () => linkErstellen({ bekannt: teilenNeuere }));
+  $("teilen-neuer-abbrechen").addEventListener("click", () => teilenDlg.close());
+  $("teilen-neuer-laden").addEventListener("click", () => {
+    const l = linkVon(projekte.aktiv);
+    teilenDlg.close();
+    if (l) ladeNeuereVersion(projekte.aktiv.id, l.id, teilenNeuere);
+  });
+  // Der Dialog gehört zu einem Projekt: Wechselt es (z. B. Strg+Alt+N), schließt er sich; ein laufendes Teilen geht weiter
+  projekte.an("wechsel", () => { if (teilenDlg.open && projekte.aktiv.id !== teilenProjektId) teilenDlg.close(); });
   $("teilen-abbrechen").addEventListener("click", () => teilenDlg.close());
   $("teilen-schliessen").addEventListener("click", () => teilenDlg.close());
   $("teilen-fehler-schliessen").addEventListener("click", () => teilenDlg.close());
@@ -1017,6 +1062,42 @@ async function start() {
   });
   projekte.an("wechsel", () => { teilenBanner.hidden = true; bannerLaden = null; });
 
+  /**
+   * Neuere Version des eigenen Links in das Projekt laden (Banner, Schritt „neuer“). Ersetzt alle Dateien – ungeteilte Änderungen
+   * gehen nur nach Rückfrage, und dann als Kopie erhalten. „Geändert“ heißt: anders als die zuletzt geteilte Version auf dem
+   * Server (`basis` taugt dafür nicht, die setzt schon Strg+S).
+   */
+  async function ladeNeuereVersion(projektId, id, version) {
+    try {
+      const g = await ladeGeteilt(teilenOpt, id, version);
+      if (projekte.aktiv.id !== projektId) await projekte.wechsle(projektId);
+      const P = projekte.aktiv;
+      if (P.id !== projektId) return;   // inzwischen gelöscht
+      const bisher = P.teilen && P.teilen.version;
+      const projekt = { hauptdatei: P.hauptdatei, dateien: projekte.alleInhalte() };
+      const alt = bisher ? await holeLink(teilenOpt, id, bisher).catch(() => null) : null;
+      let kopie = null;
+      if (!(await istStand(projekt, g.manifest)) && !(alt && await istStand(projekt, alt.manifest))) {
+        const ok = await frage("Ungeteilte Änderungen", "„" + P.name + "“ hat Änderungen, die nicht geteilt sind. Version v" + version +
+          " ersetzt alle Dateien des Projekts – deine Änderungen bleiben als Kopie in einem eigenen Projekt erhalten.", "Kopie behalten und laden");
+        if (!ok) { if (projekte.aktiv.id === projektId) bieteNeuereVersionAn(projektId, id, version); return; }
+        if (projekte.aktiv.id !== projektId) await projekte.wechsle(projektId);
+        if (projekte.aktiv.id !== projektId) return;
+        const vorher = projekte.alleInhalte();
+        kopie = (await projekte.dupliziere()).name;
+        const nachher = projekte.alleInhalte();
+        const vollstaendig = Object.entries(vorher).every(([p, i]) => (typeof i === "string" ? nachher[p] === i : nachher[p] != null && nachher[p].length === i.length));
+        await projekte.wechsle(projektId);
+        if (!vollstaendig) throw new TeilenFehler("Die Kopie ließ sich nicht speichern – es wurde nichts ersetzt.");
+      }
+      await projekte.ersetzeDateien(ohneErzeugteProjektdatei(g.dateien, g), { hauptdatei: g.hauptdatei });
+      await projekte.setzeTeilen({ ...projekte.aktiv.teilen, version: g.version });
+      toast("Version v" + g.version + " geladen." + (kopie ? " Deine Änderungen liegen im Projekt „" + kopie + "“." : ""), "ok");
+    } catch (e) { toast(e instanceof TeilenFehler ? e.message : "Die neuere Version kann gerade nicht geladen werden.", "fehler"); }
+  }
+  const bieteNeuereVersionAn = (projektId, id, version) => zeigeTeilenBanner(
+    "Auf dem Server gibt es eine neuere Version (v" + version + ") dieses Projekts – laden?", () => ladeNeuereVersion(projektId, id, version));
+
   // Geteilte Links (#h=<id>[@n]) öffnen das Projekt als lokale Kopie (quelle teilen:<id>@<n>) bzw. das eigene Projekt
   let letzterHash = location.hash;
   async function hashLaden() {
@@ -1035,15 +1116,7 @@ async function start() {
           await projekte.setzeTeilen(null, eigen.id);
           toast("Der Link ist abgelaufen oder gelöscht.", "info");
         } else if (!(kopf instanceof Error) && kopf.version > (eigen.teilen.version || 0)) {
-          zeigeTeilenBanner("Auf dem Server gibt es eine neuere Version (v" + kopf.version + ") dieses Projekts – laden?", async () => {
-            try {
-              const g = await ladeGeteilt(teilenOpt, id, kopf.version);
-              if (projekte.aktiv.id !== eigen.id) await projekte.wechsle(eigen.id);
-              await projekte.ersetzeDateien(ohneErzeugteProjektdatei(g.dateien, g), { hauptdatei: g.hauptdatei });
-              await projekte.setzeTeilen({ ...projekte.aktiv.teilen, version: g.version });
-              toast("Version v" + g.version + " geladen.", "ok");
-            } catch (e) { toast(e instanceof TeilenFehler ? e.message : "Die neuere Version kann gerade nicht geladen werden.", "fehler"); }
-          });
+          bieteNeuereVersionAn(eigen.id, id, kopf.version);
         }
         return "eigen";
       }
@@ -1069,7 +1142,22 @@ async function start() {
     letzterHash = location.hash;
     hashLaden().then(nachHashLaden);
   });
-  hashLaden().then(nachHashLaden);
+  // Die Adresse nennt nur einen Link, zu dem das aktive Projekt gehört – sonst spränge jedes Neuladen in das alte Projekt zurück
+  projekte.an("wechsel", () => {
+    const h = linkAusHash(location.hash);
+    if (!h || h.art !== "h" || (h.link && h.link.id && gehoertZuLink(projekte.aktiv, h.link))) return;
+    try { history.replaceState(null, "", location.pathname + location.search); letzterHash = location.hash; } catch (e) { /* egal */ }
+  });
+  /** Neu geladen (F5) mit einer geänderten Kopie dieses Links: einfach weiterarbeiten statt jedes Mal zu fragen. */
+  function bleibtBeiKopie() {
+    const h = linkAusHash(location.hash);
+    const nav = performance.getEntriesByType("navigation")[0];
+    if (!h || h.art !== "h" || !h.link || !h.link.id || !nav || nav.type !== "reload") return false;
+    const P = projekte.aktiv;
+    const eigener = !!(P.teilen && P.teilen.schluessel && P.teilen.id === h.link.id);   // dort nach einer neueren Version sehen
+    return !eigener && gehoertZuLink(P, h.link) && !projekte.unveraendert();
+  }
+  if (!bleibtBeiKopie()) hashLaden().then(nachHashLaden);
 
   // ---------- Befehlspalette ----------
   const motorNamen = { auto: "Auto (Wasm)", wasm: "Wasm", interpreter: "Interpreter" };

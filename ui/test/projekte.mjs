@@ -37,6 +37,10 @@ assert.equal(pizzaPfadAusName(".versteckt.pizza"), "versteckt.pizza");
 assert.equal(pruefePfad(pizzaPfadAusName("Ä.Ö.ü---ß  .pizza")), null);
 assert.equal(projektNameAus("willkommen.pizza"), "willkommen");
 assert.equal(projektNameAus("  \u0007 "), "unbenannt");
+// auf 80 gekürzt, aber nie mitten in einem Emoji
+assert.equal(projektNameAus("a".repeat(79) + "🍕 Spiel"), "a".repeat(79));
+assert.equal(projektNameAus("a".repeat(78) + "🍕 Spiel"), "a".repeat(78) + "🍕");
+assert.equal(JSON.parse(erzeugeProjektdatei({ name: "a".repeat(79) + "🍕", hauptdatei: "a.pizza" })).name, "a".repeat(79));
 
 // ---------- Text (PROJEKTE §1.3) ----------
 assert.equal(normalisiereText("a\r\nb\rc\n"), "a\nb\rc\n");
@@ -199,6 +203,20 @@ function lsAttrappe(start = {}) {
   const P2 = await erstelleProjekte({ speicher: speicher2, willkommen: "", ablage, kanal: null });
   assert.equal(P2.aktiv.id, kugel);
   assert.deepEqual(P2.pfade(), ["unbenannt-2.pizza"]);
+  // Schlüssel für einen neuen Link: vor dem Senden gespeichert, bis setzeTeilen ihn übernimmt (auch für ein nicht aktives Projekt)
+  {
+    const S = "s".repeat(43), offen = async () => (await ablage.ladeProjekte()).find((p) => p.id === kugel).teilenSchluessel;
+    assert.equal(await P2.schluesselFuerNeuenLink(() => S), S);
+    assert.equal(await offen(), S, "liegt schon in der Ablage");
+    assert.equal(await P2.schluesselFuerNeuenLink(() => "t".repeat(43)), S, "zweiter Versuch: derselbe");
+    await P2.setzeTeilen({ id: "Ab3dEf7hIj9k", version: 3, schluessel: "u".repeat(43) });
+    assert.equal(await offen(), S, "neue Version eines anderen Links lässt ihn stehen");
+    await P2.wechsle(P2.liste().find((p) => p.id !== kugel).id);
+    await P2.setzeTeilen({ id: "Ab3dEf7hIj9k", version: 1, schluessel: S }, kugel);
+    assert.equal(await offen(), undefined);
+    await P2.setzeTeilen(null, kugel);
+    await P2.wechsle(kugel);
+  }
   // Löschen des letzten sichtbaren Projekts legt ein neues an
   for (const p of P2.liste()) { if (p.id !== P2.aktiv.id) await P2.wechsle(p.id); await P2.loesche(); }
   assert.equal(P2.liste().length, 1);
