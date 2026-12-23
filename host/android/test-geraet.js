@@ -65,8 +65,9 @@ const klartext = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (_, d, h
 /** Alles, was die App gerade zeigt, wie es Bedienhilfen vorlesen: [{ klasse, text, beschreibung, x, y }] */
 function schirm(paket) {
   const xml = adb(['exec-out', 'uiautomator', 'dump', '/dev/tty']);
-  return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
-    const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], klartext(x[2])]));
+  // Texte mit " stehen in '…'; > ist in beiden erlaubt
+  return [...xml.matchAll(/<node ((?:[\w-]+=(?:"[^"]*"|'[^']*')\s*)*)\/?>/g)].map((m) => {
+    const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map((x) => [x[1], klartext(x[2] === undefined ? x[3] : x[2])]));
     const [l, o, r, u] = (a.bounds || '').match(/-?\d+/g)?.map(Number) || [0, 0, 0, 0];
     return { paket: a.package, klasse: a.class, text: a.text, beschreibung: a['content-desc'], fokus: a.focused === 'true', x: (l + r) >> 1, y: (o + u) >> 1 };
   }).filter((k) => k.paket === paket);
@@ -423,11 +424,11 @@ async function altdaten() {
   shell('input', 'keyevent', 'KEYCODE_HOME');
   await schlafe(6000);
   const [eigener] = await PizzaApk.schluessel.oeffne(alt.p12, 'geheim');
-  const quelle = 'Vorratskammer v = neu Vorratskammer("altdaten", "pruefung");\n// uiautomator liest keinen Bildschirm mit Emoji\nfür (k : v.schlüssel()) { falls (k != "starts") { Bote.sage((k + " = " + v.hole(k).ersetze("🍕", "<Pizza>"))); } }\nBote.sage(("Starts: " + v.hole("starts", 0)));\nv.lege("starts", v.hole("starts", 0) + 1);\n';
+  const quelle = 'Vorratskammer v = neu Vorratskammer("altdaten", "pruefung");\nfür (k : v.schlüssel()) { falls (k != "starts") { Bote.sage((k + " = " + v.hole(k))); } }\nBote.sage(("Starts: " + v.hole("starts", 0)));\nv.lege("starts", v.hole("starts", 0) + 1);\n';
   const mehr = { paket, versionCode: 5, versionName: '2.0', schluessel: eigener, uebernahme: { kammer: 'altdaten', namensraum: 'pruefung', einstellungen: 'fall', webspeicher: 'https://appassets.androidplatform.net' } };
   await installiere('altdaten', quelle, mehr);
   starte(paket);
-  const soll = 'chat-1 = ["Hallo",{"n":1}]\ndoppelt = aus den Einstellungen\nfall-1 = {"betrag":"320.000,00","text":"ä\\n<Pizza>"}\nleer = \nStarts: 0\n— Programm beendet (Exit-Code 0)';
+  const soll = 'chat-1 = ["Hallo",{"n":1}]\ndoppelt = aus den Einstellungen\nfall-1 = {"betrag":"320.000,00","text":"ä\\n🍕"}\nleer = \nStarts: 0\n— Programm beendet (Exit-Code 0)';
   vergleiche(await warteAufEnde(paket, 60), soll, 'Update über die alte App: alle Texte sind da, unverändert, die Einstellungen gehen vor');
   foto('altdaten');
   starte(paket);
