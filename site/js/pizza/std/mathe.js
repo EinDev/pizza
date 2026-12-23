@@ -1,4 +1,4 @@
-// pizza-Interpreter · Standardbibliothek: Mathe (fdlibm-Ports WINKEL und LOGEXP)
+// pizza-Interpreter · Standardbibliothek: Mathe (fdlibm-Ports WINKEL, LOGEXP und POTENZ)
 // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
 // ---------------------------------------------------------------- K-137: Winkelfunktionen (fdlibm, wie V8 12.x)
@@ -516,6 +516,151 @@ const LOGEXP = (function () {
   return { log, log10, log2, exp };
 })();
 
+// ---------------------------------------------------------------- K-111: potenz (fdlibm e_pow.c)
+// Wie LOGEXP: nicht Math.pow (V8 liefert schon bei potenz(1.21, 3) oder potenz(10, 26) andere Bits als die Wasm-Laufzeit).
+// Port derselben Routine wie libm::pow in der Laufzeit; Sonderfälle wie JavaScript (js_pow in laufzeit/src/std_m.rs):
+// x^NaN = NaN, (±1)^±∞ = NaN. Nur Double-Operationen. fdlibm-Lizenzvermerk siehe WINKEL.
+const POTENZ = (function () {
+  const dv = new DataView(new ArrayBuffer(8));
+  const hi = (x) => { dv.setFloat64(0, x); return dv.getInt32(0); };
+  const lo = (x) => { dv.setFloat64(0, x); return dv.getUint32(4); };
+  const mitHi = (x, h) => { dv.setFloat64(0, x); dv.setInt32(0, h); return dv.getFloat64(0); };
+  const ohneLo = (x) => { dv.setFloat64(0, x); dv.setUint32(4, 0); return dv.getFloat64(0); };
+  const BP = [1, 1.5], DP_H = [0, 5.84962487220764160156e-01], DP_L = [0, 1.35003920212974897128e-08],
+    TWO53 = 9007199254740992,
+    L1 = 5.99999999999994648725e-01, L2 = 4.28571428578550184252e-01, L3 = 3.33333329818377432918e-01,
+    L4 = 2.72728123808534006489e-01, L5 = 2.30660745775561754067e-01, L6 = 2.06975017800338417784e-01,
+    P1 = 1.66666666666666019037e-01, P2 = -2.77777777770155933842e-03, P3 = 6.61375632143793436117e-05,
+    P4 = -1.65339022054652515390e-06, P5 = 4.13813679705723846039e-08,
+    LG2 = 6.93147180559945286227e-01, LG2_H = 6.93147182464599609375e-01, LG2_L = -1.90465429995776804525e-09,
+    OVT = 8.0085662595372944372e-017,
+    CP = 9.61796693925975554329e-01, CP_H = 9.61796700954437255859e-01, CP_L = -7.02846165095275826516e-09,
+    IVLN2 = 1.44269504088896338700e+00, IVLN2_H = 1.44269502162933349609e+00, IVLN2_L = 1.92596299112661746887e-08;
+
+  // z · 2^n für n ≤ 0 mit Ergebnis am Rand des Darstellbaren (scalbn: nur eine Rundung, auch subnormal)
+  function skaliere(z, n) {
+    if (n < -1022) { z *= 2.2250738585072014e-308 * TWO53; n += 969; }
+    return z * mitHi(0, (n + 1023) << 20);
+  }
+
+  return function potenz(x, y) {
+    if (y !== y) return NaN;
+    if (y === 0) return 1;
+    if ((x === 1 || x === -1) && (y === Infinity || y === -Infinity)) return NaN;
+    if (x === 1) return 1;
+    if (x !== x) return NaN;
+    const hx = hi(x), lx = lo(x), hy = hi(y), ly = lo(y);
+    let ix = hx & 0x7FFFFFFF;
+    const iy = hy & 0x7FFFFFFF;
+    // yganz: 0 = y nicht ganz, 1 = ungerade, 2 = gerade (nur für x < 0)
+    let yganz = 0;
+    if (hx < 0) {
+      if (iy >= 0x43400000) yganz = 2;
+      else if (iy >= 0x3FF00000) {
+        const k = (iy >> 20) - 0x3FF;
+        if (k > 20) {
+          const j = ly >>> (52 - k);
+          if (((j << (52 - k)) >>> 0) === ly) yganz = 2 - (j & 1);
+        } else if (ly === 0) {
+          const j = iy >> (20 - k);
+          if ((j << (20 - k)) === iy) yganz = 2 - (j & 1);
+        }
+      }
+    }
+    if (ly === 0) {
+      if (iy === 0x7FF00000) return ix >= 0x3FF00000 ? (hy >= 0 ? y : 0) : (hy >= 0 ? 0 : -y);
+      if (iy === 0x3FF00000) return hy >= 0 ? x : 1 / x;
+      if (hy === 0x40000000) return x * x;
+      if (hy === 0x3FE00000 && hx >= 0) return Math.sqrt(x);
+    }
+    let ax = Math.abs(x);
+    if (lx === 0 && (ix === 0x7FF00000 || ix === 0 || ix === 0x3FF00000)) {   // ±0, ±∞, −1
+      let z = hy < 0 ? 1 / ax : ax;
+      if (hx < 0) {
+        if (ix === 0x3FF00000 && yganz === 0) z = NaN;
+        else if (yganz === 1) z = -z;
+      }
+      return z;
+    }
+    if (hx < 0 && yganz === 0) return NaN;
+    const s = hx < 0 && yganz === 1 ? -1 : 1;
+    const GROSS = s * Infinity, KLEIN = s * 0;
+    let t1, t2;
+    if (iy > 0x41E00000) {   // |y| > 2^31
+      if (iy > 0x43F00000) {   // |y| > 2^64: y gerade
+        if (ix <= 0x3FEFFFFF) return hy < 0 ? Infinity : 0;
+        return hy > 0 ? Infinity : 0;
+      }
+      if (ix < 0x3FEFFFFF) return hy < 0 ? GROSS : KLEIN;
+      if (ix > 0x3FF00000) return hy > 0 ? GROSS : KLEIN;
+      const t = ax - 1;
+      const w = (t * t) * (0.5 - t * (0.3333333333333333333333 - t * 0.25));
+      const u = IVLN2_H * t, v = t * IVLN2_L - w * IVLN2;
+      t1 = ohneLo(u + v);
+      t2 = v - (t1 - u);
+    } else {
+      let n = 0;
+      if (ix < 0x00100000) { ax *= TWO53; n -= 53; ix = hi(ax); }
+      n += (ix >> 20) - 0x3FF;
+      const j = ix & 0x000FFFFF;
+      let k = 0;
+      ix = j | 0x3FF00000;
+      if (j <= 0x3988E) k = 0;
+      else if (j < 0xBB67A) k = 1;
+      else { n += 1; ix -= 0x00100000; }
+      ax = mitHi(ax, ix);
+      const u = ax - BP[k], v = 1 / (ax + BP[k]);
+      const ss = u * v, s_h = ohneLo(ss);
+      let t_h = mitHi(0, ((ix >> 1) | 0x20000000) + 0x00080000 + (k << 18));
+      let t_l = ax - (t_h - BP[k]);
+      const s_l = v * ((u - s_h * t_h) - s_h * t_l);
+      let s2 = ss * ss;
+      let r = s2 * s2 * (L1 + s2 * (L2 + s2 * (L3 + s2 * (L4 + s2 * (L5 + s2 * L6)))));
+      r += s_l * (s_h + ss);
+      s2 = s_h * s_h;
+      t_h = ohneLo(3 + s2 + r);
+      t_l = r - ((t_h - 3) - s2);
+      const u2 = s_h * t_h, v2 = s_l * t_h + t_l * ss;
+      const p_h = ohneLo(u2 + v2), p_l = v2 - (p_h - u2);
+      const z_h = CP_H * p_h, z_l = CP_L * p_h + p_l * CP + DP_L[k];
+      t1 = ohneLo(((z_h + z_l) + DP_H[k]) + n);
+      t2 = z_l - (((t1 - n) - DP_H[k]) - z_h);
+    }
+    // (y1 + y2) · (t1 + t2)
+    const y1 = ohneLo(y);
+    const p_l = (y - y1) * t1 + y * t2;
+    let p_h = y1 * t1;
+    let z = p_l + p_h;
+    let j = hi(z);
+    if (j >= 0x40900000) {   // z ≥ 1024
+      if (j !== 0x40900000 || lo(z) !== 0 || p_l + OVT > z - p_h) return GROSS;
+    } else if ((j & 0x7FFFFFFF) >= 0x4090CC00) {   // z ≤ −1075
+      if ((j >>> 0) !== 0xC090CC00 || lo(z) !== 0 || p_l <= z - p_h) return KLEIN;
+    }
+    // 2^(p_h + p_l)
+    const i = j & 0x7FFFFFFF;
+    let n = 0;
+    if (i > 0x3FE00000) {   // |z| > 0,5: n = [z + 0,5]
+      n = j + (0x00100000 >> ((i >> 20) - 0x3FF + 1));
+      const k = ((n & 0x7FFFFFFF) >> 20) - 0x3FF;
+      const t = mitHi(0, n & ~(0x000FFFFF >> k));
+      n = ((n & 0x000FFFFF) | 0x00100000) >> (20 - k);
+      if (j < 0) n = -n;
+      p_h -= t;
+    }
+    const t = ohneLo(p_l + p_h);
+    const u = t * LG2_H, v = (p_l - (t - p_h)) * LG2 + t * LG2_L;
+    z = u + v;
+    const w = v - (z - u);
+    const q = z * z;
+    const c = z - q * (P1 + q * (P2 + q * (P3 + q * (P4 + q * P5))));
+    const r = (z * c) / (c - 2) - (w + z * w);
+    z = 1 - (r - z);
+    j = (hi(z) + (n << 20)) | 0;
+    return s * ((j >> 20) <= 0 ? skaliere(z, n) : mitHi(z, j));
+  };
+})();
+
 const MATHE_M = tabelle({
   'wurzel': function (m, pos) { return Math.sqrt(this.zahl(pos[0], 'wurzel')); },
   'max': function (m, pos) { if (!pos.length) throw this.ananas('RechenAnanas', 'max() ohne Zahlen?'); return Math.max.apply(null, pos.map(x => this.zahl(x, 'max'))); },
@@ -524,7 +669,7 @@ const MATHE_M = tabelle({
   'runden': function (m, pos) { return rundeAuf(this.zahl(pos[0], 'runden'), pos.length > 1 ? this.ganzzahl(pos[1], 'runden') : 0); },
   'boden': function (m, pos) { return Math.floor(this.zahl(pos[0], 'boden')); },
   'decke': function (m, pos) { return Math.ceil(this.zahl(pos[0], 'decke')); },
-  'potenz': function (m, pos) { return Math.pow(this.zahl(pos[0], 'potenz'), this.zahl(pos[1], 'potenz')); },
+  'potenz': function (m, pos) { const x = this.zahl(pos[0], 'potenz'); return POTENZ(x, this.zahl(pos[1], 'potenz')); },
   // K-111/U-72: fdlibm-Port LOGEXP statt Math.* (Sonderfälle: log(0) → -Infinity, log(-1) → NaN, exp(710) → Infinity)
   'log': function (m, pos) { return LOGEXP.log(this.zahl(pos[0], 'log')); },
   'log10': function (m, pos) { return LOGEXP.log10(this.zahl(pos[0], 'log10')); },

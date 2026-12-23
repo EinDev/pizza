@@ -79,6 +79,7 @@ const DEKL = new Set(['Klasse', 'Rezeptur', 'Enum', 'Methode']);
 function zahlText(v) { return Object.is(v, -0) ? '0' : String(v); }
 
 function dauerText(ms) {
+  if (!isFinite(ms)) return zahlText(ms);   // K-005: Infinity, -Infinity, NaN
   const neg = ms < 0;
   let r = Math.round(Math.abs(ms));
   if (r === 0) return '0ms';
@@ -91,11 +92,20 @@ function dauerText(ms) {
   return (neg ? '-' : '') + teile.join(' ');
 }
 
+// 10^0 … 10^308, jeweils der nächste Double (Math.pow trifft ihn nicht immer)
+const ZEHNER = Array.from({ length: 309 }, (_, i) => Number('1e' + i));
+
+// K-048: Eine endliche Zahl bleibt beim Runden endlich; ganze Zahlen sind für n > 0 schon gerundet (kein Umweg über |x| · 10^n)
 function rundeAuf(x, n) {
   if (!n) return Math.sign(x) * Math.round(Math.abs(x));
-  const f = Math.pow(10, n);
-  const r = Math.sign(x) * Math.round(Math.abs(x) * f + 1e-9) / f;
-  return Object.is(r, -0) ? 0 : r;
+  if (!isFinite(x)) return x;
+  const f = Math.abs(n) <= 308 ? ZEHNER[Math.abs(n)] : Infinity;
+  const a = Math.abs(x);
+  let r;
+  if (n < 0) r = f === Infinity ? 0 : Math.round(a / f) * f;
+  else r = Number.isInteger(a) || a * f === Infinity ? a : Math.round(a * f + 1e-9) / f;
+  if (r === Infinity) return x;   // Aufrunden über den größten Double hinaus
+  return r === 0 ? 0 : Math.sign(x) * r;
 }
 
 function zahlMitKomma(x) { return zahlText(x).replace('.', ','); }
@@ -139,7 +149,7 @@ function kompaktText(x, n) {
 // Betrag mit zwei Nachkommastellen und Komma, ohne Tausendertrennung (K-048, K-103, K-127)
 function betragText(x) {
   if (!isFinite(x) || Math.abs(x) >= 1e21) return kompaktText(x, 2);
-  const r = Math.round(Math.abs(x) * 100 + 1e-9) / 100;
+  const r = Math.abs(rundeAuf(x, 2));
   const [g, k] = r.toFixed(2).split('.');
   return (x < 0 && r !== 0 ? '-' : '') + g + ',' + k;
 }

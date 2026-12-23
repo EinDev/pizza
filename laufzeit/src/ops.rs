@@ -434,6 +434,9 @@ pub extern "C" fn rt_test_runden(x: f64, n: f64) -> f64 { zahl::runde_auf(x, n) 
 /// 6 = tan, 7 = asin, 8 = acos, 9 = atan, 10 = bogen, 11 = grad)
 #[no_mangle]
 pub extern "C" fn rt_test_mathe(op: i32, x: f64) -> f64 { match op { 0 => zahl::log(x), 1 => zahl::log10(x), 2 => zahl::log2(x), 3 => zahl::exp(x), 4 => zahl::sin(x), 5 => zahl::cos(x), 6 => zahl::tan(x), 7 => zahl::asin(x), 8 => zahl::acos(x), 9 => zahl::atan(x), 10 => zahl::bogen(x), _ => zahl::grad(x) } }
+/// `Mathe.potenz(x, y)` für den Bitgleichheitstest
+#[no_mangle]
+pub extern "C" fn rt_test_potenz(x: f64, y: f64) -> f64 { crate::std_m::js_pow(x, y) }
 /// K-137: `Mathe.atan2(y, x)` für den Bitgleichheitstest
 #[no_mangle]
 pub extern "C" fn rt_test_atan2(y: f64, x: f64) -> f64 { zahl::atan2(y, x) }

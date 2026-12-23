@@ -102,6 +102,8 @@ return {
     HERD_TYPEN: HERD_KLASSEN.concat(HERD_KOMPONENTEN),
     KLANG_TYPEN: KLANG_KLASSEN.slice(),
     WINKEL: Object.assign({}, WINKEL),  // K-137: Winkelfunktionen (Bitgleichheitstest gegen die Wasm-Laufzeit)
-    LOGEXP: Object.assign({}, LOGEXP)   // U-72: log/log10/log2/exp (ebenso)
+    LOGEXP: Object.assign({}, LOGEXP),  // U-72: log/log10/log2/exp (ebenso)
+    POTENZ,                             // potenz (ebenso)
+    TEXTFORM: { rundeAuf, betragText, dauerText }   // Rundung und Textformen (Vergleich mit der Wasm-Laufzeit)
   }
 };
