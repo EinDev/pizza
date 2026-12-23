@@ -146,6 +146,25 @@ scheitert `linux-x64`, wird es übersprungen (außer `STRICT_BUILD=1`), `windows
 müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quarantäne. Auf einem Mac selbst:
 `cargo build --release` und `pizza-host exe …` funktionieren (ungetestet).
 
+### Android: APK im Browser packen und signieren
+
+Ziele mit `"art": "apk"` in `ziele.json` baut `PizzaExe.baue` mit `site/js/apk.js` (`PizzaApk`, erst bei Bedarf geladen, ohne
+Abhängigkeiten): Vorlage laden und prüfen → Platzhalter im Binär-Manifest ersetzen → ZIP neu schreiben → signieren.
+
+- **Manifest:** `package` `pizza.vorlage` → `pizza.app.p<20 Hex-Zeichen>` (SHA-256 der Projekt-ID; gleiches Projekt = gleiche App, ein
+  neuer Export aktualisiert sie), `PIZZA_NAME` → Projektname, versionCode → Minuten seit 2020, `PIZZA_VERSION` → Datum und Uhrzeit
+  (UTC). Fehlt ein Platzhalter, bricht der Packer ab. Ein eigenes App-Symbol (PNG, quadratisch, ≤ 1024 Punkte, Option `symbol`)
+  ersetzt alle Dateien, auf die `android:icon` zeigt; sonst bleibt das der Vorlage.
+- **ZIP:** Reihenfolge der Vorlage, feste Zeiten, `assets/programm.pkarton` ungepackt am Ende; Ungepacktes auf 4 Byte, `.so` auf
+  16 KiB ausgerichtet. Gleiche Eingaben ergeben bis auf die Signatur gleiche Bytes. Die APK wird nie als Ganzes kopiert (Handys).
+- **Signatur:** APK Signature Scheme v2 und v3, ECDSA P-256 mit SHA-256 (WebCrypto – also nur über https oder localhost).
+- **Schlüssel:** entsteht beim ersten Export im Browser und bleibt in dessen IndexedDB (`pizza-android`), samt selbst signiertem
+  Zertifikat ohne persönliche Angaben. Android nimmt Updates nur mit demselben Zertifikat an; deshalb gibt es eine Sicherungsdatei
+  (`PizzaApk.schluessel.sichern`/`laden`). Sie ist **nicht verschlüsselt** und geheim zu halten.
+
+Tests: `node ui/test/apk.mjs` (Format, ohne SDK), `node host/test-apk-js.js` (aapt2, apksigner, zipalign; mit `PIZZA_APK_GERAET=1`
+auch Installation und Update auf dem verbundenen Gerät).
+
 ### Hinweise für Nutzer
 
 - **Windows:** Die EXE ist **nicht signiert**. SmartScreen warnt evtl. („Der Computer wurde durch Windows geschützt“
@@ -308,6 +327,7 @@ Docker-Bau (`baue-ziele.sh`): Windows-msvc **4 632 064 Bytes (4,42 MiB)**; Linux
 | `tests/abi.rs` | ABI-Tests (WAT) |
 | `test.js` | Differenztest gegen den Interpreter |
 | `test-exe-js.js` | Test für `site/js/exe.js` (byte-gleich mit `pizza-host exe`, EXE läuft) |
+| `test-apk-js.js` | Test für `site/js/apk.js` mit den Android-Werkzeugen (überspringt sich ohne SDK) |
 | `baue-ziele.sh` | Cross-Builds + `ziele.json` für den Browser-Download |
 | `tests/demo.pkarton` | kleines Test-Modul (aus `tests/exe.rs`, `--ignored fixture`) |
 
