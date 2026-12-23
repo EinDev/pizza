@@ -1286,7 +1286,8 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
   entferntes, gelöstes oder ruhendes Teil = stopp; `schleife` gilt ab dem nächsten Start. (5) In 2D zählen Spielfeld-Einheiten
   (Pixel). (6) Die Spuren der Schalle zählen in derselben Nummernfolge wie `spiele`; die Wiedergaben setzen bei `raum` nur Pegel,
   Tonhöhe und Panorama (kein Raum, keine Lage). (7) Geht das Fenster zu, stoppt die Laufzeit Schalle in Schleife (ohne Bild gibt es
-  kein Klangbild mehr); `paket_voll` vergisst sie im Kern, das nächste Fenster startet sie neu.
+  kein Klangbild mehr); nach `paket_voll` meldet der Kern sie als stopp + start (den Stopp übergeht die Laufzeit), das nächste
+  Fenster startet sie neu.
 
 #### H-K23a `Puppe` – Animationen aus Modellen (W10, Kern-only)
 - **Ziel:** Unity Animator/Animation: Clips abspielen und überblenden.

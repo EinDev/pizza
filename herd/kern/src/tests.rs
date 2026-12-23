@@ -7926,7 +7926,7 @@ mod hk22 {
         assert!(klangbild(&mut k, 10).is_empty());
     }
 
-    /// Neues Fenster (`paket_voll`): Schalle in Schleife starten neu, ein Klang ohne Schleife nicht noch einmal
+    /// Neues Fenster (`paket_voll`): Schalle in Schleife starten neu (stopp + start: ältere .pkarton stoppen nicht selbst), ein Klang ohne Schleife nicht noch einmal
     #[test]
     fn klangbild_neues_fenster() {
         let (mut k, _, s) = aufbau(true, 0.0, 0.0, 0.0, 7.0);
@@ -7937,16 +7937,17 @@ mod hk22 {
         assert_eq!(klangbild(&mut k, 1)[0][0], 2.0);
         k.paket_voll();
         let e = klangbild(&mut k, 2);
-        assert_eq!((e.len(), e[0][0], e[0][6]), (1, 1.0, 0.0));
+        assert_eq!((e.len(), e[0][0], e[1][0], e[1][6]), (2, 3.0, 1.0, 0.0));
         k.paket_voll();
         assert!(klangbild(&mut k, 3).is_empty());
-        // in einer Schleife ausgeschaltet, während das Fenster zu ist: kein Start, kein Stopp
+        // in einer Schleife ausgeschaltet, während das Fenster zu ist: nur der Stopp
         zahl(&mut k, s, "schleife", 1.0);
         zahl(&mut k, s, "klang", 9.0);
         assert_eq!(klangbild(&mut k, 4).len(), 2);
         zahl(&mut k, s, "spielt", 0.0);
         k.paket_voll();
-        assert!(klangbild(&mut k, 5).is_empty());
+        let e = klangbild(&mut k, 5);
+        assert_eq!((e.len(), e[0][0]), (1, 3.0));
     }
 
     /// `spielt` nein → ja im selben Takt ist kein Neustart (SPEC §18.4): der Nachlauf sieht nur den Stand am Ende des Takts

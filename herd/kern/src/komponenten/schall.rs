@@ -282,9 +282,13 @@ impl Klangbild {
     }
 
     /// Neues Fenster (`Kern::paket_voll`): Schalle in Schleife hat die Laufzeit mit dem alten Fenster gestoppt – das nächste
-    /// Klangbild startet sie neu. Klänge ohne Schleife bleiben gemeldet (kein zweites Mal von vorn).
+    /// Klangbild startet sie neu, und zwar als stopp + start: Früher gebackene .pkarton stoppen beim Schließen nicht selbst, sonst
+    /// klänge die Schleife dort doppelt (die heutige Laufzeit übergeht den Stopp). Klänge ohne Schleife bleiben gemeldet (kein
+    /// zweites Mal von vorn).
     pub fn neues_fenster(&mut self) {
-        self.gemeldet.retain(|g| !g.schleife);
+        for g in self.gemeldet.iter_mut().filter(|g| g.schleife) {
+            g.neu = -1.0; // kein Zählerstand: gilt als Neustart
+        }
     }
 
     /// Neues Klangbild aus der Welt (in `Kern::bild`, nach dem Bildpaket).
