@@ -775,17 +775,20 @@ function klickPlan(sel, ev) {
 export async function thekeEreignis(page, ev) {
   if (ev.typ === "geschlossen") { await page.click(VORSCHAU_ZU); return; }
   const sel = `${VORSCHAU.split(",")[1].trim()} [data-theke-id="${ev.id}"]`;
-  // Raster (v8, K-193): echter Mausklick auf die Mitte der Zelle
+  // Raster (v8, K-193): echter Mausklick auf die Mitte der Zelle. Ist es nicht die Fokuszelle, meldet der Renderer erst fokus, dann
+  // klick – das Programm wartet also zweimal, und erst danach ist der Klick verarbeitet.
   if (ev.typ === "klick" && ev.z !== undefined) {
     const ort = await page.evaluate((s, z, sp) => {
       const r = document.querySelector(s), zellen = r ? r.querySelectorAll(".theke-raster-zeile")[z - 1] : null, c = zellen ? zellen.children[sp - 1] : null;
       if (!c) return null;
       c.scrollIntoView({ block: "nearest", inline: "nearest" });
       const b = c.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
-      return c.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      return c.contains(document.elementFromPoint(x, y)) ? { x, y, fokus: c.classList.contains("theke-zelle-fokus") } : null;
     }, sel, ev.z, ev.s);
     if (!ort) throw new Error("Zelle nicht zu treffen: " + JSON.stringify(ev));
+    const { zahl } = await bedieneStand(page, 0, 8000);
     await page.mouse.click(ort.x, ort.y);
+    if (!ort.fokus) await warteAufBediene(page, zahl + 1);
     return;
   }
   // Schneller Weg für alle Klick-Ereignisse (Knopf, Klapp-Kopf, Auswahl-Option, Haken, Reiter-Tab): Ziel suchen, prüfen und in
