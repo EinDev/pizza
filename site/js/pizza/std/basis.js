@@ -102,7 +102,7 @@ const BLECH_M = tabelle({
   'enthält': function (b, pos) { for (const x of b) if (this.gleich(x, pos[0])) return true; return false; },
   'belege': function (b, pos, ben, node) {
     const f = pos[0];
-    const r = new Array(b.length);
+    const r = new Array(b.length).fill(null);   // verkürzt fn das Blech, bleibt der Rest karton
     for (let i = 0; i < b.length; i++) r[i] = this.rufe(f, [b[i]], null, node);
     return r;
   },
@@ -111,7 +111,10 @@ const BLECH_M = tabelle({
   'filtere': function (b, pos, ben, node) {
     const f = pos[0];
     const r = [];
-    for (let i = 0; i < b.length; i++) if (this.bool(this.rufe(f, [b[i]], null, node))) r.push(b[i]);
+    for (let i = 0; i < b.length; i++) {
+      const x = b[i];   // vor dem Aufruf lesen: fn darf das Blech ändern
+      if (this.bool(this.rufe(f, [x], null, node))) r.push(x);
+    }
     return r;
   },
   'zusammenklappen': function (b, pos, ben, node) {
@@ -126,7 +129,7 @@ const BLECH_M = tabelle({
   'summe': function (b, pos, ben, node) {
     if (b.length && b[0] instanceof Dauer) {
       let s = 0;
-      for (const x of b) s += x.ms;
+      for (const x of b) { if (!(x instanceof Dauer)) throw this.ananas('TypAnanas', 'summe() geht nur mit Dauern, aber im Blech liegt ' + this.darstellung(x) + '.'); s += x.ms; }
       return new Dauer(s);
     }
     let s = 0;
@@ -239,7 +242,7 @@ const LIEF_M = tabelle({
   },
   'wennDa': function (l, pos, ben, node) {
     if (this.kueche !== null) this.kuecheLieferung(l);
-    l.rueckruf = pos[0];
+    l.rueckruf = pos.length ? pos[0] : null;
     this.lieferungEinreihen(l);
     if (l.zustellung !== null && l.zustellung.puenktlich && l.zustellung.fehler === null) this.rufe(l.rueckruf, [l.zustellung.wert], null, node);
     return l;
@@ -323,6 +326,7 @@ const UHR_M = tabelle({
   'zone': function () { return new Dauer(this.zone !== null ? this.zone : this.echtzeit !== null ? 0 : ortsVersatzMs(Date.now())); },
   'vorspulen': function (m, pos) {
     const ms = Math.round(this.dauerMs(pos[0], 'Uhr.vorspulen'));
+    if (!isFinite(ms)) throw this.ananas('RechenAnanas', 'Die Uhr braucht eine endliche Dauer, nicht ' + dauerText(ms) + '.');
     if (ms < 0) throw this.ananas('RechenAnanas', 'Die Uhr lässt sich nicht zurückdrehen.');
     this.offset += ms;
     this.neuGrenze();

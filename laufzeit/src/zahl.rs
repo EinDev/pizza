@@ -719,14 +719,31 @@ pub fn js_text(x: f64, out: &mut Vec<u8>) {
 /// zahlText: -0 → "0"
 pub fn zahl_text(x: f64, out: &mut Vec<u8>) { js_text(x, out) }
 
-/// `rundeAuf(x, n)`
+/// `rundeAuf(x, n)` (K-048): eine endliche Zahl bleibt endlich, ganze Zahlen sind für n > 0 schon gerundet
 pub fn runde_auf(x: f64, n: f64) -> f64 {
     if n == 0.0 || n != n {
         return js_sign(x) * js_round(x.abs());
     }
-    let f = libm::pow(10.0, n);
-    let r = js_sign(x) * js_round(x.abs() * f + 1e-9) / f;
-    if r == 0.0 { 0.0 } else { r }
+    if !x.is_finite() { return x; }
+    let p = zehner_hoch(n.abs());
+    let a = x.abs();
+    let r = if n < 0.0 { if p.is_infinite() { 0.0 } else { js_round(a / p) * p } }
+        else if ist_ganz(a) || (a * p).is_infinite() { a }
+        else { js_round(a * p + 1e-9) / p };
+    if r.is_infinite() { return x; } // Aufrunden über den größten Double hinaus
+    if r == 0.0 { 0.0 } else { js_sign(x) * r }
+}
+/// 10^n (n ≥ 0 ganz), der nächste Double; ab 10^309 unendlich. libm::pow trifft ihn nicht immer.
+fn zehner_hoch(n: f64) -> f64 {
+    if n > 308.0 { return f64::INFINITY; }
+    if n <= 22.0 {
+        let mut p = 1.0; // bis 10^22 ist jedes Produkt exakt
+        for _ in 0..n as u32 { p *= 10.0; }
+        return p;
+    }
+    let mut t = alloc::vec![b'1', b'e'];
+    js_text(n, &mut t);
+    core::str::from_utf8(&t).ok().and_then(|t| t.parse().ok()).unwrap_or(f64::INFINITY)
 }
 
 /// `x.toFixed(2)` für 0 ≤ x < 1e21 (exakt)
@@ -860,7 +877,7 @@ pub fn kompakt_text(x: f64, n: u32, out: &mut Vec<u8>) {
 /// ab |x| ≥ 10²¹ sowie ∞/NaN wie `kompakt(2)`
 pub fn betrag_text(x: f64, out: &mut Vec<u8>) {
     if !x.is_finite() || x.abs() >= 1e21 { kompakt_text(x, 2, out); return; }
-    let r = js_round(x.abs() * 100.0 + 1e-9) / 100.0;
+    let r = runde_auf(x, 2.0).abs();
     let mut fix = Vec::new();
     if r != r { fix.extend_from_slice(b"NaN"); }
     else if r >= 1e21 || r.is_infinite() { js_text(r, &mut fix); }
@@ -881,13 +898,10 @@ pub fn betrag_text(x: f64, out: &mut Vec<u8>) {
 
 /// `dauerText(ms)`
 pub fn dauer_text(ms: f64, out: &mut Vec<u8>) {
+    if !ms.is_finite() { js_text(ms, out); return; } // K-005: Infinity, -Infinity, NaN
     let neg = ms < 0.0;
     let mut r = js_round(ms.abs());
-    if r == 0.0 || r != r {
-        if r != r { out.extend_from_slice(b"0ms"); return; }
-        out.extend_from_slice(b"0ms");
-        return;
-    }
+    if r == 0.0 { out.extend_from_slice(b"0ms"); return; }
     if neg { out.push(b'-'); }
     let e: [(&[u8], f64); 5] = [(b"d", 86400000.0), (b"h", 3600000.0), (b"min", 60000.0), (b"s", 1000.0), (b"ms", 1.0)];
     let mut erst = true;

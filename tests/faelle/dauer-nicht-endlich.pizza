@@ -1,0 +1,8 @@
+// K-005: eine Dauer, die nicht endlich ist, zeigt sich wie die Zahl; die Uhr nimmt sie nicht an
+funghi inf = Mathe.potenz(10, 400);
+Bote.sage(1s * inf, 1s * (0 - inf), 1ms * Mathe.wurzel(-1));
+Bote.sage(("[" + 1s * (inf - inf) + "]"));
+für (hvar d : [1ms * Mathe.wurzel(-1), 1h * inf, 1h * (0 - inf), inf, -1ms]) {
+    probier { Uhr.vorspulen(d); } verbrannt (RechenAnanas a) { Bote.sage(a.alsText()); }
+}
+Bote.sage((Uhr.jetzt() < 1s));

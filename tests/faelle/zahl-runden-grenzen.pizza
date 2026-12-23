@@ -1,0 +1,13 @@
+// K-048: negative Stellen, große ganze Zahlen und Überlauf – eine endliche Zahl bleibt endlich, eine ganze ganz
+salami x = (30000).runden(-4);
+Bote.sage(x, (123456).runden(-4), (100000).runden(-5), (500000).runden(-5), (150).runden(-2), (-150).runden(-2), (-49).runden(-2));
+Bote.sage((360292614311189).währung("€"));
+Bote.sage((1804020003062716).währung("€"), (1804020003062716).tausender(2), (-1804020003062716).währung());
+Bote.sage((14411605819555).tausender(4), (2882546835947).runden(5), Mathe.runden(2882546835947, 5));
+funghi g = 1.7;
+für (salami i = 0; i < 307; i++) { g = g * 10; }
+Bote.sage((g.runden(2) == g), 0.5.runden(309), 0.runden(400), 5.runden(308), 5.runden(-400), 5.5.runden(400));
+Bote.sage(2.675.runden(2), 1.005.runden(2), 0.125.runden(2), 1234.5678.runden(3), (-2.675).währung());
+// potenz: in jedem Motor dieselben Bits
+Bote.sage(Mathe.potenz(1.21, 3), Mathe.potenz(10, 26), (Mathe.potenz(10, 26) == 100000000000000000000000000.0));
+Bote.sage(Mathe.potenz(10, -4), Mathe.potenz(10, -11), Mathe.potenz(10, -23), Mathe.potenz(2, 0.5), Mathe.potenz(-8, 3), Mathe.potenz(-8, 0.5), Mathe.potenz(1, Mathe.potenz(10, 400)));

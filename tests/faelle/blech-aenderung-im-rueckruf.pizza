@@ -1,0 +1,27 @@
+// belege und filtere, wenn die Funktion das Blech selbst verändert
+Blech b = [1, 2];
+Blech r = b.belege(x -> { b.entferne(1); serviere (x); });
+Bote.sage(r, r.stück(2), (r.stück(2) == karton), r.enthält(karton));
+margherita s = r.stück(2);
+Blech c = [1, 2, 3, 4];
+Bote.sage(c.filtere(x -> { c.entferne(1); serviere ((x > 0)); }));
+Blech d = [1, 2, 3];
+Bote.sage(d.filtere(x -> { d.setze(x, x * 10); serviere ((x > 1)); }));
+Blech e = [1 .. 9];
+Bote.sage(e.filtere(x -> { e.entferne(1); serviere (ja); }));
+// summe() nimmt nur Zahlen oder nur Dauern
+Bote.sage([5min, 30s].summe());
+für (Blech m : [[5min, 3], [5min, karton], [3, 5min], [5min, "x"]]) {
+    probier { Bote.sage(m.summe()); } verbrannt (TypAnanas a) { Bote.sage(a.alsText()); }
+}
+// verbinde, wenn alsText() das Blech verkürzt oder verlängert
+klasse Beilage {
+    Blech von; salami n;
+    Beilage(Blech von, salami n) { dies.von = von; dies.n = n; }
+    margherita alsText() { falls (n < 0) { von.entferne(1); } sonst falls (n > 0) { von.hinzu(n); } serviere ("k"); }
+}
+für (salami n : [-1, 0, 7]) {
+    Blech f = [];
+    f.hinzu(neu Beilage(f, n)).hinzu(2).hinzu(3);
+    Bote.sage(f.verbinde("-"));
+}

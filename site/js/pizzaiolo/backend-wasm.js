@@ -694,6 +694,7 @@
         case 'bereich': {
           const a = this.ausdr(e.a); this.konv(a, 'W');
           const at = this.temp('W'); c.set(at);
+          if (a !== 'F') { c.get(at); this.effekt('rt_bereich_anfang', e.tf); }   // a prüfen, bevor b ausgewertet wird
           const b = this.ausdr(e.b); this.konv(b, 'W');
           const bt = this.temp('W'); c.set(bt);
           c.get(at).get(bt);

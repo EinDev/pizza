@@ -39,7 +39,7 @@ const HF_NACH_NAME = { 'zahl': HF_ZAHL, 'ganz': HF_GANZ, 'diavolo': HF_DIAVOLO, 
   'teil-liste': HF_TEIL_LISTE, 'zahl-liste': HF_ZAHL_LISTE, 'klang': HF_KLANG };
 
 const HERD_ENC = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
-const HERD_DEC = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+const HERD_DEC = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { ignoreBOM: true }) : null;
 
 // ---------- Kern laden ----------
 let herdStandardModul;                     // undefined: noch nicht versucht · null: nicht vorhanden · WebAssembly.Module

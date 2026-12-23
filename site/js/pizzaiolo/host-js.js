@@ -11,7 +11,7 @@
   'use strict';
   const ARTEN = ['syntax', 'pizzafehler', 'ananas', 'limit'];
   const ABI = 2;   // HOST-ABI v2 (K-141)
-  const dek = new TextDecoder();
+  const dek = new TextDecoder('utf-8', { ignoreBOM: true });   // Texte des Programms: ein BOM bleibt (SPEC §2.1)
   const enk = new TextEncoder();
 
   class PanikAbbruch extends Error {}

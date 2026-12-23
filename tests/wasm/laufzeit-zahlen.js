@@ -39,50 +39,19 @@ function laden() {
   return { e, textVon, zahlW, textW };
 }
 
-// Referenzen aus dem Interpreter (gleiche Formeln)
+// Referenz ist der Interpreter selbst (pizza.js intern.TEXTFORM); was er liefern muss, halten FESTE_WERTE fest
+const { TEXTFORM, POTENZ } = require(path.join(__dirname, '..', '..', 'site', 'js', 'pizza.js')).intern;
+const { rundeAuf, betragText, dauerText } = TEXTFORM;
 function zahlText(v) { return Object.is(v, -0) ? '0' : String(v); }
-function rundeAuf(x, n) {
-  if (!n) return Math.sign(x) * Math.round(Math.abs(x));
-  const f = Math.pow(10, n);
-  const r = Math.sign(x) * Math.round(Math.abs(x) * f + 1e-9) / f;
-  return Object.is(r, -0) ? 0 : r;
-}
-function zahlMitKomma(x) { return zahlText(x).replace('.', ','); }
-const KOMPAKT_STUFEN = [[1e63, 'Dezd.'], [1e60, 'Dez.'], [1e57, 'Nond.'], [1e54, 'Non.'], [1e51, 'Oktd.'], [1e48, 'Okt.'],
-  [1e45, 'Septd.'], [1e42, 'Sept.'], [1e39, 'Sextd.'], [1e36, 'Sext.'], [1e33, 'Quintd.'], [1e30, 'Quint.'],
-  [1e27, 'Quadrd.'], [1e24, 'Quadr.'], [1e21, 'Trd.'], [1e18, 'Trio.'], [1e15, 'Brd.'], [1e12, 'Bio.'], [1e9, 'Mrd.'],
-  [1e6, 'Mio.'], [1e3, 'Tsd.']];
-function kompaktText(x, n) {
-  if (x !== x) return 'NaN';
-  if (!isFinite(x)) return x < 0 ? '-∞' : '∞';
-  const a = Math.abs(x);
-  if (a >= 1e66) {
-    const [ms, es] = a.toExponential().split('e');
-    let e = Number(es);
-    let m = rundeAuf(Number(ms), n);
-    if (m >= 10) { m = rundeAuf(m / 10, n); e += 1; }
-    return (x < 0 ? '-' : '') + zahlMitKomma(m) + ' × 10' + String(e).replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]);
-  }
-  for (const [f, name] of KOMPAKT_STUFEN) if (a >= f) return zahlMitKomma(rundeAuf(x / f, n)) + ' ' + name;
-  return zahlMitKomma(rundeAuf(x, n));
-}
-function betragText(x) {
-  if (!isFinite(x) || Math.abs(x) >= 1e21) return kompaktText(x, 2);
-  const r = Math.round(Math.abs(x) * 100 + 1e-9) / 100;
-  const [g, k] = r.toFixed(2).split('.');
-  return (x < 0 && r !== 0 ? '-' : '') + g + ',' + k;
-}
-function dauerText(ms) {
-  const neg = ms < 0;
-  let r = Math.round(Math.abs(ms));
-  if (r === 0) return '0ms';
-  const teile = [];
-  for (const [n, f] of [['d', 86400000], ['h', 3600000], ['min', 60000], ['s', 1000], ['ms', 1]]) {
-    const q = Math.floor(r / f);
-    if (q) { teile.push(q + n); r -= q * f; }
-  }
-  return (neg ? '-' : '') + teile.join(' ');
-}
+
+const STELLEN = [-1e300, -400, -309, -308, -23, -22, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 20, 22, 23, 30, 308, 309, 400, 1e300];
+// [x, n, runden(n)] – K-048: ganze Zahlen bleiben ganz, endliche endlich
+const FESTE_WERTE = [
+  [30000, -4, 30000], [123456, -4, 120000], [100000, -5, 100000], [500000, -5, 500000], [150, -2, 200], [-150, -2, -200], [49, -2, 0], [-49, -2, 0],
+  [360292614311189, 2, 360292614311189], [2882546835947, 5, 2882546835947], [1804020003062716, 2, 1804020003062716],
+  [2.675, 2, 2.68], [1.005, 2, 1.01], [0.125, 2, 0.13], [-2.675, 2, -2.68], [1.7e307, 2, 1.7e307], [0.5, 309, 0.5], [5.5, 400, 5.5], [0, 400, 0], [-0, 2, 0],
+  [5, -400, 0], [-5, -309, 0], [1.7976931348623157e308, -308, 1.7976931348623157e308], [Infinity, 2, Infinity], [-Infinity, -2, -Infinity],
+];
 
 function zahlen() {
   const z = [0, -0, 1, -1, 0.1 + 0.2, 1 / 3, 2 / 3, 123456789.123, 5e-324, 1.7976931348623157e308, -1.5, 7.5, 8, 1e21, 1e-7, 123e-20,
@@ -104,12 +73,15 @@ function pruefe() {
     2.0844997640411506e21, -1.5e22, 999.999e21, 1e63, 1e66, -9.999e70, 9.7e70, 1e300, 1.7976931348623157e308, Infinity, -Infinity, NaN];
   for (let i = 0; i < 400; i++) betraege.push(Math.round(Math.random() * 1e6) / 1000 + 0.005);
   for (const x of betraege.concat(zs)) gleich('betrag(' + x + ')', textVon(e.rt_test_betrag(x)), betragText(x));
-  for (const x of zs.filter(isFinite).concat([2.5, -2.5, 0.49999999999999994, 1.005, 1.255])) for (const n of [0, 1, 2, 3]) {
+  for (const [x, n, soll] of FESTE_WERTE) if (!Object.is(rundeAuf(x, n), soll)) fehler.push('runden(' + x + ',' + n + ') im Interpreter: ' + rundeAuf(x, n) + ' ≠ ' + soll);
+  for (const x of zs.concat([2.5, -2.5, 0.49999999999999994, 1.005, 1.255], FESTE_WERTE.map(f => f[0]))) for (const n of STELLEN) {
     const ist = e.rt_test_runden(x, n), soll = rundeAuf(x, n);
+    if (isFinite(x) && !isFinite(soll)) fehler.push('runden(' + x + ',' + n + '): ' + soll + ' ist nicht endlich');
     if (!Object.is(ist, soll) && !(Number.isNaN(ist) && Number.isNaN(soll))) fehler.push('runden(' + x + ',' + n + '): ' + ist + ' ≠ ' + soll);
   }
-  const dauern = [0, 1, 999, 1000, 1500, 60000, 90000, 3600000, 86400000, 90061001, -90000, 0.4, 0.5, -0.5, 1e22, 3 * 86400000 + 4 * 3600000];
+  const dauern = [0, 1, 999, 1000, 1500, 60000, 90000, 3600000, 86400000, 90061001, -90000, 0.4, 0.5, -0.5, 1e22, 3 * 86400000 + 4 * 3600000, Infinity, -Infinity, NaN];
   for (const x of dauern) gleich('Dauer(' + x + ')', textVon(e.rt_test_dauer(x)), dauerText(x));
+  gleich('Dauer nicht endlich', [Infinity, -Infinity, NaN].map(dauerText).join(' '), 'Infinity -Infinity NaN');
   const texte = ['3,5', '1_000,5', '1__0', '_1', '1_', '42', ' 7.5 ', '1_000', '0x1F', '0b101', '0o17', '1e3', '.5', '5.', '+5', '-5', 'abc', '', '  ', 'Infinity', '1e', '1e400', '-0', '٣'];
   for (const t of texte) {
     const tt = t.trim();
@@ -148,10 +120,37 @@ function pruefe() {
     else if (!gl(port, soll)) mathe.push(name + '(' + x + '): ' + port + ' ≠ Math.' + name + ' ' + soll + ' (Bezug fdlibm/V8 12.x)');
   }
   for (const f of mathe) fehler.push(f);
+  const pot = potenzen(e, gl);
+  for (const f of pot.fehler) fehler.push(f);
   const w = winkel(e, bits);
   for (const f of w.fehler) fehler.push(f);
-  return { anzahl: zs.length * 2 + betraege.length + texte.length + mz.length * 4 + w.anzahl, fehler, mathe: mz.length * 4, matheFehler: mathe.length,
+  return { anzahl: zs.length * 2 + betraege.length + texte.length + mz.length * 4 + w.anzahl + pot.anzahl, fehler, potenz: pot.anzahl, potenzFehler: pot.fehler.length, mathe: mz.length * 4, matheFehler: mathe.length,
     winkel: w.anzahl, winkelFehler: w.fehler.length };
+}
+
+/** Mathe.potenz: Wasm-Laufzeit == Interpreter-Port (pizza.js POTENZ), Bit für Bit; Math.pow nur als grobe Kontrolle (≤ 1e-15 daneben). */
+function potenzen(e, gleich) {
+  const fehler = [];
+  const paare = [];
+  const sp = [0, -0, 5e-324, -5e-324, 2.2250738585072014e-308, 1, -1, 0.5, -0.5, 2, -2, 3, -3, 10, 1 - 2 ** -53, 1 + 2 ** -52, -1 - 2 ** -52, 0.9999995, 1.0000005, 1e300, -1e300,
+    1.7976931348623157e308, Infinity, -Infinity, NaN, 1.5, -1.5, 1074, -1074, -1075, 1023, 1024, 2 ** 31 + 1, 2 ** 32 + 0.5, 2 ** 40 + 1, 2 ** 53 - 1, -(2 ** 53) + 1, 2 ** 53, 2 ** 65, -(2 ** 65)];
+  for (const x of sp) for (const y of sp) paare.push([x, y]);
+  for (let i = 101; i <= 140; i++) for (let j = 1; j <= 40; j++) paare.push([i / 100, j]);
+  for (let n = -330; n <= 310; n++) paare.push([10, n], [2, n * 3.5], [-3, n], [0.1, n], [7, n / 3]);
+  const xs = winkelEingaben(40000);
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i], y = xs[xs.length - 1 - i];
+    paare.push([x, y], [Math.abs(x), y], [Math.abs(x), y % 40], [Math.abs(x) % 50, y % 300], [x, Math.round(y % 30)]);
+    if (Math.abs(x) > 1e-300 && Math.abs(x) < 1e300) paare.push([Math.abs(x), (-1022 - Math.abs(y % 53)) / Math.log2(Math.abs(x))]);   // Ergebnis subnormal
+  }
+  for (const [x, y] of paare) {
+    const ist = e.rt_test_potenz(x, y), port = POTENZ(x, y), v8 = Math.pow(x, y);
+    if (!gleich(ist, port)) fehler.push('potenz(' + x + ', ' + y + '): Wasm ' + ist + ' ≠ Interpreter ' + port);
+    else if (!gleich(port, v8) && !(Math.abs(port - v8) <= Math.max(Math.abs(v8) * 1e-15, 5e-324))) fehler.push('potenz(' + x + ', ' + y + '): ' + port + ' weit weg von Math.pow ' + v8);
+  }
+  for (const [x, y, soll] of [[10, 26, 1e26], [1.21, 3, 1.7715609999999997], [10, -4, 0.0001], [2, 10, 1024], [-2, 3, -8], [2, -1074, 5e-324], [0, 0, 1]])
+    if (POTENZ(x, y) !== soll) fehler.push('potenz(' + x + ', ' + y + '): ' + POTENZ(x, y) + ' ≠ ' + soll);
+  return { anzahl: paare.length, fehler };
 }
 
 /** K-137: Eingaben für die Winkelfunktionen – Ränder, Vielfache von π, Subnormale, ±0, ±∞, NaN, Riesen bis 1.8e308 (deterministisch). */
@@ -221,5 +220,6 @@ if (require.main === module) {
   console.log(r.fehler.length ? r.fehler.length + ' Abweichungen' : 'Laufzeit-Formatierung: alles gleich (' + r.anzahl + ' Fälle)');
   console.log('Mathe log/log10/log2/exp (K-111): ' + r.mathe + ' Werte geprüft, ' + r.matheFehler + ' Abweichungen');
   console.log('Mathe Winkel sin … atan2, bogen/grad (K-137): ' + r.winkel + ' Werte geprüft, ' + r.winkelFehler + ' Abweichungen');
+  console.log('Mathe potenz: ' + r.potenz + ' Werte geprüft, ' + r.potenzFehler + ' Abweichungen');
   process.exitCode = r.fehler.length ? 1 : 0;
 }

@@ -1,0 +1,4 @@
+// SPEC §2.1: ein BOM (U+FEFF) im Text bleibt, auch am Anfang einer Ausgabe
+Bote.sage("﻿Sorte", ("﻿Sorte" == "Sorte"), "﻿Sorte".länge());
+Bote.schreibe("﻿b");
+Bote.fehler("﻿c");

@@ -257,9 +257,15 @@ class LaufzeitAuswertung {
     const a = this.zahl(this.ausw(n.a, sc), 'Bereich [a .. b]');
     const b = this.zahl(this.ausw(n.b, sc), 'Bereich [a .. b]');
     if (Math.abs(b - a) > 10000000) throw this.ananas('RechenAnanas', 'Der Bereich ist zu groß für ein Blech.');
+    if (!isFinite(b - a)) throw this.ananas('RechenAnanas', 'Bereich [a .. b] braucht endliche Zahlen.');
     const r = [];
-    if (a <= b) for (let x = a; x <= b; x++) r.push(x);
-    else for (let x = a; x >= b; x--) r.push(x);
+    const s = a <= b ? 1 : -1;
+    for (let x = a; s > 0 ? x <= b : x >= b; x += s) {
+      r.push(x);
+      if (x === b) break;
+      // Ab 2^53 kann x + 1 === x sein – der Bereich käme nie an
+      if (x + s === x) throw this.ananas('RechenAnanas', 'Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen.');
+    }
     return r;
   }
   aWaehle(n, sc) {
