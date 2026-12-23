@@ -221,8 +221,18 @@ class LaufzeitTheke {
     if (z.uebergang) o.uebergang = true;
     if (z.stil !== null) o.stil = Object.assign({}, z.stil);
     z.stilNull = null;
-    if (z.kinder !== null) o.kinder = z.kinder.map(k => this.uiBaum(k));
+    if (z.kinder !== null) {
+      // jeder Behälter zählt in T (SPEC §14.4) – zu tief geschachtelte Zutaten geben die Stapelüberlauf-Ananas
+      if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+      o.kinder = this.uiKinder(z);
+      this.st--;
+    }
     return o;
+  }
+  uiKinder(z) {
+    const r = [];
+    for (let i = 0; i < z.kinder.length; i++) r.push(this.uiBaum(z.kinder[i]));
+    return r;
   }
 
   uiAendere(z, feld, wert) {
@@ -454,7 +464,7 @@ class LaufzeitTheke {
     this.uiOffen.clear();
     // K-115: vorgemerkte kinder-Listen jetzt aus dem aktuellen Zustand (in Eintragsreihenfolge)
     for (const a of aenderungen) {
-      if ('kinder' in a) a.kinder = this.uiZutaten.get(a.id).kinder.map(k => this.uiBaum(k));
+      if ('kinder' in a) a.kinder = this.uiKinder(this.uiZutaten.get(a.id));
     }
     for (const a of aenderungen) {
       if ('stil' in a) { const z = this.uiZutaten.get(a.id); if (z !== undefined) z.stilNull = null; }
@@ -495,6 +505,7 @@ class LaufzeitTheke {
     if (!(z instanceof UiZutat)) throw this.ananas('TypAnanas', 'zeige() braucht eine Zutat, nicht ' + this.darstellung(z) + '.');
     if (z.eltern !== null) throw this.ananas('LaufzeitAnanas', 'Die Zutat \'' + z.id + '\' liegt schon in einem Behälter und kann nicht die Wurzel sein.');
     this.uiBindungenAuswerten();  // K-116: vor dem Bau des Baums
+    const wurzel = this.uiBaum(z);  // vor jeder Änderung: zu tiefe Zutaten lassen die Theke, wie sie ist
     this.uiOffen.clear();
     this.uiAnim = [];
     t.wurzel = z;
@@ -503,7 +514,7 @@ class LaufzeitTheke {
       t.geschlossen = false;
       this.uiSende({ v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe });
     }
-    this.uiSende({ v: 1, op: 'baum', wurzel: this.uiBaum(z) });
+    this.uiSende({ v: 1, op: 'baum', wurzel });
   }
 
   uiSchliesse(t) {

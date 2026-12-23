@@ -176,17 +176,17 @@ class Laufzeit {
   leer() { return this.ananas('LeererKartonAnanas', 'Der Karton ist leer.'); }
   weggeschoben(name) { return this.ananas('LeererKartonAnanas', '\'' + name + '\' wurde weggeschoben – der Karton ist leer.'); }
   stapel() { return this.ananas('LaufzeitAnanas', 'Zu viele Pizzen übereinander (Stapelüberlauf).'); }
+  voll() { return this.ananas('LaufzeitAnanas', 'Der Kühlschrank ist voll (Speicherlimit erreicht).'); }
   panik() { return new PanikSig(); }
 
   normalisiere(e) {
-    if (e instanceof RangeError && /call stack|too much recursion|stack/i.test(e.message)) {
-      const w = this.stapel();
-      return w;
-    }
+    if (!(e instanceof RangeError)) return e;
+    // ohne Regex: hier ist der Stack noch fast voll, und ein Regex-Test wirft dann selbst (wurde „Interner Fehler“)
+    if (e.message.includes('call stack') || e.message.includes('too much recursion')) return this.stapel();
     // Grenze der JS-Engine (Text/Blech zu groß, z. B. `t += t` in einer Schleife): wie der Wasm-Motor als fangbare
     // Kühlschrank-Ananas melden, nicht als interner Fehler (K-014 ist für echte Motorfehler).
-    if (e instanceof RangeError && /Invalid (string|array|typed array) length|allocation failed|out of memory/i.test(e.message)) {
-      return this.ananas('LaufzeitAnanas', 'Der Kühlschrank ist voll (Speicherlimit erreicht).');
+    if (/Invalid (string|array|typed array) length|allocation failed|out of memory/i.test(e.message)) {
+      return this.voll();
     }
     return e;
   }
@@ -262,6 +262,7 @@ class Laufzeit {
     return n;
   }
   schneide(b, n) {
+    if (n > MAX_STUECKE) throw this.voll();
     const len = b.length, basis = Math.floor(len / n), extra = len % n;
     const r = [];
     let i = 0;
@@ -367,7 +368,7 @@ class Laufzeit {
     if (haupt) {
       this.z = haupt.decl.z; this.s = haupt.decl.s; this.d = haupt.decl.di;
       const pos = haupt.params.length ? [this.args.slice()] : [];
-      const dies = haupt.statisch || haupt.klasse === null ? null : this.instanziiere(haupt.klasse, [], null, null);
+      const dies = haupt.statisch || haupt.klasse === null ? null : this.instanziiere(haupt.klasse, [], null);
       this.rufeDecl(haupt, dies, pos, null, null, 'normal');
     }
     this.lieferungenNachEnde();

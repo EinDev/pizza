@@ -1,0 +1,14 @@
+// Während der Textform veränderte Bleche: ausgegeben wird der Stand vom Anfang
+Blech<salami> b = [];
+klasse K { speisekarte margherita alsText() { falls (b.länge() < 6) { b.hinzu(neu K()); } serviere ("K"); } }
+b.hinzu(neu K());
+Bote.sage((b));
+Bote.sage((b.verbinde("-")));
+Blech c = [];
+klasse W { speisekarte margherita alsText() { c.entferne(c.länge()); serviere ("W"); } }
+c.hinzu(neu W());
+c.hinzu(1);
+c.hinzu(2);
+c.hinzu(3);
+Bote.sage((c));
+Bote.sage((c.verbinde("-")));

@@ -666,6 +666,22 @@
           return 'W';
         }
         case 'blech': {
+          if (e.elemente.length > 16) {
+            // lange Literale Element für Element anhängen: ein Lokal je Element sprengt sonst den Wirt-Stack
+            // (tiefe Rekursion) bzw. die Lokalen-Grenze der Motoren (große Tabellen)
+            const b = this.temp('W');
+            c.i32(e.elemente.length).call(this.rt('rt_blech_neu')).set(b);
+            for (const x of e.elemente) {
+              const t = this.ausdr(x); this.konv(t, 'W');
+              const w = this.temp('W');
+              c.set(w).get(b).get(w).call(this.rt('rt_blech_an'));
+              this.frei_('W', w);
+            }
+            c.get(b);
+            this.frei_('W', b);
+            this.effekt('rt_blech_fertig');
+            return 'W';
+          }
           const a = this.argTemps({ pos: e.elemente, ben: null });
           const p = this.temp('B');
           c.i32(a.length).call(this.rt('rt_args')).set(p);

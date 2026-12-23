@@ -60,3 +60,5 @@ const PANIK_BANNER = [
 
 const STANDARD_LIMIT = 5000000;
 const MAX_STAPEL = 1500;
+// schneide(n) legt n Bleche an: mehr sprengt den JS-Heap (nicht fangbar) – vorher Kühlschrank-Ananas (K-089)
+const MAX_STUECKE = 2 ** 25;

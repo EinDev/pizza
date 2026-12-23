@@ -116,15 +116,19 @@ pub(crate) static mut HEAP_TOP: u32 = 0;
 pub(crate) static mut HEAP_ENDE: u32 = 0;
 pub(crate) static mut SPEICHER_LIMIT: u32 = 1024 << 20;
 pub(crate) static mut VOLL_MELDEN: bool = false;
-/// Belegung, bis zu der eine schon geworfene Kühlschrank-Ananas gilt: ihr verbrannt-Block darf weiterarbeiten (aus der Reserve)
-pub(crate) static mut GEMELDET_BIS: u32 = 0;
+/// Ab so vielen belegten Bytes wird „voll“ gemeldet: anfangs das Limit, nach jeder Meldung eine Stufe höher – sonst käme
+/// die gefangene Ananas bei der nächsten Allokation gleich wieder (es wird nie Speicher frei, K-089).
+pub(crate) static mut MELDE_AB: u32 = 1024 << 20;
 /// Beginn der veränderlichen statischen Daten der Laufzeit (.data/.bss bis `__heap_base`); vom Linker per Datensegment
 /// gesetzt (laufzeit/baue.js ermittelt ihn). Küchenbrigade: dieser Bereich wird beim Anschnitt gesichert und vor jedem Stück
 /// zurückgeschrieben (THREADS.md §4.4 Punkt 6).
 #[no_mangle]
 pub static mut STATISCH_START: u32 = 0;
 const RESERVE: u32 = 64 << 20;
-const NACHSCHLAG: u32 = 4 << 20;
+const MELDE_STUFE: u32 = 16 << 20;
+/// Letztes Stück der Reserve: große Allokationen (`speicher_passt`) dürfen es nicht antasten, damit für die Ananas selbst
+/// und kleine Folgearbeiten immer Platz bleibt.
+const NOTRESERVE: u32 = 8 << 20;
 
 fn heap_init() {
     unsafe {
@@ -146,7 +150,7 @@ pub fn alloc_roh(groesse: u32, ausr: u32) -> *mut u8 {
         let neu = p.checked_add(groesse).unwrap_or(u32::MAX);
         let benutzt = neu - HEAP_START;
         if benutzt > SPEICHER_LIMIT.saturating_add(RESERVE) { core::arch::wasm32::unreachable(); }
-        if benutzt > SPEICHER_LIMIT && benutzt > GEMELDET_BIS { VOLL_MELDEN = true; }
+        if benutzt > MELDE_AB { VOLL_MELDEN = true; }
         if neu > HEAP_ENDE {
             let fehlt = neu - HEAP_ENDE;
             let seiten = (fehlt + 0xFFFF) >> 16;
@@ -168,7 +172,7 @@ pub fn speicher_passt(groesse: u32) -> bool {
     unsafe {
         heap_init();
         let benutzt = (HEAP_TOP - HEAP_START) as u64 + groesse as u64 + 16;
-        if benutzt > SPEICHER_LIMIT as u64 + RESERVE as u64 { return false; }
+        if benutzt > SPEICHER_LIMIT as u64 + (RESERVE - NOTRESERVE) as u64 { return false; }
         let neu = HEAP_TOP as u64 + groesse as u64 + 16;
         if neu > HEAP_ENDE as u64 {
             let seiten = ((neu - HEAP_ENDE as u64 + 0xFFFF) >> 16).max(16) as u32;
@@ -179,15 +183,30 @@ pub fn speicher_passt(groesse: u32) -> bool {
     }
 }
 
+/// Vor großen Einzelallokationen (`groesse` in Bytes, u64 gegen Überlauf): passt sie nicht, wird die Kühlschrank-Ananas
+/// geworfen und `false` geliefert (K-089). Kleine Allokationen trägt die Reserve.
+pub fn platz(groesse: u64) -> bool {
+    if groesse < 1 << 20 { return true; }
+    if groesse <= i32::MAX as u64 && speicher_passt(groesse as u32) { return true; }
+    kuehlschrank_voll();
+    false
+}
+pub fn kuehlschrank_voll() {
+    ops::wirf_ananas(namen::K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht).");
+    // erst danach: auch das Anlegen der Ananas selbst kann über der Schwelle liegen
+    unsafe {
+        if VOLL_MELDEN {
+            VOLL_MELDEN = false;
+            MELDE_AB = (HEAP_TOP - HEAP_START).max(MELDE_AB).saturating_add(MELDE_STUFE)
+                .min(SPEICHER_LIMIT.saturating_add(RESERVE - NOTRESERVE));
+        }
+    }
+}
+
 /// Prüft, ob das Speicherlimit überschritten wurde, und wirft dann die Kühlschrank-Ananas.
 pub fn speicher_pruefen() {
     unsafe {
-        if VOLL_MELDEN && ZUSTAND.sig == 0 {
-            // im letzten Stück der Reserve wieder jedes Mal: dort soll nichts mehr ungemeldet bis zum Trap laufen
-            GEMELDET_BIS = core::cmp::min((HEAP_TOP - HEAP_START).saturating_add(NACHSCHLAG), SPEICHER_LIMIT.saturating_add(RESERVE - NACHSCHLAG));
-            ops::wirf_ananas(namen::K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht).");
-            VOLL_MELDEN = false;
-        }
+        if VOLL_MELDEN && ZUSTAND.sig == 0 { kuehlschrank_voll(); }
     }
 }
 
@@ -300,7 +319,7 @@ pub extern "C" fn limit_setzen(n: f64) {
 
 #[no_mangle]
 pub extern "C" fn speicher_limit_setzen(mib: i32) {
-    unsafe { if mib > 0 && mib <= 3072 { SPEICHER_LIMIT = (mib as u32) << 20; } }
+    unsafe { if mib > 0 && mib <= 3072 { SPEICHER_LIMIT = (mib as u32) << 20; MELDE_AB = SPEICHER_LIMIT; } }
 }
 
 static mut ARG_PUF: u32 = 0;

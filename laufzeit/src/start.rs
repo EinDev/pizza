@@ -307,7 +307,7 @@ pub extern "C" fn rt_lauf(vorbereiten: i32, oben: i32) -> i32 {
             // ohne Host-Argumente gelten die Standard-Argumente aus pizza.json (SPEC §2.1, K-141)
             let args = blech(crate::kiste::args());
             let pos: Vec<W> = if np > 0 { alloc::vec![args] } else { Vec::new() };
-            let dies = if me.statisch || me.klasse < 0 { KARTON } else { instanziiere(me.klasse as u32, &[], &[], 0) };
+            let dies = if me.statisch || me.klasse < 0 { KARTON } else { instanziiere(me.klasse as u32, &[], &[]) };
             if sig() { break 'lauf; }
             rufe_decl(m, dies, &pos, &[], 0, 0);
             if sig() { break 'lauf; }

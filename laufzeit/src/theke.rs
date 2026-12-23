@@ -649,9 +649,8 @@ fn baum(w: W, out: &mut String) {
     if !z.stil.is_empty() { out.push_str(",\"stil\":"); stil_json(z, out, false); }
     zutat(w).stil_null = Vec::new();
     if behaelter(z.zart) {
-        out.push_str(",\"kinder\":[");
-        for (i, &k) in z.kinder.iter().enumerate() { if i > 0 { out.push(','); } baum(k, out); }
-        out.push(']');
+        out.push_str(",\"kinder\":");
+        if let Some(t) = tiefer() { kinder_json(w, out); crate::z().tiefe = t; }
     }
     out.push('}');
 }
@@ -707,7 +706,7 @@ fn sende_puffer() {
             for (k, v) in felder.iter() {
                 o.push(','); json_text(k.as_bytes(), &mut o); o.push(':');
                 // K-115: kinder ist nur vorgemerkt – die Liste entsteht jetzt aus dem aktuellen Zustand der Teilbäume
-                if *k == "kinder" { kinder_json(*z, &mut o); } else { o.push_str(v); }
+                if *k == "kinder" { kinder_json(*z, &mut o); if sig() { OFFEN.clear(); return; } } else { o.push_str(v); }
             }
             o.push('}');
         }
@@ -752,7 +751,7 @@ fn aendere_kinder(w: W) { aendere(w, "kinder", String::new()); }
 fn kinder_json(w: W, out: &mut String) {
     out.push('[');
     let n = zutat(w).kinder.len();
-    for i in 0..n { if i > 0 { out.push(','); } let k = zutat(w).kinder[i]; baum(k, out); }
+    for i in 0..n { if i > 0 { out.push(','); } let k = zutat(w).kinder[i]; baum(k, out); if sig() { return; } }
     out.push(']');
 }
 fn jtext(w: W) -> String { let mut o = String::new(); json_text(bytes(w), &mut o); o }
@@ -1254,6 +1253,10 @@ fn zeige(t: W, z: W) {
     // K-116: Bindungen vor dem baum auswerten (Nachricht = Zustand am Synchronisationspunkt)
     bindungen_auswerten();
     if sig() { return; }
+    // Baum vor jeder Änderung bauen: zu tiefe Zutaten (T > 1500, SPEC §14.4) lassen die Theke, wie sie ist
+    let mut o = String::from("{\"v\":1,\"op\":\"baum\",\"wurzel\":");
+    baum(z, &mut o);
+    if sig() { return; }
     unsafe { OFFEN.clear(); ANIM.clear(); }
     let th = obj::<UiTheke>(t);
     th.wurzel = z;
@@ -1261,8 +1264,6 @@ fn zeige(t: W, z: W) {
         th.gezeigt = 1; th.geschlossen = 0;
         fenster_nachricht(th);
     }
-    let mut o = String::from("{\"v\":1,\"op\":\"baum\",\"wurzel\":");
-    baum(z, &mut o);
     o.push('}');
     sende(&o);
 }
@@ -1506,10 +1507,10 @@ fn verteile(ev: &Option<Vec<(String, String)>>, knoten: i32) {
     }
 }
 
-/// Textform: Theke(titel) / Schild(z1)
+pub fn zettel_wert(v: W) -> W { obj::<Zettel>(v).wert }
+/// Textform: Theke(titel) / Schild(z1) – Zettel stehen in ops::behaelter_in
 pub fn text_in(v: W, tb: &mut Tb) {
     if ist_theke(v) { tb.s("Theke(").t(obj::<UiTheke>(v).titel).s(")"); }
-    else if ist_zettel(v) { tb.s("Zettel("); text_in_ops(obj::<Zettel>(v).wert, tb); tb.s(")"); }
     else { tb.name(art_name(v)).s("(").t(zutat(v).id).s(")"); }
 }
 pub fn typ_name(v: W, tb: &mut Tb) {

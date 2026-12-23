@@ -1,0 +1,38 @@
+// SPEC §14.4: Die Textform von Behältern zählt in T – ein Behälter, der sich selbst enthält, wirft überall die fangbare Ananas
+Blech b = [1];
+b.hinzu(b);
+probier { Bote.sage((b)); } verbrannt (Ananas a) { Bote.sage((a)); }
+probier { Bote.sage((b.verbinde(","))); } verbrannt (Ananas a) { Bote.sage((a)); }
+Speisekarte s = neu Speisekarte();
+s.lege("a", s);
+probier { Bote.sage(("x" + s)); } verbrannt (Ananas a) { Bote.sage((a)); }
+Zettel z = neu Zettel(1);
+z.setze(z);
+probier { Bote.sage((z)); } verbrannt (Ananas a) { Bote.sage((a)); }
+Blech c = [];
+Teig t = teig(() -> c);
+t.backen();
+c.hinzu(t);
+probier { Bote.sage((t)); } verbrannt (Ananas a) { Bote.sage((a)); }
+
+// alsText, das wieder das Objekt selbst oder ein neues liefert
+klasse Selbst { margherita alsText() { serviere ((dies)); } }
+klasse Neu { margherita alsText() { serviere ((neu Neu())); } }
+probier { Bote.sage((neu Selbst())); } verbrannt (Ananas a) { Bote.sage((a)); }
+probier { Bote.sage((neu Neu())); } verbrannt (Ananas a) { Bote.sage((a)); }
+
+// Einlagern
+Vorratskammer v = neu Vorratskammer("stand");
+probier { v.lege("b", b); } verbrannt (Ananas a) { Bote.sage((a)); }
+probier { v.lege("s", s); } verbrannt (Ananas a) { Bote.sage((a)); }
+
+// Grenze der Textform: 1490 Ebenen gehen noch, 1600 nicht mehr
+salami tief(salami n) {
+  Blech x = [1];
+  für (salami i = 0; i < n; i++) { x = [x]; }
+  serviere ((("" + x).länge()));
+}
+Bote.sage((tief(1490)));
+probier { Bote.sage((tief(1600))); } verbrannt (Ananas a) { Bote.sage((a)); }
+probier { Bote.sage((tief(20000))); } verbrannt (Ananas a) { Bote.sage((a)); }
+Bote.sage("weiter");

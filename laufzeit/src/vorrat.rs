@@ -77,7 +77,7 @@ fn gen_methode(g: &mut ZufallGen, gw: W, id: u32, pos: &[W]) -> W {
                 let mut t = Tb::neu(); t.s("Zufall.mische braucht ein Blech, nicht "); darstellung(b, &mut t); t.s(".");
                 wirf_tb(K_TYP, &t); return KARTON;
             }
-            let mut c = blech_v(b).clone();
+            let mut c = crate::std_m::kopie_v(b);
             let mut i = c.len();
             while i > 1 {
                 i -= 1;
@@ -147,10 +147,20 @@ pub fn j_schreibe(j: &J, out: &mut String) {
     }
 }
 
-struct Parser<'a> { b: &'a [u8], i: usize }
+struct Parser<'a> { b: &'a [u8], i: usize, ebene: u32 }
+/// Tiefer verschachteltes JSON gilt als unlesbar (sonst liefe der Wirt-Stack über). Eingelagerte Werte haben höchstens
+/// 1500 Ebenen (T, SPEC §14.4), je Speisekarte drei JSON-Ebenen.
+const JSON_EBENEN: u32 = 3 * 1500 + 8;
 impl<'a> Parser<'a> {
     fn ws(&mut self) { while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') { self.i += 1; } }
     fn wert(&mut self) -> Option<J> {
+        if self.ebene > JSON_EBENEN { return None; }
+        self.ebene += 1;
+        let r = self.wert_();
+        self.ebene -= 1;
+        r
+    }
+    fn wert_(&mut self) -> Option<J> {
         self.ws();
         let c = *self.b.get(self.i)?;
         match c {
@@ -229,7 +239,7 @@ impl<'a> Parser<'a> {
         }
     }
 }
-pub fn j_lies(b: &[u8]) -> Option<J> { let mut p = Parser { b, i: 0 }; p.wert() }
+pub fn j_lies(b: &[u8]) -> Option<J> { let mut p = Parser { b, i: 0, ebene: 0 }; p.wert() }
 
 // ================================================================ Vorratskammer
 #[repr(C)]
@@ -263,6 +273,35 @@ fn nicht_einlagerbar(v: W) {
     wirf_tb(K_TYP, &t);
 }
 
+// Behälter in eigenen Funktionen: bis zu 1500 Ebenen müssen auf den Stack des Wirts passen (SPEC §14.4)
+#[inline(never)]
+fn blech_einlagern(v: W) -> Option<J> {
+    let t = tiefer()?;   // geschachtelte Werte zählen in T (SPEC §14.4)
+    let n = blech_v(v).len();
+    if !crate::platz(n as u64 * core::mem::size_of::<J>() as u64) { return None; }
+    let mut r = Vec::with_capacity(n);
+    for i in 0..n { r.push(einlagern(blech_v(v)[i])?); }
+    crate::z().tiefe = t;
+    Some(J::Arr(r))
+}
+#[inline(never)]
+fn karte_einlagern(v: W) -> Option<J> {
+    let t = tiefer()?;
+    let m = crate::karte::karte(v);
+    let (schl, werte) = (crate::karte::schluessel(m), crate::karte::werte(m));
+    let mut paare = Vec::new();
+    for i in 0..schl.len() {
+        if art(schl[i]) != A_TEXT { nicht_einlagerbar(v); return None; }
+        let w = einlagern(werte[i])?;
+        paar_dazu(&mut paare, schl[i], w);
+    }
+    crate::z().tiefe = t;
+    Some(karte_json(paare))
+}
+#[inline(never)]
+fn paar_dazu(paare: &mut Vec<J>, k: W, w: J) { paare.push(J::Arr(alloc::vec![J::Str(String::from(s(k))), w])); }
+#[inline(never)]
+fn karte_json(paare: Vec<J>) -> J { J::Obj(alloc::vec![(String::from("speisekarte"), J::Arr(paare))]) }
 /// Pizza-Wert → JSON (K-080); None = geworfen
 pub fn einlagern(v: W) -> Option<J> {
     if v == KARTON || v == UNDEF { return Some(J::Null); }
@@ -273,28 +312,37 @@ pub fn einlagern(v: W) -> Option<J> {
     }
     if ist_bool(v) { return Some(J::Bool(v == JA)); }
     match art(v) {
-        A_TEXT => Some(J::Str(String::from(s(v)))),
-        A_BLECH => {
-            let n = blech_v(v).len();
-            let mut r = Vec::with_capacity(n);
-            for i in 0..n { r.push(einlagern(blech_v(v)[i])?); }
-            Some(J::Arr(r))
-        }
-        A_KARTE => {
-            let schl = crate::karte::schluessel(crate::karte::karte(v));
-            let mut paare = Vec::new();
-            for k in schl {
-                if art(k) != A_TEXT { nicht_einlagerbar(v); return None; }
-                let m = crate::karte::karte(v);
-                let w = match crate::karte::finde(m, k) { Some(i) => m.v[i], None => KARTON };
-                paare.push(J::Arr(alloc::vec![J::Str(String::from(s(k))), einlagern(w)?]));
-            }
-            Some(J::Obj(alloc::vec![(String::from("speisekarte"), J::Arr(paare))]))
-        }
+        A_TEXT => { if !crate::platz(bytes(v).len() as u64) { return None; } Some(J::Str(String::from(s(v)))) }
+        A_BLECH => blech_einlagern(v),
+        A_KARTE => karte_einlagern(v),
         _ => { nicht_einlagerbar(v); None }
     }
 }
 
+#[inline(never)]
+fn blech_auslagern(v: &[J]) -> W {
+    let Some(t) = tiefer() else { return KARTON };   // wie beim Einlagern
+    let mut r = Vec::with_capacity(v.len());
+    for x in v { r.push(auslagern(x)); if sig() { return KARTON; } }
+    crate::z().tiefe = t;
+    blech(r)
+}
+#[inline(never)]
+fn karte_auslagern(paare: &[J]) -> W {
+    let Some(t) = tiefer() else { return KARTON };
+    let m = crate::karte::neu_karte();
+    for p in paare {
+        if let J::Arr(pv) = p {
+            if let Some(J::Str(k)) = pv.get(0) {
+                let w = pv.get(1).map(auslagern).unwrap_or(KARTON);
+                if sig() { return KARTON; }
+                crate::karte::lege(crate::karte::karte(m), neu_str(k), w);
+            }
+        }
+    }
+    crate::z().tiefe = t;
+    m
+}
 /// JSON → neuer Pizza-Wert (tiefe Kopie)
 pub fn auslagern(j: &J) -> W {
     match j {
@@ -302,21 +350,10 @@ pub fn auslagern(j: &J) -> W {
         J::Bool(b) => bool_w(*b),
         J::Num(x) => zahl(*x),
         J::Str(t) => neu_str(t),
-        J::Arr(v) => blech(v.iter().map(auslagern).collect()),
+        J::Arr(v) => blech_auslagern(v),
         J::Obj(o) => {
             match o.iter().find(|(k, _)| k == "speisekarte") {
-                Some((_, J::Arr(paare))) => {
-                    let m = crate::karte::neu_karte();
-                    for p in paare {
-                        if let J::Arr(pv) = p {
-                            if let Some(J::Str(k)) = pv.get(0) {
-                                let w = pv.get(1).map(auslagern).unwrap_or(KARTON);
-                                crate::karte::lege(crate::karte::karte(m), neu_str(k), w);
-                            }
-                        }
-                    }
-                    m
-                }
+                Some((_, J::Arr(paare))) => karte_auslagern(paare),
                 _ => KARTON,
             }
         }

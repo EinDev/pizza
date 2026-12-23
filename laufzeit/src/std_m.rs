@@ -18,11 +18,19 @@ pub fn arg(pos: &[W], ben: &Ben, i: usize, name: u32) -> W {
 }
 fn nn(w: W) -> W { if w == UNDEF { KARTON } else { w } }
 
+/// Kopie der Elemente; ist der Kühlschrank voll, leer und Ananas geworfen
+pub fn kopie_v(b: W) -> Vec<W> {
+    let v = blech_v(b);
+    if crate::platz(v.len() as u64 * 8) { v.clone() } else { Vec::new() }
+}
+
 pub fn schneide(b: W, n: usize) -> W {
     let v = blech_v(b);
     let len = v.len();
     let basis = len / n;
     let extra = len % n;
+    // je Stück ein Blech (auch leere) und ein Platz in der Liste
+    if !crate::platz(n as u64 * 32 + len as u64 * 8) { return KARTON; }
     let mut r = Vec::with_capacity(n);
     let mut i = 0;
     for j in 0..n {
@@ -53,6 +61,8 @@ fn js_lower(s: &str) -> W {
 }
 
 fn split(s: &str, t: &str) -> Vec<W> {
+    let n = if t.is_empty() { s.chars().count() } else { s.matches(t).count() + 1 };
+    if !crate::platz(n as u64 * 40 + s.len() as u64) { return Vec::new(); }
     if t.is_empty() { return s.chars().map(|c| { let mut b = [0u8; 4]; neu_str(c.encode_utf8(&mut b)) }).collect(); }
     s.split(t).map(neu_str).collect()
 }
@@ -441,9 +451,12 @@ fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
             let x = text(a(pos, 0)); if sig() { return KARTON; }
             let y = text(a(pos, 1)); if sig() { return KARTON; }
             if bytes(x).is_empty() { return o; } // K-076: leerer Suchtext ersetzt nichts
-            let teile = split(st, s(x));
             let mut t = Tb::neu();
-            for (i, &w) in teile.iter().enumerate() { if i > 0 { t.t(y); } t.t(w); }
+            for (i, w) in st.split(s(x)).enumerate() {
+                if i > 0 { t.t(y); }
+                t.s(w);
+                if sig() { return KARTON; }
+            }
             t.fertig()
         }
         N_TRIMME => neu_str(js_trim(st)),
@@ -468,10 +481,8 @@ fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
             if n < 0.0 { wirf_ananas(K_RECHEN, "Negativ oft wiederholen? Das geht nicht."); return KARTON; }
             let b = bytes(o);
             if b.is_empty() || n == 0.0 { return neu_str(""); }
-            if (b.len() as f64) * n > 512.0 * 1024.0 * 1024.0 { wirf_ananas(K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht)."); return KARTON; }
-            let mut v = Vec::with_capacity(b.len() * n as usize);
-            for _ in 0..(n as usize) { v.extend_from_slice(b); }
-            neu_text(&v)
+            if (b.len() as f64) * n > 512.0 * 1024.0 * 1024.0 { crate::kuehlschrank_voll(); return KARTON; }
+            neu_text_mal(b, n as usize)
         }
         N_BEGINNTMIT => { let t = text(a(pos, 0)); if sig() { return KARTON; } bool_w(st.starts_with(s(t))) }
         N_ENDETMIT => { let t = text(a(pos, 0)); if sig() { return KARTON; } bool_w(st.ends_with(s(t))) }
@@ -511,13 +522,18 @@ fn blech_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
     match id {
         N_LAENGE => zahl(b.len() as f64),
         N_STUECK => match index_pruefen(b.len(), a(pos, 0)) { Some(i) => b[i - 1], None => KARTON },
-        N_HINZU => { b.push(if pos.is_empty() { KARTON } else { pos[0] }); o }
+        N_HINZU => {
+            if b.len() == b.capacity() && !crate::platz(b.len() as u64 * 16) { return KARTON; }
+            b.push(if pos.is_empty() { KARTON } else { pos[0] });
+            o
+        }
         N_ENTFERNE => match index_pruefen(b.len(), a(pos, 0)) { Some(i) => b.remove(i - 1), None => KARTON },
         N_SETZE => match index_pruefen(b.len(), a(pos, 0)) { Some(i) => { b[i - 1] = if pos.len() > 1 { pos[1] } else { KARTON }; o } None => KARTON },
         N_ENTHAELT => { let x = a(pos, 0); bool_w(b.iter().any(|&y| gleich(y, x))) }
         N_BELEGE => {
             let f = a(pos, 0);
             let n0 = b.len();
+            if !crate::platz(n0 as u64 * 8) { return KARTON; }
             let mut r = Vec::with_capacity(n0);
             let mut i = 0;
             while i < blech_v(o).len() {
@@ -538,7 +554,10 @@ fn blech_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
                 let v = match rufe1(f, &[x], knoten) { Some(v) => v, None => return KARTON };
                 let ok = bool_pruefen(v);
                 if sig() { return KARTON; }
-                if ok { r.push(x); }
+                if ok {
+                    if r.len() == r.capacity() && !crate::platz(r.len() as u64 * 16) { return KARTON; }
+                    r.push(x);
+                }
                 i += 1;
             }
             blech(r)
@@ -574,10 +593,11 @@ fn blech_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
         }
         N_ERSTES => { if b.is_empty() { wirf_ananas(K_KEINSTUECK, "Das Blech ist leer – kein Stück da."); return KARTON; } b[0] }
         N_LETZTES => { if b.is_empty() { wirf_ananas(K_KEINSTUECK, "Das Blech ist leer – kein Stück da."); return KARTON; } b[b.len() - 1] }
-        N_UMDREHEN => { let mut r = b.clone(); r.reverse(); blech(r) }
+        N_UMDREHEN => { let mut r = kopie_v(o); r.reverse(); blech(r) }
         N_SORTIERE => {
             let f = a(pos, 0);
-            let mut r = b.clone();
+            let mut r = kopie_v(o);
+            if sig() { return KARTON; }
             if f != UNDEF && f != KARTON {
                 crate::sort::sortiere(&mut r, &mut |x, y| {
                     let v = rufe1(f, &[x, y], knoten)?;
@@ -594,13 +614,10 @@ fn blech_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
             let t = if pos.is_empty() { neu_str("") } else { text(pos[0]) };
             if sig() { return KARTON; }
             let mut tb = Tb::neu();
-            let mut i = 0;
-            while i < blech_v(o).len() {
+            for (i, &x) in schnappschuss(o).iter().enumerate() {
                 if i > 0 { tb.t(t); }
-                let x = blech_v(o)[i];
                 text_in(x, &mut tb);
                 if sig() { return KARTON; }
-                i += 1;
             }
             tb.fertig()
         }
@@ -613,7 +630,7 @@ fn blech_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
             if k < 1.0 { let mut t = Tb::neu(); t.s("In ").n(k).s(" Stücke schneiden? Das geht nicht."); wirf_tb(K_STREIT, &t); return KARTON; }
             schneide(o, k as usize)
         }
-        N_KOPIE => blech(b.clone()),
+        N_KOPIE => blech(kopie_v(o)),
         N_ALSTEXT => text(o),
         _ => nicht_gefunden(o, id),
     }

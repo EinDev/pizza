@@ -145,7 +145,7 @@ const BLECH_M = tabelle({
   },
   'verbinde': function (b, pos) {
     const t = pos.length ? this.text(pos[0]) : '';
-    return b.map(x => this.text(x)).join(t);
+    return this.textListe(b).join(t);
   },
   'istLeer': function (b) { return b.length === 0; },
   'schneide': function (b, pos) {

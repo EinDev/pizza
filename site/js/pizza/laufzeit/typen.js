@@ -112,27 +112,28 @@ class LaufzeitTypen {
       case 'number': return zahlText(v);
       case 'boolean': return v ? 'ja' : 'nein';
     }
-    if (Array.isArray(v)) return '[' + v.map(x => this.text(x)).join(', ') + ']';
-    if (v instanceof Map) {
-      const t = [];
-      for (const [k, w] of v) t.push(this.text(k) + ': ' + this.text(w));
-      return '{' + t.join(', ') + '}';
+    if (Array.isArray(v) || v instanceof Map || v instanceof Teig || v instanceof Zustellung || v instanceof Reste
+      || v instanceof OfenRoh || v instanceof Zettel) {
+      // geschachtelte Textform zählt je Ebene in T (SPEC §14.4) – hält auch Bleche auf, die sich selbst enthalten
+      if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+      const t = Array.isArray(v) ? '[' + this.textListe(v).join(', ') + ']' : this.behaelterText(v);
+      this.st--;
+      return t;
     }
+    if (v instanceof Obj) return this.objText(v);
+    return this.textSonst(v);
+  }
+  // Werte ohne geschachtelte Textform (eigene Methode: text() braucht so wenig JS-Stack je Ebene)
+  textSonst(v) {
     if (v instanceof Dauer) return dauerText(v.ms);
     if (v instanceof EnumWert) return v.name;
-    if (v instanceof Obj) return this.objText(v);
     if (v instanceof Klasse || v instanceof EnumTyp || v instanceof Rezeptur || v instanceof Modul) return v.name;
     if (v instanceof Funktion || v instanceof Gebunden || v instanceof NativFn) return '<Funktion>';
-    if (v instanceof Teig) return v.fertig ? 'Teig(' + this.text(v.wert) + ')' : 'Teig(roh)';
     if (v instanceof Lieferung) return 'Lieferung #' + v.nr;
-    if (v instanceof Zustellung) return v.puenktlich ? 'Zustellung(' + (v.fehler ? 'Ananas' : this.text(v.wert)) + ')' : 'Zustellung(zu spät)';
-    if (v instanceof Reste) return 'Reste(' + this.text(v.wert) + ')';
-    if (v instanceof OfenRoh) return 'Roh(' + this.text(v.teil) + ')';
     if (v instanceof UiTheke) return 'Theke(' + v.titel + ')';
     if (v instanceof ZufallGen) return 'Zufall(' + v.saat + ')';
     if (v instanceof Kammer) return 'Vorratskammer(' + v.kennung + ')';
     if (v instanceof UiZutat) return UI_ART_NAME[v.art] + '(' + v.id + ')';
-    if (v instanceof Zettel) return 'Zettel(' + this.text(v.w) + ')';
     if (v instanceof HerdTeil) return 'Teil(' + v.id + ')';
     if (v instanceof HerdKomp) {
       // lose: <Name>(); zerstört: das Teil, an dem sie zuletzt hing
@@ -151,12 +152,39 @@ class LaufzeitTypen {
     return String(v);
   }
 
+  // Textform der Behälter, deren Inhalt wieder Textform braucht; alsText darf den Behälter dabei ändern (Schnappschuss)
+  behaelterText(v) {
+    if (v instanceof Map) {
+      const r = Array.from(v);
+      for (let i = 0; i < r.length; i++) r[i] = this.text(r[i][0]) + ': ' + this.text(r[i][1]);
+      return '{' + r.join(', ') + '}';
+    }
+    if (v instanceof Teig) return v.fertig ? 'Teig(' + this.text(v.wert) + ')' : 'Teig(roh)';
+    if (v instanceof Zustellung) return v.puenktlich ? 'Zustellung(' + (v.fehler ? 'Ananas' : this.text(v.wert)) + ')' : 'Zustellung(zu spät)';
+    if (v instanceof Reste) return 'Reste(' + this.text(v.wert) + ')';
+    if (v instanceof OfenRoh) return 'Roh(' + this.text(v.teil) + ')';
+    return 'Zettel(' + this.text(v.w) + ')';
+  }
+
+  // Textformen aller Elemente (Stand beim Aufruf)
+  textListe(b) {
+    const r = b.slice();
+    for (let i = 0; i < r.length; i++) r[i] = this.text(r[i]);
+    return r;
+  }
+
   objText(o) {
     const l = this.findeMethodeListe(o.klasse, 'alsText');
-    if (l) {
-      const m = this.waehle(l, 0);
-      if (m.body !== null && m.params.length === 0) return this.text(this.rufeDecl(m, o, [], null, null, 'normal'));
-    }
+    const m = l === null ? null : this.waehle(l, 0);
+    if (m === null || m.body === null || m.params.length > 0) return this.objName(o);
+    const r = this.rufeDecl(m, o, [], null, null, 'normal');
+    // auch das Umwandeln des Ergebnisses zählt in T (alsText, das z. B. `dies` liefert)
+    if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+    const t = this.text(r);
+    this.st--;
+    return t;
+  }
+  objName(o) {
     if (this.istAnanasKlasse(o.klasse)) return o.klasse.name + ': ' + o.nachricht;
     return o.klasse.name + '@' + o.nr;
   }

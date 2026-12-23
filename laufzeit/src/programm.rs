@@ -25,12 +25,18 @@ pub extern "C" fn rt_blech_aus(args: u32, n: u32) -> W {
     r
 }
 
+/// Lange Blech-Literale: leeres Blech mit Platz für n, je Element `rt_blech_an`, am Ende `rt_blech_fertig`
+#[no_mangle] pub extern "C" fn rt_blech_neu(n: u32) -> W { blech(Vec::with_capacity(n as usize)) }
+#[no_mangle] pub extern "C" fn rt_blech_an(b: W, w: W) { blech_v(b).push(w); }
+#[no_mangle] pub extern "C" fn rt_blech_fertig(b: W) -> W { crate::speicher_pruefen(); b }
+
 #[no_mangle]
 pub extern "C" fn rt_bereich(a: W, b: W) -> W {
     let x = match zahl_pruefen(a, "Bereich [a .. b]") { Some(x) => x, None => return KARTON };
     let y = match zahl_pruefen(b, "Bereich [a .. b]") { Some(x) => x, None => return KARTON };
     if (y - x).abs() > 10000000.0 { wirf_ananas(K_RECHEN, "Der Bereich ist zu groß für ein Blech."); return KARTON; }
     let n = crate::zahl::floor((y - x).abs()) as usize + 1;
+    if !crate::platz(n as u64 * 8) { return KARTON; }
     let mut r = Vec::with_capacity(n);
     if x <= y { let mut i = x; while i <= y { r.push(zahl(i)); i += 1.0; } }
     else { let mut i = x; while i >= y { r.push(zahl(i)); i -= 1.0; } }
@@ -76,7 +82,7 @@ pub extern "C" fn rt_unten_call(args: u32, npos: u32, bennamen: u32, nben: u32, 
     'x: {
         if ktor == 0 || ctxk < 0 || art(ctxd) != A_OBJ { wirf_ananas(K_LAUFZEIT, "unten(…) geht nur im Konstruktor."); break 'x; }
         let k = kl(ctxk as u32);
-        if k.basis >= 0 { konstruiere(k.basis as u32, ctxd, pos, &ben, 0); }
+        if k.basis >= 0 { konstruiere(k.basis as u32, ctxd, pos, &ben); }
         else if !pos.is_empty() {
             let mut t = Tb::neu();
             t.s("Klasse '").name(k.name).s("' hat keine Basisklasse für unten(…).");
@@ -137,20 +143,31 @@ pub extern "C" fn rt_neu(typ: u32, args: u32, npos: u32, bennamen: u32, nben: u3
     let id = name_id(ptr_w(typ));
     let pos = args_von(args, npos);
     let ben = ben_von(bennamen, args + npos * 8, nben);
-    let r = match id {
-        N_G_BLECH => blech(if !pos.is_empty() && art(pos[0]) == A_BLECH { blech_v(pos[0]).clone() } else { Vec::new() }),
+    let r = match klasse_eintrag(id) {
+        Some((0, k)) if id != N_G_BLECH && id != N_G_SPEISEKARTE => instanziiere(k, pos, &ben),
+        _ => neu_eingebaut(id, pos, &ben, knoten),
+    };
+    args_pop(args);
+    crate::speicher_pruefen();
+    r
+}
+/// `neu` für alles außer eigenen Klassen (eigener Rahmen: rt_neu bleibt klein für tiefe Rekursion)
+#[inline(never)]
+fn neu_eingebaut(id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
+    match id {
+        N_G_BLECH => blech(if !pos.is_empty() && art(pos[0]) == A_BLECH { crate::std_m::kopie_v(pos[0]) } else { Vec::new() }),
         N_G_SPEISEKARTE => crate::karte::neu_karte(),
         // Küchenbrigade S4 (neu Zutat() bleibt RohlingAnanas, K-101/3)
         // Theke v5 (K-116): neu Zettel – eigene Küchen-Sperre („Zettel gibt es nur in der Hauptküche.“)
         N_G_ZETTEL if klasse_eintrag(id).is_none() && crate::kueche::nur_hauptkueche(crate::kueche::T_ZETTEL) => KARTON,
         _ if klasse_eintrag(id).is_none() && crate::theke::neu_moeglich(id) && id != N_G_ZUTAT && crate::kueche::nur_hauptkueche(crate::kueche::T_THEKE) => KARTON,
-        _ if klasse_eintrag(id).is_none() && crate::theke::neu_moeglich(id) => crate::theke::neu(id, pos, &ben).unwrap_or(KARTON),
-        N_G_ZUFALL if klasse_eintrag(id).is_none() => crate::vorrat::neu_zufall(pos, &ben),
-        N_G_VORRATSKAMMER if klasse_eintrag(id).is_none() => if crate::kueche::nur_hauptkueche(crate::kueche::T_KAMMER_NEU) { KARTON } else { crate::vorrat::neue_kammer(pos, &ben, knoten) },
+        _ if klasse_eintrag(id).is_none() && crate::theke::neu_moeglich(id) => crate::theke::neu(id, pos, ben).unwrap_or(KARTON),
+        N_G_ZUFALL if klasse_eintrag(id).is_none() => crate::vorrat::neu_zufall(pos, ben),
+        N_G_VORRATSKAMMER if klasse_eintrag(id).is_none() => if crate::kueche::nur_hauptkueche(crate::kueche::T_KAMMER_NEU) { KARTON } else { crate::vorrat::neue_kammer(pos, ben, knoten) },
         // Herd (SPEC §18): Herd, Form, Bildchen, Teil und die Komponenten aus dem Schema des Kerns
         // Klang (SPEC §18.8): nur über Klang.ton/… bzw. k.spiele() – neu → RohlingAnanas
         _ if klasse_eintrag(id).is_none() && crate::klang::neu_moeglich(id) => crate::klang::neu(id),
-        _ if klasse_eintrag(id).is_none() && crate::herd::neu_moeglich(id) => crate::herd::neu(id, pos, &ben),
+        _ if klasse_eintrag(id).is_none() && crate::herd::neu_moeglich(id) => crate::herd::neu(id, pos, ben),
         _ => match klasse_eintrag(id) {
             None => {
                 let mut t = Tb::neu();
@@ -158,7 +175,6 @@ pub extern "C" fn rt_neu(typ: u32, args: u32, npos: u32, bennamen: u32, nben: u3
                 wirf_tb(K_UNBEKANNTEPIZZA, &t);
                 KARTON
             }
-            Some((0, k)) => instanziiere(k, pos, &ben, knoten),
             Some(_) => {
                 let mut t = Tb::neu();
                 t.s("'").name(id).s("' kann man nicht mit neu backen.");
@@ -166,10 +182,7 @@ pub extern "C" fn rt_neu(typ: u32, args: u32, npos: u32, bennamen: u32, nben: u3
                 KARTON
             }
         },
-    };
-    args_pop(args);
-    crate::speicher_pruefen();
-    r
+    }
 }
 
 /// sWirf
@@ -245,7 +258,7 @@ pub extern "C" fn rt_schieb_fehler() { wirf_ananas(K_LAUFZEIT, "schieb braucht g
 #[no_mangle]
 pub extern "C" fn rt_fuer_liste(q: W) -> W {
     let r = match art(q) {
-        A_BLECH => blech(blech_v(q).clone()),
+        A_BLECH => blech(crate::std_m::kopie_v(q)),
         A_TEXT => blech(s(q).chars().map(|c| { let mut b = [0u8; 4]; neu_str(c.encode_utf8(&mut b)) }).collect()),
         A_KARTE => blech(crate::karte::schluessel(obj::<Karte>(q))),
         A_ENUMT => blech(enm(obj::<Ref>(q).id).werte.clone()),
