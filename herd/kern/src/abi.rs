@@ -1353,9 +1353,11 @@ impl Kern {
     pub fn paket(&self) -> &[u8] {
         &self.paket
     }
-    /// Nächstes Paket enthält wieder alle Ressourcen (neue Glut, Fenster neu geöffnet).
+    /// Nächstes Paket enthält wieder alle Ressourcen (neue Glut, Fenster neu geöffnet), das nächste Klangbild startet Schalle in
+    /// Schleife neu.
     pub fn paket_voll(&mut self) -> i32 {
         self.gesendet = Gesendet::default();
+        self.klangbild.neues_fenster();
         0
     }
 

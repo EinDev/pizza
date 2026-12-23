@@ -363,7 +363,7 @@ impl Klaenge {
     }
 
     fn lege_an(&mut self, v: Vec<i16>) -> Erg {
-        if self.gesamt + v.len() > MAX_GESAMT {
+        if self.gesamt.saturating_add(v.len()) > MAX_GESAMT {
             return Err(laufzeit(String::from(
                 "Die Klänge sind zusammen zu lang (höchstens 5 Minuten in einem Programm).",
             )));
@@ -374,7 +374,7 @@ impl Klaenge {
     }
 
     fn platz(&self, n: usize) -> Result<(), Fehler> {
-        if self.gesamt + n > MAX_GESAMT {
+        if self.gesamt.saturating_add(n) > MAX_GESAMT {
             return Err(laufzeit(String::from(
                 "Die Klänge sind zusammen zu lang (höchstens 5 Minuten in einem Programm).",
             )));
@@ -627,7 +627,7 @@ impl Klaenge {
         }
         bereich("wiederhole", "eine Anzahl", n, 1.0, 1000.0, "")?;
         let x = self.hole_wo(id, "wiederhole")?;
-        let gesamt = x.len() * n as usize;
+        let gesamt = x.len().saturating_mul(n as usize); // wasm32: usize hat 32 Bit
         self.platz(gesamt)?;
         let mut v = Vec::with_capacity(gesamt);
         for _ in 0..n as usize {
@@ -640,7 +640,11 @@ impl Klaenge {
     /// Anfang geblendet; der neue Klang ist um die Überblendung kürzer und schließt ohne Knacken an sich selbst an.
     pub fn nahtlos(&mut self, id: u32, ueberblendung: f64) -> Erg {
         let x = self.hole_wo(id, "nahtlos")?;
-        let c = samples(ueberblendung);
+        let mut c = samples(ueberblendung);
+        // genau die halbe Dauer bei ungerader Länge: das Runden darf nicht über die Hälfte tragen
+        if ueberblendung <= x.len() as f64 / RATE as f64 / 2.0 {
+            c = c.min(x.len() / 2);
+        }
         if !(ueberblendung.is_finite() && c >= 1 && 2 * c <= x.len()) {
             return Err(laufzeit(format!(
                 "nahtlos() braucht eine Überblendung über 0 bis zur halben Dauer ({} Sekunden), nicht {}.",

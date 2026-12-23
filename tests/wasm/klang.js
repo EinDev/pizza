@@ -118,6 +118,8 @@ function pruefe(pruefe1) {
     if (ohne.some(i => i.module === 'klang' || i.name.startsWith('klang_'))) throw new Error('Programm ohne Klang importiert klang');
     const ir = Z.kompiliere(q, { mitIR: true }).ir;
     if (!ir.gruppen.includes('klang') || ir.klangNoetig !== true) throw new Error('IR ' + JSON.stringify(ir.gruppen));
+    const wert = Z.kompiliere('belag k = Klang;\nBote.sage((k.stille(1)));', { mitIR: true }).ir;
+    if (!wert.gruppen.includes('klang') || wert.klangNoetig !== true) throw new Error('Klang als Wert: IR ' + JSON.stringify(wert.gruppen));
     const eigen = Z.kompiliere('klasse Klang { tiefkühl salami ton() { serviere (1); } }\nBote.sage((Klang.ton()));', { mitIR: true }).ir;
     if (eigen.gruppen.includes('klang')) throw new Error('eigene Klasse Klang braucht keine Gruppe');
     if (!Z.faehigkeiten.importgruppen.includes('klang') || !Z.faehigkeiten.laufOptionen.includes('klangKern')) throw new Error('faehigkeiten');

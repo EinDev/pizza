@@ -522,7 +522,7 @@ async function start() {
       try { herdLauf = await herdLaufVorbereiten(code); } finally { backenWartet = false; }
       if (ausfuehrung.laeuft) return;
     }
-    // Klang (K-153): klang.wasm (einmal je Seite kompiliert) – nur für Programme mit Klang.…
+    // Klang (K-153): klang.wasm (einmal je Seite kompiliert) – nur für Programme mit Klang
     let klangLauf = {};
     if (nutztKlang(code)) {
       if (backenWartet) return;

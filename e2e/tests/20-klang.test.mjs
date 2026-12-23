@@ -63,6 +63,16 @@ e2e("Klang: Ereignisse und PCM-Hashes wie im Interpreter, PCM einmal je Klang, W
   }
 });
 
+e2e("Klang: das Modul als Wert spielt auch; „Abbrechen“ beendet einen langen Klang sofort", { timeout: 60_000 }, async ({ page, oeffne }) => {
+  await oeffne();
+  await ereignisseLeeren(page);
+  await setzeCode(page, 'belag k = Klang;\nk.ton(440, 60).spiele();\nBestellannahme.lies();');
+  await strg(page, "Enter");
+  await page.waitForFunction(() => window.__klangStand().spuren.some((s) => s.laeuft), { timeout: 20_000 });
+  await page.click("#knopf-abbrechen");
+  await page.waitForFunction(() => window.__klangStand().spuren.length === 0, { timeout: 5_000 });
+});
+
 e2e("Klang + Herd: Hörer = Kamera je Bild, räumliche Spur, Stummschalter im Fensterkopf", { timeout: 90_000 }, async ({ page, oeffne }) => {
   await oeffne();
   await ereignisseLeeren(page);

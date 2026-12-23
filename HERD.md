@@ -1281,11 +1281,13 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
   hart nach links/rechts; Lesefelder `pegel` und `panorama` (beim Lesen berechnet). (2) Das Klangbild entsteht in `bild` (nicht im
   Nachlauf) aus dem Vergleich mit dem zuletzt gemeldeten Stand; der liegt im Kern neben dem Bildpaket, nicht in der Welt – Szenen-Hash
   und Bildpaket bleiben unberührt, `klangbild` darf beliebig oft gelesen werden. Der Nachlauf merkt sich nur `spielt` nein → ja
-  (Neustart von vorn, auch wenn zwischen zwei Bildern mehrere Takte liegen). (3) `raum` trägt auch die `tonhoehe` (sonst wirkte
+  (Neustart von vorn, auch wenn zwischen zwei Bildern mehrere Takte liegen; nein und ja im selben Takt sind kein Wechsel). (3) `raum` trägt auch die `tonhoehe` (sonst wirkte
   `setzeTonhoehe` an einem laufenden Schall nicht) und kommt nur, solange die Spur läuft. (4) Anderer Klang = stopp + start;
   entferntes, gelöstes oder ruhendes Teil = stopp; `schleife` gilt ab dem nächsten Start. (5) In 2D zählen Spielfeld-Einheiten
   (Pixel). (6) Die Spuren der Schalle zählen in derselben Nummernfolge wie `spiele`; die Wiedergaben setzen bei `raum` nur Pegel,
-  Tonhöhe und Panorama (kein Raum, keine Lage).
+  Tonhöhe und Panorama (kein Raum, keine Lage). (7) Geht das Fenster zu, stoppt die Laufzeit Schalle in Schleife (ohne Bild gibt es
+  kein Klangbild mehr); nach `paket_voll` meldet der Kern sie als stopp + start (den Stopp übergeht die Laufzeit), das nächste
+  Fenster startet sie neu.
 
 #### H-K23a `Puppe` – Animationen aus Modellen (W10, Kern-only)
 - **Ziel:** Unity Animator/Animation: Clips abspielen und überblenden.

@@ -1,0 +1,6 @@
+// Klang (K-153): das Modul Klang als Wert (wie jedes Modul) – auch ohne ein einziges „Klang.…“ im Programm
+leer spiel(belag m) { m.ton(440, 0.1).spiele(); }
+spiel(Klang);
+belag k = Klang;
+Bote.sage((k.stille(0.5) + " " + k.stille(0.25).dauer()));
+probier { k.laden("fehlt.wav"); } verbrannt (LaufzeitAnanas x) { Bote.sage((x.nachricht())); }

@@ -59,10 +59,10 @@ export function klangAnbinden(knopf, stehtVerdeckt = () => false) {
   };
 }
 
-/** Nutzt das Programm Klang? Statischer Zugriff `Klang.…` im AST (wie der Interpreter, pruefeKlang); ohne Parser per Regex. */
+/** Nutzt das Programm Klang? Der Name `Klang` als Ausdruck im AST (`Klang.…` oder das Modul als Wert) (wie der Interpreter, pruefeKlang); ohne Parser per Regex. */
 export function nutztKlang(code) {
   const src = String(code || "");
-  if (!/\bKlang\s*\./.test(src)) return false;
+  if (!/\bKlang\b/.test(src)) return false;
   const PL = typeof window !== "undefined" ? window.PizzaLang : null;
   if (PL && typeof PL.parse === "function") {
     let p = null;
@@ -76,7 +76,7 @@ export function nutztKlang(code) {
         if (!x || typeof x !== "object") continue;
         if (++n > 2000000) return true;
         if (Array.isArray(x)) { for (const y of x) if (y && typeof y === "object") stapel.push(y); continue; }
-        if ((x.k === "MCall" || x.k === "Mem") && x.obj && x.obj.k === "Name" && x.obj.n === "Klang") return true;
+        if (x.k === "Name" && x.n === "Klang") return true;
         for (const k in x) { const v = x[k]; if (v && typeof v === "object") stapel.push(v); }
       }
       return false;

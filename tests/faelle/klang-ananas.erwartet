@@ -30,6 +30,8 @@ LaufzeitAnanas: setzeLautstaerke() braucht eine Lautstärke von 0 bis 2, nicht -
 LaufzeitAnanas: setzeTonhoehe() braucht eine Tonhöhe von 0.125 bis 8, nicht 9.
 LaufzeitAnanas: setzePanorama() braucht ein Panorama von -1 bis 1, nicht -1.5.
 TypAnanas: setzeLage() braucht eine Zahl für 'y', nicht karton.
+LaufzeitAnanas: setzeLage() braucht eine endliche Zahl für 'x', nicht Infinity.
+LaufzeitAnanas: setzeLage() braucht eine endliche Zahl für 'z', nicht -Infinity.
 LaufzeitAnanas: setzeReichweite() braucht eine Reichweite von 1 bis 10000, nicht 0.5.
 TypAnanas: beimEnde() braucht eine Funktion, z. B. () -> { … }.
 LaufzeitAnanas: Methode 'gibtsNicht' gibt es auf Spur nicht.
@@ -43,4 +45,6 @@ KüchenAnanas: Den Klang gibt es nur in der Hauptküche.
 KüchenAnanas: Den Klang gibt es nur in der Hauptküche.
 KüchenAnanas: Ein Klang passt in keinen Karton – nur Werte können die Küche verlassen.
 LaufzeitAnanas: Die Klänge sind zusammen zu lang (höchstens 5 Minuten in einem Programm).
+LaufzeitAnanas: Die Klänge sind zusammen zu lang (höchstens 5 Minuten in einem Programm).
+ja
 Klang(1) Spur(1)

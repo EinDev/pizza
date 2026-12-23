@@ -117,6 +117,9 @@ const KLANG_SPUR_M = klangTab({
     const x = this.herdZahl(arg(pos, ben, 0, 'x'), 'setzeLage', 'x');
     const y = this.herdZahl(arg(pos, ben, 1, 'y'), 'setzeLage', 'y');
     const z = this.herdZahl(arg(pos, ben, 2, 'z'), 'setzeLage', 'z', 0);
+    for (const [n, w] of [['x', x], ['y', y], ['z', z]]) {
+      if (!isFinite(w)) throw this.ananas('LaufzeitAnanas', 'setzeLage() braucht eine endliche Zahl für \'' + n + '\', nicht ' + zahlText(w) + '.');
+    }
     s.lage = [x, y, z];
     this.klangSetzeEreignis(s);
     return s;

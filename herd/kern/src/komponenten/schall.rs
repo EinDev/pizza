@@ -260,6 +260,8 @@ struct Gemeldet {
     ton: f64,
     /// `tonhoehe` ohne Doppler
     grund: f64,
+    /// mit Schleife gestartet
+    schleife: bool,
 }
 
 /// Klangbild-Zustand des Kerns: gemeldeter Stand (nach Handle) und die Einträge des letzten Bilds.
@@ -277,6 +279,16 @@ pub struct Klangbild {
 impl Klangbild {
     fn eintrag(&mut self, art: f64, g: &Gemeldet, schleife: f64) {
         self.daten.extend_from_slice(&[art, g.komp as f64, g.klang, g.pegel, g.pan, g.ton, schleife]);
+    }
+
+    /// Neues Fenster (`Kern::paket_voll`): Schalle in Schleife hat die Laufzeit mit dem alten Fenster gestoppt – das nächste
+    /// Klangbild startet sie neu, und zwar als stopp + start: Früher gebackene .pkarton stoppen beim Schließen nicht selbst, sonst
+    /// klänge die Schleife dort doppelt (die heutige Laufzeit übergeht den Stopp). Klänge ohne Schleife bleiben gemeldet (kein
+    /// zweites Mal von vorn).
+    pub fn neues_fenster(&mut self) {
+        for g in self.gemeldet.iter_mut().filter(|g| g.schleife) {
+            g.neu = -1.0; // kein Zählerstand: gilt als Neustart
+        }
     }
 
     /// Neues Klangbild aus der Welt (in `Kern::bild`, nach dem Bildpaket).
@@ -333,7 +345,7 @@ impl Klangbild {
                         ton = raste((grund * bahn.faktor).clamp(0.25, 4.0));
                     }
                 }
-                jetzt.push((Gemeldet { komp, klang, neu, pegel, pan, ton, grund }, schleife));
+                jetzt.push((Gemeldet { komp, klang, neu, pegel, pan, ton, grund, schleife: schleife != 0.0 }, schleife));
             }
         }
         self.bahnen.sort_unstable_by_key(|b| b.komp);
@@ -354,7 +366,7 @@ impl Klangbild {
                 self.gemeldet.push(g);
                 j += 1;
             } else {
-                let (g, sch) = jetzt[j];
+                let (mut g, sch) = jetzt[j];
                 let a = alt[i];
                 if a.klang != g.klang || a.neu != g.neu {
                     self.eintrag(STOPP, &a, 0.0);
@@ -362,6 +374,7 @@ impl Klangbild {
                 } else if a.pegel != g.pegel || if g.pegel != 0.0 { a.ton != g.ton || a.pan != g.pan } else { a.grund != g.grund } {
                     // stumm bleibende Schalle (hinter `weite`) melden Panorama und Doppler erst, wenn sie wieder hörbar werden
                     self.eintrag(RAUM, &g, sch);
+                    g.schleife = a.schleife; // gilt ab dem nächsten Start
                 } else {
                     self.gemeldet.push(a);
                     i += 1;

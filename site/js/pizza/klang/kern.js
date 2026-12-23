@@ -92,9 +92,10 @@ class KlangFehlt { }
 // ---------- Objekte ----------
 class KlangObj { constructor(id, dauer, hash) { this.id = id; this.dauer = dauer; this.hash = hash; } }
 // Spur = ein Abspielen eines Klangs. Zustand in simulierter Zeit (klangJetzt): ende = start + dauer / tonhoehe, Schleife ∞.
+// vorHerd: gestartet, bevor es den Herd gab – ihre Zeiten zählen von der Uhr des Programms an weiter.
 class KlangSpur {
-  constructor(nr, klang) {
-    this.nr = nr; this.klang = klang;
+  constructor(nr, klang, vorHerd) {
+    this.nr = nr; this.klang = klang; this.vorHerd = vorHerd;
     this.laut = 1; this.ton = 1; this.pan = 0; this.lage = null; this.reichweite = 30; this.schleife = false;
     this.start = 0; this.ende = 0; this.gestoppt = false; this.endeFn = null; this.gemeldet = false;
   }
@@ -108,7 +109,7 @@ function klangKlasseVon(v) {
 
 // ---------- Laufzeit-Methoden (this = Laufzeit) ----------
 const KLANG_LAUFZEIT = {
-  // „braucht den Erzeuger“ (wie K-128): das Programm nennt Klang.… und hat keine eigene Klasse Klang
+  // „braucht den Erzeuger“ (wie K-128): das Programm nennt Klang (Klang.… oder als Wert) und hat keine eigene Klasse Klang
   pruefeKlang() {
     let noetig = false;
     const gesehen = new Set();
@@ -116,7 +117,7 @@ const KLANG_LAUFZEIT = {
       if (noetig || x === null || typeof x !== 'object' || gesehen.has(x)) return;
       gesehen.add(x);
       if (Array.isArray(x)) { for (const y of x) geh(y); return; }
-      if ((x.k === 'MCall' || x.k === 'Mem') && x.obj && x.obj.k === 'Name' && x.obj.n === 'Klang') { noetig = true; return; }
+      if (x.k === 'Name' && x.n === 'Klang') { noetig = true; return; }
       for (const k in x) { const v = x[k]; if (v !== null && typeof v === 'object') geh(v); }
     };
     if (!this.klassen.has('Klang')) geh(this.ast.body);
@@ -173,9 +174,9 @@ const KLANG_LAUFZEIT = {
         const k = this.klangIds.get(z[i + 2]);
         if (k === undefined) continue;
         const schleife = z[i + 6] !== 0;
-        const s = new KlangSpur(++this.klangSpurNr, k);
+        const s = new KlangSpur(++this.klangSpurNr, k, false);
         s.laut = laut; s.ton = ton; s.pan = pan; s.schleife = schleife;
-        s.start = this.klangJetzt();
+        s.start = this.klangJetzt(s);
         s.ende = schleife ? Infinity : s.start + k.dauer / ton;
         this.schallSpuren.set(h, s);
         this.klangSende('spiele', { spur: s.nr, klang: k.hash, lautstaerke: laut, tonhoehe: ton, panorama: pan, schleife }, k.id);
@@ -193,6 +194,15 @@ const KLANG_LAUFZEIT = {
       }
     }
   },
+  // Fenster zu: Schalle in Schleife stoppen (ohne Bild meldet der Kern keinen Stopp mehr); ein neues Fenster startet sie wieder
+  // (paket_voll). Klänge ohne Schleife klingen aus. Spiegel: laufzeit/src/klang.rs schall_aus.
+  schallAus() {
+    for (const [h, s] of this.schallSpuren) {
+      if (!s.schleife) continue;
+      this.schallSpuren.delete(h);
+      this.klangStoppe(s);
+    }
+  },
   klangText(v, wo, param, std) {
     if (v === undefined || v === null) { if (std !== undefined) return std; }
     else if (typeof v === 'string') return v;
@@ -206,9 +216,14 @@ const KLANG_LAUFZEIT = {
     if (w >= min && w <= max) return w;
     throw this.ananas('LaufzeitAnanas', wo + '() braucht ' + was + ' von ' + zahlText(min) + ' bis ' + zahlText(max) + ', nicht ' + zahlText(w) + '.');
   },
-  // simulierte Zeit (Sekunden): mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt())
-  klangJetzt() { return this.herd !== null ? this.herd.bildnummer / 60 : (this.schritte + this.offset) / 1000; },
-  klangLaeuft(s) { return !s.gestoppt && this.klangJetzt() < s.ende; },
+  // simulierte Zeit (Sekunden) einer Spur: mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt()). Für
+  // Spuren von vor dem Herd läuft die Bildzeit ab dem Uhrstand bei „neu Herd“ weiter (herd.uhrBasis) – kein Sprung der Zeit.
+  klangJetzt(s) {
+    const h = this.herd;
+    if (h === null) return (this.schritte + this.offset) / 1000;
+    return s.vorHerd ? h.uhrBasis + h.bildnummer / 60 : h.bildnummer / 60;
+  },
+  klangLaeuft(s) { return !s.gestoppt && this.klangJetzt(s) < s.ende; },
   // Ereignis { typ: "klang", art, … }: mit offenem Herd-Fenster bis zum nächsten Bild (bzw. schliesse) gesammelt, damit ein Klang
   // mit dem Bild seines Takts startet; sonst sofort. onKlang(art, daten) vor dem Ereignis, bei „spiele“ mit daten.bytes (PCM).
   klangSende(art, daten, id) {
@@ -240,9 +255,9 @@ const KLANG_LAUFZEIT = {
     const schleife = sw === undefined || sw === null ? false : this.bool(sw);
     const ton = this.klangBereich('spiele', 'eine Tonhöhe', this.herdZahl(arg(pos, ben, 2, 'tonhoehe'), 'spiele', 'tonhoehe', 1), 0.125, 8);
     const pan = this.klangBereich('spiele', 'ein Panorama', this.herdZahl(arg(pos, ben, 3, 'panorama'), 'spiele', 'panorama', 0), -1, 1);
-    const s = new KlangSpur(++this.klangSpurNr, k);
+    const s = new KlangSpur(++this.klangSpurNr, k, this.herd === null);
     s.laut = laut; s.ton = ton; s.pan = pan; s.schleife = schleife;
-    s.start = this.klangJetzt();
+    s.start = this.klangJetzt(s);
     s.ende = schleife ? Infinity : s.start + k.dauer / ton;
     this.klangSende('spiele', { spur: s.nr, klang: k.hash, lautstaerke: laut, tonhoehe: ton, panorama: pan, schleife }, k.id);
     return s;
@@ -254,7 +269,7 @@ const KLANG_LAUFZEIT = {
   },
   // neue Tonhöhe: der Rest einer laufenden Spur (ohne Schleife) wird umgerechnet
   klangTonhoehe(s, t) {
-    const jetzt = this.klangJetzt();
+    const jetzt = this.klangJetzt(s);
     if (!s.schleife && !s.gestoppt && jetzt < s.ende) s.ende = jetzt + (s.ende - jetzt) * s.ton / t;
     s.ton = t;
   },
@@ -271,12 +286,12 @@ const KLANG_LAUFZEIT = {
   // Rückrufe beimEnde nach den Kniffen jedes Takts (nur in herd.backe): Spuren nach Nummer, die in diesem Takt ausgelaufen sind
   // (nicht gestoppt, ohne Schleife, jetzt ≥ ende), je einmal. Schnappschuss zu Beginn der Phase.
   klangEndePhase(h, node) {
-    const jetzt = this.klangJetzt();
-    const faellig = this.klangEnden.filter(s => s.endeFn !== null && !s.gemeldet && !s.gestoppt && !s.schleife && jetzt >= s.ende);
+    const faellig = this.klangEnden.filter(s => s.endeFn !== null && !s.gemeldet && !s.gestoppt && !s.schleife && this.klangJetzt(s) >= s.ende);
     if (faellig.length === 0) return;
     for (const s of faellig) s.gemeldet = true;
     this.klangEnden = this.klangEnden.filter(s => !s.gemeldet);
     for (const s of faellig) {
+      if (s.endeFn === null) continue;   // beimEnde(karton) in einem früheren Rückruf dieser Phase
       this.rufe(s.endeFn, [], null, node);
       if (h.schliessen) return;   // schliesse() im Rückruf: übrige Rückrufe und Bild entfallen
     }

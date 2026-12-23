@@ -1,0 +1,23 @@
+// Klang (K-153): beimEnde(karton) für eine Spur, die im selben Takt ausläuft – ihr Rückruf entfällt, auch wenn er schon fällig war;
+// ein anderer Rückruf ersetzt den alten
+Herd herd = neu Herd("Ende", breite: 160, hoehe: 90);
+Klang k = Klang.ton(440, 0.05);
+Spur a = karton;
+Spur b = karton;
+Spur c = karton;
+herd.backe(() -> {
+    falls (herd.bildnummer() == 1) {
+        a = k.spiele();
+        b = k.spiele();
+        c = k.spiele();
+        a.beimEnde(() -> {
+            Bote.sage(("a"));
+            b.beimEnde(karton);
+            c.beimEnde(() -> { Bote.sage(("c neu")); });
+        });
+        b.beimEnde(() -> { Bote.sage(("b")); });
+        c.beimEnde(() -> { Bote.sage(("c")); });
+    }
+    falls (herd.bildnummer() == 8) { herd.schliesse(); }
+});
+Bote.sage(("fertig"));
