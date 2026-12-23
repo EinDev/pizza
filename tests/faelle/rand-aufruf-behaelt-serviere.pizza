@@ -1,0 +1,28 @@
+// Aufrufe im rand dürfen den Wert eines wartenden serviere nicht verlieren (SPEC §4)
+diavolo auf() { serviere (ja); }
+klasse Tür {
+    margherita name;
+    Tür(margherita n) { name = n; falls (n == "") { serviere; } }
+    margherita alsText() { serviere ("Tür " + name); }
+}
+salami lies() { probier { serviere (5); } rand { auf(); } }
+Bote.sage((lies()));
+salami ausFang() {
+    probier { wirf neu StreitAnanas("x"); }
+    verbrannt (e) { serviere (6); }
+    rand { Bote.sage(([2, 1].belege((x) -> { serviere (x * 2); }))); Bote.sage((neu Tür("A"))); }
+}
+Bote.sage((ausFang()));
+Bote.sage((ofen(zeit: 1s) { probier { serviere (7); } rand { auf(); } }));
+Teig t = () -> { probier { serviere (8); } rand { auf(); } };
+Bote.sage((t()));
+salami geschachtelt() {
+    probier { probier { serviere (9); } rand { auf(); } }
+    rand { probier { wirf neu StreitAnanas("y"); } verbrannt (e) { auf(); } rand { auf(); } }
+}
+Bote.sage((geschachtelt()));
+// eigenes serviere oder abbrechen im rand gilt weiterhin
+salami ersetzt() { probier { serviere (1); } rand { auf(); serviere (10); } }
+Bote.sage((ersetzt()));
+salami bricht() { für (;;) { probier { serviere (1); } rand { auf(); abbrechen; } } serviere (11); }
+Bote.sage((bricht()));

@@ -259,9 +259,9 @@
           case 'enum': reg.push({ art: 'enum', name: r.d.name, werte: r.d.werte.map(w => w.n) }); break;
           case 'globalfn': {
             const d = r.d;
-            const fn = this.methode(d, { klasse: null }, 'methode');
-            const m = { art: 'globalfn', name: d.name, fn: fn.id, nparam: d.params.length, pos: this.pos(d), mid: this.methodenListe.length, decl: d };
-            d._fnId = fn.id;
+            const fn = d.body ? this.methode(d, { klasse: null }, 'methode') : null;   // ohne Rumpf: RohlingAnanas beim Aufruf (rufe_decl)
+            const m = { art: 'globalfn', name: d.name, fn: fn ? fn.id : null, nparam: d.params.length, pos: this.pos(d), mid: this.methodenListe.length, decl: d };
+            d._fnId = m.fn;
             this.methodenListe.push(m);
             this.alleMethoden.push(m);
             reg.push(m);

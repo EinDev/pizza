@@ -1,0 +1,14 @@
+// Eine Zuweisung, die an der Typprüfung scheitert, verbraucht die eine erlaubte nicht (SPEC §14.6)
+leer f() {
+    gebacken salami w;
+    probier { w = [1, "drei"].stück(2); } verbrannt (e) { w = 0; }
+    Bote.sage((w));
+    probier { w = "x"; } verbrannt (e) { Bote.sage((e)); }
+}
+f();
+gebacken salami g;
+leer setze(funghi x) { g = x; }
+probier { setze(1.5); } verbrannt (e) { Bote.sage((e)); }
+setze(4);
+Bote.sage((g));
+setze(5);

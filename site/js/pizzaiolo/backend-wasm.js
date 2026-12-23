@@ -174,7 +174,7 @@
           }
           case 'rezeptur': c.i32(this.text(r.name)); call('rt_rezeptur'); c.op(OP.drop); rezNamen.push(r); rezIdx++; break;
           case 'enum': c.i32(this.text(r.name)).i32(this.u32Array(r.werte.map(w => this.text(w)))).i32(r.werte.length); call('rt_enum'); c.op(OP.drop); break;
-          case 'globalfn': c.i32(-1).i32(this.text(r.name)).i32(r.fn).i32(1).i32(0).i32(r.nparam).i32(r.pos); call('rt_methode'); c.op(OP.drop); break;
+          case 'globalfn': c.i32(-1).i32(this.text(r.name)).i32(r.fn === null ? -1 : r.fn).i32(1).i32(0).i32(r.nparam).i32(r.pos); call('rt_methode'); c.op(OP.drop); break;
         }
       }
       let ri = 0;
@@ -289,6 +289,8 @@
       if (start) { c.i32(Z).i32(pos).st32(Z_POS); }
     }
     schritt() { this.pend += 1; }
+    /** Position (Zeile, Spalte, Datei) setzen – nur mit gebuchten Schritten */
+    setzePos(p) { this.c.i32(this.Z).i32(p).st32(Z_POS); }
     anwStart(a) {
       this.flush();
       if (a.keinSchritt || OHNE_SCHRITT.has(a.k)) return;
@@ -1062,6 +1064,7 @@
           this.flush();
           const brk = this.auf('block');
           const cnt = this.auf('loop');
+          this.setzePos(a.p);   // nach dem Rumpf wieder die Schleife (SPEC §14.7)
           const t = this.ausdr(a.c); this.konv(t, 'B'); this.flush();
           c.op(OP.i32_eqz); this.brIf(brk);
           this.ctrl.push({ art: 'loop', brk, cnt });
@@ -1077,7 +1080,7 @@
           this.flush();
           const brk = this.auf('block');
           const top = this.auf('loop');
-          if (a.c) { const t = this.ausdr(a.c); this.konv(t, 'B'); this.flush(); c.op(OP.i32_eqz); this.brIf(brk); }
+          if (a.c) { this.setzePos(a.p); const t = this.ausdr(a.c); this.konv(t, 'B'); this.flush(); c.op(OP.i32_eqz); this.brIf(brk); }
           const cnt = this.auf('block');
           this.ctrl.push({ art: 'loop', brk, cnt });
           for (const s of a.body) this.anw(s);
@@ -1327,7 +1330,6 @@
         c.i32(this.be.text(name)).call(this.rt('rt_gebacken'));
         this.br(this.handler[this.handler.length - 1]);
         this.zu();
-        c.i32(ziel.flagAdr).i32(0).st32(0);
       } else if (ziel.gebacken) {
         if (ziel.unbelegt >= 0) {
           c.get(ziel.unbelegt).op(OP.i32_eqz);
@@ -1336,7 +1338,6 @@
           c.i32(this.be.text(name)).call(this.rt('rt_gebacken'));
           this.br(this.handler[this.handler.length - 1]);
           this.zu();
-          c.i32(0).set(ziel.unbelegt);
         } else {
           this.flush();
           c.op(OP.drop);
@@ -1346,6 +1347,9 @@
       }
       t = this.typPruefen(t, ziel.typ, name);
       this.flush();
+      // erst nach der Typprüfung: eine abgelehnte Zuweisung verbraucht die einzige erlaubte nicht
+      if (ziel.gebacken && ziel.global) c.i32(ziel.flagAdr).i32(0).st32(0);
+      else if (ziel.gebacken) c.i32(0).set(ziel.unbelegt);
       ziel.schreibe(t);
     }
 
@@ -1434,6 +1438,7 @@
       const brk = this.auf('block');
       const top = this.auf('loop');
       c.get(i).get(n).op(OP.i32_ge_s); this.brIf(brk);
+      if (a.typ) this.setzePos(a.p);
       c.get(liste).get(i).call(this.rt('rt_blech_get'));
       let t = 'W';
       if (a.typ) t = this.typPruefen('W', a.typ, a.name);
@@ -1549,8 +1554,13 @@
       e.faelle.forEach((f, i) => {
         c.get(fall).i32(i).op(OP.i32_eq);
         this.auf('if');
-        if (f.block) this.blockWert(f.block);
-        else { const t = this.ausdr(f.e); this.konv(t, 'W'); this.flush(); }
+        if (f.block) {
+          const pos = this.temp('B');
+          c.i32(this.Z).ld32(Z_POS).set(pos);
+          this.blockWert(f.block);
+          c.i32(this.Z).get(pos).st32(Z_POS);   // der Rest des Ausdrucks gehört wieder zur umgebenden Anweisung
+          this.frei_('B', pos);
+        } else { const t = this.ausdr(f.e); this.konv(t, 'W'); this.flush(); }
         c.set(erg);
         this.zu();
       });
@@ -1618,8 +1628,13 @@
       this.br(this.handler[this.handler.length - 1]);
       this.zu(); // randNormal
       if (mitRand) {
+        // Rückgabewert über den rand retten: Aufrufe darin benutzen dasselbe Register
+        const rueck = this.temp('W');
+        c.i32(this.Z).ld64(Z_RUECK).set(rueck);
         for (const s of a.rand) this.anw(s);
         this.flush();
+        c.i32(this.Z).get(rueck).st64(Z_RUECK);
+        this.frei_('W', rueck);
         this.weiterNachRand(k, this.ctrl.length);
         this.frei_('B', k.pend);
       }
@@ -1639,8 +1654,9 @@
       wahl(0, 'zeit');
       for (const l of tmps) this.frei_('W', l);
       this.effekt('rt_ofen_vor', e.tf);
-      const id = this.temp('B');
+      const id = this.temp('B'), pos = this.temp('B');
       c.set(id);
+      c.i32(this.Z).ld32(Z_POS).set(pos);
       const erg = this.temp('W');
       const res = this.auf('block');
       const fs = this.auf('block');
@@ -1677,15 +1693,17 @@
       }
       this.br(this.handler[this.handler.length - 1]);
       this.zu(); // res
+      c.i32(this.Z).get(pos).st32(Z_POS);   // der Rest des Ausdrucks gehört wieder zur umgebenden Anweisung
       c.get(erg);
-      this.frei_('W', erg); this.frei_('B', id);
+      this.frei_('W', erg); this.frei_('B', id); this.frei_('B', pos);
       return 'W';
     }
 
     feldInitAnw(a) {
       const c = this.c;
       if (a.k === 'statinit') c.i32(this.Z).i32(a.p).st32(Z_POS);
-      let t = this.ausdr(a.e);
+      // gegen den Typ dieser Deklaration prüfen (wie feldInit im Interpreter) – das Feld kann in einer Unterklasse neu deklariert sein
+      const t = this.typPruefen(this.ausdr(a.e), a.typ, a.name);
       this.konv(t, 'W');
       const w = this.temp('W'); c.set(w);
       if (a.k === 'feldinit') this.dies(); else c.i64(KARTON);

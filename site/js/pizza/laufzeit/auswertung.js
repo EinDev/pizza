@@ -70,7 +70,9 @@ class LaufzeitAuswertung {
         if (f !== null) {
           const s2 = new Scope(sc, null, false);
           s2.vars.set(f.name, new Var(e.obj, null, false));
-          return this.blockWert(f.block, s2);
+          wert = this.blockWert(f.block, s2);
+          this.z = z0; this.s = s0; this.d = d0;
+          return wert;
         }
       }
       throw e;
@@ -78,8 +80,9 @@ class LaufzeitAuswertung {
     if (roh !== null) {
       const s2 = new Scope(sc, null, false);
       s2.vars.set(n.roh.name, new Var(roh, null, false));
-      return this.blockWert(n.roh.block, s2);
+      wert = this.blockWert(n.roh.block, s2);
     }
+    this.z = z0; this.s = s0; this.d = d0;   // der Rest des Ausdrucks gehört wieder zur umgebenden Anweisung
     return wert;
   }
 
@@ -259,7 +262,11 @@ class LaufzeitAuswertung {
     const v = this.ausw(n.subj, sc);
     const c = this.waehleFall(n, v, sc);
     if (c === null) return null;
-    return c.body.k === 'Block' ? this.blockWert(c.body, sc) : this.ausw(c.body, sc);
+    if (c.body.k !== 'Block') return this.ausw(c.body, sc);
+    const z = this.z, s = this.s, d = this.d;
+    const w = this.blockWert(c.body, sc);
+    this.z = z; this.s = s; this.d = d;   // der Rest des Ausdrucks gehört wieder zur umgebenden Anweisung
+    return w;
   }
 
   // ---------- Anweisungen ----------
@@ -275,13 +282,11 @@ class LaufzeitAuswertung {
 
   schreibeVar(v, w, sc, name) {
     if (this.kueche !== null) this.kuecheVar(v, name);
-    if (v.g) {
-      if (v.unbelegt) v.unbelegt = false;
-      else if (!(v.besitzer !== null && sc.ctx.ktor && sc.ctx.dies === v.besitzer)) {
-        throw this.ananas('GebackenAnanas', '\'' + name + '\' ist gebacken und kann nicht mehr verändert werden.');
-      }
+    if (v.g && !v.unbelegt && !(v.besitzer !== null && sc.ctx.ktor && sc.ctx.dies === v.besitzer)) {
+      throw this.ananas('GebackenAnanas', '\'' + name + '\' ist gebacken und kann nicht mehr verändert werden.');
     }
     if (v.t !== null) this.pruefeTyp(v.t, w, name);
+    v.unbelegt = false;   // erst jetzt: eine abgelehnte Zuweisung verbraucht die einzige erlaubte nicht
     v.w = w;
     v.weg = false;
   }
@@ -387,6 +392,7 @@ class LaufzeitAuswertung {
   }
   sSolange(n, sc) {
     for (;;) {
+      this.z = n.z; this.s = n.s; this.d = n.di;   // nach dem Rumpf wieder die Schleife (SPEC §14.7)
       const c = this.ausw(n.c, sc);
       if (c !== true) { if (c === false) break; this.bool(c); }
       const r = this.block(n.body, sc);
@@ -404,6 +410,7 @@ class LaufzeitAuswertung {
     const upd = n.upd;
     for (;;) {
       if (n.c !== null) {
+        this.z = n.z; this.s = n.s; this.d = n.di;
         const c = this.ausw(n.c, s);
         if (c !== true) { if (c === false) break; this.bool(c); }
       }
@@ -428,7 +435,10 @@ class LaufzeitAuswertung {
     for (let i = 0; i < liste.length; i++) {
       const s = new Scope(sc, null, false);
       const v = liste[i];
-      if (n.typ !== null) this.pruefeTyp(n.typ, v, n.name);
+      if (n.typ !== null) {
+        this.z = n.z; this.s = n.s; this.d = n.di;
+        this.pruefeTyp(n.typ, v, n.name);
+      }
       s.vars.set(n.name, new Var(v, n.typ, false));
       const r = this.block(n.body, s);
       if (r !== undefined) {
@@ -483,8 +493,10 @@ class LaufzeitAuswertung {
       throw e;
     }
     if (n.rand !== null) {
+      const rueck = this.rueck;   // Aufrufe im rand benutzen dasselbe Register
       const rr = this.block(n.rand, sc);
       if (rr !== undefined) return rr;
+      this.rueck = rueck;
     }
     return r;
   }
