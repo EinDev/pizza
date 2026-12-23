@@ -72,11 +72,12 @@ function ladePizzaiolo() {
 
 /* ---------- Projekte (ARCHITEKTUR §2, PROJEKTE.md §3.6) ----------
  * EINZIGE Stelle des Workers, die entscheidet, was ein Motor als Quelle bekommt:
- *   - Ein-Datei-Projekt (eine .pizza-Datei = Hauptdatei, daneben höchstens pizza.json) → deren Text (wie ein String, SPEC §1.5/E24);
- *   - Motor kann Projekte (Interpreter: PizzaLang.projekt.lade aus PA1; Wasm: Pizzaiolo.projekte === true aus PA2) → das Projekt;
+ *   - Motor kann Projekte (Interpreter: PizzaLang.projekt.lade aus PA1; Wasm: Pizzaiolo.projekte === true aus PA2) → das Projekt,
+ *     auch wenn es nur eine .pizza-Datei hat: args und name aus pizza.json und die Kiste gelten dann ebenso (SPEC §2.1, §11.2), und
+ *     datei bleibt trotzdem null (der Lader entscheidet das, SPEC §2.6);
  *   - sonst Ein-Datei-Stub bis PA1/PA2: der Text der Hauptdatei (Nebendateien, Bilder und pizza.json bleiben dann unbeachtet). */
 function einDatei(p) {
-  // genau eine .pizza-Datei, daneben höchstens die (beim Export erzeugte) pizza.json
+  // genau eine .pizza-Datei, daneben höchstens die (beim Export erzeugte) pizza.json – das kann auch ein Motor ohne Projekte
   var pfade = p && p.dateien ? Object.keys(p.dateien).filter(function (k) { return k !== "pizza.json"; }) : [];
   return pfade.length === 1 && pfade[0] === p.hauptdatei && /\.pizza$/.test(pfade[0]) && typeof p.dateien[pfade[0]] === "string";
 }
@@ -86,7 +87,7 @@ function quelleFuer(d, motor) {
   if (!d.projekt || typeof d.projekt !== "object") return String(d.code || "");
   var p = d.projekt;
   var kann = motor === "wasm" ? wasmKannProjekte() : interpreterKannProjekte();
-  if (kann && !einDatei(p)) return { dateien: p.dateien, hauptdatei: p.hauptdatei, name: p.name };
+  if (kann) return { dateien: p.dateien, hauptdatei: p.hauptdatei, name: p.name };
   var t = p.dateien && p.dateien[p.hauptdatei];
   return typeof t === "string" ? t : "";
 }

@@ -10,7 +10,7 @@
 // mit klarer Meldung (F6). Die Wiederholung bei 429 ist sanft: ohne `Retry-After` (nginx `limit_req`) wartet der Client 1, 2, 4,
 // 8 s; nennt der Dienst selbst eine lange Wartezeit, wird nicht wiederholt, sondern seine Meldung gezeigt.
 import {
-  ausDateien, aendereProjektdatei, dateiArt, dekodiereText, erzeugeProjektdatei, formatGroesse, groesse, istPruefung,
+  ausDateien, dateiArt, dekodiereText, erzeugeProjektdatei, formatGroesse, groesse, istPruefung, mitProjektdatei,
   leseProjektdateiLokal, normalisiereText, pruefeGrenzen, pruefePfad, PROJEKTDATEI, GRENZEN,
 } from "./projekt.js";
 
@@ -168,19 +168,18 @@ const bytesVon = (inhalt) => (inhalt instanceof Uint8Array ? inhalt : kodierer.e
  * die geteilte pizza.json die Hauptdatei des Projekts – sonst liefe beim Empfänger etwas anderes.
  */
 export async function baueManifest(projekt) {
-  const dateien = {};
-  for (const [p, i] of Object.entries(projekt.dateien || {})) if (!istPruefung(p)) dateien[p] = i;
-  if (dateien[PROJEKTDATEI] == null) dateien[PROJEKTDATEI] = erzeugeProjektdatei(projekt);
+  const ohnePruefung = {};
+  for (const [p, i] of Object.entries(projekt.dateien || {})) if (!istPruefung(p)) ohnePruefung[p] = i;
+  const dateien = mitProjektdatei(projekt, ohnePruefung);
   for (const p of Object.keys(dateien)) {
     const f = pruefePfad(p);
     if (f) throw new TeilenFehler(f, { art: "grenze" });
   }
-  let aus = ausDateien(dateien, projekt.name);
-  if (aus.fehler) throw new TeilenFehler(String(aus.fehler).replace(/^PizzaFehler [A-Z0-9]+: /, ""), { art: "grenze" });
-  if (projekt.hauptdatei && aus.hauptdatei !== projekt.hauptdatei && typeof dateien[projekt.hauptdatei] === "string") {
-    const neu = aendereProjektdatei(dateien[PROJEKTDATEI], { hauptdatei: projekt.hauptdatei });
-    if (neu != null) { dateien[PROJEKTDATEI] = neu; aus = ausDateien(dateien, projekt.name); }
+  const aus = ausDateien(dateien, projekt.name);
+  if (dateien[PROJEKTDATEI] == null && (aus.fehler || aus.hauptdatei !== projekt.hauptdatei)) {
+    throw new TeilenFehler("Das Projekt hat schon " + GRENZEN.dateien + " Dateien – für die pizza.json, die „" + projekt.hauptdatei + "“ als Hauptdatei nennt, ist kein Platz mehr. Lösche eine Datei oder nenne die Hauptdatei hauptgang.pizza.", { art: "grenze" });
   }
+  if (aus.fehler) throw new TeilenFehler(String(aus.fehler).replace(/^PizzaFehler [A-Z0-9]+: /, ""), { art: "grenze" });
   if (dateiArt(aus.hauptdatei) !== "pizza" || typeof dateien[aus.hauptdatei] !== "string") {
     throw new TeilenFehler("Die Hauptdatei „" + aus.hauptdatei + "“ fehlt im Projekt.", { art: "grenze" });
   }

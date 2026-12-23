@@ -479,10 +479,11 @@ export function erstelleTabs({ editor, leiste, projekte, frage, toast, beiWechse
   });
   projekte.an("dateien", (info) => {
     const um = info && info.umbenannt;
-    if (um) for (const [alt, neu] of Object.entries(um)) {
-      const z = zustaende.get(schluessel(alt));
-      if (z) { zustaende.delete(schluessel(alt)); zustaende.set(schluessel(neu), z); }
-      for (const g of geschlossen) if (g.projekt === P().id && g.pfad === alt) g.pfad = neu;
+    if (um) {
+      // erst alle herausnehmen, dann einsetzen: ein neuer Pfad kann der alte einer anderen Datei sein
+      const zs = Object.keys(um).map((alt) => { const k = schluessel(alt), z = zustaende.get(k); zustaende.delete(k); return [um[alt], z]; });
+      for (const [neu, z] of zs) if (z) zustaende.set(schluessel(neu), z);
+      for (const g of geschlossen) if (g.projekt === P().id && um[g.pfad]) g.pfad = um[g.pfad];
     }
     const altPfad = um && um[aktivPfad] ? aktivPfad : null;
     if (altPfad) aktivPfad = um[altPfad];

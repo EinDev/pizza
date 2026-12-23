@@ -1913,7 +1913,8 @@ Schema und ist eine eingebaute Klasse:
   zeile: null, spalte: null }`, Exit 2 (wie der fehlende Herd-Kern). Darstellung: Vergrößern pixelscharf (nächster Nachbar),
   Verkleinern trilinear über die Mipmaps; Pixel wie immer mit Toleranz (K-129).
 - **Modelle (H-K16, K-161; HERD.md §13.3):** statisch `Modell.laden(pfad)` lädt ein glTF-2.0-Modell (`.glb` oder `.gltf`; Puffer und
-  Bilder eingebettet, als `data:`-URI oder als Dateien neben dem Modell, relativ zu ihm) aus der Kiste als `Modell` (eigene ID im Kern,
+  Bilder eingebettet, als `data:`-URI oder als Dateien neben dem Modell, relativ zu ihm; ASCII-Großbuchstaben der URI gelten dabei als
+  klein, weil Projektpfade klein sind: `Textures/colormap.png` findet `textures/colormap.png`) aus der Kiste als `Modell` (eigene ID im Kern,
   Textform `Modell(<pfad>)`). Gleicher Pfad → **dasselbe** Modell. Prüfreihenfolge wie `Bildchen.laden`: kein Text →
   `TypAnanas: Modell.laden() braucht einen Text für 'pfad', nicht 5.` → vor `neu Herd` → `Erst braucht es einen Herd …` →
   `LaufzeitAnanas: Die Datei "<pfad>" liegt nicht in der Kiste.` → die Meldung des Vorbackers mit dem Pfad davor:

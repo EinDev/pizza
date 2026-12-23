@@ -370,9 +370,15 @@ nach §2.6.
     `zuletzt` bis 128 MiB (§5.4).
 - **Ohne IndexedDB** (blockiert, Fehler beim Öffnen): Projekte leben nur im Speicher, Seitenbanner „Projekte werden nicht gespeichert –
   sichere sie als ZIP.“ (kein Browser-Popup); der Playground bleibt voll nutzbar.
-- Undo-Historie, Cursor, Scroll bleiben im Speicher (wie heute). Speichern mit Verzögerung (wie heute), außerdem bei `pagehide`.
+- Undo-Historie, Cursor, Scroll bleiben im Speicher (wie heute). Speichern mit Verzögerung (wie heute, spätestens
+  nach 2 s ununterbrochenem Tippen), außerdem bei `pagehide`. Dateien, Löschungen und Datensatz eines Projekts gehen in **einer**
+  Transaktion hinaus (bei `pagehide` sofort festgeschrieben). Schlägt das Speichern fehl, bleibt alles im Speicher offen und wird
+  wiederholt; `pizza.tabs` bleibt, bis die Migration gelungen ist, und wird sonst beim nächsten Start erneut versucht.
 - Mehrere Playground-Fenster: `BroadcastChannel("pizza-projekte")` meldet Änderungen; das andere Fenster lädt die betroffene Datei neu,
   falls sie dort nicht ungespeichert geändert ist (sonst Hinweis „in einem anderen Fenster geändert“ – zuletzt gespeichert gewinnt).
+  Umbenannte Dateien nimmt es samt offenem Tab mit. Die gemeinsamen Felder des Datensatzes (`name`, `hauptdatei`, `args`, `quelle`,
+  `teilen`, `ordner`, `abgewandelt`) schreibt ein Fenster nur, wenn es sie selbst geändert hat, und übernimmt sie sonst vom anderen –
+  so geht der Bearbeitungsschlüssel nicht verloren. Offene Tabs hat jedes Fenster für sich.
 - Kein `navigator.storage.persist()` (kann in Firefox eine Browser-Abfrage zeigen); Hinweis in „Über“: Browser dürfen Daten bei
   Speichermangel löschen – ZIP-Export sichert.
 - Kleine Einstellungen (Thema, Köche, Doku-Seite, feste Saat) bleiben in `localStorage`.
@@ -389,12 +395,14 @@ nach §2.6.
 ### 3.3 Beispiele im Playground
 
 Ein Beispiel öffnen legt eine **Projektkopie** an (`quelle: "beispiel:<id>"`); erneutes Öffnen springt in diese Kopie, solange sie
-unverändert ist, sonst Wahl „Zu meiner Kopie“ / „Frische Kopie“. Die Dateien lädt der Playground anhand der Dateiliste im Manifest (§7.2);
+unverändert ist, sonst Wahl „Zu meiner Kopie“ / „Frische Kopie“ (`abgewandelt` im Datensatz merkt sich das auch nach Strg+S und
+nach Anlegen, Umbenennen oder Löschen einer Datei). Die Dateien lädt der Playground anhand der Dateiliste im Manifest (§7.2);
 `pruefung/` wird nicht geladen.
 
 ### 3.4 ZIP (E17)
 
-- **Export:** Ordner `<projektname>/…` mit allen Dateien inkl. erzeugter `pizza.json` (falls nicht vorhanden), Methode „stored“, CRC-32,
+- **Export:** Ordner `<projektname>/…` mit allen Dateien (auch `pruefung/`) inkl. erzeugter `pizza.json` (falls nicht vorhanden und noch Platz
+  für eine Datei ist; eine vorhandene bekommt nötigenfalls das Feld `hauptdatei`), Methode „stored“, CRC-32,
   UTF-8-Namensflag. Kleiner eigener Schreiber (~80 Zeilen) in `ui/src/zip.js`.
 - **Import:** „stored“ und „deflate“ (`DecompressionStream("deflate-raw")`); Größen und Namen aus dem **zentralen Verzeichnis** (nicht
   aus den lokalen Köpfen – so gehen auch Archive mit Datendeskriptor, Bit 3, wie sie Windows/macOS erzeugen); CRC-32 jedes Eintrags wird
@@ -402,7 +410,8 @@ unverändert ist, sonst Wahl „Zu meiner Kopie“ / „Frische Kopie“. Die Da
   einträge werden still übersprungen; ASCII-Großbuchstaben werden zu Kleinbuchstaben, wenn das Ergebnis gültig und eindeutig ist
   (Meldung „umbenannt“); übrige Pfade nach §1.3 geprüft (ungültig → übersprungen und gemeldet; nie außerhalb des Projekts = kein
   Zip-Slip); Grenzen wie §4.6 (Dateizahl, Einzel-/Gesamtgröße, **entpackt** gemessen, Abbruch beim Überschreiten während des Entpackens
-  = keine ZIP-Bombe); Verschlüsselung/ZIP64/andere Methoden → Meldung „Diese ZIP-Datei kann der Playground nicht lesen.“
+  = keine ZIP-Bombe; `pruefung/` zählt nicht mit und hat eigene Obergrenzen: 1000 Dateien, 32 MiB); höchstens drei Meldungen je Grund
+  nennen den Namen, der Rest wird gezählt; Verschlüsselung/ZIP64/andere Methoden → Meldung „Diese ZIP-Datei kann der Playground nicht lesen.“
 - CLI braucht kein ZIP (Ordner sind dort nativ).
 
 ### 3.5 EXE-Export und App-Link
@@ -769,7 +778,8 @@ bestehen und ist nicht Teil dieses Konzepts.
 Verbindlich ist HERD.md §13.3 (H-K16) mit K-161; hier nur, was die Projekte betrifft.
 
 - **Dateien:** `.glb` (alles in einer Datei) und `.gltf` (JSON) mit Puffern `.bin` und Bildern als eigene Projektdateien, relativ zum
-  Modell adressiert (`../bilder/x.png` geht, solange es im Projekt bleibt), oder eingebettet als `data:`-URI. Alle drei sind
+  Modell adressiert (`../bilder/x.png` geht, solange es im Projekt bleibt; Großbuchstaben der URI gelten als klein, weil der Import
+  Dateinamen klein schreibt), oder eingebettet als `data:`-URI. Alle drei sind
   **Binärdateien** in der Sammlung (Uint8Array, keine `\r\n`-Normalisierung, `.gitattributes` binary). Grenzen des Laders wie für jede
   Datei (§1.3: je Datei 2 MiB, gesamt 8 MiB); der Vorbacker begrenzt das Quellpaket zusätzlich auf 32 MiB.
 - **Vorbacker:** `teigling.wasm` kann seit H-K16 auch Modelle: `modell_braucht(pfad, haupt)` nennt die Nachbardateien eines Modells
@@ -1122,8 +1132,8 @@ Alle Fragen der ersten Fassung sind entschieden; das Konzept setzt sie überall 
   (aus `main.js` gelöst). Worker-Gegenstelle: `quelleFuer()` in `site/js/worker.js`.
 - **Motor-Wahl im Worker (`quelleFuer`):** Der Worker gibt einem Motor das Projekt nur, wenn er es kann (Interpreter:
   `PizzaLang.projekt.lade` aus PA1 – vorhanden; Wasm: **`Pizzaiolo.projekte === true`** – setzt PA2); sonst den Text der Hauptdatei
-  (Rückfall für einen Interpreter ohne Lader). Ein-Datei-Projekte (eine `.pizza` = Hauptdatei, daneben höchstens `pizza.json`) gehen
-  immer als Text (§1.5). Mehrdatei-Projekte bis PA2: „Auto“ nimmt den Interpreter, „Wasm“ meldet einen Fehler, `kompiliere` (EXE,
+  (Rückfall für einen Interpreter ohne Lader). Ein-Datei-Projekte gehen
+  seit der Korrektur 2026-12 ebenfalls als Projekt (vorher als Text; `args`, `name` und Kiste aus `pizza.json` fehlten dann). Mehrdatei-Projekte bis PA2: „Auto“ nimmt den Interpreter, „Wasm“ meldet einen Fehler, `kompiliere` (EXE,
   .pkarton) sagt ab. Der Lader bekommt `hauptdatei` aus dem Projekt-Datensatz mit (ausdrückliche Hauptdatei vor `pizza.json`).
 - **Dateiname bei Migration und Ein-Datei-Projekten** (Abweichung vom Text in §3.2): Die Datei behält den zum gültigen Pfad gemachten
   Tab-/Beispielnamen (`willkommen.pizza`, `hallo-welt.pizza`, „Mein Code.pizza“ → `mein-code.pizza`) und ist per `hauptdatei` die

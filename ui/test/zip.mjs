@@ -139,4 +139,27 @@ assert.equal((await leseZip(utf8.encode("kein zip".repeat(10)))).fehler, NICHT_L
   assert.match((await leseZip(await baue([{ name: "a.txt", daten: "x".repeat(800) }, { name: "b.txt", daten: "x".repeat(800) }]), { grenzen: klein })).fehler, /zusammen/);
   assert.match((await leseZip(await baue([{ name: "a.txt", daten: "x".repeat(1200) }]), { grenzen: klein })).fehler, /a\.txt hat mehr als/);
 }
+// pruefung/ zählt nicht zu den Projektgrenzen (SPEC §2.1), hat aber eigene Obergrenzen
+{
+  const mit = [{ name: "h.pizza", daten: "" }];
+  for (let i = 0; i < GRENZEN.dateien; i++) mit.push({ name: "pruefung/t" + i + ".txt", daten: "" });
+  const r5 = await leseZip(await baue(mit));
+  assert.equal(r5.ok, true, r5.fehler);
+  assert.equal(Object.keys(r5.dateien).length, GRENZEN.dateien + 1);
+  for (let i = 0; i < 1000; i++) mit.push({ name: "pruefung/u" + i + ".txt", daten: "" });
+  assert.equal((await leseZip(await baue(mit))).fehler, "Der Ordner pruefung/ ist zu groß (1100 Dateien, höchstens 1000).");
+}
+// Viele übersprungene Einträge: je Grund drei beim Namen, der Rest gezählt; sehr lange Namen gekürzt
+{
+  const fremd = [{ name: "h.pizza", daten: "" }];
+  for (let i = 0; i < 3000; i++) fremd.push({ name: "n/datei" + i + ".xyz", daten: "" });
+  fremd.push({ name: "x y".repeat(100) + ".txt", daten: "" });
+  const r6 = await leseZip(await baue(fremd));
+  assert.deepEqual(Object.keys(r6.dateien), ["h.pizza"]);
+  assert.equal(r6.meldungen.length, 5);
+  assert.equal(r6.meldungen[0], "„n/datei0.xyz“ übersprungen: diese Dateiart kennt der Ofen nicht.");
+  assert.equal(r6.meldungen[4], "… und 2997 weitere Dateien übersprungen: unbekannte Dateiart.");
+  assert.ok(r6.meldungen.join(" ").length < 700);
+}
+
 console.log("zip ok");

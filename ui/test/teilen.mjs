@@ -77,6 +77,15 @@ assert.equal(m2.manifest.hauptdatei, "b.pizza");
 assert.equal(m2.manifest.beschreibung, "Zeile1 Zeile2", "Steuerzeichen in der Anzeige-Kopie ersetzt");
 assert.deepEqual(m2.manifest.args, ["--x"]);
 assert.match(m2.dateien["pizza.json"], /"hauptdatei": "b.pizza"/);
+// 100 Dateien ohne pizza.json: Die erzeugte wäre die 101. – sie entfällt, Name und Hauptdatei stehen im Manifest
+{
+  const d = { "hauptgang.pizza": "" };
+  for (let i = 0; i < 99; i++) d["t" + i + ".txt"] = "x";
+  const m = await baueManifest({ name: "voll", hauptdatei: "hauptgang.pizza", dateien: d });
+  assert.deepEqual([m.anzahl, m.manifest.name, m.manifest.hauptdatei, pruefeTeilenGrenzen(m.dateien)], [100, "voll", "hauptgang.pizza", null]);
+  const { "hauptgang.pizza": h, ...rest } = d;
+  await assert.rejects(baueManifest({ name: "voll", hauptdatei: "b.pizza", dateien: { ...rest, "a.pizza": h, "b.pizza": "" } }), (e) => e instanceof TeilenFehler && /schon 100 Dateien/.test(e.message));
+}
 await assert.rejects(baueManifest({ name: "x", hauptdatei: "a.pizza", dateien: { "a.pizza": "", "pizza.json": "{kaputt" } }), (e) => e instanceof TeilenFehler && /pizza.json ist ungültig/.test(e.message));
 // Grenzen vorab
 const viele = {};

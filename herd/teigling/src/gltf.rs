@@ -342,7 +342,8 @@ fn prozent(u: &str) -> Option<String> {
 }
 
 /// Löst eine relative URI gegen den Ordner von `pfad` auf (Projektpfad, PROJEKTE §1.3). `None` = absolut, mit Schema, oder
-/// außerhalb des Projekts.
+/// außerhalb des Projekts. Projektpfade haben nur Kleinbuchstaben und der Import schreibt Dateinamen klein; darum gelten auch
+/// Großbuchstaben der URI als klein (`Textures/colormap.png` → `textures/colormap.png`).
 pub fn loese(pfad: &str, uri: &str) -> Option<String> {
     if uri.is_empty() || uri.contains(':') || uri.starts_with('/') || uri.contains('\\') || uri.contains('?') || uri.contains('#') {
         return None;
@@ -362,7 +363,7 @@ pub fn loese(pfad: &str, uri: &str) -> Option<String> {
     if teile.is_empty() {
         return None;
     }
-    Some(teile.join("/"))
+    Some(teile.join("/").to_ascii_lowercase())
 }
 
 /// Die Dateien, die ein `.gltf` außer sich selbst braucht: (URI, Projektpfad) in Reihenfolge (Puffer, dann Bilder; jede URI

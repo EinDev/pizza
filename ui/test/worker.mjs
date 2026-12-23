@@ -49,9 +49,15 @@ const NEBEN = 'Bote.sage(("aus der Nebendatei"));';
   assert.equal(ausgabe(ev), "aus der Hauptdatei");
   assert.equal(ev.at(-1).typ, "ende");
   assert.equal(ev.at(-1).exitCode, 0);
-  // Ein-Datei-Projekt (auch mit erzeugter pizza.json) → als Text, Ereignisse ohne Datei
+  // Ein-Datei-Projekt (auch mit erzeugter pizza.json) → Ereignisse ohne Datei
   ev = await w.sende({ typ: "start", projekt: { dateien: { "willkommen.pizza": HAUPT, "pizza.json": '{"pizza":1}' }, hauptdatei: "willkommen.pizza", name: "willkommen" }, motor: "interpreter", args: [] });
   assert.equal(ausgabe(ev), "aus der Hauptdatei");
+  ev = await w.sende({ typ: "start", projekt: { dateien: { "willkommen.pizza": "Bote.sage((1 / 0));", "pizza.json": '{"pizza":1}' }, hauptdatei: "willkommen.pizza", name: "willkommen" }, motor: "interpreter" });
+  assert.equal(ev.find((e) => e.typ === "fehler" || e.typ === "panik").datei, null);
+  // … und pizza.json gilt trotzdem: Standard-Argumente (SPEC §2.1) und Kiste mit allen Dateien (SPEC §11.2) wie in der CLI
+  const gruss = { dateien: { "spiel.pizza": 'leer hauptgang(Blech<margherita> args) { Bote.sage((args + " " + Kiste.liste() + " " + Kiste.gibts("pizza.json"))); }', "pizza.json": '{"pizza":1,"name":"Gruss","args":["Luigi"]}' }, hauptdatei: "spiel.pizza", name: "Gruss" };
+  ev = await w.sende({ typ: "start", projekt: gruss, motor: "interpreter" });
+  assert.equal(ausgabe(ev), "[Luigi] [pizza.json, spiel.pizza] ja");
   // Mehrdatei-Projekt: der Lader des Interpreters bekommt das Projekt
   const mehr = { dateien: { "spiel.pizza": 'bestellt "welt/tisch.pizza";\nBote.sage((gruss));', "welt/tisch.pizza": 'margherita gruss = "aus der Nebendatei";' }, hauptdatei: "spiel.pizza", name: "Teigball" };
   ev = await w.sende({ typ: "start", projekt: mehr, motor: "auto" });
