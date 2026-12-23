@@ -9,12 +9,17 @@
 //!
 //! **Seite → Programm:** `window.ipc.postMessage(json)` → [`Theke::von_seite`]. Ist das Fenster zu, zählt kein Ereignis mehr.
 //!
+//! **Zurück** heißt `geschlossen`. Meldet der Host mit [`WARTE`], dass `bediene()` wartet (K-182, wie `host/src/theke.rs`), halten sich
+//! die Ereignisse in der Seite auf: Dann reiht sie auch das Schließen hinter die wartenden ein, und bis das Programm es abgeholt hat,
+//! gelten seine Nachrichten dem alten Fenster. Ohne diese Meldung geht `geschlossen` sofort ans Programm.
+//!
 //! Anzeige in `Theke.java`; die WebView gehört dort dem Prozess, nicht der Activity, deshalb überlebt der Zustand der Seite eine
 //! neue Activity. Das Programm startet erst, wenn die WebView da ist ([`Theke::warte_auf_seite`]).
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use pizzahost::herd_fenster::{json_feld_text, GESCHLOSSEN};
 
@@ -35,6 +40,13 @@ const STUECK: usize = 128 * 1024;
 /// Ab so vielen wartenden Bytes wartet das Programm, bis die Seite nachkommt.
 const VOLL: usize = 4 * 1024 * 1024;
 
+/// Brücken-Nachricht des Hosts: das Programm wartet auf genau ein Ereignis (K-182). `fenster.js` versteht sie direkt.
+const WARTE: &str = "{\"op\":\"warte\"}";
+/// Brücken-Nachricht an die Seite: der Nutzer hat das Fenster geschlossen (K-182).
+const X_GEDRUECKT: &str = "{\"op\":\"geschlossen\"}";
+/// So lange darf die Seite nach dem Schließen brauchen, bis sie dem wartenden Programm antwortet.
+const FRIST: Duration = Duration::from_secs(2);
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Seite {
     /// noch nicht angelegt
@@ -53,6 +65,8 @@ enum Op {
     Fenster,
     Baum,
     Schliesse,
+    /// [`WARTE`], [`X_GEDRUECKT`]: gehört nicht zum Inhalt, nichts ersetzt es
+    Bruecke,
     Sonst,
 }
 
@@ -68,6 +82,16 @@ struct Innen {
     gemeldet: bool,
     /// das Programm hat ein Fenster offen
     offen: bool,
+    /// der Host meldet, wann das Programm wartet ([`WARTE`])
+    mit_warte: bool,
+    /// das Programm wartet, noch kein Ereignis geliefert
+    wartet: bool,
+    /// der Nutzer hat geschlossen, das Programm hat es noch nicht abgeholt
+    x_offen: bool,
+    /// `geschlossen` ging nach [`FRIST`] an der Seite vorbei; meldet sie es doch noch, zählt es nicht ein zweites Mal
+    ueberholt: bool,
+    /// Die Seite ging verloren, als kein Fenster offen war: erst das nächste `zeige` scheitert, mit dieser Meldung
+    verlust: Option<&'static str>,
 }
 
 impl Innen {
@@ -79,9 +103,9 @@ impl Innen {
         self.wartend.retain(|(alt, t)| {
             let ersetzt = i >= ab
                 && match op {
-                    Op::Baum | Op::Schliesse => *alt != Op::Fenster,
+                    Op::Baum | Op::Schliesse => !matches!(alt, Op::Fenster | Op::Bruecke),
                     Op::Fenster => *alt == Op::Fenster,
-                    Op::Sonst => false,
+                    Op::Bruecke | Op::Sonst => false,
                 };
             i += 1;
             *bytes -= if ersetzt { t.len() } else { 0 };
@@ -89,6 +113,12 @@ impl Innen {
         });
         self.bytes += m.len();
         self.wartend.push_back((op, m));
+    }
+
+    /// `geschlossen` ans Programm, an der Seite vorbei
+    fn geschlossen(&mut self) -> bool {
+        (self.wartet, self.x_offen) = (false, false);
+        self.an.as_ref().is_some_and(|a| a.send(GESCHLOSSEN.to_string()).is_ok())
     }
 }
 
@@ -177,10 +207,23 @@ impl Theke {
 
     /// `ui_senden`
     pub fn nachricht(&self, lauf: &Lauf, m: String) {
+        if m == WARTE {
+            return self.programm_wartet();
+        }
         let op = operation(&m);
         {
             let mut i = sperre(&self.innen);
             if i.seite == Seite::Weg {
+                let verlust = i.verlust.take_if(|_| op == Op::Baum);
+                drop(i);
+                if let Some(meldung) = verlust {
+                    lauf.abbruch(meldung);
+                    sperre(&self.innen).geschlossen();
+                }
+                return;
+            }
+            // gilt noch dem alten Fenster (langsamer Rückruf)
+            if i.x_offen {
                 return;
             }
             match op {
@@ -202,11 +245,38 @@ impl Theke {
         drop(self.warte(sperre(&self.innen), |i| i.bytes > VOLL && i.offen && i.seite != Seite::Weg));
     }
 
+    /// [`WARTE`]: kehrt zurück, sobald ein Ereignis da ist – das Programm liest gleich danach. Schweigt die Seite nach dem Schließen
+    /// (hängt), beendet [`FRIST`] das Warten.
+    fn programm_wartet(&self) {
+        let mut i = sperre(&self.innen);
+        i.mit_warte = true;
+        if i.seite == Seite::Weg {
+            return;
+        }
+        i.wartet = true;
+        i.dazu(Op::Bruecke, WARTE.into());
+        self.melde(&mut i);
+        let mut bis = None;
+        while i.wartet {
+            if !i.x_offen {
+                i = self.bewegt.wait(i).unwrap_or_else(|e| e.into_inner());
+                continue;
+            }
+            let rest = bis.get_or_insert_with(|| Instant::now() + FRIST).saturating_duration_since(Instant::now());
+            // Lädt die Seite noch, kann kein Ereignis davor warten
+            if rest.is_zero() || i.seite != Seite::Bereit {
+                i.ueberholt = true;
+                i.geschlossen();
+            } else {
+                i = self.bewegt.wait_timeout(i, rest).unwrap_or_else(|e| e.into_inner()).0;
+            }
+        }
+    }
+
     /// Das Programm ist zu Ende (vielleicht ohne `schliesse`): Die Seite braucht ihren Baum nicht mehr.
     pub fn ende(&self) {
         let mut i = sperre(&self.innen);
-        i.offen = false;
-        i.an = None;
+        (i.offen, i.x_offen, i.an) = (false, false, None);
     }
 
     fn melde(&self, i: &mut Innen) {
@@ -219,15 +289,28 @@ impl Theke {
 
     /// `window.ipc.postMessage` der Seite. `bereit` geht nicht ans Programm.
     pub fn von_seite(&self, json: &str) {
-        let bereit = json.len() < 64 && json_feld_text(json, "typ").as_deref() == Some("bereit");
+        let typ = (json.len() < 64).then(|| json_feld_text(json, "typ")).flatten().unwrap_or_default();
         let mut i = sperre(&self.innen);
-        if bereit {
+        if typ == "bereit" {
             if i.seite != Seite::Weg {
                 i.seite = Seite::Bereit;
                 self.melde(&mut i);
             }
-        } else if let (true, Some(an)) = (i.offen, &i.an) {
+        } else if typ == "geschlossen" {
+            if std::mem::take(&mut i.ueberholt) {
+                // die Meldung kann das Warten verbraucht haben, das inzwischen einem neuen Fenster gilt
+                if i.wartet {
+                    i.dazu(Op::Bruecke, WARTE.into());
+                    self.melde(&mut i);
+                }
+            } else if i.x_offen {
+                i.geschlossen();
+                self.bewegt.notify_all();
+            }
+        } else if let (true, Some(an)) = (i.offen || i.x_offen, &i.an) {
             let _ = an.send(json.to_string());
+            i.wartet = false;
+            self.bewegt.notify_all();
         }
     }
 
@@ -287,7 +370,8 @@ impl Theke {
     /// Die Ansicht ist nicht mehr zu sehen: Ist das Fenster zu, räumt die Seite jetzt auf (Takte, Baum). Vorher sähe man sie dabei.
     pub fn verdeckt(&self) {
         let mut i = sperre(&self.innen);
-        if !i.offen {
+        // nach dem Schließen durch den Nutzer räumt die Seite selbst auf
+        if !i.offen && !i.x_offen && i.seite != Seite::Weg {
             i.dazu(Op::Schliesse, "{\"v\":1,\"op\":\"schliesse\"}".into());
             self.melde(&mut i);
         }
@@ -300,26 +384,37 @@ impl Theke {
             if !std::mem::take(&mut i.offen) {
                 return false;
             }
-            self.bewegt.notify_all();
-            if !i.an.as_ref().is_some_and(|a| a.send(GESCHLOSSEN.to_string()).is_ok()) {
+            if i.mit_warte && i.an.is_some() {
+                i.x_offen = true;
+                i.dazu(Op::Bruecke, X_GEDRUECKT.into());
+                self.melde(&mut i);
+            } else if !i.geschlossen() {
                 return false;
             }
+            self.bewegt.notify_all();
         }
         lauf.fenster_nach(Ansicht::Theke, true, || sperre(&self.innen).offen);
         true
     }
 
-    /// Die Seite ist weg oder kam nie: Das Programm kann nicht weiter und läuft aus.
-    pub fn verloren(&self, lauf: &Lauf, meldung: &str) {
-        lauf.abbruch(meldung);
+    /// Die Seite ist weg oder kam nie: Das Programm kann nicht weiter und läuft aus. Ist gerade kein Fenster offen (schon geschlossen,
+    /// Programm zu Ende), stört es niemanden, bis das Programm wieder eines zeigen will.
+    pub fn verloren(&self, lauf: &Lauf, meldung: &'static str) {
         let mut i = sperre(&self.innen);
+        let gebraucht = i.seite == Seite::Keine || i.offen;
+        if gebraucht {
+            // erst die Meldung, dann das Programm wecken; Sperren nie in dieser Reihenfolge halten (README „Fäden“)
+            drop(i);
+            lauf.abbruch(meldung);
+            i = sperre(&self.innen);
+        } else {
+            i.verlust = Some(meldung);
+        }
         i.seite = Seite::Weg;
         i.wartend = VecDeque::new();
         (i.gesendet, i.bytes) = (0, 0);
-        if std::mem::take(&mut i.offen) {
-            if let Some(an) = &i.an {
-                let _ = an.send(GESCHLOSSEN.to_string());
-            }
+        if std::mem::take(&mut i.offen) || i.x_offen {
+            i.geschlossen();
         }
         self.bewegt.notify_all();
     }
@@ -590,6 +685,105 @@ mod tests {
         l.theke.verdeckt();
         assert_eq!(drueben(&l).len(), 1);
         assert!(!l.theke.schliessen(&l));
+    }
+
+    /// Programm-Faden, der wie `laufen::ui_warte` auf ein Ereignis wartet
+    fn wartet(l: &Arc<Lauf>, von: Receiver<String>) -> std::thread::JoinHandle<(String, Receiver<String>)> {
+        let l2 = l.clone();
+        let f = std::thread::spawn(move || {
+            let e = von.try_recv().unwrap_or_else(|_| {
+                l2.theke.nachricht(&l2, WARTE.into());
+                von.recv().unwrap()
+            });
+            (e, von)
+        });
+        while !f.is_finished() && !sperre(&l.theke.innen).wartet {
+            std::thread::yield_now();
+        }
+        f
+    }
+
+    #[test]
+    fn schliessen_reiht_sich_hinter_die_wartenden_ereignisse() {
+        const KLICK: &str = "{\"typ\":\"klick\",\"id\":\"z1\"}";
+        let (l, von) = offen();
+        let f = wartet(&l, von);
+        assert_eq!(drueben(&l), [WARTE]);
+        l.theke.von_seite(KLICK);
+        let (e, von) = f.join().unwrap();
+        assert_eq!(e, KLICK);
+        // Zurück während des Rückrufs: sein `zeige` öffnet nicht wieder
+        assert!(l.theke.schliessen(&l) && !l.theke.schliessen(&l));
+        l.theke.nachricht(&l, BAUM.into());
+        l.theke.verdeckt();
+        assert_eq!(drueben(&l), [X_GEDRUECKT]);
+        assert!(!sperre(&l.theke.innen).offen);
+        // erst noch ein wartendes Ereignis, dann das Schließen
+        let f = wartet(&l, von);
+        assert_eq!(drueben(&l), [WARTE]);
+        l.theke.von_seite("{\"typ\":\"aenderung\",\"id\":\"z2\",\"wert\":\"geschlossen\"}");
+        let (e, von) = f.join().unwrap();
+        assert!(e.contains("aenderung"));
+        let f = wartet(&l, von);
+        l.theke.von_seite(GESCHLOSSEN);
+        let (e, von) = f.join().unwrap();
+        assert_eq!(e, GESCHLOSSEN);
+        // abgeholt: ab jetzt darf das Programm wieder öffnen
+        l.theke.nachricht(&l, BAUM.into());
+        assert!(sperre(&l.theke.innen).offen && von.try_recv().is_err());
+    }
+
+    #[test]
+    fn schliessen_beendet_das_warten_auch_ohne_antwort_der_seite() {
+        // Seite lädt noch: sofort
+        let l = neu();
+        let von = l.theke.quelle();
+        l.theke.verbinde();
+        l.theke.nachricht(&l, BAUM.into());
+        let f = wartet(&l, von);
+        let seit = Instant::now();
+        assert!(l.theke.schliessen(&l));
+        assert_eq!(f.join().unwrap().0, GESCHLOSSEN);
+        assert!(seit.elapsed() < FRIST);
+
+        // Seite hängt: nach der Frist; ihre späte Meldung zählt nicht noch einmal, und das neue Fenster wartet weiter
+        let (l, von) = offen();
+        let f = wartet(&l, von);
+        assert!(l.theke.schliessen(&l));
+        let (e, von) = f.join().unwrap();
+        assert_eq!(e, GESCHLOSSEN);
+        l.theke.nachricht(&l, BAUM.into());
+        let f = wartet(&l, von);
+        assert_eq!(drueben(&l), [WARTE, X_GEDRUECKT, BAUM, WARTE]);
+        l.theke.von_seite(GESCHLOSSEN);
+        assert_eq!(drueben(&l), [WARTE]);
+        assert!(!f.is_finished());
+        // Seite stürzt ab: auch das weckt
+        l.theke.verloren(&l, VERLOREN);
+        assert_eq!(f.join().unwrap().0, GESCHLOSSEN);
+    }
+
+    #[test]
+    fn verlorene_seite_zaehlt_erst_wenn_ein_fenster_offen_ist() {
+        let enden = |l: &Lauf| std::iter::from_fn(|| l.post.nimm()).filter(|n| n.art == art::ENDE).map(|n| n.zahl).collect::<Vec<_>>();
+        // geschlossen, Programm läuft in der Konsole weiter
+        let (l, von) = offen();
+        l.theke.nachricht(&l, "{\"v\":1,\"op\":\"schliesse\"}".into());
+        l.theke.verloren(&l, BEENDET);
+        assert!(enden(&l).is_empty() && !l.konsole.fehler_gemeldet());
+        l.theke.verdeckt();
+        assert_eq!(sperre(&l.theke.innen).bytes, 0);
+        // will es wieder ein Fenster, geht es nicht weiter
+        l.theke.nachricht(&l, BAUM.into());
+        l.theke.nachricht(&l, BAUM.into());
+        assert_eq!((enden(&l), von.try_iter().collect::<Vec<_>>()), (vec![2], vec![GESCHLOSSEN.to_string()]));
+
+        // Programm zu Ende, seine Mitschrift bleibt, wie sie ist
+        let (l, _von) = offen();
+        l.theke.ende();
+        l.fertig(3);
+        l.theke.verloren(&l, BEENDET);
+        assert!(enden(&l) == [3] && !l.konsole.fehler_gemeldet());
     }
 
     #[test]

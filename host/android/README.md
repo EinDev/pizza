@@ -96,16 +96,19 @@ Die Seite `site/js/theke/` läuft unverändert in der WebView des Systems (in ih
 
 - **Start:** Das Programm beginnt erst, wenn die WebView angelegt ist (`Theke::warte_auf_seite`). Gibt es keine, läuft kein Befehl: Meldung,
   Exit 2 (K-096). Stürzt ihr Prozess später ab oder beendet Android ihn, steht das ebenso in der Konsole; der Stand der Seite ist verloren,
-  das Programm bekommt `geschlossen` und läuft aus.
+  das Programm bekommt `geschlossen` und läuft aus. War da kein Fenster offen, kommt die Meldung erst, wenn das Programm wieder eines zeigt.
 - **Programm → Seite:** höchstens ein Stück JavaScript (rund 128 KB) zugleich, das nächste erst nach der Quittung von
   `evaluateJavascript`; lange Nachrichten in Teilen. Ein neuer `baum` ersetzt, was noch wartet. Ab 4 MB wartet `ui_senden` auf die Seite.
 - **Seite → Programm:** `window.ipc.postMessage`; ist das Fenster zu, zählt nichts mehr. Die geschlossene Seite räumt erst auf (Takte), wenn
   man sie nicht mehr sieht.
+- **Zurück:** Meldet der Host `{"op":"warte"}`, bleiben die Ereignisse in der Seite, bis das Programm wartet (K-182, wie in `host/src/theke.rs`).
+  Dann reiht die Seite auch `geschlossen` hinter ihnen ein, und bis das Programm es abgeholt hat, zählt keine seiner Nachrichten. Antwortet
+  die Seite dem wartenden Programm 2 s nicht, geht `geschlossen` direkt hin. Meldet der Host nichts, geht es immer sofort direkt.
 - **Abgeschottet:** nur die Dateien aus `assets/theke` (`shouldInterceptRequest`, sonst 404), jede Navigation wird abgewiesen, dazu die CSP der
   Seite; kein Netz, keine Dateien, kein Ausfüllen durch Passwortdienste, keine Nutzungsstatistik und keine Adressprüfung (Manifest).
 - **Aussehen:** hell/dunkel und Schriftgröße setzt die Ansicht bei jeder neuen Activity ausdrücklich (`data-theme`, `textZoom`); mit zwei Fingern
   vergrößert man wie im Browser. Ränder und Tastatur hält `Huelle` frei, die WebView erfährt davon nichts; ein Feld mit Eingabe rückt ins Bild.
-- **Alte WebView** (Geräte ohne Aktualisierungen, vor Chrome 84): alles geht, aber Abstände (`gap`) fehlen.
+- **Alte WebView** (Geräte ohne Aktualisierungen, vor Chrome 87): bedienbar, aber Abstände (`gap`) fehlen und Beschriftungen auf Fortschrittsbalken sitzen falsch (`inset`).
 
 ## Was der Packer ersetzt
 
