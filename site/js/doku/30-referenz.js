@@ -925,11 +925,12 @@
                 ["Playground (ohne Namensraum)", "im Speicher deines Browsers (nur auf diesem Gerät, in diesem Browser). Die Kammer gehört dem **Tab**: Tabs, die du aus **Beispiele** oder dieser Doku öffnest, haben einen **eigenen** Spielstand – so verfälscht das Ausprobieren eines Beispiels nie den Stand deiner eigenen Programme."],
                 ["Playground (mit Namensraum)", "ebenfalls im Speicher deines Browsers, als `pizza.vorrat.<raum>/<name>` – die Kammer gehört dem **Programm**: eigene Tabs, Beispiele, geteilte Tabs und App-Links jeder Fassung teilen sich diesen Stand."],
                 ["Windows (`.exe`, Kommandozeile)", "als Datei `%APPDATA%\\pizza\\vorrat\\<name>.json`, mit Namensraum `%APPDATA%\\pizza\\vorrat\\<raum>\\<name>.json`"],
-                ["Linux (Programm, Kommandozeile)", "als Datei `~/.local/share/pizza/vorrat/<name>.json` (bzw. unter `$XDG_DATA_HOME`), mit Namensraum `…/vorrat/<raum>/<name>.json`"]
+                ["Linux (Programm, Kommandozeile)", "als Datei `~/.local/share/pizza/vorrat/<name>.json` (bzw. unter `$XDG_DATA_HOME`), mit Namensraum `…/vorrat/<raum>/<name>.json`"],
+                ["Android-App", "im privaten Speicher der App, für andere Apps unsichtbar. Ein Update behält ihn, Deinstallieren löscht ihn."]
               ]
             },
-            { art: "text", md: "Playground und heruntergeladenes Programm verhalten sich gleich – nur der Speicherort ist ein anderer. Darum teilen sie sich auch **keinen** Spielstand (auch nicht mit Namensraum): Wer im Browser spielt und dann die `.exe` startet, fängt dort neu an. Heruntergeladenes Programm und Kommandozeile (`node bin/pizza.js`) nutzen dagegen **denselben** Ordner und damit denselben Stand." },
-            { art: "text", md: "**Vorrat löschen:** Im Programm selbst mit `v.leeren()` – etwa hinter einem Knopf „Neues Spiel“. Von außen gibt es dafür überall denselben Befehl **„Vorrat löschen“**: im Playground in der Befehlspalette (`F1` → „Vorrat löschen“; Kammern mit Namensraum stehen dort als `raum/name`), beim heruntergeladenen Programm und in der Kommandozeile als `--vorrat-loeschen <name>` bzw. `--vorrat-loeschen raum/name` (eine Kammer) oder `--vorrat-loeschen-alle` (alle – auch die Kammern in Namensraum-Ordnern). Die Rückmeldung lautet `Vorrat '<name>' gelöscht.`, `Vorrat '<name>' gibt es nicht.` bzw. `Alle Vorräte gelöscht.` – siehe *Kommandozeile & Programm-Optionen*. Einen Dialog zum Ansehen gibt es absichtlich nicht – der Vorrat gehört deinem Programm. In der Kommandozeile startet `--kein-vorrat` einen Lauf, der nichts liest und nichts speichert; `--vorrat=ordner` legt die Dateien in einen eigenen Ordner." },
+            { art: "text", md: "Playground und heruntergeladenes Programm verhalten sich gleich – nur der Speicherort ist ein anderer. Darum teilen sie sich auch **keinen** Spielstand (auch nicht mit Namensraum): Wer im Browser spielt und dann die `.exe` startet, fängt dort neu an. Heruntergeladenes Programm (Windows, Linux) und Kommandozeile (`node bin/pizza.js`) nutzen dagegen **denselben** Ordner und damit denselben Stand." },
+            { art: "text", md: "**Vorrat löschen:** Im Programm selbst mit `v.leeren()` – etwa hinter einem Knopf „Neues Spiel“. Von außen gibt es dafür überall denselben Befehl **„Vorrat löschen“**: im Playground in der Befehlspalette (`F1` → „Vorrat löschen“; Kammern mit Namensraum stehen dort als `raum/name`), beim heruntergeladenen Programm und in der Kommandozeile als `--vorrat-loeschen <name>` bzw. `--vorrat-loeschen raum/name` (eine Kammer) oder `--vorrat-loeschen-alle` (alle – auch die Kammern in Namensraum-Ordnern). Bei einer Android-App erledigt das Android: App-Info → *Speicher* → *Daten löschen*. Die Rückmeldung lautet `Vorrat '<name>' gelöscht.`, `Vorrat '<name>' gibt es nicht.` bzw. `Alle Vorräte gelöscht.` – siehe *Kommandozeile & Programm-Optionen*. Einen Dialog zum Ansehen gibt es absichtlich nicht – der Vorrat gehört deinem Programm. In der Kommandozeile startet `--kein-vorrat` einen Lauf, der nichts liest und nichts speichert; `--vorrat=ordner` legt die Dateien in einen eigenen Ordner." },
             { art: "hinweis", ton: "info", md: "**W0101:** Kann nirgends gespeichert werden (z. B. in dieser Doku, in Tests oder mit `--kein-vorrat`), meldet pizza einmal `W0101: Keine Vorratskammer verfügbar – Zustand wird nicht gespeichert.` Die Kammer funktioniert dann trotzdem – nur eben bis zum Programmende." }
           ]
         }
@@ -1517,7 +1518,7 @@
         },
         {
           art: "details",
-          titel: "Wo erscheint das Fenster? (Playground, EXE, Linux, ohne Bildschirm, W0100)",
+          titel: "Wo erscheint das Fenster? (Playground, EXE, Linux, Android, ohne Bildschirm, W0100)",
           inhalt: [
             {
               art: "tabelle",
@@ -1526,6 +1527,7 @@
                 ["Playground", "ein schwebendes **Vorschaufenster** über dem Editor, bei jedem Lauf in der Größe `breite` × `hoehe` deines Programms (höchstens so groß wie das Browserfenster; ziehst du es während des Laufs größer, bleibt das bis zum Laufende); Schließen-Knopf = Fenster zu. Abbrechen (`Esc`) geht immer."],
                 ["Windows (`.exe`)", "ein echtes Fenster, gezeichnet von der eingebauten WebView2 von Windows 10/11. Fehlt sie, bricht das Programm mit einer klaren Fehlermeldung ab (mit Link zum kostenlosen Download)."],
                 ["Linux", "ein echtes Fenster; braucht die Bibliothek **WebKitGTK 4.1** auf dem Rechner (meist über den Paketmanager installierbar). Fehlt sie, gibt es eine klare Fehlermeldung."],
+                ["Android-App", "der ganze Bildschirm, gezeichnet von der eingebauten WebView von Android. Die Zurück-Geste wirkt wie der Schließen-Knopf."],
                 ["Linux ohne Bildschirm (z. B. per SSH)", "kein Fenster möglich – das Programm bricht sofort mit einer verständlichen Meldung ab und bittet, es in einer grafischen Sitzung zu starten."]
               ]
             },
@@ -1826,18 +1828,19 @@
         { art: "text", md: "Beide Motoren liefern **dieselbe Ausgabe**, dieselben Fehler und denselben Exit-Code – inklusive Schrittzählung und simulierter Uhr. Wählst du ausdrücklich „Wasm“ und dein Programm nutzt etwas, das der Compiler noch nicht kann, sagt die Konsole das, statt heimlich umzuschalten." },
         {
           art: "details",
-          titel: "Als Programm herunterladen (Windows/Linux)",
+          titel: "Als Programm herunterladen (Windows/Linux/Android)",
           inhalt: [
-            { art: "text", md: "Der Knopf **„Als Programm herunterladen“** backt den Code des aktiven Tabs zu WebAssembly und packt ihn mit einem kleinen Host-Programm zusammen – direkt in deinem Browser, ohne Server. Heraus kommt eine Datei für die gewählte Plattform: unter Windows eine `.exe`, unter Linux eine ausführbare Datei ohne Endung. Beide können ein **Theke-Fenster** öffnen: Windows nutzt dafür die eingebaute WebView2, Linux braucht **WebKitGTK 4.1** (fehlt es, sagt das Programm das deutlich). Programm-Argumente schreibst du beim Start hinter den Namen: `./programm Luigi 3`." },
+            { art: "text", md: "Der Knopf **„Als Programm herunterladen“** backt das aktive Projekt zu WebAssembly und packt es mit einem kleinen Host-Programm zusammen – direkt in deinem Browser, ohne Server. Heraus kommt eine Datei für die gewählte Plattform: für Windows eine `.exe`, für Linux eine ausführbare Datei ohne Endung, für Android eine App (`.apk`, siehe *Als Android-App*). Windows- und Linux-Programme können ein **Theke-Fenster** öffnen: Windows nutzt dafür die eingebaute WebView2, Linux braucht **WebKitGTK 4.1** (fehlt es, sagt das Programm das deutlich). Programm-Argumente schreibst du beim Start hinter den Namen: `./programm Luigi 3`." },
             {
               art: "tabelle",
               kopf: ["System", "So startest du es"],
               zeilen: [
                 ["Windows", "Doppelklick oder in der Eingabeaufforderung starten. Konsolenprogramme öffnen beim Doppelklick ein Terminal, Programme mit Theke nur ihr Fenster. Die `.exe` ist nicht signiert: Zeigt **SmartScreen** „Der Computer wurde durch Windows geschützt“, klick auf *Weitere Informationen → Trotzdem ausführen*."],
-                ["Linux", "Erst ausführbar machen, dann starten: `chmod +x programm && ./programm`"]
+                ["Linux", "Erst ausführbar machen, dann starten: `chmod +x programm && ./programm`"],
+                ["Android", "Die `.apk` auf dem Handy öffnen und *Installieren* antippen, danach startet sie wie jede App."]
               ]
             },
-            { art: "text", md: "Das Programm läuft im **Terminal**. `Bote.sage` schreibt dorthin, Fehler und – falls es so weit kommt – der Hawaii-Banner landen auf der Fehlerausgabe (*stderr*). Eingaben für die `Bestellannahme` tippst du direkt ein; **Strg+D** beendet die Eingabe (Windows: **Strg+Z**, dann Enter). Der Exit-Code des Programms ist derselbe wie im Playground. Der **Spielstand** (Vorratskammer) liegt in `%APPDATA%\pizza\vorrat` bzw. `$XDG_DATA_HOME/pizza/vorrat` (sonst `~/.local/share/pizza/vorrat`; Kammern mit Namensraum im Unterordner `<raum>/`) – derselbe Ordner wie bei `node bin/pizza.js`, Programm und Kommandozeile teilen sich also den Stand." },
+            { art: "text", md: "Unter Windows und Linux läuft das Programm im **Terminal**. `Bote.sage` schreibt dorthin, Fehler und – falls es so weit kommt – der Hawaii-Banner landen auf der Fehlerausgabe (*stderr*). Eingaben für die `Bestellannahme` tippst du direkt ein; **Strg+D** beendet die Eingabe (Windows: **Strg+Z**, dann Enter). Der Exit-Code des Programms ist derselbe wie im Playground. Der **Spielstand** (Vorratskammer) liegt in `%APPDATA%\pizza\vorrat` bzw. `$XDG_DATA_HOME/pizza/vorrat` (sonst `~/.local/share/pizza/vorrat`; Kammern mit Namensraum im Unterordner `<raum>/`) – derselbe Ordner wie bei `node bin/pizza.js`, Programm und Kommandozeile teilen sich also den Stand." },
             {
               art: "code",
               sprache: "shell",
@@ -1850,6 +1853,18 @@
                 "0"
               )
             }
+          ]
+        },
+        {
+          art: "details",
+          titel: "Als Android-App: Name, Symbol, Installation, Signaturschlüssel",
+          inhalt: [
+            { art: "text", md: "Wähl im Dialog **Android (APK)**; auf einem Android-Handy ist es schon gewählt. Die App braucht **Android 8.0 oder neuer** und keine Berechtigungen, auch keinen Internetzugriff. Konsolenprogramme bekommen eine Textansicht mit Eingabezeile, Spiele mit Herd den ganzen Bildschirm, Theke-Programme ihre gewohnte Oberfläche. Im Hintergrund halten Spiele und Klang an." },
+            { art: "text", md: "**Name und Symbol:** Ohne Angabe heißt die App wie das Projekt und bekommt eine Pizza als Symbol. Als Symbol geht jedes PNG-, JPEG- oder WebP-Bild, am besten ein quadratisches. Handys beschneiden die Ecken. Beides merkt sich der Playground am Projekt." },
+            { art: "text", md: "**Installieren:** Tipp auf dem Handy auf die Download-Mitteilung. Hast du die `.apk` am Rechner gebaut, schick sie dir per USB-Kabel, Cloud oder Messenger. Beim ersten Mal fragt Android, ob der Browser oder die Dateien-App *unbekannte Apps installieren* darf; Google Play Protect warnt eventuell, weil die App nicht aus dem Play Store kommt (*Weitere Details → Trotzdem installieren*)." },
+            { art: "text", md: "**Update:** Lade dasselbe Projekt noch einmal herunter und installiere es über die alte App. Ihr Spielstand bleibt. Eine Kopie des Projekts ist dagegen eine eigene App und liegt neben der ersten." },
+            { art: "hinweis", ton: "info", md: "**Signaturschlüssel sichern:** Android nimmt ein Update nur an, wenn es mit demselben geheimen Schlüssel unterschrieben ist wie die installierte App. Er entsteht beim ersten Download in deinem Browser und verlässt ihn nicht. Unter *Signaturschlüssel* im Dialog lädst du eine **Sicherungsdatei** herunter. Mit ihr machst du nach gelöschten Browserdaten oder auf einem anderen Gerät weiter: *Sicherung laden*, das Projekt öffnen und bei *Installierte App* die passende wählen. Ohne Schlüssel hilft nur Deinstallieren, und der Spielstand ist weg. Gib die Datei nicht weiter: Wer sie hat, kann Updates in deinem Namen bauen." },
+            { art: "text", md: "Unterschreiben kann der Browser nur auf einer sicheren Seite: `https://…` oder `http://localhost`." }
           ]
         },
         {

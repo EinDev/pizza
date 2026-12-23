@@ -1,21 +1,26 @@
-// „Als Programm herunterladen“ (EXE/Linux) und „.pkarton herunterladen“ – aus main.js herausgelöst (PB1-Refactor).
+// „Als Programm herunterladen“ (EXE/Linux/Android) und „.pkarton herunterladen“ – aus main.js herausgelöst (PB1-Refactor).
 // Ablauf: Worker kompiliert das PROJEKT (Nachricht „kompiliere“ mit projekt, ARCHITEKTUR §2) → .pkarton →
-// PizzaExe.baue(pkarton, ziel) → Blob → Download. js/exe.js wird erst bei Bedarf geladen; solange Compiler oder Host-Programme
+// PizzaExe.baue(pkarton, ziel, optionen) → Blob → Download. Ziele mit art "apk": Name, Symbol und Schlüssel in android-dialog.js.
+// js/exe.js wird erst bei Bedarf geladen; solange Compiler oder Host-Programme
 // fehlen, ist der Knopf deaktiviert (mit Grund). Browser = nativ: Ein-Datei-Projekte ergeben dieselbe EXE wie früher ein Tab.
 import { workerAuftrag } from "./ausfuehrung.js";
+import { erstelleAndroidTeil, androidFehlertext } from "./android-dialog.js";
 
 const $ = (id) => document.getElementById(id);
 
 /**
  * @param {{ toast, speicher, motor: { faehigkeiten: object|null, warte(): Promise }, holeMotoren(): Promise<{wasm, exe}>,
- *           auftrag(): { nachricht, transfer } | Promise<…>, anzeigeName(): string }} o
+ *           auftrag(): { nachricht, transfer } | Promise<…>, anzeigeName(): string, frage, projekt (siehe android-dialog.js) }} o
  */
-export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag, anzeigeName }) {
+export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag, anzeigeName, frage, projekt }) {
   const knopfExe = $("knopf-exe");
   const knopfPkarton = $("knopf-pkarton");
   const exeDlg = $("dialog-exe");
   let exeLaden = null, exeZiele = null, exeGrund = "Wird geprüft …", exeBeschaeftigt = false, exeMoeglich = false;
   const IST_WINDOWS = /Windows|Win32|Win64/i.test(navigator.userAgent || "") || /^Win/i.test(navigator.platform || "");
+  const IST_ANDROID = /Android/i.test(navigator.userAgent || "");
+  const istApk = (z) => !!z && z.art === "apk";
+  const android = erstelleAndroidTeil({ speicher, frage, projekt, ladeDatei: (blob, name) => ladeDatei(blob, name, 30_000) });
   const zielId = (z) => String(typeof z === "string" ? z : z && (z.id || z.name || z.ziel) || "");
   const zielName = (z) => String(typeof z === "string" ? z : z && (z.titel || z.name || z.label || z.id) || "?");
   const zielEndung = (z) => {
@@ -25,6 +30,13 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
   };
   const dateibasis = () => String(anzeigeName() || "programm").replace(/\.pizza$/i, "").replace(/[\\/:*?"<>|]+/g, "-") || "programm";
 
+  function ladeDatei(blob, name, haltbar) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), haltbar);
+  }
   async function kompiliere(zeitlimit) {
     const { nachricht, transfer } = await auftrag();
     return workerAuftrag(nachricht, "pkarton", zeitlimit, transfer);
@@ -52,11 +64,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     knopfPkarton.disabled = false;
     if (!r || !r.ok) { toast(kompilierGrund(r, false), "fehler"); return; }
     const blob = new Blob([r.daten], { type: "application/wasm" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    ladeDatei(blob, name, 10_000);
     $("pkarton-text").textContent = "„" + name + "“ wurde heruntergeladen (" + new Intl.NumberFormat("de-DE").format(r.daten.byteLength) + " Bytes" +
       (typeof r.kompilierMs === "number" ? ", in " + (Math.round(r.kompilierMs * 10) / 10).toLocaleString("de-DE") + " ms kompiliert" : "") + ").";
     $("pkarton-cmd-run").textContent = "pizza-host " + name;
@@ -96,7 +104,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     else if (exeZiele && !exeZiele.length) grund = exeGrund; // Ziele schon geladen, aber leer
     knopfExe.setAttribute("aria-disabled", String(!!grund));
     knopfExe.classList.toggle("deaktiviert", !!grund);
-    knopfExe.title = grund ? "Als Programm herunterladen – noch nicht möglich: " + grund : "Als Programm (z. B. Windows-.exe) herunterladen";
+    knopfExe.title = grund ? "Als Programm herunterladen – noch nicht möglich: " + grund : "Als Programm (Windows, Linux) oder Android-App herunterladen";
     knopfExe.dataset.grund = grund || "";
     return grund;
   }
@@ -105,7 +113,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     await motor.warte();
     const mo = await holeMotoren();
     exeMoeglich = mo.exe;
-    if (!mo.exe) exeGrund = "Die Host-Programme für Windows/Linux werden noch gebaut.";
+    if (!mo.exe) exeGrund = "Die Host-Programme für Windows, Linux und Android werden noch gebaut.";
     return wendeAn();
   }
   wendeAn();
@@ -136,8 +144,24 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
       else p.appendChild(document.createTextNode(teil));
     });
   }
+  const gewaehltesZiel = () => {
+    const r = exeDlg.querySelector('input[name="exe-ziel"]:checked');
+    return exeZiele.find((z) => zielId(z) === (r && r.value)) || exeZiele[0];
+  };
+  /** Alles, was von der Plattform abhängt: Voraussetzung, Hinweise, Android-Felder. */
+  async function zielZeigen(z) {
+    const apk = istApk(z);
+    voraussetzungZeigen(z);
+    exeStatus(null); exeFehler(null);
+    $("exe-los").disabled = false;
+    $("exe-hinweise-titel").textContent = apk ? "So installierst du die App" : "So startest du das Programm";
+    for (const li of $("exe-hinweise").querySelectorAll("li[data-art]")) li.hidden = (li.dataset.art === "apk") !== apk;
+    const grund = await android.zeige(apk);
+    if (grund && gewaehltesZiel() === z && !exeBeschaeftigt) { exeFehler(grund); $("exe-los").disabled = true; }
+  }
+  function zeigeDialog() { if (typeof exeDlg.showModal === "function") exeDlg.showModal(); else exeDlg.setAttribute("open", ""); }
   async function oeffnen() {
-    if (exeBeschaeftigt) return;
+    if (exeBeschaeftigt) { if (!exeDlg.open) zeigeDialog(); return; } // geschlossen, aber es wird noch gebaut: Fortschritt zeigen
     let grund = wendeAn();
     if (grund && motor.faehigkeiten) { grund = await pruefe(); } // vielleicht inzwischen verfügbar
     if (grund) { toast("Als Programm herunterladen geht noch nicht: " + grund, "fehler"); return; }
@@ -152,6 +176,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     feld.querySelectorAll("label").forEach((l) => l.remove());
     const gemerkt = speicher.hole("pizza.exeZiel");
     const vorwahl = exeZiele.find((z) => zielId(z) === gemerkt) ||
+      (IST_ANDROID && exeZiele.find(istApk)) ||
       exeZiele.find((z) => (IST_WINDOWS ? /win/i : /linux/i).test(zielId(z) + " " + zielName(z))) || exeZiele[0];
     for (const z of exeZiele) {
       const l = document.createElement("label");
@@ -162,7 +187,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
       r.value = zielId(z);
       r.checked = z === vorwahl;
       r.dataset.testid = "exe-ziel";
-      r.addEventListener("change", () => { if (r.checked) voraussetzungZeigen(z); });
+      r.addEventListener("change", () => { if (r.checked) zielZeigen(z); });
       l.appendChild(r);
       const n = document.createElement("span");
       n.textContent = zielName(z);
@@ -171,28 +196,40 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
       if (e) { const k = document.createElement("code"); k.textContent = e; l.appendChild(k); }
       feld.appendChild(l);
     }
-    voraussetzungZeigen(vorwahl);
-    exeStatus(null); exeFehler(null);
+    android.fuelle();
+    zielZeigen(vorwahl);
     $("exe-hinweise").open = false;
-    $("exe-los").disabled = false;
-    if (typeof exeDlg.showModal === "function") exeDlg.showModal(); else exeDlg.setAttribute("open", "");
+    zeigeDialog();
     $("exe-los").focus();
+  }
+  /** Meldet das Laden der Vorlage; den Text nur in Zehnerschritten (role=status liest jede Änderung vor). */
+  function vorlageFortschritt(ziel) {
+    const mb = (ziel.groesse / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 });
+    let zuletzt = -1;
+    return (anteil) => {
+      $("exe-fortschritt").value = 2 + 0.9 * anteil;
+      const zehner = Math.floor(anteil * 10);
+      if (zehner === zuletzt) return;
+      zuletzt = zehner;
+      exeStatus(2 + 0.9 * anteil, zehner < 10 ? "2/3 · Android-Vorlage wird geladen (" + zehner * 10 + " % von " + mb + " MB) …" : "2/3 · App wird gepackt und unterschrieben …");
+    };
   }
   async function bauen() {
     if (exeBeschaeftigt) return;
-    const gewaehlt = exeDlg.querySelector('input[name="exe-ziel"]:checked');
-    const ziel = exeZiele.find((z) => zielId(z) === (gewaehlt && gewaehlt.value)) || exeZiele[0];
+    const ziel = gewaehltesZiel(), apk = istApk(ziel), plan = apk ? android.plan() : null;
     speicher.setze("pizza.exeZiel", zielId(ziel));
-    const PEvorab = window.PizzaExe;
-    const dateiname = PEvorab && typeof PEvorab.dateiname === "function" ? PEvorab.dateiname(anzeigeName() || "programm", ziel) : dateibasis() + zielEndung(ziel);
+    const PEvorab = window.PizzaExe, dateiName = (apk ? plan.name : anzeigeName()) || "programm";
+    const dateiname = PEvorab && typeof PEvorab.dateiname === "function" ? PEvorab.dateiname(dateiName, ziel) : dateibasis() + zielEndung(ziel);
     exeBeschaeftigt = true;
     $("exe-los").disabled = true;
+    $("exe-ziele").disabled = true;
+    android.sperre(true);
     exeFehler(null);
     try {
       exeStatus(1, "1/3 · Code wird zu WebAssembly gebacken …");
       const r = await kompiliere(30_000);
       if (!r || !r.ok) throw new Error(kompilierGrund(r, true));
-      exeStatus(2, "2/3 · Programm für " + zielName(ziel) + " wird verpackt …");
+      exeStatus(2, apk ? "2/3 · Android-App wird vorbereitet …" : "2/3 · Programm für " + zielName(ziel) + " wird verpackt …");
       const PE = await ladeExeSkript();
       if (!PE) throw new Error(exeGrund);
       // Importgruppen, die der Host des Ziels (noch) nicht kennt (z. B. `herd` vor H5) → kein Download einer EXE,
@@ -200,26 +237,33 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
       if (typeof PE.fehlendeGruppen === "function") {
         let fehlend = [];
         try { fehlend = PE.fehlendeGruppen(r.daten, ziel); } catch (e) { /* Prüfung nicht möglich → baue() entscheidet */ }
-        if (fehlend.length) throw new Error(PE.gruppenMeldung(fehlend));
+        if (fehlend.length) throw new Error(PE.gruppenMeldung(fehlend, ziel));
       }
-      let blob;
-      try { blob = await PE.baue(r.daten, ziel); }
+      let blob, vorbereitet = null;
+      if (apk) {
+        try {
+          vorbereitet = await android.vorbereiten(plan, ziel, vorlageFortschritt(ziel));
+          if (!vorbereitet) { exeStatus(null); return; }
+          blob = await PE.baue(r.daten, ziel, vorbereitet.optionen);
+        } catch (e) { throw new Error(androidFehlertext(e)); }
+      } else try { blob = await PE.baue(r.daten, ziel); }
       catch (e) { if (e && e.code === "GRUPPE_FEHLT") throw e; throw new Error("Das Programm konnte nicht verpackt werden: " + (e && e.message ? e.message : String(e)) + " (fehlen die Host-Programme unter bin/?)"); }
       if (!(blob instanceof Blob)) blob = new Blob([blob], { type: "application/octet-stream" });
       exeStatus(3, "3/3 · Fertig – „" + dateiname + "“ (" + new Intl.NumberFormat("de-DE").format(Math.round(blob.size / 1024)) + " KB) wird heruntergeladen.");
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = dateiname;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      ladeDatei(blob, dateiname, apk ? 120_000 : 30_000); // Handys fragen vor einer APK erst nach
+      if (vorbereitet) await android.gebaut(vorbereitet);
       $("exe-chmod").textContent = "chmod +x " + dateiname + " && ./" + dateiname;
       $("exe-hinweise").open = true;
+      if (apk) $("exe-status").scrollIntoView({ block: "center" }); // die aufgeklappten Hinweise schieben es auf Handys weg
     } catch (e) {
       exeStatus(null);
       exeFehler(e && e.message ? e.message : String(e));
+      if (!exeDlg.open) toast($("exe-fehler").textContent, "fehler");
     } finally {
       exeBeschaeftigt = false;
       $("exe-los").disabled = false;
+      $("exe-ziele").disabled = false;
+      android.sperre(false);
     }
   }
   knopfExe.addEventListener("click", oeffnen);

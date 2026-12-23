@@ -39,6 +39,14 @@ docker build --build-arg SKIP_TESTS=0 --build-arg STRICT_BUILD=1 -t pizza-playgr
 Das pizza-Image basiert auf `nginxinc/nginx-unprivileged` (läuft nicht als root, Port 8080) und hat
 einen Healthcheck unter `/healthz`. Die Seite ist cross-origin-isoliert (COOP/COEP/CORP).
 
+## Programme herunterladen
+
+„Als Programm herunterladen“ baut aus dem aktiven Projekt eine Windows-EXE, ein Linux-Programm oder eine **Android-App** (`.apk`) – ganz im
+Browser, der Server liefert nur die vorgebauten Host-Programme unter `/bin/`. Android-Apps signiert der Browser selbst und braucht dafür
+WebCrypto, also `https://` oder `http://localhost`. Der Signaturschlüssel bleibt im Browser; Nutzer sichern ihn im Dialog, denn nur mit
+ihm lassen sich installierte Apps aktualisieren. Einzelheiten: [`host/README.md`](host/README.md), App-Hülle:
+[`host/android/README.md`](host/android/README.md).
+
 ## Teilen (Betrieb)
 
 Geteilt wird über den eigenen, **internen** Dienst **Durchreiche** (`durchreiche/`, Node ohne Abhängigkeiten; Konzept

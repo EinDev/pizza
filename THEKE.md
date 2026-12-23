@@ -122,8 +122,9 @@ gilt das auch für das Programmfenster), nativ dem OS-Thema – gleiche Engine, 
 Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_ptr, puffer_kap) -> i32`
 (Länge des Ereignis-JSON, `-1` = kein Renderer/geschlossen, `> kap` = benötigte Größe, erneut aufrufen – wie K-013 bei `eingabe`).
 
-### Nativer Host (EXE / Linux)
+### Nativer Host (EXE / Linux / Android)
 - Theke = eigenes Fenster per **wry + tao** (System-WebView: WebView2 unter Windows, WebKitGTK unter Linux).
+  **Android:** dieselbe Engine in der WebView des Systems, bildschirmfüllend; Zurück = `geschlossen` (`host/android/README.md`).
   Die Render-Engine (`site/js/theke/`) ist ins Binary eingebettet (`include_str!`), kein Netzwerk, kein localhost-Server.
 - Das Wasm-Programm läuft in einem eigenen Thread; das Fenster im Hauptthread (Event-Loop von tao). `ui_warte` blockiert auf einem Kanal.
 - Das Fenster erscheint erst beim ersten `zeige`; Programme ohne Theke bleiben reine Konsolenprogramme (kein Fenster).

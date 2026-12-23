@@ -80,6 +80,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     r.args = typeof r.args === "string" ? r.args : "";
     r.name = projektNameAus(r.name);
     r.teilen = normalisiereTeilen(r.teilen);
+    r.app = r.app && typeof r.app === "object" ? r.app : null;
     return r;
   }
   async function sicher(fn) {
@@ -161,7 +162,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       const alle = await ablage.ladeProjekte().catch(() => null);
       if (alle) {
         for (const p of alle) {
-          if (aktiv && p.id === aktiv.rec.id) { const r = aktiv.rec; r.name = p.name; r.geaendert = Math.max(r.geaendert, p.geaendert); continue; }
+          if (aktiv && p.id === aktiv.rec.id) { const r = aktiv.rec; r.name = p.name; r.geaendert = Math.max(r.geaendert, p.geaendert); r.app = p.app || r.app; continue; }
           datensaetze.set(p.id, normalisiere(p));
         }
         for (const id of [...datensaetze.keys()]) if (!alle.some((p) => p.id === id) && (!aktiv || id !== aktiv.rec.id)) datensaetze.delete(id);
@@ -211,6 +212,15 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     if (!d || typeof d.inhalt !== "string") return;
     const neu = aendereProjektdatei(d.inhalt, felder);
     if (neu != null && neu !== d.inhalt) { d.inhalt = neu; schmutzig.add(PROJEKTDATEI); melde("extern", { pfad: PROJEKTDATEI }); }
+  }
+
+  /** Feld eines (auch nicht aktiven) Projekts ändern und sofort speichern; zählt nicht als Bearbeitung. */
+  function setzeFeld(id, aendere) {
+    const p = aktiv && aktiv.rec.id === id ? rec() : datensaetze.get(id);
+    if (!p) return;
+    aendere(p);
+    if (p === rec()) { aendereRec(false); return speichern(); }
+    return sicher(() => ablage.schreibeProjekt(p));
   }
 
   async function wechsle(id) {
@@ -456,13 +466,11 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     setzeArgs(text) { rec().args = String(text || ""); aendereRec(false); },
 
     // ----- Teilen (PROJEKTE §3.2, §4.4): { id, version, schluessel? } | null; Quelle eines geöffneten Links -----
-    setzeTeilen(teilen, id = rec().id) {
-      const p = aktiv && aktiv.rec.id === id ? rec() : datensaetze.get(id);
-      if (!p) return;
-      p.teilen = normalisiereTeilen(teilen);
-      if (p === rec()) { aendereRec(false); return speichern(); }
-      return sicher(() => ablage.schreibeProjekt(p));
-    },
+    setzeTeilen(teilen, id = rec().id) { return setzeFeld(id, (p) => { p.teilen = normalisiereTeilen(teilen); }); },
+    // ----- Android-App (android-dialog.js): { name?, symbol? (PNG), kennung? } – gehört zum Projekt hier, nicht zu ZIP oder Link -----
+    setzeApp(felder, id = rec().id) { return setzeFeld(id, (p) => { p.app = { ...p.app, ...felder }; }); },
+    /** Kennungen der Android-Apps aller anderen Projekte (ohne Papierkorb). */
+    belegteKennungen: () => new Set(sichtbare().filter((p) => p.id !== rec().id).map((p) => (p.app && p.app.kennung) || p.id)),
     setzeQuelle(quelle) { rec().quelle = quelle || null; aendereRec(false); },
     /**
      * Alle Dateien des aktiven Projekts ersetzen (neuere Version eines eigenen geteilten Links laden, §3.5): basis = inhalt,
