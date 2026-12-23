@@ -420,6 +420,13 @@ jobs:
         env:
           PIZZA_APK_GERAET: "1"
         run: node host/test-apk-js.js
+      - name: Bilder ins Protokoll (vorübergehend)
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/bilder" && for f in theke*.png formular*.png altdaten*.png bericht*.png bericht.zip logcat.txt; do
+            [ -f "$f" ] || continue
+            echo "BILD-ANFANG $f"; case $f in logcat.txt) grep -aiE 'pizza|chromium|AndroidRuntime' "$f" | tail -400 | gzip | base64 -w 4000 ;; *) base64 -w 4000 "$f" ;; esac; echo "BILD-ENDE"
+          done
       - name: Emulator beenden
         if: always()
         run: |
