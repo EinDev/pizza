@@ -2255,7 +2255,7 @@ tisch.betrete("", {"name": "Anna"});
 - `code()` (`karton` außerhalb eines Raums), `ich()` (eigene Gast-ID), `istNeu()` (`ja`: dieser Gast hat den Raum gerade angelegt und
   soll ihn füllen).
 - `gaeste()` → Blech von Speisekarten `{id, platz, profil, zuschauen}` in Beitrittsreihenfolge, der eigene Gast ist dabei; `platz` = kleinste
-  freie Nummer ab 1. Es sind Kopien.
+  freie Nummer ab 1. Wer nach einem Abbruch zurückkehrt, behält ID und Platz, steht aber hinten: Reihum-Spiele sortieren nach `platz`. Es sind Kopien.
 - `setzeProfil(p)`, `setzeZuschauen(d)`. Gleicher Wert → nichts; ohne `betrete` → nichts.
 
 Alle ändernden Methoden liefern den Stammtisch. **Werte** wie in der Vorratskammer (§15.4), Kopien, höchstens 100 Ebenen

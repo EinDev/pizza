@@ -80,7 +80,8 @@ tisch.betrete("", profil, zuschauen: nein);                // "" = neuer Raum mi
 Zusätzlich `grund()` (`karton`, `"voll"`, `"überlastet"`, `"nicht erreichbar"`): warum es nach `betrete` wieder `"zu"` ist. `beiAenderung` meldet je Schlüssel den
 aktuellen Wert, nur wenn er sich vom zuletzt gemeldeten unterscheidet; `von` ist `karton` bei Rückkehr oder Ablehnung. Was ein Rückruf schreibt, geht als
 ein Schritt hinaus. `sende` nur bei `"offen"`; Zustand, der bei `"getrennt"` geschrieben wird, wird nachgereicht. `legeWennFrei` wirkt erst mit der Antwort des
-Dienstes. Bindungen dürfen lesen, nicht ändern. Android-Apps haben noch keinen Stammtisch.
+Dienstes. Nach einem Abbruch behält ein Gast ID und `platz`, steht in
+`gaeste()` aber hinten. Bindungen dürfen lesen, nicht ändern. Android-Apps haben noch keinen Stammtisch.
 
 ## 3. `Link` – App-Links mit Werten (K-205 … K-207, Importgruppe `link`)
 - `#app=<id>[@n]&raum=ABCD&…`: beliebige zusätzliche Werte (Schlüssel `[a-z][a-z0-9-]{0,31}`, Wert ≤ 500 Zeichen, URL-kodiert).
