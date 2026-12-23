@@ -820,8 +820,9 @@ regelt `EINGABE.md`.
 
 - Cache pro Instanz (statische Methoden: pro Klasse; Top-Level-Funktionen: global). Schlüssel = Methode + Argumentwerte
   (benannte Argumente werden in Parameterreihenfolge einsortiert): Zahl, Text, Wahrheitswert, `karton`, Dauer (ungerundet)
-  nach Wert; Blech und Speisekarte nach Inhalt; alles andere (Objekte, auch in Blechen, quattrostagioni-Werte, Funktionen,
-  Teig …) nach Identität (K-018). Ein Lambda, das im Aufruf steht, ist jedes Mal eine neue Funktion und trifft nie.
+  nach Wert; Blech und Speisekarte (ebenso Reste, Rohling, Zustellung, Zettel) nach Inhalt; alles andere (Objekte, auch in
+  Blechen, quattrostagioni-Werte, Funktionen, Teig …) nach Identität (K-018). Ein Lambda, das im
+  Aufruf steht, ist jedes Mal eine neue Funktion und trifft nie.
 - Frisch, solange Alter ≤ `haltbar` (Alter = Uhr jetzt − Uhr bei Fertigstellung der Berechnung).
   `@Kühlschrank` ohne Argument = unbegrenzt haltbar.
 - `.mikrowelle(…)`/`.frisch(…)` gehen auch bei Methoden ohne `@Kühlschrank` und bei Lambdas (immer neu berechnet,
