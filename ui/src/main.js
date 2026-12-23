@@ -221,6 +221,7 @@ async function start() {
     // Herd (H6): Schließen-Knopf → „geschlossen“ über den Herd-Puffer; sonst Theke-Ereignisse an das Programm
     beiEreignis: (ev) => { if (herd.aktiv && ev && ev.typ === "geschlossen") herd.nutzerSchliesst(); else ausfuehrung.uiEreignis(ev); },
     beiZu: () => editor.view.focus(),
+    unterwegs: () => ausfuehrung.uiUnterwegs(),
   });
   const herd = erstelleHerdAnzeige({ vorschau, beiMeldung: (text) => konsole.system(text, "fehler") });
   // Klang (K-153): Wiedergabe mit WebAudio, Stummschalter im Kopf des Vorschaufensters

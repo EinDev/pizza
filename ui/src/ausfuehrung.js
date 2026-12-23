@@ -140,6 +140,8 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
         signal(1, kodierer.encode(JSON.stringify(ereignis)));
       } else reiheUiEreignisEin(uiSchlange, ereignis);
     },
+    /** Theke-Ereignisse, die das Programm noch nicht abgeholt hat (der Renderer darf ihren Wert nachführen). */
+    uiUnterwegs() { return uiSchlange; },
     /** Antwort auf eine Eingabe-Anfrage: Text oder null (= EOF). */
     antworte(text) {
       if (!wartet || !sab) return false;

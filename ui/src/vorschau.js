@@ -31,7 +31,7 @@ export function ladeRenderer() {
   return rendererVersprechen;
 }
 
-export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
+export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, vollbild = false }) {
   // vollbild (App-Link): Größe/Position macht das CSS, nichts messen und nichts für den Playground merken
   const fenster = document.getElementById("vorschau");
   const kopf = document.getElementById("vorschau-kopf");
@@ -109,16 +109,19 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
     theke = R.erzeuge(inhalt, {
       thema: themaJetzt(),
       sende: (ev) => beiEreignis(ev),
+      unterwegs,
       fenster: fensterInfo,
       geschlossen: () => schliesseFenster(),
     });
     const liste = warteschlange; warteschlange = [];
     for (const n of liste) theke.empfange(n);
-    // Fokus ins Fenster (erstes bedienbares Element)
-    requestAnimationFrame(() => {
-      const ziel = inhalt.querySelector("input, button, [tabindex]:not([tabindex='-1'])");
-      (ziel || fenster).focus({ preventScroll: true });
-    });
+    requestAnimationFrame(fokussiere);
+  }
+  /** Fokus ins Fenster: erstes bedienbares Element (weder inaktiv noch versteckt), sonst die Theke-Wurzel – dort hört die Tastatur (K-110). */
+  function fokussiere() {
+    if (!theke || !offen) return;
+    const ziel = [...inhalt.querySelectorAll("input, button, [tabindex]:not([tabindex='-1'])")].find((e) => !e.disabled && e.getClientRects().length);
+    (ziel || theke.element).focus({ preventScroll: true });
   }
 
   function schliesseFenster() {
@@ -184,7 +187,12 @@ export function erstelleVorschau({ beiEreignis, beiZu, vollbild = false }) {
     /** Protokoll-Nachricht vom Programm (Ereignis typ "ui"). */
     nachricht(n) {
       if (!offen && !theke) oeffne();
-      if (theke) theke.empfange(n); else warteschlange.push(n);
+      if (!theke) { warteschlange.push(n); return; }
+      // K-058: nach schliesse()/X öffnet ein neues zeige() (baum) dasselbe Fenster wieder; ein spätes fenster (setzeTitel) nicht
+      const wieder = !offen && n && n.op === "baum";
+      if (wieder) { offen = true; wende(); fenster.hidden = false; }
+      theke.empfange(n);
+      if (wieder) fokussiere();
     },
     setzeThema() { if (theke && theke.setzeThema) theke.setzeThema(themaJetzt()); },
     /** Herd-Fenster (HERD.md §7.2): derselbe Rahmen ohne Theke-Renderer – Titel, Größe K-123 (Programmgröße bis Viewport),
