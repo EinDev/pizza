@@ -33,6 +33,8 @@ pub(super) struct Zulauf {
     neu: AtomicPtr<Glied>,
     /// verbrauchte Glieder
     leer: AtomicPtr<Glied>,
+    /// jüngster Hörer, noch nicht gelesen. Nicht im Stapel: er kommt mit jedem Bild, auch lange bevor etwas klingt
+    hoerer: AtomicPtr<Glied>,
     /// Spuren, die laufen oder gleich anfangen; davon ohne Schleife
     laufend: AtomicUsize,
     einzelne: AtomicUsize,
@@ -65,7 +67,8 @@ impl Zulauf {
     }
 
     pub fn hoerer(&self, h: Hoerer) {
-        self.gib(Auftrag::Hoerer(h));
+        // der vorige, falls ihn niemand gelesen hat
+        frei(self.hoerer.swap(self.glied(Auftrag::Hoerer(h)), Ordering::AcqRel));
     }
 
     pub fn setze_fokus(&self, pegel: f32) {
@@ -89,15 +92,24 @@ impl Zulauf {
     }
 
     fn gib(&self, was: Auftrag) {
+        let g = self.glied(was);
+        haenge_vor(&self.neu, g, g);
+    }
+
+    fn glied(&self, was: Auftrag) -> *mut Glied {
         // Verbrauchtes hier freigeben, nicht im Echtzeit-Faden
         frei(self.leer.swap(null_mut(), Ordering::Acquire));
-        let g = Box::into_raw(Box::new(Glied { was, naechstes: null_mut() }));
-        haenge_vor(&self.neu, g, g);
+        Box::into_raw(Box::new(Glied { was, naechstes: null_mut() }))
     }
 
     /// Alle Aufträge ausführen (Echtzeit-Faden; wartet nicht, fordert nichts an, gibt nichts frei).
     pub fn leere_in(&self, m: &mut Mischer) {
-        let mut g = self.neu.swap(null_mut(), Ordering::Acquire);
+        self.fuehre_aus(m, &self.hoerer);
+        self.fuehre_aus(m, &self.neu);
+    }
+
+    fn fuehre_aus(&self, m: &mut Mischer, stapel: &AtomicPtr<Glied>) {
+        let mut g = stapel.swap(null_mut(), Ordering::Acquire);
         if g.is_null() {
             return;
         }
@@ -120,6 +132,14 @@ impl Zulauf {
         haenge_vor(&self.leer, erstes, letztes);
     }
 
+    /// Verdeckt (kein Strom offen): Aufträge ausführen, damit sie sich nicht sammeln; Gestopptes ist ohne Blende weg.
+    #[cfg(any(target_os = "android", test))]
+    pub fn ziehe_nach(&self, m: &mut Mischer) {
+        self.leere_in(m);
+        m.entferne(|s| s.aus);
+        self.verbuche(m);
+    }
+
     /// Verbucht, was im Mischer inzwischen zu Ende ist.
     pub fn verbuche(&self, m: &mut Mischer) {
         let (alle, einzelne) = std::mem::take(&mut m.beendet);
@@ -134,6 +154,7 @@ impl Drop for Zulauf {
     fn drop(&mut self) {
         frei(*self.neu.get_mut());
         frei(*self.leer.get_mut());
+        frei(*self.hoerer.get_mut());
     }
 }
 
@@ -200,6 +221,20 @@ mod tests {
         let mut m = Mischer::fein();
         z.leere_in(&mut m);
         assert_eq!(m.stimmen.iter().map(|s| s.spur).collect::<Vec<_>>(), [2, 3], "die PCM ist trotzdem abgelegt");
+    }
+
+    /// Ein Herd-Programm schickt den Hörer mit jedem Bild – auch wenn stundenlang nichts klingt und niemand abholt
+    #[test]
+    fn nur_der_juengste_hoerer_wartet() {
+        let z = Zulauf::default();
+        for i in 0..1000 {
+            z.hoerer(Hoerer { x: i as f64, ..Hoerer::default() });
+        }
+        assert!(z.neu.load(Ordering::Relaxed).is_null(), "nichts sammelt sich");
+        let mut m = Mischer::fein();
+        z.leere_in(&mut m);
+        assert_eq!(m.hoerer.x, 999.0);
+        assert!(z.hoerer.load(Ordering::Relaxed).is_null());
     }
 
     /// Viele Spuren auf einmal, laufende Änderungen, Enden: der Echtzeit-Faden rührt den Speicher nie an.

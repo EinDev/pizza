@@ -13,7 +13,7 @@
 use core::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
@@ -235,11 +235,19 @@ impl Anschluss {
         }
     }
 
-    /// Wartet, bis der Echtzeit-Faden ausgeblendet hat und der Puffer mit dem Ausklang gespielt ist.
-    fn blende_aus(&self) {
+    /// Wartet, bis der Echtzeit-Faden ausgeblendet hat und der Puffer mit dem Ausklang gespielt ist. `false`: Inzwischen soll es
+    /// weitergehen (Activity neu, kurz verdeckt) – der Strom bleibt offen, der Echtzeit-Faden blendet von selbst wieder ein.
+    fn blende_aus(&self) -> bool {
+        // ein `still` von der vorigen Pause zählt nicht; der Echtzeit-Faden setzt es mit jedem Block
+        if let Some(z) = &self.w.zulauf {
+            z.still.store(false, Ordering::Release);
+        }
         let bis = Instant::now() + Duration::from_millis(200);
         let still = || self.w.zulauf.as_ref().is_none_or(|z| z.still.load(Ordering::Acquire));
         while !still() && !self.verloren.load(Ordering::Acquire) && Instant::now() < bis {
+            if !self.w.soll_ruhen() {
+                return false;
+            }
             thread::sleep(Duration::from_millis(5));
         }
         // SAFETY: der Strom ist noch offen (`schliesse` folgt erst)
@@ -248,6 +256,7 @@ impl Anschluss {
             (self.api.puffer)(s) as i64 * 1000 / (self.api.rate)(s).max(1) as i64
         };
         thread::sleep(Duration::from_millis(ms.clamp(0, 100) as u64));
+        self.w.soll_ruhen()
     }
 }
 
@@ -261,12 +270,12 @@ const STEHT: Duration = Duration::from_secs(4);
 
 /// Faden `klang`: läuft bis zum Programmende.
 #[cfg(target_os = "android")]
-pub fn spiele(w: &Arc<Wiedergabe>, halt: &AtomicBool) -> Result<(), String> {
-    lauf(w, halt, Api::lade().inspect_err(|_| w.verstumme())?);
+pub fn spiele(w: &Arc<Wiedergabe>, _halt: &AtomicBool) -> Result<(), String> {
+    lauf(w, Api::lade().inspect_err(|_| w.verstumme())?);
     Ok(())
 }
 
-fn lauf(w: &Arc<Wiedergabe>, halt: &AtomicBool, api: Api) {
+fn lauf(w: &Arc<Wiedergabe>, api: Api) {
     let a: &'static Anschluss = Box::leak(Box::new(Anschluss {
         w: w.clone(),
         api,
@@ -277,6 +286,8 @@ fn lauf(w: &Arc<Wiedergabe>, halt: &AtomicBool, api: Api) {
         aussetzer: AtomicI32::new(0),
     }));
     let _ = w.wecker.set(thread::current());
+    // Gegenstück in `wecke_geraet`: entweder sieht jener den Wecker oder dieser Faden schon den neuen Stand
+    fence(Ordering::SeqCst);
     let mut offen: Option<Instant> = None;
     let mut unterbrochen = false;
     let mut gemeldet = false;
@@ -284,17 +295,22 @@ fn lauf(w: &Arc<Wiedergabe>, halt: &AtomicBool, api: Api) {
     let mut uhr = Uhr::neu();
     let mut zuletzt = (0, Instant::now());
     loop {
-        let ende = halt.load(Ordering::Acquire);
-        if ende || w.pausiert.load(Ordering::Acquire) {
-            if offen.take().is_some() {
-                a.blende_aus();
+        if w.soll_ruhen() {
+            if offen.is_some() {
+                if !a.blende_aus() {
+                    continue;
+                }
                 a.schliesse();
+                offen = None;
                 unterbrochen = true;
             }
-            if ende {
+            if w.halt.load(Ordering::Acquire) {
                 break;
             }
-            // `pausiere` und `ende` wecken
+            if let Some(z) = &w.zulauf {
+                z.ziehe_nach(&mut w.mischer());
+            }
+            // `pausiere`, `ende` und neue Aufträge wecken
             thread::park();
             (warte, versuch, uhr) = (Duration::ZERO, Instant::now(), Uhr::neu());
             continue;
@@ -544,7 +560,7 @@ mod tests {
         // sonst öffnete das erste Ereignis das Gerät dieses Rechners
         w.gestartet.store(true, Ordering::Relaxed);
         let w2 = w.clone();
-        *w.faden.lock().unwrap() = Some(thread::spawn(move || lauf(&w2, &w2.halt, api())));
+        *w.faden.lock().unwrap() = Some(thread::spawn(move || lauf(&w2, api())));
         Probe { w, _allein: allein }
     }
     impl Drop for Probe {
@@ -604,6 +620,40 @@ mod tests {
         assert_eq!(G.geoeffnet.load(Ordering::SeqCst), 2);
         assert_eq!(p.w.mischer().anzahl(), 1);
         assert!(sprung() < 0.001, "Sprung {}", sprung());
+    }
+
+    /// Eine neue Activity verdeckt die App nur einen Augenblick: mitten in der Blende geht es ohne Knacken zurück.
+    #[test]
+    fn kurze_pause_knackt_nicht() {
+        let p = probe(true);
+        p.spiele(1, 1.0, true);
+        bis("Ton", laut);
+        for ms in [0, 1, 3, 5, 8, 12, 20, 30, 45, 3, 3, 3] {
+            p.w.pausiere(true);
+            thread::sleep(Duration::from_millis(ms));
+            p.w.pausiere(false);
+            thread::sleep(Duration::from_millis(ms));
+        }
+        bis("wieder Ton", laut);
+        assert!(sprung() < 0.001, "Sprung {}", sprung());
+    }
+
+    /// Ein Konsolen- oder Theke-Programm läuft verdeckt weiter: seine Aufträge werden abgearbeitet statt gesammelt.
+    #[test]
+    fn verdeckt_sammelt_sich_nichts() {
+        let p = probe(true);
+        p.spiele(1, 1.0, true);
+        bis("Ton", laut);
+        p.w.pausiere(true);
+        bis("geschlossen", || G.offen.load(Ordering::SeqCst) == 0);
+        for spur in 2..50 {
+            p.spiele(spur, 1.0, true);
+            p.w.ereignis(&format!("{{\"art\":\"stoppe\",\"spur\":{spur}}}"), None);
+        }
+        p.w.ereignis("{\"art\":\"raum\",\"spur\":1,\"lautstaerke\":0.5,\"tonhoehe\":1,\"panorama\":0}", None);
+        bis("abgearbeitet", || p.w.mischer().stimmen[0].laut == 0.5);
+        assert_eq!(p.w.mischer().anzahl(), 1);
+        assert_eq!(G.geoeffnet.load(Ordering::SeqCst), 1, "der Strom bleibt zu");
     }
 
     #[test]

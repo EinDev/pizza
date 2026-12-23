@@ -400,7 +400,7 @@ impl Mischer {
             for f in 0..frames {
                 if s.pos >= n as f64 {
                     if s.schleife && n > 0 {
-                        s.pos -= n as f64;
+                        s.pos %= n as f64; // winziger Klang, hohe Tonhöhe: ein Schritt überspringt ihn auch mehrfach
                     } else {
                         break;
                     }
@@ -510,7 +510,13 @@ impl Wiedergabe {
             return;
         }
         match &self.zulauf {
-            Some(z) => z.ereignis(json, pcm, self.pausiert.load(Ordering::Relaxed)),
+            Some(z) => {
+                let verdeckt = self.pausiert.load(Ordering::Relaxed);
+                z.ereignis(json, pcm, verdeckt);
+                if verdeckt {
+                    self.wecke_geraet();
+                }
+            }
             None => self.mischer().ereignis(json, pcm),
         }
         let geraet = matches!(*self.ziel.lock().unwrap_or_else(|e| e.into_inner()), Ziel::Geraet);
@@ -561,7 +567,14 @@ impl Wiedergabe {
         }
     }
 
+    /// Verdeckt oder zu Ende: kein Ton, das Gerät darf zu.
+    #[cfg(any(target_os = "android", test))]
+    fn soll_ruhen(&self) -> bool {
+        self.pausiert.load(Ordering::Acquire) || self.halt.load(Ordering::Acquire)
+    }
+
     fn wecke_geraet(&self) {
+        std::sync::atomic::fence(Ordering::SeqCst);
         if let Some(f) = self.wecker.get() {
             f.unpark();
         }
@@ -642,7 +655,7 @@ impl Wiedergabe {
         };
         let Some(z) = &self.zulauf else { return };
         z.leere_in(&mut m);
-        let halt = self.pausiert.load(Ordering::Relaxed) || self.halt.load(Ordering::Relaxed);
+        let halt = self.soll_ruhen();
         let still = |m: &Mischer| halt && m.blende.ist == 0.0;
         if still(&m) {
             puf.fill(0.0);
@@ -1048,6 +1061,20 @@ mod tests {
         assert!(kurz.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).all(|w| (w[0] - w[1]).abs() < 0.001), "kein Sprung, kein Knacken");
         assert!(kurz[2 * (4800 + 1400)] > 0.0 && kurz[2 * (4800 + 1440)..].iter().all(|&x| x == 0.0), "nach 30 ms still");
         assert!((kurz[2 * 4700] / kurz[0] - 0.5).abs() < 0.01, "halber Pegel");
+    }
+
+    /// Winzige Schleife, hohe Tonhöhe, langsames Gerät: ein Schritt überspringt den Klang mehrfach – kein Griff daneben
+    #[test]
+    fn fein_winzige_schleife() {
+        for p in [&[1000i16][..], &[1000, 2000, 3000, 2000, 1000]] {
+            let mut m = Mischer::fein();
+            m.neuer_strom(16_000.0, false);
+            m.ereignis(&LOOP.replace("\"tonhoehe\":1", "\"tonhoehe\":8"), Some((p, 96_000, 1)));
+            let mut puf = [0f32; 2 * 96];
+            m.mische(&mut puf);
+            assert_eq!(m.anzahl(), 1);
+            assert!(puf.iter().any(|&x| x > 0.001), "es klingt");
+        }
     }
 
     /// Doppler (K-170): die Tonhöhe gleitet in 20 ms zum neuen Wert, statt zu springen
