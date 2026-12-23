@@ -13,7 +13,7 @@
     {
       "id": "lieferweg",
       "titel": "Lieferweg durch die Altstadt",
-      "beschreibung": "Ein zufälliges Gassen-Labyrinth (Tiefensuche, Seed 42) und der kürzeste Weg von der Pizzeria zum Kunden per Breitensuche – der Pfad wird eingezeichnet.",
+      "beschreibung": "Ein zufälliges Gassen-Labyrinth (Tiefensuche) und der kürzeste Weg von der Pizzeria zum Kunden per Breitensuche – der Pfad wird eingezeichnet.",
       "ordner": "raetsel/lieferweg",
       "dateien": ["pizza.json", "hauptgang.pizza"],
       "tier": 1,

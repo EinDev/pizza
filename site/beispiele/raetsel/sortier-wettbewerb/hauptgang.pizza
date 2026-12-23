@@ -1,5 +1,5 @@
 // Der große Sortier-Wettbewerb: 60 Bestellzettel liegen durcheinander
-// (Zufall mit Seed 42). Drei Küchenhilfen sortieren sie nach Nummer –
+// (bei jedem Lauf andere). Drei Küchenhilfen sortieren sie nach Nummer –
 // jede mit ihrer eigenen Methode. Gezählt wird, wie oft sie zwei Zettel vergleichen.
 
 klasse Sortierer {

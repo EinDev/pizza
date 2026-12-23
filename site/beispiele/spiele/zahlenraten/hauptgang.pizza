@@ -78,4 +78,5 @@ solange (weiterSpielen) {
     }
 }
 Bote.sage((""));
-Bote.sage(("Feierabend! " + runde + " Runden, im Schnitt " + (summe / runde).runden(1) + " Versuche pro Runde. Grazie!"));
+funghi schnitt = (summe / runde).runden(1);
+Bote.sage(("Feierabend! " + runde + (runde == 1 ? " Runde" : " Runden") + ", im Schnitt " + schnitt + (schnitt == 1 ? " Versuch" : " Versuche") + " pro Runde. Grazie!"));

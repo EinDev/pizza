@@ -98,7 +98,10 @@ stelle();
 
 herd.backe(() -> {
     funghi t = herd.zeit();
-    herd.kamera().setzeLage(Mathe.sin(t * 0.3) * 0.8, 1.8, 14 - t * 0.7).schaueAuf(0, 1.2, -10 - t * 0.7);
+    // 48 Sekunden hin, ebenso lange zurück – die Kamera kehrt um, bevor die Gasse zu Ende ist
+    funghi weg = t % 96;
+    falls (weg > 48) { weg = 96 - weg; }
+    herd.kamera().setzeLage(Mathe.sin(t * 0.3) * 0.8, 1.8, 14 - weg * 0.7).schaueAuf(0, 1.2, -10 - weg * 0.7);
     falls (umschalten.geklickt() || herd.gedrueckt("Leertaste")) {
         tag = !tag;
         stelle();

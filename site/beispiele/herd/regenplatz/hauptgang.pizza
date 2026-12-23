@@ -74,8 +74,11 @@ diavolo voll = ja;
 
 herd.backe(() -> {
     funghi t = herd.zeit();
-    herd.kamera().setzeLage(Mathe.sin(t * 0.15) * 4, 1.7, 9 - t * 0.25).schaueAuf(0, 1.2, -12);
-    wolke.setzeLage(Mathe.sin(t * 0.15) * 4, 10, 4 - t * 0.25);
+    // 44 Sekunden hin, ebenso lange zurück – die Kamera kehrt um, bevor sie am Brunnen ist
+    funghi weg = t % 88;
+    falls (weg > 44) { weg = 88 - weg; }
+    herd.kamera().setzeLage(Mathe.sin(t * 0.15) * 4, 1.7, 9 - weg * 0.25).schaueAuf(0, 1.2, -12);
+    wolke.setzeLage(Mathe.sin(t * 0.15) * 4, 10, 4 - weg * 0.25);
     falls (umschalten.geklickt() || herd.gedrueckt("Leertaste")) {
         voll = !voll;
         stimmung.setzeSpiegelGuete(voll ? "voll" : "einfach");

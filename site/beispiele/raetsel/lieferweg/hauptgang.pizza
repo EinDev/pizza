@@ -1,5 +1,5 @@
-// Lieferweg durch die Altstadt: Erst baut der Zufall (Seed 42) ein Gassen-
-// Labyrinth (Tiefensuche mit eigenem Stapel), dann sucht der Lieferroller mit
+// Lieferweg durch die Altstadt: Erst baut der Zufall ein Gassen-Labyrinth
+// (Tiefensuche mit eigenem Stapel; gleiche Saat = gleiche Gassen), dann sucht der Lieferroller mit
 // Breitensuche den kürzesten Weg von der Pizzeria (P) zum Kunden (K).
 
 klasse Altstadt {
@@ -81,7 +81,7 @@ klasse Altstadt {
 }
 
 Altstadt.baue();
-Bote.sage(("=== Die Altstadt (Seed 42) ==="));
+Bote.sage(("=== Die Altstadt (Saat " + Zufall.saat() + ") ==="));
 Altstadt.zeige();
 salami schritte = Altstadt.liefere();
 Bote.sage(("=== Kürzester Lieferweg: " + schritte + " Gassenstücke ==="));

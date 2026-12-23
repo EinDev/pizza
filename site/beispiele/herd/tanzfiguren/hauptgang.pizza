@@ -51,7 +51,7 @@ herd.backe(() -> {
         falls (herd.gedrueckt(TASTEN.stück(i))) { waehle(i); }
     }
     falls (herd.gedrueckt("0")) { waehle(0); }
-    falls (herd.gedrueckt("l")) {
+    falls (herd.gedrueckt("l") || herd.gedrueckt("L")) {
         für (Puppe p : puppen) { p.setzeTempo((p.tempo() == 1 ? 0.25 : 1)); }
     }
     Puppe p = puppen.stück(2);

@@ -83,16 +83,17 @@ herd.backe(() -> {
     } sonst falls (pause.kulisse().aktiv()) {
         falls (leertaste) { zeige(spiel, leiste); }
     } sonst falls (spiel.kulisse().aktiv()) {
+        // erst fangen, dann pausieren: betreten() gilt nur für diesen Takt
+        für (Teil z : schieber.fuehler().betreten()) {
+            gefangen++;
+            z.setzeLage(40 + (gefangen * 137) % 560, -20);
+        }
         falls (leertaste) {
             zeige(pause, leiste);                     // das Spiel ruht: nichts fällt, nichts wird gefangen
         } sonst {
             spielzeit++;
             falls (herd.taste("Links") && schieber.x() > 50) { schieber.verschiebe(-6, 0); }
             falls (herd.taste("Rechts") && schieber.x() < 590) { schieber.verschiebe(6, 0); }
-            für (Teil z : schieber.fuehler().betreten()) {
-                gefangen++;
-                z.setzeLage(40 + (gefangen * 137) % 560, -20);
-            }
             für (Teil z : zutaten) {
                 falls (z.y() > 380) { z.setzeLage(40 + ((z.id() + spielzeit) * 89) % 560, -20); }
             }

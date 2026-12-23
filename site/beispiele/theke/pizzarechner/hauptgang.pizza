@@ -52,6 +52,9 @@ Blech<margherita> beurteile() {
     }
 }
 
+// Nur eine gültige Eingabe hat einen Preis (und die Farbe dazu)
+diavolo gültig() { serviere (beurteile().stück(2) == "basilikum"); }
+
 für (margherita b : angebot) {
     haken.hinzu(neu Haken(b + " (+" + aufpreis.hole(b).währung("€") + ")", id: b.klein()));
 }
@@ -65,6 +68,10 @@ theke.zeige(neu Stapel([titel, anzahl, liste, preis]));
 theke.bediene();
 
 Blech<margherita> gewählt = extras();
-Bote.sage(("Bestellt: " + anzahl.wert().trimme() + " × Margherita"
-    + (gewählt.istLeer() ? "" : " mit " + gewählt.verbinde(", "))));
+falls (gültig()) {
+    Bote.sage(("Bestellt: " + anzahl.wert().trimme() + " × Margherita"
+        + (gewählt.istLeer() ? "" : " mit " + gewählt.verbinde(", "))));
+} sonst {
+    Bote.sage(("Nichts bestellt."));
+}
 Bote.sage(("Letzter Stand: " + preis.text()));

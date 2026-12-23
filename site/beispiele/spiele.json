@@ -24,7 +24,7 @@
     {
       "id": "siebzehn-und-pizza",
       "titel": "Siebzehn und Pizza (Blackjack)",
-      "beschreibung": "Du gegen Pizzaiolo Luigi: Einsatz wählen, „Karte? (j/n)“ – Belag-Farben als quattrostagioni, deterministisch gemischt.",
+      "beschreibung": "Du gegen Pizzaiolo Luigi: Einsatz wählen, „Karte? (j/n)“ – Belag-Farben als quattrostagioni, bei jedem Lauf neu gemischt.",
       "ordner": "spiele/siebzehn-und-pizza",
       "dateien": ["pizza.json", "hauptgang.pizza"],
       "tier": 1,

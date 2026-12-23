@@ -107,7 +107,6 @@ herd.text("WASD laufen · Q/E Blick · Leertaste springen · T: Brise oder Sturm
 
 Rezept taste = (margherita a, margherita b) -> { serviere (herd.taste(a) || herd.taste(b)); };
 funghi blick = 0;
-funghi runde = 0;
 salami sturm = 0;
 herd.backe(() -> {
     falls (herd.gedrueckt("t") || herd.gedrueckt("T")) {
@@ -123,10 +122,9 @@ herd.backe(() -> {
     falls (taste("a", "A") || herd.taste("Links")) { seit = seit - 1; }
     falls (taste("d", "D") || herd.taste("Rechts")) { seit = seit + 1; }
     falls (vor == 0 && seit == 0) {
-        // Autopilot: ein gemächlicher Kreis
-        runde = runde + 0.35;
+        // Autopilot: ein gemächlicher Kreis – vom jetzigen Blick aus; wer mit Q/E dreht, bestimmt die Richtung selbst
         vor = 0.6;
-        blick = runde;
+        falls (!taste("q", "Q") && !taste("e", "E")) { blick = blick + 0.35; }
     }
     funghi b = Mathe.bogen(blick);
     figur.setzeLaufX((Mathe.sin(b) * vor + Mathe.cos(b) * seit) * 3.2);

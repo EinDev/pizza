@@ -847,6 +847,13 @@ function beispiele() {
     try { neonVerkehrTest(); } catch (e) { f = e.message; }
     ergebnis('beispiele', 'beispiele/neon-verkehr (Auto erwischt den Boten am Tunnelmund: bleibt in der Welt, Motor geht aus, höchstens dreimal hupen)', f);
   }
+  for (const p of require('./spielproben.js')) {
+    const name = 'beispiele/probe ' + p.name;
+    if (!passt(name)) continue;
+    let f = null;
+    try { p.pruefe(); } catch (e) { f = e.message; }
+    ergebnis('beispiele', name, f);
+  }
   const { teile } = BSP.leseManifeste();
   for (const t of teile) console.log(grau('  ' + t.teil + ' – ' + (t.manifest.kategorie || '?') + ' (' + (t.manifest.beispiele || []).length + ')'));
   for (const b of BSP.leseBeispiele()) {
@@ -971,6 +978,38 @@ function doku() {
     });
   };
   for (const a of abschnitte) pruefeBlock(a, a.inhalt || [], '');
+  if (passt('doku/nachschlagewerk')) {
+    const f = dokuNachschlagen(abschnitte);
+    ergebnis('doku', 'doku/nachschlagewerk (Komponentenfelder, Fehlercodes, Steuerzeichen, Motornamen)', f.length ? f.join('\n') : null);
+  }
+}
+
+// Nachschlagetabellen der Doku ↔ Quellen: jedes Feld aus schema.json steht mit Namen in der Zeile seiner Komponente, jeder Fehler- und
+// Warnungscode des Interpreters in „Fehler- & Warnungscodes“, jeder Motor aus index.html in „Motoren“.
+function dokuNachschlagen(abschnitte) {
+  const fehler = [];
+  const text = JSON.stringify(abschnitte);
+  if (/\\u00[01][0-9a-f]|\\[bfrv]/.test(text.replace(/\\\\/g, ''))) fehler.push('Steuerzeichen im Doku-Text (Rückstrich nicht verdoppelt?)');
+  const suche = (id) => abschnitte.find(a => a.id === id) || { inhalt: [] };
+  const tabellen = (liste) => liste.flatMap(i => i.art === 'tabelle' ? [i] : i.art === 'details' ? tabellen(i.inhalt) : []);
+  // Komponenten: „`tempoX`/`Y`/`Z`“ steht für tempoX, tempoY, tempoZ
+  const zeilen = tabellen(suche('herd-komponenten').inhalt).filter(t => t.kopf[0] === 'Komponente').flatMap(t => t.zeilen);
+  for (const k of JSON.parse(fs.readFileSync(path.join(ROOT, 'site', 'js', 'herd', 'schema.json'), 'utf8')).komponenten) {
+    const felder = zeilen.filter(z => z[0].startsWith('`' + k.name + '`')).map(z => z[2].replace(/`(\w+)X`((?:\/`[YZ]`)+)/g, (m, n, r) => m + r.replace(/`([YZ])`/g, '`' + n + '$1`'))).join(' ');
+    if (!felder) { fehler.push('Komponente fehlt in der Doku: ' + k.name); continue; }
+    for (const f of k.felder || []) if (!felder.includes('`' + f.name + '`')) fehler.push('Feld fehlt in der Doku: ' + k.name + '.' + f.name);
+  }
+  const codes = new Set(), quellen = path.join(ROOT, 'site', 'js', 'pizza');
+  for (const d of fs.readdirSync(quellen, { recursive: true })) {
+    if (String(d).endsWith('.js')) for (const m of fs.readFileSync(path.join(quellen, String(d)), 'utf8').matchAll(/'([A-Z]0\d{3})'/g)) codes.add(m[1]);
+  }
+  const tabelle = JSON.stringify(suche('ref-codes'));
+  for (const c of [...codes].sort()) if (!tabelle.includes('`' + c + '`')) fehler.push('Code fehlt in der Doku: ' + c);
+  const motoren = /<select id="motor-wahl"[^]*?<\/select>/.exec(fs.readFileSync(path.join(ROOT, 'site', 'index.html'), 'utf8'))[0];
+  const genannt = tabellen(suche('ref-motoren').inhalt).filter(t => t.kopf[0] === 'Motor').flatMap(t => t.zeilen.map(z => z[0]));
+  const soll = [...motoren.matchAll(/<option[^>]*>([^<]*)</g)].map(m => m[1]);
+  if (soll.join() !== genannt.join()) fehler.push('Motoren in der Doku: ' + genannt.join() + ', in index.html: ' + soll.join());
+  return fehler;
 }
 
 // ---------------------------------------------------------------------

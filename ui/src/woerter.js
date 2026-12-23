@@ -28,7 +28,7 @@ export const ANNOTATIONEN = ["PizzaÜberschreibt", "PizzaVeraltet", "NieKarton",
 /** Mitglieder eingebauter Module (nach „Modul.“). */
 export const MITGLIEDER = {
   Bote: ["sage", "fehler", "schreibe", "leeren"],
-  Bestellannahme: ["lies", "liesZahl", "frage", "hatMehr"],
+  Bestellannahme: ["lies", "liesZahl", "frage", "frageZahl", "hatMehr"],
   Uhr: ["jetzt", "vorspulen", "echt", "zone"],
   Mathe: ["wurzel", "max", "min", "abs", "runden", "boden", "decke", "potenz", "log", "log10", "log2", "exp", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "bogen", "grad", "PI", "E"],
   Zufall: ["zahl", "saat", "kommazahl", "wahr", "wähle", "mische"],
@@ -52,6 +52,8 @@ export const ALLE_METHODEN = [...new Set([
   "aufklappen", "nachricht", "holeNachricht", "typ", "position",
   // Vorratskammer (§15.4, K-106)
   "leeren", "namensraum",
+  // Zufall-Objekt (§15.4) und Funktionen (funktion.rufe)
+  "zahl", "kommazahl", "wahr", "wähle", "mische", "saat", "rufe",
   // Theke v1 (§16.1): Theke und Zutaten
   "zeige", "bediene", "schliesse", "titel", "setzeTitel", "text", "setzeText", "beiKlick", "aktiv",
   "setzeWert", "beiAenderung", "beiEnter", "an", "setzeAn", "id", "sichtbar", "stil",
@@ -83,11 +85,24 @@ export const BINDBAR = ["text", "aktiv", "wert", "an", "intervall", "titel", "kl
 /** Animationsarten für animiere("…") (K-090). */
 export const ANIMATIONEN = ["puls", "huepfen", "wackeln", "funkeln", "einblenden", "aufpoppen"];
 
+/** Name des innersten noch offenen Aufrufs („t.schwebe((x), farbe: "“ → schwebe); Klammern in Texten zählen nicht. */
+function offenerAufruf(vorCursor) {
+  const offen = [];
+  for (const [t, name] of vorCursor.matchAll(/"(?:[^"\\]|\\.)*"?|([\p{L}_][\p{L}\p{M}\p{N}_]*)?\s*\(|\)/gu)) {
+    if (t === ")") offen.pop();
+    else if (t[0] !== '"') offen.push(name || "");
+  }
+  return offen.filter(Boolean).pop() || null;
+}
+
 /**
  * Vorschläge innerhalb eines Text-Arguments: stil("…"/bindeStil("…" → Stil-Schlüssel, stil("farbe", "…" → Werte,
  * binde("…" → bindbare Eigenschaften, animiere("…" → Arten. Liefert {von, liste, art} oder null.
  */
 export function textArgumentVorschlaege(vorCursor) {
+  // schwebe(…, farbe: "…"): Stil-Farben der Theke (K-090), nicht die Palette des Herds
+  const s = /\bfarbe:\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
+  if (s && offenerAufruf(vorCursor) === "schwebe") return { von: vorCursor.length - s[1].length, liste: STIL_WERTE.farbe, art: "constant" };
   const herd = herdTextVorschlaege(vorCursor);
   if (herd) return herd;
   const m = /\.(stil|bindeStil|binde|animiere)\(\(?"([\p{L}]*)$/u.exec(vorCursor);

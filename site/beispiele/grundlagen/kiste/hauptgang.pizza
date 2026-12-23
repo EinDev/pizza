@@ -30,13 +30,16 @@ Bote.sage(("So sieht es aus:\n" + Kiste.text("daten/level.txt").trimme().ersetze
 
 // ---------- Eine Speisekarte als CSV: Name;Preis ----------
 funghi summe = 0;
+salami sorten = 0;
 für (margherita eintrag : Kiste.zeilen("daten/speisekarte.csv")) {
+    falls (eintrag.trimme().istLeer()) { weiter; }              // Leerzeilen stören nicht
     Blech<margherita> teil = eintrag.zerlege(";");
     funghi preis = teil.stück(2).alsZahl();
     summe += preis;
+    sorten++;
     Bote.sage(("  " + teil.stück(1) + " … " + preis.währung("€")));
 }
-Bote.sage(("Alle vier zusammen: " + summe.währung("€")));
+Bote.sage(("Alle zusammen (" + sorten + (sorten == 1 ? " Sorte" : " Sorten") + "): " + summe.währung("€")));
 
 // Fehlt eine Datei, fragt man vorher – Kiste.text auf eine fehlende Datei wäre eine LaufzeitAnanas
 falls (Kiste.gibts("daten/level-2.txt")) { Bote.sage(("Es gibt ein zweites Level.")); }

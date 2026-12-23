@@ -84,7 +84,10 @@ diavolo an = ja;
 
 herd.backe(() -> {
     funghi t = herd.zeit();
-    herd.kamera().setzeLage(Mathe.sin(t * 0.2) * 0.8, 1.6, 6 - t * 0.2).schaueAuf(0, 1.2, -14);
+    // 65 Sekunden hin, ebenso lange zurück – die Kamera kehrt um, bevor sie an die Theke stößt
+    funghi weg = t % 130;
+    falls (weg > 65) { weg = 130 - weg; }
+    herd.kamera().setzeLage(Mathe.sin(t * 0.2) * 0.8, 1.6, 6 - weg * 0.2).schaueAuf(0, 1.2, -14);
     falls (umschalten.geklickt() || herd.gedrueckt("Leertaste")) {
         an = !an;
         stimmung.setzeVerdeckung(an ? 1.3 : 0).setzeBildspiegel(an ? 1 : 0);
