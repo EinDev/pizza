@@ -73,7 +73,9 @@ e2e("Stammtisch: Playground und App-Link in einem Raum – Zustand, Nachricht, G
   await warte(anna, "stand", /^Anna=2 /);
   server.tisch.zu = false;
   await warte(anna, "status", "offen E2E2"); await warte(bert, "status", "offen E2E2");
-  await warte(bert, "stand", /^Anna=2 /); await warte(bert, "gaeste", "1:Anna 2:Bert");
+  await warte(bert, "stand", /^Anna=2 /);
+  // Plätze bleiben; die Reihenfolge ist die der Rückkehr (SPEC §19.1), aber bei beiden dieselbe
+  await warte(bert, "gaeste", /^(1:Anna 2:Bert|2:Bert 1:Anna)$/); await warte(anna, "gaeste", await text(bert, "gaeste"));
 
   // Dienst vergisst alles (Neustart): Raum entsteht aus dem Stand der Gäste neu
   server.tisch.dienst.raeume.clear();
