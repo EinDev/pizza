@@ -5,6 +5,10 @@
 // LAUFZEIT – Interpreter
 // =====================================================================
 
+/* wennDa-Phase (K-127): `NaN` ist keine Rangfolge und zählt wie −∞ (Wasm-Laufzeit ebenso). */
+function lieferRang(prio) { return prio !== prio ? -Infinity : prio; }
+function lieferVor(a, b) { return a.prio > b.prio || (a.prio === b.prio && a.l.nr < b.l.nr); }
+
 class Laufzeit {
   constructor(ast, opt, emit) {
     this.ast = ast;
@@ -69,6 +73,7 @@ class Laufzeit {
     this.alleMethoden = [];
     this.warnSet = new Set();
     this.lieferungen = [];
+    this.lieferSchlange = null;   // Warteschlange der wennDa-Phase (null = läuft noch nicht)
     this.lieferNr = 0;
     this.rueck = null;
     this.z = null;
@@ -369,12 +374,44 @@ class Laufzeit {
     this.uiEnde();
   }
 
-  lieferungenNachEnde() {
+  // K-127: höchste Priorität zuerst, Gleichstand in Bestellreihenfolge (Halde: kein Kind steht vor seinem Elternteil).
+  // In der Phase reihen wennDa/priorität eine offene Lieferung neu ein; überholte Einträge verwirft die Entnahme.
+  lieferungEinreihen(l) {
+    const q = this.lieferSchlange;
+    if (q === null || l.rueckruf === null || l.zustellung !== null || this.kueche !== null) return;
+    const e = { prio: lieferRang(l.prio), l };
+    let i = q.length;
+    while (i > 0) {
+      const v = (i - 1) >> 1;
+      if (!lieferVor(e, q[v])) break;
+      q[i] = q[v];
+      i = v;
+    }
+    q[i] = e;
+  }
+  lieferungEntnehmen() {
+    const q = this.lieferSchlange;
+    const erster = q[0], e = q.pop();
+    if (q.length === 0) return erster;
+    let i = 0;
     for (;;) {
-      const offen = this.lieferungen.filter(l => l.rueckruf !== null && l.zustellung === null);
-      if (!offen.length) break;
-      offen.sort((a, b) => b.prio - a.prio || a.nr - b.nr);
-      const l = offen[0];
+      let k = 2 * i + 1;
+      if (k >= q.length) break;
+      if (k + 1 < q.length && lieferVor(q[k + 1], q[k])) k++;
+      if (!lieferVor(q[k], e)) break;
+      q[i] = q[k];
+      i = k;
+    }
+    q[i] = e;
+    return erster;
+  }
+
+  lieferungenNachEnde() {
+    this.lieferSchlange = [];
+    for (const l of this.lieferungen) this.lieferungEinreihen(l);
+    while (this.lieferSchlange.length) {
+      const e = this.lieferungEntnehmen(), l = e.l;
+      if (l.rueckruf === null || l.zustellung !== null || lieferRang(l.prio) !== e.prio) continue;
       const v = this.rufe(l.fn, [], null, null);
       l.zustellung = new Zustellung(true, v, null);
       this.rufe(l.rueckruf, [v], null, null);

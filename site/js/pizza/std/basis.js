@@ -224,6 +224,7 @@ const LIEF_M = tabelle({
     const n = pos[0];
     if (typeof n !== 'number') throw this.ananas('TypAnanas', 'Priorität muss eine Zahl sein, nicht ' + this.darstellung(n) + '.');
     l.prio = n;
+    this.lieferungEinreihen(l);
     return l;
   },
   'warte': function (l, pos, ben, node) {
@@ -239,6 +240,7 @@ const LIEF_M = tabelle({
   'wennDa': function (l, pos, ben, node) {
     if (this.kueche !== null) this.kuecheLieferung(l);
     l.rueckruf = pos[0];
+    this.lieferungEinreihen(l);
     if (l.zustellung !== null && l.zustellung.puenktlich && l.zustellung.fehler === null) this.rufe(l.rueckruf, [l.zustellung.wert], null, node);
     return l;
   },

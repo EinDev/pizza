@@ -433,7 +433,7 @@ salami wert = z.oderGratis((0));
   `pünktlich()`, `wert()` (zu spät → wirft `LieferAnanas: Zu spät – die Pizza ist kalt.`), `oderGratis(v)` (zu spät → `v`).
   Ananas aus `fn` werden bei `wert()`/`oderGratis()` weitergeworfen. Mehrfaches `warte` liefert dieselbe Zustellung.
 - `wennDa(fn)` → registriert Rückruf; alle noch nicht gewarteten Lieferungen mit Rückruf laufen **nach Programmende**
-  (nach `hauptgang`), sortiert nach Priorität absteigend, bei Gleichstand in Bestellreihenfolge. Budget dort: unbegrenzt.
+  (nach `hauptgang`), sortiert nach Priorität absteigend (`NaN` zuletzt), bei Gleichstand in Bestellreihenfolge. Budget dort: unbegrenzt.
 
 ### 7.8 Calzone – echte Kapselung (Tier 1)
 
