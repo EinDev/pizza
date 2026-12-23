@@ -120,6 +120,29 @@ fn tiefe_rekursion_erlaubt() {
     assert_eq!(code, 0);
 }
 
+/// SPEC §14.4: Ein echter Überlauf des Wirt-Stapels meldet denselben Text wie die Stapelgrenze der Sprache – egal, ob die Zahl der
+/// Aufrufe oder der Wert-Stapel zuerst voll ist.
+#[test]
+fn ueberlauf_des_wirt_stapels() {
+    let viele = "(local i64 i64 i64 i64 i64 i64 i64 i64)".repeat(64);
+    for lokale in ["", viele.as_str()] {
+        let src = format!(
+            r#"(module {KOPF}
+  (func $r (param i32) (result i32) {lokale} (i32.add (i32.const 1) (call $r (local.get 0))))
+  (func (export "start") (result i32) (call $r (i32.const 0))))"#
+        );
+        let (code, e) = lauf(&src, &[], Optionen::default());
+        assert_eq!(code, 1);
+        assert!(
+            matches!(&e[0], Ereignis::Fehler { code, art, text, detail: Some(_), .. } if code == "LaufzeitAnanas" && art == "ananas"
+                && text == "Ungefangene Ananas – LaufzeitAnanas: Zu viele Pizzen übereinander (Stapelüberlauf)."),
+            "{:?}",
+            e[0]
+        );
+        assert!(matches!(e[1], Ereignis::Ende { exit_code: 1, .. }));
+    }
+}
+
 #[test]
 fn falsche_abi_version() {
     let src = r#"(module (memory (export "memory") 1)

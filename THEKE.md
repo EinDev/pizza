@@ -129,6 +129,7 @@ Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_p
 - Theke = eigenes Fenster per **wry + tao** (System-WebView: WebView2 unter Windows, WebKitGTK unter Linux).
   Die Render-Engine (`site/js/theke/`) ist ins Binary eingebettet (`include_str!`), kein Netzwerk, kein localhost-Server.
 - Das Wasm-Programm läuft in einem eigenen Thread; das Fenster im Hauptthread (Event-Loop von tao). `ui_warte` blockiert auf einem Kanal.
+  Ereignisse bleiben in der Seite (`fenster.js`), bis das Programm wartet; je Warten geht eines hinaus (Brücke, Protokoll bleibt v1, K-182).
 - Das Fenster erscheint erst beim ersten `zeige`; Programme ohne Theke bleiben reine Konsolenprogramme (kein Fenster).
 - **Terminal (Windows, Nutzerentscheidung):** EXEs mit Theke (Importgruppe `theke`) werden mit PE-Subsystem WINDOWS gebaut und starten
   ohne Terminal; aus einem Terminal gestartet hängen sie sich an dessen Konsole (`AttachConsole`), per Doppelklick gehen Konsolen-Ausgaben

@@ -2799,6 +2799,31 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   (wie Unitys `Instantiate`), allgemein aus dem Schema; Verweise nach außen und Lesefelder bleiben.
 - **Status:** fest.
 
+### K-181 Klangzeit ohne Fenster (ergänzt K-172)
+- **Frage:** Welche Zeit gilt für Spuren, wenn das Herd-Fenster wieder zu ist? Die Bildzeit steht dann, ein danach gespielter Klang
+  meldete für immer `laeuft()` = ja.
+- **Entscheidung:** Ab dem Schließen (`schliesse`, vom Nutzer geschlossen) kommt zur Bildzeit die seither vergangene `Uhr`-Zeit dazu.
+  Das nächste `backe` behält diese Summe und zählt von dort in Bildern weiter: Die Klangzeit springt nie, auch nicht zurück. Das gilt
+  für jede Spur, ihre Zeitbasis nach K-172 bleibt (`uhrBasis` nur für Spuren von vor `neu Herd`).
+- **Unverändert:** `herd.zeit()` und `bildnummer()` (reine Bildzeit), `beimEnde` (nur in `backe`; ohne Fenster Ausgelaufenes meldet sich
+  im ersten Takt danach) und die Zeit zwischen `neu Herd` und dem ersten `backe` (Bildzeit 0, K-172) – Programme, die ihr Fenster nur
+  einmal öffnen und danach keine Spur mehr fragen, ändern sich nicht.
+- **Betroffen:** SPEC §18.8, Interpreter, Laufzeit; Fall `klang-fenster-zu`. **Status:** umgesetzt.
+
+### K-182 Ereignisse des nativen Theke-Fensters warten in der Seite
+- **Frage:** Im nativen Fenster verließ jedes Ereignis die Seite sofort. Was während eines langsamen Rückrufs getippt wurde, überschrieb
+  der neue `wert` des Programms, und nach dem X öffnete ein `zeige()` im laufenden Rückruf das Fenster wieder.
+- **Entscheidung:** Wie im Playground: `fenster.js` hält die Ereignisse in einer Schlange und gibt sie dem Renderer als
+  `optionen.unterwegs`. Wartet `bediene()`, meldet der Host das mit `{"op":"warte"}`, und genau ein Ereignis geht hinaus (gestaute
+  Schläge desselben Takts als eines, K-084). Das X meldet der Host mit `{"op":"geschlossen"}`; es reiht sich hinten ein. Bis das
+  Programm es abgeholt hat, gelten seine Nachrichten dem alten Fenster und werden übergangen. Ist die Seite noch nicht bereit, beendet
+  der Host das Warten selbst.
+- **Protokoll:** Theke v1 bleibt; beide Nachrichten sind Brücke zwischen Host und Hülle (wie `bereit`), keine `ui`-Ereignisse.
+- **Dabei:** Ein Überlauf des Wirt-Stapels meldet auch im nativen Host den Stapelüberlauf-Text (SPEC §14.4) statt „Interner Fehler im
+  Ofen“, auch aus einem Koch.
+- **Betroffen:** `site/js/theke/fenster.js`, `host/src/theke.rs`, `host/src/laufen.rs`, HOST-ABI §2/§4, THEKE.md §4, `host/README.md`.
+  **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

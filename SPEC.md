@@ -2033,7 +2033,10 @@ H-K19b auch **OGG Vorbis**) der Kiste **geladen** (`Klang.laden`, K-163). `Klang
   Textform `Klang(<id>)`, `Spur(<nummer>)`; Spurnummern ab 1, nie wiederverwendet. In `brigade`-Stücken: `KüchenAnanas: Den Klang gibt es
   nur in der Hauptküche.`; als Karton `Ein Klang`/`Eine Spur` passt in keinen Karton.
 - **Zeit (simuliert, nie vom Gerät):** mit Herd die Bildzeit (`herd.zeit()`), sonst die Uhr des Programms (`Uhr.jetzt()`); für eine Spur
-  von vor `neu Herd` läuft die Zeit ab dem Uhrstand dort in Bildzeit weiter (kein Sprung). `laeuft()` =
+  von vor `neu Herd` läuft die Zeit ab dem Uhrstand dort in Bildzeit weiter (kein Sprung). **Ist das Fenster wieder zu** (`schliesse`,
+  vom Nutzer geschlossen), kommt kein Bild mehr: die Klangzeit läuft dann mit der Uhr des Programms weiter (Stand beim Schließen +
+  seither vergangene `Uhr`-Zeit) und geht beim nächsten `backe` von dort in Bildzeit weiter – sie springt nie zurück (K-181;
+  `herd.zeit()` bleibt reine Bildzeit). `laeuft()` =
   nicht gestoppt und `jetzt < ende`, `ende = start + dauer / tonhoehe` (Schleife: nie); `setzeTonhoehe` rechnet den Rest einer laufenden
   Spur um. **`beimEnde(fn)`** (Funktion ohne Parameter oder `karton`): nur in `herd.backe`, nach den Kniffen jedes Takts, für Spuren, die
   bis dahin ausgelaufen sind (nicht gestoppt, ohne Schleife), nach Spurnummer, je einmal (`beimEnde(karton)` in einem

@@ -38,7 +38,8 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
 - Farbe nur bei TTY und ohne `NO_COLOR` (wie `bin/pizza.js`).
 - Exit-Code = Exit-Code des Programms (SPEC §12: 0, 1, 2, 3, 39). Liefert ein Modul einen anderen Code oder trappt es,
   meldet der Host `LaufzeitAnanas` mit dem festen Text `Ungefangene Ananas – LaufzeitAnanas: Interner Fehler im Ofen.`
-  und der wasmi-Meldung im Feld `detail` (K-014/K-046), Exit 1.
+  und der wasmi-Meldung im Feld `detail` (K-014/K-046), Exit 1. Läuft der Wirt-Stapel über, lautet der Text wie an der
+  Stapelgrenze der Sprache `… Zu viele Pizzen übereinander (Stapelüberlauf).` (SPEC §14.4).
 - Ladefehler (kein gültiges `.pkarton`, falsche ABI-Version): `{typ:"fehler", code:"HOST", art:"intern", text:"PizzaFehler HOST: …"}`, Exit 2 (K-043).
 - Eingabe (`Bestellannahme.lies()` …): zeilenweise von **stdin**, EOF → `karton` (endgültig). Den Prompt gibt das Modul
   selbst per `schreibe` aus (K-011). Lange Zeilen werden nie gekürzt: passt eine Zeile nicht in `puffer_kap`, liefert
@@ -175,6 +176,10 @@ müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quar
 - Ablauf: Programm im eigenen Thread, Hauptthread wartet; erst die erste `ui_senden`-Nachricht öffnet Event-Loop,
   Fenster (unsichtbar) und WebView; sichtbar beim ersten `baum`. Nachrichten werden bis `{"typ":"bereit"}` der Seite
   gepuffert und als JS-String an `pizzaThekeEmpfange` übergeben. Nutzer schließt das Fenster → `{"typ":"geschlossen"}`.
+  **Ereignisse (K-182)** warten in der Seite (`fenster.js`), bis `bediene()` wartet: Der Host schickt dann die Brücken-Nachricht
+  `{"op":"warte"}` (`laufen::WARTE`, über `Ui::Fenster.an`), die Seite antwortet mit genau einem Ereignis. So führt der Renderer
+  Getipptes nach, das ein langsamer Rückruf sonst überschriebe. Das X meldet der Host der Seite mit `{"op":"geschlossen"}`; bis das
+  Programm es abgeholt hat, bleibt das Fenster zu, auch wenn der laufende Rückruf `zeige()` ruft.
   Ein erneutes `fenster` durch `setzeTitel` ändert die vom Nutzer gezogene Größe nicht. Kein Neuladen der Seite: Kontextmenü nur in
   Textfeldern (`fenster.js`), Browser-Tasten wie F5 aus (WebView2).
   `op: "schliesse"` → Fenster zu. **Programmende = Fenster zu**, Prozess endet mit dem Exit-Code.

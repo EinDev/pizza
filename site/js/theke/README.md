@@ -95,7 +95,9 @@ v2-Zutaten (`THEKE-ERWEITERUNGEN.md`, Abschnitt „v2-Zutaten“ in `theke.js`):
   wurde inzwischen weitergetippt.
 - **Tippen, während das Programm rechnet:** kennt die Einbettung `optionen.unterwegs`, überträgt der Renderer noch nicht verarbeitete
   Tasten auf einen neuen `wert` des Programms und führt den `wert` der wartenden Ereignisse nach: nichts geht verloren, Feld und Programm
-  stimmen überein („hallo“ + Enter, währenddessen „x“, Programm leert → im Feld steht „x“). Ohne `unterwegs` (nativer Host) gewinnt der `wert` des Programms.
+  stimmen überein („hallo“ + Enter, währenddessen „x“, Programm leert → im Feld steht „x“). Ohne `unterwegs` gewinnt der `wert` des Programms.
+  `fenster.js` (nativer Host) hält dafür selbst eine Schlange: Der Host meldet mit `{"op":"warte"}`, dass `bediene()` wartet, dann geht
+  genau ein Ereignis hinaus; `{"op":"geschlossen"}` meldet das X des Fensters (Brücke, nicht Teil des Theke-Protokolls, K-182).
 - Unbekannte `art` → sichtbarer Platzhalter „Unbekannte Zutat „x““ (Kinder werden darin trotzdem gezeigt).
   Unbekannte Felder → einmalige Warnung je `art.feld`, unbekanntes `op` → Warnung, `v > 1` → Warnung + Versuch.
 

@@ -72,6 +72,31 @@ fn ohne_renderer_minus_eins() {
     assert_eq!(e[2], Ereignis::Ausgabe { text: "Ende".into(), umbruch: true });
 }
 
+/// K-182: Das Fenster erfährt jedes Mal, wenn das Programm wartet, und liefert darauf genau ein Ereignis.
+#[test]
+fn fenster_bekommt_warte() {
+    use std::sync::{mpsc, Arc, Mutex};
+    let (tx, von) = mpsc::channel::<String>();
+    let gesehen = Arc::new(Mutex::new(Vec::new()));
+    let g = gesehen.clone();
+    let antworten = Mutex::new(vec![r#"{"typ":"klick","id":"z1"}"#, r#"{"typ":"enter","id":"z2","wert":"a"}"#]);
+    let an = Box::new(move |m: String| {
+        if m == pizzahost::laufen::WARTE {
+            tx.send(antworten.lock().unwrap().pop().unwrap().to_string()).unwrap();
+        }
+        g.lock().unwrap().push(m);
+    });
+    let wasm = wat::parse_str(WAT).unwrap();
+    let mut s = Senke::Sammeln(vec![]);
+    assert_eq!(fuehre_aus(&wasm, &[], Optionen { ui: Some(Ui::Fenster { an, von }), ..Default::default() }, &mut s), 0);
+    let g: Vec<String> = gesehen.lock().unwrap().iter().map(|m| m.chars().take(16).collect()).collect();
+    // zu kleiner Puffer (Retry) wartet nicht noch einmal
+    assert_eq!(g, [r#"{"v":1,"op":"fen"#, r#"{"v":1,"op":"bau"#, r#"{"op":"warte"}"#, r#"{"op":"warte"}"#, r#"{"v":1,"op":"sch"#]);
+    // `warte` ist keine Nachricht des Programms und taucht nicht als Ereignis auf
+    let Senke::Sammeln(e) = s else { unreachable!() };
+    assert_eq!(e.iter().filter(|x| matches!(x, Ereignis::Ui { .. })).count(), 3);
+}
+
 #[test]
 fn cli_ui_ereignisse_datei() {
     let dir = std::env::temp_dir().join(format!("pizza-theke-{}", std::process::id()));

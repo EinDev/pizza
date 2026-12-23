@@ -170,6 +170,7 @@ class HerdWelt {
     this.titel = titel; this.breite = breite; this.hoehe = hoehe;
     this.offen = false; this.bildnummer = 0; this.schliessen = false; this.imRueckruf = false;
     this.uhrBasis = 0;   // Uhr.jetzt() bei „neu Herd“ (Sekunden)
+    this.pause = 0; this.zuSeit = null;   // Klangzeit ohne Fenster (K-181): Summe bisheriger Pausen, Uhrstand beim Zugehen (Sekunden)
     // Eingabe als Zustand (SPEC §18.3); vor* = Zustand vor dem letzten takt-Ereignis, erster = erster Takt des Ereignisses
     this.tasten = new Set(); this.vorTasten = this.tasten;
     this.mausX = 0; this.mausY = 0; this.knoepfe = 0; this.vorKnoepfe = 0; this.erster = false;

@@ -153,6 +153,8 @@ static mut NOETIG: i32 = 0;
 /// Welt-Zustand der Sprache (eine Welt je Programm)
 struct Welt {
     w: W, titel: W, breite: f64, hoehe: f64, offen: bool, bildnummer: f64, uhr_basis: f64, schliessen: bool, im_rueckruf: bool,
+    // Klangzeit ohne Fenster (K-181): Summe bisheriger Pausen, Uhrstand beim Zugehen (Sekunden)
+    pause: f64, zu_seit: Option<f64>,
     tasten: Vec<Vec<u8>>, vor_tasten: Vec<Vec<u8>>, maus_x: f64, maus_y: f64, knoepfe: u32, vor_knoepfe: u32, erster: bool,
     // Mausfang (SPEC §18.3): Wunsch des Programms, gemeldeter Zustand, Rohbewegung/Rad des letzten takt-Ereignisses
     fang_wunsch: bool, gefangen: bool, bewegung_x: f64, bewegung_y: f64, rad: f64,
@@ -539,6 +541,7 @@ fn neuer_herd(pos: &[W], ben: &Ben) -> W {
     let w = neu_w(HWelt { art: A_HERD, _r: 0 });
     unsafe {
         WELT = Some(Welt { w, titel, breite: b, hoehe: h, offen: false, bildnummer: 0.0, uhr_basis: crate::klang::uhr(), schliessen: false, im_rueckruf: false,
+            pause: 0.0, zu_seit: None,
             tasten: Vec::new(), vor_tasten: Vec::new(), maus_x: 0.0, maus_y: 0.0, knoepfe: 0, vor_knoepfe: 0, erster: false,
             fang_wunsch: false, gefangen: false, bewegung_x: 0.0, bewegung_y: 0.0, rad: 0.0 });
     }
@@ -1217,7 +1220,9 @@ fn sende_fenster() {
     sende(&b, -1);
 }
 fn oeffne() {
-    welt().offen = true;
+    let h = welt();
+    if let Some(s) = h.zu_seit.take() { h.pause += crate::klang::uhr() - s; }   // K-181
+    h.offen = true;
     unsafe { k_paket_voll(); }   // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     sende_fenster();
 }
@@ -1227,6 +1232,7 @@ fn fenster_zu() {
     crate::klang::schall_aus();
     let h = welt();
     h.offen = false;
+    h.zu_seit = Some(crate::klang::uhr());   // ab hier läuft die Klangzeit mit der Uhr (K-181)
     h.gefangen = false;
     crate::klang::flush();
 }
@@ -1353,8 +1359,13 @@ fn backe(fw: W, knoten: i32) {
 }
 /// Programmende (wie K-061): offenes Fenster schließen (nicht bei Panik – der Aufrufer prüft das)
 pub fn ende() { if unsafe { WELT.is_some() } { schliesse_fenster(); } }
-/// Klang (K-153): Bildnummer und Uhrstand (Sekunden) bei „neu Herd“, wenn es einen Herd gibt (Zeitbasis der Spuren), sonst None
-pub fn bildzeit() -> Option<(f64, f64)> { unsafe { WELT.as_ref().map(|w| (w.bildnummer, w.uhr_basis)) } }
+/// Klang (K-153): Bildzeit samt Uhrzeit ohne Fenster nach dem Schließen (K-181) und Uhrstand bei „neu Herd“ (Sekunden), wenn es
+/// einen Herd gibt (Zeitbasis der Spuren), sonst None
+pub fn bildzeit() -> Option<(f64, f64)> {
+    let w = unsafe { WELT.as_ref()? };
+    let pause = match w.zu_seit { Some(s) => w.pause + (crate::klang::uhr() - s), None => w.pause };
+    Some((w.bildnummer / 60.0 + pause, w.uhr_basis))
+}
 /// Klang: ist das Herd-Fenster offen? (dann warten Klang-Ereignisse auf das nächste Bild)
 pub fn fenster_offen() -> bool { unsafe { WELT.as_ref().map(|w| w.offen).unwrap_or(false) } }
 /// Klang: hat ein Rückruf schliesse() verlangt?
