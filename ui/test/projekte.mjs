@@ -453,6 +453,21 @@ function brechbar() {
     assert.deepEqual([B.inhalt("w.pizza"), B.aktiv.args], ["B", "b"]);
   }
   {
+    // A speichert zweimal, bevor B die erste Nachricht liest: Die neue Hauptdatei kommt an, B schreibt keine alte zurück
+    const { A, B, ablage, ruhe, rec } = await zweiFenster({ "w.pizza": "alt" });
+    let los;
+    const tor = new Promise((ok) => { los = ok; });
+    const { ladeProjekte, ladeDateien } = ablage;
+    ablage.ladeProjekte = async () => { await tor; return ladeProjekte(); };
+    ablage.ladeDateien = async (id) => { await tor; return ladeDateien(id); };
+    A.setzeInhalt("w.pizza", "A"); await A.speichern();
+    A.neueDatei("n.pizza", "N"); A.setzeHauptdatei("n.pizza"); await A.speichern();
+    los(); await ruhe();
+    assert.deepEqual([B.pfade(), B.inhalt("w.pizza"), B.aktiv.hauptdatei], [["n.pizza", "w.pizza"], "A", "n.pizza"]);
+    B.setzeInhalt("w.pizza", "B"); await B.speichern();
+    assert.equal((await rec()).hauptdatei, "n.pizza");
+  }
+  {
     // A benennt die in B offene Hauptdatei um: B nimmt Tab, Hauptdatei und ungespeicherten Text mit
     const { A, B, ablage, ruhe } = await zweiFenster({ "w.pizza": "orig", "zwei.pizza": "" });
     let um = null;

@@ -1194,7 +1194,7 @@ async function start() {
   }
 
   window.addEventListener("pagehide", () => projekte.sofortSpeichern());
-  document.addEventListener("visibilitychange", () => { if (document.hidden) projekte.sofortSpeichern(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) projekte.speichern(); }); // Seite lebt weiter: in Ruhe mischen
   editor.view.focus();
   document.body.classList.add("bereit");
 }

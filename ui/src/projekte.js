@@ -184,7 +184,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
   async function speichern({ sofort = false } = {}) {
     clearTimeout(timer);
     timer = null; geplantSeit = 0;
-    if (sofort) ablage.festschreiben();
+    if (sofort) ablage.festschreiben().catch(() => {}); // Fehler meldet schon der erste Versuch
     const offen = [...new Set([aktiv, ...wartend.values()])].filter((z) => z && istOffen(z));
     if (!offen.length) return true;
     const migration = offen.filter((z) => z.migration);
@@ -268,11 +268,6 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     benenneUm(z, abb);
     let anders = Object.keys(abb).length > 0;
     const argsVorher = r.args;
-    for (const f of GEMEINSAME_FELDER) {
-      if (gleich(r[f], z.stand[f]) && !gleich(r[f], gespeichert[f])) { r[f] = gespeichert[f]; if (f === "hauptdatei" || f === "ordner") anders = true; }
-      z.stand[f] = structuredClone(gespeichert[f]);
-    }
-    r.geaendert = Math.max(r.geaendert, gespeichert.geaendert);
     const extern = [];
     for (const n of neu) {
       if (!pfade.includes(n.pfad) || z.weg.has(n.pfad)) continue;
@@ -288,6 +283,13 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       const lokal = dateien.get(p);
       if (lokal && !da.has(p) && lokal.inhalt === lokal.gespeichert && dateien.size > 1) { dateien.delete(p); anders = true; }
     }
+    for (const f of GEMEINSAME_FELDER) {
+      // Der Datensatz kann schon weiter sein als diese Nachricht: Die Hauptdatei folgt dann mit der Nachricht, die ihre Datei bringt
+      if (f === "hauptdatei" && !dateien.has(gespeichert[f])) continue;
+      if (gleich(r[f], z.stand[f]) && !gleich(r[f], gespeichert[f])) { r[f] = gespeichert[f]; if (f === "hauptdatei" || f === "ordner") anders = true; }
+      z.stand[f] = structuredClone(gespeichert[f]);
+    }
+    r.geaendert = Math.max(r.geaendert, gespeichert.geaendert);
     gleicheAn(z);
     if (anders) melde("dateien", { umbenannt: abb });
     for (const pfad of extern) melde("extern", { pfad });

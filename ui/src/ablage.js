@@ -59,7 +59,7 @@ export function speicherAblage(grund = null) {
       const alt = [...teiglinge.values()].sort((a, b) => a.zuletzt - b.zuletzt);
       while (summe > TEIGLING_GRENZE && alt.length > 1) { const t = alt.shift(); teiglinge.delete(t.schluessel); summe -= t.groesse; }
     },
-    festschreiben() {},
+    async festschreiben() {},
     schliessen() {},
   };
 }
@@ -100,8 +100,7 @@ function idbAblage(db) {
   const KeyRange = typeof IDBKeyRange !== "undefined" ? IDBKeyRange : null;
   const bereich = (id) => KeyRange.bound([id, ""], [id, "￿"]);
   const tx = (speicher, art = "readonly") => db.transaction(speicher, art);
-  const offen = new Set(); // laufende Schreibvorgänge von schreibeProjekte
-  const abschliessen = (t) => { try { if (typeof t.commit === "function") t.commit(); } catch (e) { /* schon fertig */ } };
+  const offen = new Map(); // laufende Transaktionen von schreibeProjekte → ihre Einträge
   db.onversionchange = () => { try { db.close(); } catch (e) { /* egal */ } };
   return {
     dauerhaft: true,
@@ -126,21 +125,27 @@ function idbAblage(db) {
     async schreibeProjekte(liste, { sofort = false } = {}) {
       const t = tx(["projekte", "dateien"], "readwrite");
       const ps = t.objectStore("projekte"), ds = t.objectStore("dateien");
-      offen.add(t);
+      offen.set(t, liste);
       try {
         for (const { projekt, dateien = [], geloescht = [], felder = null } of liste) {
           const alt = felder && !sofort ? ps.get(projekt.id) : null;
           ps.put(projekt);
-          if (alt) alt.onsuccess = () => { if (alt.result) try { ps.put(mische(projekt, alt.result, felder)); } catch (e) { /* festschreiben() kam dazwischen */ } };
+          if (alt) alt.onsuccess = () => { if (alt.result) ps.put(mische(projekt, alt.result, felder)); };
           for (const p of geloescht) ds.delete([projekt.id, p]);
           for (const d of dateien) ds.put({ projekt: projekt.id, pfad: d.pfad, inhalt: d.inhalt, basis: d.basis });
         }
-        if (sofort) abschliessen(t);
+        if (sofort && typeof t.commit === "function") t.commit();
         await fertig(t);
       } finally { offen.delete(t); }
     },
-    /** Laufende Schreibvorgänge sofort festschreiben (die Seite wird verlassen). */
-    festschreiben() { for (const t of offen) abschliessen(t); },
+    /**
+     * Laufende Schreibvorgänge retten (die Seite wird verlassen): commit() geht nur, solange eine Transaktion gerade aktiv ist, darum
+     * gehen ihre Einträge noch einmal in eine neue, sofort festgeschriebene. Bricht der Browser die alte ab, steht trotzdem alles da.
+     */
+    async festschreiben() {
+      const liste = [...offen.values()].flat();
+      if (liste.length) await this.schreibeProjekte(liste, { sofort: true });
+    },
     async teiglingHole(schluessel) {
       const t = tx("teiglinge", "readwrite");
       const s = t.objectStore("teiglinge");

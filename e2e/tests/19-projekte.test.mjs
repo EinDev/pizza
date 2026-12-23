@@ -251,6 +251,29 @@ e2e("Sofort neu laden: der letzte Tastendruck und ein Umbenennen sind trotzdem g
   assert.deepEqual((await gespeicherteDateien(page)), { "b.pizza": "// zwei", "start.pizza": "// eins" });
 });
 
+e2e("Seite verlassen, während ein Speichern noch läuft: Der Text steht in der Ablage, auch wenn der Browser es abbricht", async ({ page, oeffne }) => {
+  await oeffne();
+  await schlafe(700);
+  // Die nächste Schreib-Transaktion offen halten, dann „pagehide“ und Abbruch – wie beim Verlassen der Seite, nur zum festen Zeitpunkt
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...a) {
+      const r = put.apply(this, a);
+      if (this.name !== "dateien") return r;
+      IDBObjectStore.prototype.put = put;
+      const t = this.transaction, speicher = this;
+      const halte = () => { try { speicher.get(["", ""]).onsuccess = halte; } catch (e) { /* abgebrochen */ } };
+      halte();
+      setTimeout(() => { window.dispatchEvent(new Event("pagehide")); t.abort(); window.__abgebrochen = true; }, 50);
+      return r;
+    };
+  });
+  await setzeCode(page, "// unterwegs");
+  await page.waitForFunction(() => window.__abgebrochen);
+  await schlafe(300);
+  assert.deepEqual(await gespeicherteDateien(page), { "willkommen.pizza": "// unterwegs" });
+});
+
 e2e("Dateibaum: Ordner umbenennen (Ordnername ohne Endung)", async ({ page, oeffne }) => {
   await oeffne();
   await page.click('[data-testid="dateibaum-umschalten"]');
