@@ -3145,8 +3145,10 @@ WebView. Wie kommen sie ins Programm?
   Zufallsabläufen am echten Dienst verglichen (`tests/stammtisch/run.mjs`).
 - **EXE:** Der Export aus dem Playground hängt die Adresse seines Dienstes als Wasm-Abschnitt `pizza-stammtisch` an das Programm; `--stammtisch=<adresse>` und
   `PIZZA_STAMMTISCH` überschreiben sie. Ohne Adresse gibt es keinen Stammtisch (W0105).
+- **Android:** noch nicht. Die Hülle hat bewusst keine Netzberechtigung; `INTERNET` dürfte nur in Apps stehen, die einen Stammtisch haben, das
+  Manifest der Vorlage ist aber für alle gleich. Der Export lehnt mit Hinweis auf Playground und App-Link ab.
 - **Betroffen:** SPEC §17.3/§19, HOST-ABI §2, Interpreter, Compiler, Laufzeit, `durchreiche/`, `site/js/worker.js`, `ui/src/stammtisch.js`, `site/js/exe.js`,
-  `host/src/stammtisch.rs`, `nginx.conf`; Fälle `k200-*`, `e2e/tests/25-stammtisch`. **Status:** umgesetzt.
+  `host/src/stammtisch.rs`, `nginx.conf`; Fälle `k200-*`, `e2e/tests/25-stammtisch`, `host/smoke-stammtisch.mjs`. **Status:** umgesetzt (Android offen).
 
 ### K-205 `Link`: Werte hinter dem App-Link (SPEC §11.5)
 - **Frage:** Eine geteilte App soll Einladungen verschicken können („komm in Raum ABCD“). Wie kommen Werte in ein Programm, das jemand über

@@ -146,7 +146,7 @@ oder wirft sie → `0`. pizza-host: `Optionen.zwischenablage` (Rückruf der Hül
 verbunden, nach 4 Versuchen aufgegeben) · `{"typ":"dienst","nr":g,"n":{…}}` (Nachricht des Dienstes unverändert, außer `puls`). Kommt etwas an, während das
 Programm in `ui_warte` steht, liefert der Host dort `{"typ":"stammtisch"}`; am Herd ist das unnötig (Abholung je Takt).
 JS-Host: `onStammtisch(text)`, `onStammtischLies()`; Tests: `stammtischEreignisse`. pizza-host: `Optionen.stammtisch` (`src/stammtisch.rs`), Adresse aus dem
-Wasm-Abschnitt `pizza-stammtisch` (Inhalt: `wss://…` als UTF-8), `--stammtisch=<adresse>` oder `PIZZA_STAMMTISCH`.
+Wasm-Abschnitt `pizza-stammtisch` (Inhalt: `wss://…` als UTF-8), `--stammtisch=<adresse>` oder `PIZZA_STAMMTISCH`. Die Android-Hülle hat die Gruppe nicht: Der Export lehnt solche Programme ab.
 **`link_lies(puffer_ptr, puffer_kap)`** (K-205): schreibt `{"basis":<Text oder null>,"werte":[["raum","ABCD"],…]}` (UTF-8) und liefert die
 Länge; `0` = keine Adresse, keine Werte. Mehr als `puffer_kap` = benötigte Größe, nichts geschrieben (die Laufzeit ruft noch einmal).
 Gelesen wird einmal je Lauf, beim ersten Zugriff. Die Werte prüft der Host, nicht die Laufzeit.

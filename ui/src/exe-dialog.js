@@ -5,6 +5,7 @@
 // fehlen, ist der Knopf deaktiviert (mit Grund). Browser = nativ: Ein-Datei-Projekte ergeben dieselbe EXE wie früher ein Tab.
 import { workerAuftrag } from "./ausfuehrung.js";
 import { downloadBasis } from "./projekt.js";
+import { stammtischAdresse } from "./stammtisch.js";
 import { erstelleAndroidTeil, androidFehlertext } from "./android-dialog.js";
 
 const $ = (id) => document.getElementById(id);
@@ -249,7 +250,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
           if (!vorbereitet) { exeStatus(null); return; }
           blob = await PE.baue(r.daten, ziel, vorbereitet.optionen);
         } catch (e) { throw new Error(androidFehlertext(e)); }
-      } else try { blob = await PE.baue(r.daten, ziel); }
+      } else try { blob = await PE.baue(r.daten, ziel, { stammtisch: stammtischAdresse() }); }
       catch (e) { if (e && e.code === "GRUPPE_FEHLT") throw e; throw new Error("Das Programm konnte nicht verpackt werden: " + (e && e.message ? e.message : String(e)) + " (fehlen die Host-Programme unter bin/?)"); }
       if (!(blob instanceof Blob)) blob = new Blob([blob], { type: "application/octet-stream" });
       exeStatus(3, "3/3 · Fertig – „" + dateiname + "“ (" + new Intl.NumberFormat("de-DE").format(Math.round(blob.size / 1024)) + " KB) wird heruntergeladen.");

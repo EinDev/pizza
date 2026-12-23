@@ -104,6 +104,7 @@ Renderer → Programm (Ereignis):
 {"typ":"geschlossen"}
 {"typ":"takt","id":"t1","anzahl":1}            // v2 Takt
 {"typ":"taste","id":"z9","taste":"Leertaste"}  // v4 Tastatur (K-110)
+{"typ":"stammtisch"}                           // weckt nur: beim Host liegt etwas vom Stammtisch (SPEC §19.6)
 {"typ":"zurueck"}                              // Zurück-Taste, nur wenn fenster "zurueck":true trug (K-186)
 {"typ":"klick","id":"z5","z":2,"s":3}          // v8 Raster; ebenso ziehen (+erste), ueber, fokus, taste (+taste), ziehende ohne z, s
 {"typ":"groesse","breite":420,"hoehe":560,"vollbild":false,"kann":true}  // v8: nach dem baum und bei jeder Änderung (K-198)
@@ -142,6 +143,8 @@ Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_p
   Ereignisse bleiben in der Seite (`fenster.js`), bis das Programm wartet; je Warten geht eines hinaus (Brücke, Protokoll bleibt v1, K-182).
 - **Verweis (K-184):** Das Fenster lädt nie etwas anderes als seine eigene Seite. Ein Klick schickt dem Host sofort `{"typ":"oeffne","url":…}`;
   er prüft die Adresse noch einmal und öffnet ohne Shell den Browser des Systems. Klappt das nicht, geschieht nichts.
+- **Stammtisch (SPEC §19):** Kommt etwas vom Dienst, während das Programm wartet, schickt der Host einmal `{"op":"wecke"}`; die Seite liefert
+  `{"typ":"stammtisch"}` hinter den wartenden Ereignissen. Das Programm holt dann beim Host ab, was da ist.
 - **Zurück-Taste (K-186):** Hüllen mit so einer Taste merken sich `zurueck` aus jeder `fenster`-Nachricht. `true`: `{"op":"zurueck"}` an die Seite,
   die es als `{"typ":"zurueck"}` in die Schlange stellt; sonst schließen wie über das X. Playground, App-Link und Desktop senden es nie.
   Steht ein Dialog offen, schließt die Seite stattdessen ihn (K-194).

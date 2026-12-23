@@ -3,9 +3,10 @@
  *   Seite → Host:  window.ipc.postMessage("<Ereignis-JSON>")            (wry-IPC)
  * Beim Start schickt die Seite einmal {"typ":"bereit"} – das ist KEIN Programm-Ereignis; der Host
  * puffert bis dahin seine Nachrichten und reicht "bereit" nicht ans Programm weiter.
- * Neben dem Theke-Protokoll (v1) kennt die Hülle vier Brücken-Nachrichten des Hosts (K-182, K-186, K-198), die der Renderer nie sieht:
+ * Neben dem Theke-Protokoll (v1) kennt die Hülle fünf Brücken-Nachrichten des Hosts (K-182, K-186, K-198, K-204), die der Renderer nie sieht:
  *   {"op":"warte"}        das Programm wartet in bediene() → genau ein Ereignis schicken, sobald eines da ist
  *   {"op":"geschlossen"}  der Nutzer hat das Fenster geschlossen → {"typ":"geschlossen"} hinter die wartenden Ereignisse
+ *   {"op":"wecke"}        vom Stammtisch kam etwas (SPEC §19) → {"typ":"stammtisch"} hinter die wartenden Ereignisse
  *   {"op":"zurueck"}      Zurück-Taste der Hülle → {"typ":"zurueck"} hinter die wartenden Ereignisse (K-186); ein offener Dialog geht zuerst zu (K-194)
  *   {"op":"huelle","vollbild":<ja/nein>}   der Host kann Vollbild und nennt den Stand: nach "bereit" und nach jedem Wechsel (K-198).
  *                         Ohne sie ist kannVollbild() nein. Umschalten tut der Host selbst, er sieht {"op":"vollbild"} des Programms ja.
@@ -49,6 +50,9 @@
     } else if (json === '{"op":"geschlossen"}') theke.schliessen();
     else if (json === '{"op":"zurueck"}') { if (!theke.schliesseDialog()) sende({ typ: "zurueck" }); }
     else if (json === '{"op":"huelle","vollbild":true}' || json === '{"op":"huelle","vollbild":false}') { vollbild = json.indexOf("true") > 0; theke.messe(); }
+    else if (json === '{"op":"wecke"}') {
+      if (!schlange.some(function (e) { return e.typ === "stammtisch"; })) sende({ typ: "stammtisch" });
+    }
     else theke.empfange(json);
   };
   // Kein Browser-Kontextmenü („Neu laden“ leerte das Fenster für immer); in Textfeldern bleibt es für Kopieren/Einfügen.

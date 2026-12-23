@@ -8,6 +8,7 @@ use wasmi::{Caller, Config, Engine, Extern, Linker, Module, Store};
 
 use crate::ereignis::{Ereignis, Senke};
 use crate::fahrt::Fahrt;
+use crate::stammtisch::Stammtisch;
 
 /// Unterstützte ABI-Version (HOST-ABI.md §9).
 pub const ABI_VERSION: i32 = 2;
@@ -44,13 +45,15 @@ pub struct Optionen {
     pub klang: Option<std::sync::Arc<crate::wiedergabe::Wiedergabe>>,
     /// Zwischenablage (K-187): `lege(text)` → kopiert?; `None` → `nein` (Tests, JSON-Modus, Hüllen ohne Zwischenablage).
     pub zwischenablage: Option<crate::zwischenablage::Ablage>,
+    /// Stammtisch (SPEC §19): echter Dienst oder vorgegebene Ereignisse; `None` → W0105.
+    pub stammtisch: Option<Stammtisch>,
     /// `--herd-messung`: Zeiten je Sekunde (HERD.md §6).
     pub herd_messung: Option<std::sync::Arc<crate::herd::Messung>>,
     /// Lauf aufzeichnen oder abspielen (K-191).
     pub fahrt: Fahrt,
 }
 
-/// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche, zwischenablage, link).
+/// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche, zwischenablage, link; stammtisch getrennt).
 const IMPORTE: [&str; 20] = [
     "ausgabe",
     "schreibe",
@@ -74,10 +77,13 @@ const IMPORTE: [&str; 20] = [
     "link_setze",
 ];
 
+/// Gruppe `stammtisch` (SPEC §19): nur mit Netz-Teil (Feature `stammtisch`) – ohne ihn lehnt der Host das Programm ab.
+const IMPORTE_STAMMTISCH: &[&str] = if cfg!(feature = "stammtisch") { &["stammtisch_tu", "stammtisch_lies"] } else { &[] };
+
 /// Ist `modul.name` ein bekannter Import (Basis, Gruppen; Gruppe `herd` mit Modul `herd`, HOST-ABI §2)?
 fn import_bekannt(m: &str, n: &str) -> bool {
     match m {
-        "pizza" => IMPORTE.contains(&n) || crate::herd::IMPORTE_PIZZA.contains(&n) || crate::klang::IMPORTE_PIZZA.contains(&n),
+        "pizza" => IMPORTE.contains(&n) || IMPORTE_STAMMTISCH.contains(&n) || crate::herd::IMPORTE_PIZZA.contains(&n) || crate::klang::IMPORTE_PIZZA.contains(&n),
         "herd" => crate::herd::IMPORTE_HERD.contains(&n),
         "klang" => crate::klang::IMPORTE_KLANG.contains(&n),
         _ => false,
@@ -274,6 +280,31 @@ pub fn eintraege_roh(json: &str) -> Option<&str> {
     eintraege.filter(|e| v1 && e.starts_with('['))
 }
 
+/// Wert eines Feldes auf der obersten Ebene eines JSON-Objekts, roh (unverändert); `None`, wenn das Feld fehlt oder der Text kein
+/// gültiges Objekt ist.
+#[cfg(feature = "stammtisch")]
+pub(crate) fn json_feld<'a>(json: &'a str, name: &str) -> Option<&'a str> {
+    let b = json.as_bytes();
+    let anfang = json_leer(b, 0);
+    let ende = json_wert_ende(b, anfang)?;
+    if b[anfang] != b'{' || json_leer(b, ende) != b.len() {
+        return None;
+    }
+    let mut i = json_leer(b, anfang + 1);
+    while b[i] != b'}' {
+        let (ke, von) = json_schluessel(b, i)?;
+        let bis = json_wert_ende(b, von)?;
+        if json[i..ke].trim_matches('"') == name {
+            return Some(&json[von..bis]);
+        }
+        i = json_leer(b, bis);
+        if b[i] == b',' {
+            i = json_leer(b, i + 1);
+        }
+    }
+    None
+}
+
 /// Ein Teil einer Kennung (Raum- oder Kammername, K-088/K-106): `[a-z0-9-]{1,40}`.
 pub fn vorrat_teil_gueltig(teil: &str) -> bool {
     (1..=40).contains(&teil.len()) && teil.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -351,7 +382,7 @@ pub enum Ui {
     /// Echtes Fenster: `an` reicht Nachrichten an den Fenster-Thread, `von` liefert Renderer-Ereignisse
     /// (Kanal zu → wie `geschlossen`). Wartet das Programm und liegt nichts im Kanal, bekommt `an` einmal [`WARTE`] – danach ist
     /// genau ein Ereignis zu liefern (K-182; die Hülle `site/js/theke/fenster.js` versteht die Nachricht direkt).
-    Fenster { an: Box<dyn Fn(String) + Send>, von: std::sync::mpsc::Receiver<String> },
+    Fenster { an: Box<dyn Fn(String) + Send + Sync>, von: std::sync::mpsc::Receiver<String> },
 }
 
 impl std::fmt::Debug for Ui {
@@ -365,6 +396,10 @@ impl std::fmt::Debug for Ui {
 
 /// Brücken-Nachricht an das Fenster: `bediene()` wartet auf das nächste Ereignis (K-182, nicht Teil des Theke-Protokolls).
 pub const WARTE: &str = "{\"op\":\"warte\"}";
+
+/// Brücken-Nachricht an das Fenster: Vom Stammtisch kam etwas – `{"typ":"stammtisch"}` hinter die wartenden Ereignisse legen (SPEC §19).
+/// Kommt nur, während das Programm wartet.
+pub const WECKE: &str = "{\"op\":\"wecke\"}";
 
 const GESCHLOSSEN: &str = "{\"typ\":\"geschlossen\"}";
 
@@ -380,7 +415,7 @@ struct UiZustand {
 }
 
 impl UiZustand {
-    fn naechstes(&mut self) -> Option<String> {
+    fn naechstes(&mut self, tisch: Option<&Stammtisch>) -> Option<String> {
         let e = match &mut self.ui {
             None => None,
             Some(Ui::Vorgabe(v)) => Some(v.pop_front().unwrap_or_else(|| GESCHLOSSEN.to_string())),
@@ -388,8 +423,16 @@ impl UiZustand {
                 let e = match self.vorgemerkt.take() {
                     Some(v) => v,
                     None => von.try_recv().unwrap_or_else(|_| {
+                        // vor WARTE: Unter Android kehrt `an` erst zurück, wenn ein Ereignis da ist
+                        if let Some(t) = tisch {
+                            t.wartet(true);
+                        }
                         an(WARTE.to_string());
-                        von.recv().unwrap_or_else(|_| GESCHLOSSEN.to_string())
+                        let e = von.recv().unwrap_or_else(|_| GESCHLOSSEN.to_string());
+                        if let Some(t) = tisch {
+                            t.wartet(false);
+                        }
+                        e
                     }),
                 };
                 // K-084: gestaute Schläge desselben Takts direkt dahinter zu einem Ereignis zusammenfassen
@@ -568,6 +611,10 @@ pub(crate) struct Zustand {
     pub(crate) herd: crate::herd::HerdZustand,
     /// Zwischenablage (Gruppe `zwischenablage`): Rückruf der Hülle (`None` = keine).
     zwischenablage: Option<crate::zwischenablage::Ablage>,
+    /// Stammtisch (Gruppe `stammtisch`): Rohr zum Dienst (`None` = keiner, W0105).
+    stammtisch: Option<Stammtisch>,
+    /// Ereignis des Stammtischs, das nicht in den Puffer passte (Retry wie K-013).
+    stammtisch_wartend: Option<String>,
     /// Klang (Gruppe `klang`): nativer Erzeuger, nachgebildeter Speicher, Wiedergabe.
     pub(crate) klang: crate::klang::KlangZustand,
 }
@@ -686,12 +733,12 @@ pub(crate) fn ui_warte(c: &mut Caller<'_, Zustand>, puffer: i32, kap: i32) -> Re
         let t = &c.data().theke;
         return Ok(((t.ui.is_some() && !t.zu) as i32, None));
     }
-    let Zustand { theke, fahrt, .. } = c.data_mut();
+    let Zustand { theke, fahrt, stammtisch, .. } = c.data_mut();
     let e = match theke.wartend.take() {
         Some(w) => Some(w),
         None if theke.zu => None,
         None => {
-            let e = fahrt.text("ereignis", || theke.naechstes())?;
+            let e = fahrt.text("ereignis", || theke.naechstes(stammtisch.as_ref()))?;
             theke.zu = e.as_deref().is_none_or(ist_geschlossen);
             e
         }
@@ -803,10 +850,22 @@ pub fn fuehre_aus(pkarton: &[u8], args: &[String], mut opt: Optionen, senke: &mu
     if let Some(z) = fahrt.zaehler() {
         innen = Senke::Gezaehlt(z, Box::new(innen));
     }
-    let zustand = Zustand { senke: innen, quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, fahrt, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang, zwischenablage: opt.zwischenablage.take() };
+    let stammtisch = opt.stammtisch.take();
+    if stammtisch.is_some() && matches!(opt.ui, Some(Ui::Fenster { .. })) {
+        let (Some(t), Some(Ui::Fenster { an, von })) = (&stammtisch, opt.ui.take()) else { unreachable!() };
+        // Fenster und Netz-Faden teilen sich den Weg zur Seite
+        let an: std::sync::Arc<dyn Fn(String) + Send + Sync> = an.into();
+        let an2 = an.clone();
+        t.wecker(Box::new(move || an2(WECKE.to_string())));
+        opt.ui = Some(Ui::Fenster { an: Box::new(move |m| an(m)), von });
+    }
+    let zustand = Zustand { senke: innen, quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, fahrt, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang, zwischenablage: opt.zwischenablage.take(), stammtisch, stammtisch_wartend: None };
     let mut store = Store::new(&engine, zustand);
     let code = lauf(&mut store, &module, args, &opt);
     let d = store.data_mut();
+    if let Some(t) = d.stammtisch.take() {
+        t.ende();
+    }
     *senke = match std::mem::replace(&mut d.senke, Senke::Sammeln(Vec::new())) {
         Senke::Gezaehlt(_, s) => *s,
         s => s,
@@ -989,6 +1048,39 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
             let werte = text(&c, p, n);
             c.data_mut().senke.sende(Ereignis::Link { werte, ok: false });
             0
+        })?;
+        // Stammtisch (SPEC §19, K-204): Befehl als JSON, 0 = kein Stammtisch. Vorgegebene Ereignisse (Tests) machen Befehle sichtbar.
+        linker.func_wrap("pizza", "stammtisch_tu", |mut c: Caller<'_, Zustand>, p: i32, n: i32| -> Result<i32, wasmi::Error> {
+            let befehl = text(&c, p, n);
+            let Zustand { stammtisch, senke, fahrt, .. } = c.data_mut();
+            // 2 = vorgegeben, damit das Ereignis auch beim Abspielen einer Aufzeichnung entsteht
+            let art = fahrt.zahl("tisch", || stammtisch.as_mut().map_or(0.0, |t| {
+                t.befehl(&befehl);
+                1.0 + t.vorgegeben() as i32 as f64
+            }))?;
+            if art == 2.0 {
+                senke.sende(Ereignis::Stammtisch { befehl });
+            }
+            Ok((art >= 1.0) as i32)
+        })?;
+        // Nächstes Ereignis ohne Warten: Länge, 0 = keins, > kap = Retry mit größerem Puffer (K-013).
+        linker.func_wrap("pizza", "stammtisch_lies", |mut c: Caller<'_, Zustand>, puffer: i32, kap: i32| -> Result<i32, wasmi::Error> {
+            let Zustand { stammtisch, stammtisch_wartend, fahrt, .. } = c.data_mut();
+            let e = match stammtisch_wartend.take() {
+                Some(e) => Some(e),
+                None => fahrt.text("vom-tisch", || stammtisch.as_mut().and_then(|t| t.naechstes()))?,
+            };
+            let Some(e) = e else { return Ok(0) };
+            let n = e.len();
+            if n > kap.max(0) as usize {
+                c.data_mut().stammtisch_wartend = Some(e);
+                return Ok(n as i32);
+            }
+            let Some(Extern::Memory(mem)) = c.get_export("memory") else {
+                return Err(wasmi::Error::new("Export 'memory' fehlt"));
+            };
+            mem.write(&mut c, puffer as u32 as usize, e.as_bytes())?;
+            Ok(n as i32)
         })?;
         linker.func_wrap("pizza", "leeren", |mut c: Caller<'_, Zustand>| {
             c.data_mut().senke.sende(Ereignis::Leeren);

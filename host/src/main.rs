@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use pizzahost::ereignis::{self, Senke};
+use pizzahost::stammtisch::{self, Stammtisch};
 use pizzahost::{karton, konsole, laufen};
 
 const OPTIONEN: &str = "Optionen:
@@ -39,6 +40,9 @@ const OPTIONEN: &str = "Optionen:
   --aufzeichnung=datei Lauf mitschreiben: Eingaben, Ereignisse, Uhrzeit, gelesene Vorräte (K-191)
   --abspielen=datei    aufgezeichneten Lauf wiederholen und die erste Abweichung melden; Exit 0 = verlief gleich
   --klang-datei=x.wav  Klang: statt über das Gerät in eine WAV-Datei (48 kHz, stereo; mit Herd im Takt der Bilder)
+  --stammtisch=adresse Stammtisch: Dienst (ws://… oder wss://…) statt der Adresse im Programm; leer = keiner (W0105).
+                       Umgebungsvariable: PIZZA_STAMMTISCH
+  --stammtisch-ereignisse d  Test: Ereignisse des Dienstes aus Datei d (JSON-Lines, null = gerade keins)
   --hilfe              diese Hilfe
   --version            Version anzeigen
   --                   Ende der Optionen: alles danach geht unverändert an hauptgang(args)
@@ -128,6 +132,8 @@ struct Aufruf {
     /// `--aufzeichnung=datei`, `--abspielen=datei` (K-191)
     aufzeichnung: Option<PathBuf>,
     abspielen: Option<PathBuf>,
+    /// `--stammtisch=<adresse>` (SPEC §19), leer = keiner
+    stammtisch: Option<String>,
 }
 
 /// Zahl wie JS `Number(text)` (für `--saat`/`--echtzeit`, wie bin/pizza.js): leer → 0, ungültig → NaN.
@@ -200,6 +206,25 @@ fn lies_aufruf(argv: Vec<OsString>, eingebettet: bool) -> Result<Aufruf, ExitCod
                         }
                         Err(e) => return fehler(&format!("UI-Ereignisdatei nicht lesbar: {} ({})", pfad.display(), e)),
                     }
+                }
+                "--stammtisch-ereignisse" => {
+                    let Some(pfad) = argv.next() else {
+                        return fehler("--stammtisch-ereignisse braucht eine Datei.");
+                    };
+                    match std::fs::read_to_string(&pfad) {
+                        Ok(t) => {
+                            let z = laufen::zeilen(&t).into_iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+                            a.opt.stammtisch = Some(Stammtisch::vorgabe(z.map(|l| (l != "null").then_some(l))));
+                        }
+                        Err(e) => return fehler(&format!("Stammtisch-Ereignisdatei nicht lesbar: {} ({})", pfad.display(), e)),
+                    }
+                }
+                s if s.starts_with("--stammtisch=") => {
+                    let adresse = &s[13..];
+                    if !adresse.is_empty() && !stammtisch::adresse_gueltig(adresse) {
+                        return fehler("--stammtisch braucht eine Adresse, z. B. wss://pizza.example.com/api/stammtisch.");
+                    }
+                    a.stammtisch = Some(adresse.to_string());
                 }
                 s if s == "--eingabe" || s.starts_with("--eingabe=") => {
                     let pfad = if s == "--eingabe" { argv.next().unwrap_or_default() } else { os_rest(&roh, 10) };
@@ -462,6 +487,12 @@ fn main() -> ExitCode {
     // Zwischenablage (K-187): in Tests (JSON-Modus, `--ui-ereignisse`, `--herd-bilder`) bleibt die des Nutzers unberührt → `nein`
     if !json && !opt.fahrt.spielt() && opt.ui.is_none() && herd.bilder.is_none() {
         opt.zwischenablage = pizzahost::zwischenablage::system();
+        // Stammtisch (SPEC §19): Schalter vor Umgebungsvariable vor Adresse im Programm; Tests gehen nie ins Netz
+        #[cfg(feature = "stammtisch")]
+        if opt.stammtisch.is_none() {
+            let adresse = a.stammtisch.or_else(|| std::env::var("PIZZA_STAMMTISCH").ok()).or_else(|| stammtisch::adresse_aus(&pkarton));
+            opt.stammtisch = adresse.and_then(|a| Stammtisch::netz(&a, stammtisch::Zeiten::default()));
+        }
     }
     let code = ausfuehren(pkarton, ist_exe, debug, a.args, opt, senke, herd);
     if let Some(w) = klang {

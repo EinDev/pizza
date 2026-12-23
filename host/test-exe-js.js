@@ -30,7 +30,7 @@ const pkarton = fs.readFileSync(path.join(__dirname, 'tests', 'demo.pkarton'));
 const ext = process.platform === 'win32' ? '.exe' : '';
 const ohneWebkitDev = process.platform === 'linux' && spawnSync('pkg-config', ['--exists', 'webkit2gtk-4.1']).status !== 0;
 if (ohneWebkitDev) console.log('  (WebKitGTK-Entwicklerpakete fehlen – lokales Binary als Starter ohne Theke-Teil)');
-const r = spawnSync('cargo', ['build', '--quiet', '--release'].concat(ohneWebkitDev ? ['--no-default-features', '--features', 'starter'] : []), { cwd: __dirname, stdio: 'inherit' });
+const r = spawnSync('cargo', ['build', '--quiet', '--release'].concat(ohneWebkitDev ? ['--no-default-features', '--features', 'starter,stammtisch'] : []), { cwd: __dirname, stdio: 'inherit' });
 if (r.status !== 0) { console.error('cargo build fehlgeschlagen'); process.exit(2); }
 const lokal = path.join(__dirname, 'target', 'release', 'pizza-host' + ext);
 
@@ -40,7 +40,7 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const ziele = [];
 const lokalBytes = fs.readFileSync(lokal);
 fs.copyFileSync(lokal, path.join(verz, 'lokal' + ext));
-ziele.push({ id: process.platform === 'win32' ? 'windows-lokal' : 'linux-lokal', name: 'lokal', datei: 'lokal' + ext, endung: ext, groesse: lokalBytes.length, sha256: sha(lokalBytes), gruppen: ['theke', 'vorrat', 'echtzeit', 'kueche', 'herd', 'zwischenablage', 'link'], _pfad: lokal, _laeuft: true });
+ziele.push({ id: process.platform === 'win32' ? 'windows-lokal' : 'linux-lokal', name: 'lokal', datei: 'lokal' + ext, endung: ext, groesse: lokalBytes.length, sha256: sha(lokalBytes), gruppen: ['theke', 'vorrat', 'echtzeit', 'kueche', 'herd', 'zwischenablage', 'stammtisch', 'link'], _pfad: lokal, _laeuft: true });
 const zieleDir = path.join(__dirname, 'ziele');
 if (fs.existsSync(path.join(zieleDir, 'ziele.json'))) {
   for (const z of JSON.parse(fs.readFileSync(path.join(zieleDir, 'ziele.json'), 'utf8')).ziele) {
@@ -158,6 +158,23 @@ const optionen = { basis: 'bin', fetch: dateiFetch };
       const g = spawnSync(ziel, ['--kein-vorrat'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, env: Object.assign({}, process.env, { PIZZA_TEST_OHNE_GRAFIK: '1' }) });
       ok(g.status === 2 && /Herd-Fenster einen Grafiktreiber/.test(g.stderr) && g.stdout === '', z.id + ': Herd-EXE ohne Grafik → Meldung, Exit 2 (' + g.status + ')');
     }
+  }
+
+  // Stammtisch (SPEC §19): Die Adresse steht als Wasm-Abschnitt im Programm, aber nur, wenn es einen Stammtisch braucht.
+  {
+    const abschnitt = (name, inhalt) => { const n = Buffer.from(name), i = Buffer.from(inhalt); return Buffer.concat([Buffer.from([0, 1 + n.length + i.length, n.length]), n, i]); };
+    const kopf = Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+    const braucht = Buffer.concat([kopf, abschnitt('pizzaiolo', '{"gruppen":["stammtisch"]}')]), braucht_nicht = Buffer.concat([kopf, abschnitt('pizzaiolo', '{"gruppen":[]}')]);
+    const mit = Object.assign({ stammtisch: 'wss://pizza.example.com/api/stammtisch' }, optionen);
+    const ziel = ziele.find((z) => (z.gruppen || []).includes('stammtisch'));
+    const karton = async (p, o) => { const b = Buffer.from(await (await PizzaExe.baue(p, ziel.id, o)).arrayBuffer()); const n = Number(b.readBigUInt64LE(b.length - 16)); return b.subarray(b.length - 16 - n, b.length - 16); };
+    const soll = Buffer.concat([braucht, abschnitt('pizza-stammtisch', mit.stammtisch)]);
+    ok((await karton(braucht, mit)).equals(soll) && await WebAssembly.validate(soll), 'Stammtisch: Adresse steht im Programm');
+    ok((await karton(soll, Object.assign({}, mit, { stammtisch: 'wss://anders.example.com/' }))).equals(soll), 'Stammtisch: vorhandene Adresse bleibt');
+    ok((await karton(braucht_nicht, mit)).equals(braucht_nicht) && (await karton(braucht, optionen)).equals(braucht), 'Stammtisch: sonst bleibt das Programm unverändert');
+    let e = null;
+    try { await PizzaExe.baue(braucht, { id: 'android', art: 'apk', datei: 'x.apk', gruppen: ['theke'] }, mit); } catch (x) { e = x; }
+    ok(e && e.code === 'GRUPPE_FEHLT' && /kann die Android-App noch nicht/.test(e.message), 'Stammtisch: Android lehnt vor dem Laden ab');
   }
 
   const vorher = abrufe;
