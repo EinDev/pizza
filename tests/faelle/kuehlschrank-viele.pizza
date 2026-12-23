@@ -1,0 +1,13 @@
+// Viele verschiedene Argumente: der Kühlschrank bleibt in jedem Motor richtig (und schnell: tests/wasm/run.js)
+@Kühlschrank salami q(salami x) { serviere ((x * x)); }
+@Kühlschrank salami p(salami x) { serviere ((x + 1)); }
+klasse K { @Kühlschrank(haltbar: 1h) speisekarte salami m(margherita t) { serviere ((t.länge())); } }
+Blech<K> ks = [neu K(), neu K()];
+salami s = 0;
+für (salami r : [1 .. 2]) {
+    für (salami i : [1 .. 2000]) { s += q(i) - p(i) + ks.stück(i % 2 + 1).m("n" + i % 300); }
+}
+Bote.sage((s));
+Uhr.vorspulen(2h);
+Bote.sage((ks.stück(2).m.mikrowelle("n1").istMatschig()), (ks.stück(2).m.mikrowelle("n1").istMatschig()));
+Bote.sage((q(1999)), (p(1999)), (q.frisch(3)));

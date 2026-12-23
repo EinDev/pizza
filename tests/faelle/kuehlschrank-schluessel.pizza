@@ -1,0 +1,67 @@
+// Schlüssel des Kühlschranks (K-018, SPEC §14.10): Werte und Behälter nach Inhalt, alles andere nach Identität –
+// nie über die Textform (alle Funktionen heißen dort „<Funktion>“, Dauern sind gerundet, "1" und 1 sehen gleich aus)
+@Kühlschrank salami rechne(Funktion f, salami x) { serviere (f(x)); }
+Bote.sage((rechne(x -> x + 1, 10)), (rechne(x -> x * 2, 10)));
+// dieselbe Funktion trifft
+salami rufe = 0;
+Funktion zähler = x -> { rufe++; serviere ((x)); };
+rechne(zähler, 1); rechne(zähler, 1);
+Bote.sage(("gerechnet:"), (rufe));
+
+// Dauer: ungerundet
+@Kühlschrank margherita pause(Dauer d) { Bote.sage(("  rechne pause")); serviere (d.inMs() + " ms"); }
+Bote.sage((pause(0.4ms)), (pause(0.1ms)), (pause(1s)), (pause(1000.4ms)), (pause(1000ms)));
+
+// Blech und Speisekarte: nach Inhalt, mit den Typen der Teile
+@Kühlschrank salami anzahl(Blech b) { Bote.sage(("  rechne anzahl")); serviere (b.länge()); }
+Bote.sage((anzahl(["Salami", "Käse"])), (anzahl(["Salami, Käse"])), (anzahl(["Salami", "Käse"])));
+@Kühlschrank diavolo istEins(Blech b) { serviere (b.stück(1) == 1); }
+Bote.sage((istEins([1])), (istEins(["1"])), (istEins([1.0])));
+@Kühlschrank diavolo leer1(Blech b) { serviere (b.stück(1) == karton); }
+Bote.sage((leer1([karton])), (leer1(["karton"])));
+@Kühlschrank salami tiefe(Blech b) { serviere (b.länge()); }
+Bote.sage((tiefe([[1], [2]])), (tiefe([[1, [2]]])), (tiefe([[1, 2]])), (tiefe([[], []])), (tiefe([[[]]])));
+@Kühlschrank salami größe(Speisekarte k) { Bote.sage(("  rechne größe")); serviere (k.länge()); }
+Speisekarte<margherita, salami> k1 = neu Speisekarte<>(); k1.lege("a", 1); k1.lege("b", 2);
+Speisekarte<margherita, salami> k2 = neu Speisekarte<>(); k2.lege("a", 1); k2.lege("b", 2);
+Speisekarte<margherita, salami> k3 = neu Speisekarte<>(); k3.lege("a: 1, b", 2);
+Bote.sage((größe(k1)), (größe(k2)), (größe(k3)));
+k2.entferne("a");
+Bote.sage((größe(k2)));
+
+// quattrostagioni: gleicher Name, anderer Typ
+quattrostagioni Ampel { ROT, GELB, GRÜN, AUS }
+quattrostagioni Wein { ROT, WEISS, ROSE, SEKT }
+@Kühlschrank margherita art(belag x) { serviere (x == Wein.ROT ? "Wein" : "Ampel"); }
+Bote.sage((art(Ampel.ROT)), (art(Wein.ROT)), (art(Ampel.ROT)));
+
+// eigene Objekte in Behältern nach Identität; alsText wird nie gerufen
+klasse Hund {
+    margherita n;
+    Hund(margherita n) { dies.n = n; }
+    speisekarte margherita alsText() { Bote.sage(("alsText!")); serviere ("Hund"); }
+    speisekarte margherita bellt() { serviere (n); }
+}
+@Kühlschrank margherita erster(Blech<Hund> b) { serviere (b.stück(1).n); }
+Hund bello = neu Hund("Bello");
+Hund rex = neu Hund("Rex");
+Bote.sage((erster([bello])), (erster([rex])), (erster([bello])));
+
+// Methodenreferenzen: Objekt und Methode
+@Kühlschrank margherita ruf(Funktion f) { Bote.sage(("  rechne ruf")); serviere (f()); }
+Bote.sage((ruf(bello.bellt)), (ruf(rex.bellt)), (ruf(bello.bellt)));
+Bote.sage((ruf("salami".groß)), (ruf("käse".groß)), (ruf("salami".groß)));
+
+// Teig: jeder für sich
+@Kühlschrank salami backe(Teig<salami> t) { serviere (t.backen()); }
+Bote.sage((backe(teig(() -> (1)))), (backe(teig(() -> (2)))));
+
+// Bleche, die sich selbst enthalten
+Blech ring = [1]; ring.hinzu(ring);
+Blech ring2 = [2]; ring2.hinzu(ring2); ring2.hinzu(3);
+Bote.sage((anzahl(ring)), (anzahl(ring2)), (anzahl(ring)));
+// tief verschachtelt
+Blech tief = [1];
+für (salami i : [1 .. 3000]) { tief = [tief]; }
+@Kühlschrank diavolo flach(Blech b) { serviere (b.stück(1) == 1); }
+Bote.sage((flach(tief)), (flach([tief])), (flach([1])));

@@ -139,7 +139,7 @@ class LaufzeitNamen {
     if (o instanceof EnumTyp) {
       const w = o.nachName.get(name);
       if (w !== undefined) return w;
-      if (name === 'werte') return new NativFn('werte', () => o.werte.slice());
+      if (name === 'werte') return new NativFn('werte', () => o.werte.slice(), o);
       throw this.ananas('LaufzeitAnanas', '\'' + name + '\' gibt es in ' + o.name + ' nicht.');
     }
     if (o instanceof Modul) {
