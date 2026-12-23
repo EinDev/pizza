@@ -909,7 +909,7 @@ button.k-meldung:hover { border-color: currentColor; }
   .motor-wahl select { padding: 0 20px 0 26px; max-width: 108px; }
   .motor-badge { max-width: 150px; }
 }
-@media (max-width: 619.98px) { /* Motor nur als Symbol, sonst ragt „Doku & Beispiele“ aus dem Bild */
+@media (max-width: 699.98px) { /* Motor nur als Symbol, sonst ragt „Doku & Beispiele“ aus dem Bild */
   .motor-wahl select { width: 32px; padding: 0; color: transparent; background-image: none; }
   .motor-wahl svg { left: 8px; }
   #knopf-palette { display: none; }

@@ -54,6 +54,7 @@ export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, beiVerd
   const themaJetzt = () => (document.documentElement.dataset.theme === "dark" ? "dunkel" : "hell");
   function merke() { if (vollbild) return; try { sessionStorage.setItem(MERKER, JSON.stringify(geo)); } catch (e) { /* egal */ } }
 
+  let fokusOffen = false;     // das Fenster ist offen, der erste Baum steht noch aus
   let eingabeOffen = false;   // das Programm wartet auf eine Zeile in der Konsole
   /** Bildschirmfüllend ist das Fenster modal; fragt das Programm über die Konsole, liegt diese so lange darüber (css/app.css). */
   function wendeModalAn() {
@@ -125,7 +126,14 @@ export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, beiVerd
       geschlossen: () => schliesseFenster(),
     });
     const liste = warteschlange; warteschlange = [];
-    for (const n of liste) theke.empfange(n);
+    fokusOffen = true;
+    for (const n of liste) empfange(n);
+  }
+  /** Nachricht an den Renderer; der erste Baum eines Fensters bringt den Fokus mit – auch wenn er erst nach dem Öffnen kommt. */
+  function empfange(n) {
+    theke.empfange(n);
+    if (!fokusOffen || !n || n.op !== "baum") return;
+    fokusOffen = false;
     requestAnimationFrame(() => { if (!eingabeOffen) fokussiere(); });   // nicht, wenn das Programm schon auf eine Eingabe wartet
   }
   /** Fokus ins Fenster: erstes bedienbares Element (weder inaktiv noch versteckt), sonst die Theke-Wurzel – dort hört die Tastatur (K-110). */
@@ -206,7 +214,7 @@ export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, beiVerd
       // K-058: nach schliesse()/X öffnet ein neues zeige() (baum) dasselbe Fenster wieder; ein spätes fenster (setzeTitel) nicht
       const wieder = !offen && n && n.op === "baum";
       if (wieder) { offen = true; wende(); fenster.hidden = false; }
-      theke.empfange(n);
+      empfange(n);
       if (wieder) fokussiere();
     },
     setzeThema() { if (theke && theke.setzeThema) theke.setzeThema(themaJetzt()); },
