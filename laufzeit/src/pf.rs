@@ -380,7 +380,12 @@ fn cache_setze(halter: u64, m: u32, h: u32, key: Vec<u8>, w: W) {
 struct Schluessel { aus: Vec<u8>, erster: u32, besucht: Option<crate::kueche::Memo>, stapel: Vec<(W, usize)> }
 impl Schluessel {
     fn marke(&mut self, c: u8, x: u32) { self.aus.push(c); self.aus.extend_from_slice(&x.to_le_bytes()); }
-    fn zahl(&mut self, c: u8, x: f64) { self.aus.push(c); self.aus.extend_from_slice(&(if x == 0.0 { 0.0 } else { x }).to_bits().to_le_bytes()); }
+    // -0 = 0; NaN hat je nach Rechenweg verschiedene Bits (Vorzeichen), zählt aber als ein Wert
+    fn zahl(&mut self, c: u8, x: f64) {
+        let x = if x == 0.0 { 0.0 } else if x.is_nan() { f64::NAN } else { x };
+        self.aus.push(c);
+        self.aus.extend_from_slice(&x.to_bits().to_le_bytes());
+    }
     fn identitaet(&mut self, v: W) { if ist_ptr(v) { self.marke(b'o', p(v)); } else { self.teil(v); } }
 
     fn behaelter(&mut self, v: W, c: u8, x: u32) {
