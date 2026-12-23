@@ -21,6 +21,9 @@ raw-window-handle = "0.6"
 [target.'cfg(target_os = "android")'.dependencies]
 jni-sys = "0.4"
 
+[dev-dependencies]
+wat = "1" # Testprogramme als Text, wie in host/
+
 # Anders als beim Host (`abort`) mit Abwickeln: eine Panik darf die App nicht wortlos beenden. Der Programm- und der
 # Herd-Faden und jeder JNI-Eingang fangen sie ab und zeigen sie als Text (src/lauf.rs, src/jni.rs).
 [profile.release]

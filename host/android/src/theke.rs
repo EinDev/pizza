@@ -1,46 +1,167 @@
 //! Theke: Brücke zwischen Programm und Theke-Seite (dieselbe wie im Fenster der EXE, `site/js/theke/`) in der WebView.
 //!
-//! Programm → Seite: jede Nachricht als Aufruf `pizzaThekeEmpfange("…")` ([`art::THEKE`]), gepuffert bis zum `bereit` der Seite.
-//! Seite → Programm: `window.ipc.postMessage(json)` → [`Theke::von_seite`]. Anzeige in `Theke.java`; die WebView gehört dort dem
-//! Prozess, nicht der Activity, deshalb überlebt der Zustand der Seite eine neue Activity.
+//! **Programm → Seite:** Die Nachrichten warten hier. [`art::THEKE`] sagt der Ansicht nur, dass es etwas gibt; sie holt das nächste
+//! Stück JavaScript ([`Theke::hole`]) und erst nach dessen Quittung das übernächste. So bleibt die Reihenfolge, die WebView
+//! bekommt nie mehr als ein Stück auf einmal, und was sich inzwischen ansammelt, geht gemeinsam hinüber.
+//! - Ein Stück fasst höchstens etwa [`STUECK`] Zeichen; eine längere Nachricht kommt in Teilen und wird in der Seite zusammengesetzt.
+//! - Was eine neuere Nachricht vollständig ersetzt (`baum` alles davor, `fenster` den Titel davor), entfällt.
+//! - Zeigt das Programm schneller, als die Seite zeichnet, wartet es ab [`VOLL`] Bytes in `ui_senden`, bis wieder Platz ist.
+//!
+//! **Seite → Programm:** `window.ipc.postMessage(json)` → [`Theke::von_seite`]. Ist das Fenster zu, zählt kein Ereignis mehr.
+//!
+//! Anzeige in `Theke.java`; die WebView gehört dort dem Prozess, nicht der Activity, deshalb überlebt der Zustand der Seite eine
+//! neue Activity. Das Programm startet erst, wenn die WebView da ist ([`Theke::warte_auf_seite`]).
 
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use pizzahost::ereignis::json_text;
-use pizzahost::herd_fenster::GESCHLOSSEN;
+use pizzahost::herd_fenster::{json_feld_text, GESCHLOSSEN};
 
 use crate::lauf::{Ansicht, Lauf};
 use crate::post::{art, Post};
 use crate::sperre;
 
-/// Der Prozess der WebView ist abgestürzt oder wurde beendet.
+/// Der Prozess der WebView ist abgestürzt.
 pub const VERLOREN: &str = "Das Theke-Fenster ist abgestürzt (Android System WebView). Bitte die App neu starten.";
+/// Android hat den Prozess der WebView beendet.
+pub const BEENDET: &str = "Android hat das Theke-Fenster beendet, weil der Arbeitsspeicher knapp wurde. Bitte die App neu starten.";
 /// Es gibt keine nutzbare WebView (deaktiviert, wird gerade aktualisiert, fehlt) – wie `anzeige::WEBVIEW2_FEHLT` (K-096).
 pub const FEHLT: &str = "Dieses Programm braucht „Android System WebView“ für sein Theke-Fenster. Bitte im Play Store installieren bzw. in den Einstellungen aktivieren.";
+
+/// So viele Zeichen JavaScript bekommt die WebView höchstens auf einmal (ein Zeichen kann als Escape sechs belegen). Der Java-Speicher
+/// einer App ist auf kleinen Geräten knapp, und ein Text liegt auf dem Weg mehrfach darin.
+const STUECK: usize = 128 * 1024;
+/// Ab so vielen wartenden Bytes wartet das Programm, bis die Seite nachkommt.
+const VOLL: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Seite {
+    /// noch nicht angelegt
+    #[default]
+    Keine,
+    /// angelegt, lädt noch
+    Da,
+    /// hat `bereit` gemeldet
+    Bereit,
+    /// abgestürzt oder gar nicht erst entstanden
+    Weg,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Op {
+    Fenster,
+    Baum,
+    Schliesse,
+    Sonst,
+}
 
 #[derive(Default)]
 struct Innen {
     an: Option<Sender<String>>,
-    bereit: bool,
-    warteschlange: Vec<String>,
+    seite: Seite,
+    /// Nachrichten an die Seite; von der vordersten sind die ersten `gesendet` Bytes schon drüben
+    wartend: VecDeque<(Op, String)>,
+    gesendet: usize,
+    bytes: usize,
+    /// die Ansicht weiß, dass es etwas gibt, und holt weiter, bis nichts mehr da ist
+    gemeldet: bool,
+    /// das Programm hat ein Fenster offen
     offen: bool,
+}
+
+impl Innen {
+    fn dazu(&mut self, op: Op, m: String) {
+        // Die Seite baut bei `baum` und `schliesse` alles neu, `fenster` nennt immer alles. Angefangenes bleibt.
+        let ab = (self.gesendet > 0) as usize;
+        let mut i = 0;
+        let bytes = &mut self.bytes;
+        self.wartend.retain(|(alt, t)| {
+            let ersetzt = i >= ab
+                && match op {
+                    Op::Baum | Op::Schliesse => *alt != Op::Fenster,
+                    Op::Fenster => *alt == Op::Fenster,
+                    Op::Sonst => false,
+                };
+            i += 1;
+            *bytes -= if ersetzt { t.len() } else { 0 };
+            !ersetzt
+        });
+        self.bytes += m.len();
+        self.wartend.push_back((op, m));
+    }
 }
 
 pub struct Theke {
     innen: Mutex<Innen>,
+    /// Platz in der Schlange, Seite da oder weg, Fenster zu
+    bewegt: Condvar,
     post: Arc<Post>,
 }
 
-/// JavaScript für eine Nachricht. U+2028/2029 sind in JS-Texten seit ES2019 erlaubt (WebView ab Chrome 66).
-fn aufruf(nachricht: &str) -> String {
-    format!("pizzaThekeEmpfange({});", json_text(nachricht))
+/// `op` einer Protokoll-Nachricht (THEKE.md §3). Nur bis dorthin gelesen: Es steht vorn, ein Baum kann groß und tief sein.
+fn operation(m: &str) -> Op {
+    /// Text in Anführungszeichen am Anfang von `s` (roh) und der Rest dahinter
+    fn text(s: &str) -> Option<(&str, &str)> {
+        let s = s.strip_prefix('"')?;
+        let mut esc = false;
+        let ende = s.bytes().position(|b| {
+            let da = b == b'"' && !esc;
+            esc = b == b'\\' && !esc;
+            da
+        })?;
+        Some((&s[..ende], &s[ende + 1..]))
+    }
+    let mut tiefe = 0;
+    let mut rest = m;
+    while let Some(c) = rest.bytes().next() {
+        if c == b'"' {
+            let Some((name, danach)) = text(rest) else { break };
+            rest = danach;
+            if tiefe == 1 && name == "op" {
+                if let Some(wert) = danach.trim_start().strip_prefix(':') {
+                    return match text(wert.trim_start()) {
+                        Some(("fenster", _)) => Op::Fenster,
+                        Some(("baum", _)) => Op::Baum,
+                        Some(("schliesse", _)) => Op::Schliesse,
+                        _ => Op::Sonst,
+                    };
+                }
+            }
+            continue;
+        }
+        match c {
+            b'{' | b'[' => tiefe += 1,
+            b'}' | b']' => tiefe -= 1,
+            _ => {}
+        }
+        rest = &rest[rest.chars().next().map_or(1, char::len_utf8)..];
+    }
+    Op::Sonst
+}
+
+/// Inhalt eines JavaScript-Texts in Anführungszeichen. U+2028/2029 beenden vor ES2019 (WebView vor Chrome 66) eine Zeile.
+fn js_text(ziel: &mut String, c: char) {
+    match c {
+        '"' => ziel.push_str("\\\""),
+        '\\' => ziel.push_str("\\\\"),
+        '\u{2028}' => ziel.push_str("\\u2028"),
+        '\u{2029}' => ziel.push_str("\\u2029"),
+        c if (c as u32) < 0x20 => ziel.push_str(&format!("\\u{:04x}", c as u32)),
+        c => ziel.push(c),
+    }
 }
 
 impl Theke {
     pub fn neu(post: Arc<Post>) -> Theke {
-        Theke { innen: Mutex::default(), post }
+        Theke { innen: Mutex::default(), bewegt: Condvar::new(), post }
     }
+
+    fn warte<'a>(&self, i: MutexGuard<'a, Innen>, solange: impl Fn(&Innen) -> bool) -> MutexGuard<'a, Innen> {
+        self.bewegt.wait_while(i, |i| solange(i)).unwrap_or_else(|e| e.into_inner())
+    }
+
+    // ------------------------------------------------------------ vom Programm (Programm-Faden)
 
     /// Ereignisse der Seite für `ui_warte`.
     pub fn quelle(&self) -> Receiver<String> {
@@ -49,63 +170,190 @@ impl Theke {
         rx
     }
 
-    /// `ui_senden` (Programm-Faden).
+    /// Wartet, bis die Ansicht ihre WebView angelegt hat. `false`: es gibt keine, das Programm darf nicht starten (K-096).
+    pub fn warte_auf_seite(&self) -> bool {
+        self.warte(sperre(&self.innen), |i| i.seite == Seite::Keine).seite != Seite::Weg
+    }
+
+    /// `ui_senden`
     pub fn nachricht(&self, lauf: &Lauf, m: String) {
         let op = operation(&m);
+        {
+            let mut i = sperre(&self.innen);
+            if i.seite == Seite::Weg {
+                return;
+            }
+            match op {
+                Op::Baum => i.offen = true,
+                // die Seite erfährt es erst, wenn man sie nicht mehr sieht (`verdeckt`)
+                Op::Schliesse => i.offen = false,
+                // in der geschlossenen Theke gibt es nichts zu ändern
+                Op::Sonst if !i.offen => return,
+                _ => {}
+            }
+            if op != Op::Schliesse {
+                i.dazu(op, m);
+                self.melde(&mut i);
+            }
+        }
+        if matches!(op, Op::Baum | Op::Schliesse) {
+            lauf.fenster_nach(Ansicht::Theke, op == Op::Baum, || sperre(&self.innen).offen);
+        }
+        drop(self.warte(sperre(&self.innen), |i| i.bytes > VOLL && i.offen && i.seite != Seite::Weg));
+    }
+
+    /// Das Programm ist zu Ende (vielleicht ohne `schliesse`): Die Seite braucht ihren Baum nicht mehr.
+    pub fn ende(&self) {
         let mut i = sperre(&self.innen);
-        match op.as_deref() {
-            Some("baum") => i.offen = true,
-            Some("schliesse") => i.offen = false,
-            _ => {}
-        }
-        if i.bereit {
-            self.post.sende(art::THEKE, 0, aufruf(&m));
-        } else {
-            i.warteschlange.push(aufruf(&m));
-        }
-        drop(i);
-        match op.as_deref() {
-            Some("baum") => lauf.fenster(Ansicht::Theke, true),
-            Some("schliesse") => lauf.fenster(Ansicht::Theke, false),
-            _ => {}
+        i.offen = false;
+        i.an = None;
+    }
+
+    fn melde(&self, i: &mut Innen) {
+        if i.seite == Seite::Bereit && !i.wartend.is_empty() && !std::mem::replace(&mut i.gemeldet, true) {
+            self.post.sende_stand(art::THEKE, 0, "");
         }
     }
 
-    /// `window.ipc.postMessage` der Seite (Faden der WebView). `bereit` geht nicht ans Programm.
+    // ------------------------------------------------------------ von der Seite (Faden der WebView)
+
+    /// `window.ipc.postMessage` der Seite. `bereit` geht nicht ans Programm.
     pub fn von_seite(&self, json: &str) {
+        let bereit = json.len() < 64 && json_feld_text(json, "typ").as_deref() == Some("bereit");
         let mut i = sperre(&self.innen);
-        if json.chars().filter(|c| !c.is_whitespace()).collect::<String>().contains("\"typ\":\"bereit\"") {
-            i.bereit = true;
-            for a in std::mem::take(&mut i.warteschlange) {
-                self.post.sende(art::THEKE, 0, a);
+        if bereit {
+            if i.seite != Seite::Weg {
+                i.seite = Seite::Bereit;
+                self.melde(&mut i);
             }
-        } else if let Some(an) = &i.an {
+        } else if let (true, Some(an)) = (i.offen, &i.an) {
             let _ = an.send(json.to_string());
         }
     }
 
-    /// Zurück-Taste: Fenster geschlossen. `false`: es war keines offen.
-    pub fn schliessen(&self) -> bool {
-        let mut i = sperre(&self.innen);
-        if !std::mem::take(&mut i.offen) {
-            return false;
-        }
-        i.an.as_ref().is_some_and(|a| a.send(GESCHLOSSEN.to_string()).is_ok())
-    }
-}
+    // ------------------------------------------------------------ von der Ansicht (UI-Faden)
 
-/// `op` einer Protokoll-Nachricht (THEKE.md §3).
-fn operation(m: &str) -> Option<String> {
-    pizzahost::herd_fenster::json_feld_text(m, "op")
+    /// Die Ansicht hat eine WebView (auch: eine neue Activity hat sie übernommen).
+    pub fn verbinde(&self) {
+        let mut i = sperre(&self.innen);
+        if i.seite == Seite::Keine {
+            i.seite = Seite::Da;
+            self.bewegt.notify_all();
+        }
+        // die Meldung kann verfallen sein, solange es keine Ansicht gab
+        i.gemeldet = false;
+        self.melde(&mut i);
+    }
+
+    /// Nächstes Stück JavaScript für die Seite; `None`: nichts da (oder die Seite lädt noch).
+    pub fn hole(&self) -> Option<String> {
+        let mut i = sperre(&self.innen);
+        if i.seite != Seite::Bereit {
+            return None;
+        }
+        i.gemeldet = !i.wartend.is_empty();
+        let mut js = String::new();
+        while js.len() < STUECK {
+            let ab = i.gesendet;
+            let Some((_, m)) = i.wartend.front() else { break };
+            js.push_str(if ab == 0 { "pizzaThekeEmpfange(\"" } else { "pizzaTeil+=\"" });
+            let vorn = js.len();
+            let mut bis = m.len();
+            for (n, c) in m[ab..].char_indices() {
+                if js.len() >= STUECK {
+                    bis = ab + n;
+                    break;
+                }
+                js_text(&mut js, c);
+            }
+            if bis < m.len() {
+                if ab == 0 {
+                    js.replace_range(vorn - "pizzaThekeEmpfange(\"".len()..vorn, "var pizzaTeil=\"");
+                }
+                js.push_str("\";");
+                i.gesendet = bis;
+                break;
+            }
+            js.push_str(if ab == 0 { "\");" } else { "\";pizzaThekeEmpfange(pizzaTeil);pizzaTeil=\"\";" });
+            i.gesendet = 0;
+            let (_, m) = i.wartend.pop_front().unwrap_or((Op::Sonst, String::new()));
+            i.bytes -= m.len();
+        }
+        self.bewegt.notify_all();
+        // Rückgabewert der Auswertung klein halten
+        (!js.is_empty()).then(|| js + "0")
+    }
+
+    /// Die Ansicht ist nicht mehr zu sehen: Ist das Fenster zu, räumt die Seite jetzt auf (Takte, Baum). Vorher sähe man sie dabei.
+    pub fn verdeckt(&self) {
+        let mut i = sperre(&self.innen);
+        if !i.offen {
+            i.dazu(Op::Schliesse, "{\"v\":1,\"op\":\"schliesse\"}".into());
+            self.melde(&mut i);
+        }
+    }
+
+    /// Zurück-Taste: Fenster geschlossen. `false`: es war keines offen.
+    pub fn schliessen(&self, lauf: &Lauf) -> bool {
+        {
+            let mut i = sperre(&self.innen);
+            if !std::mem::take(&mut i.offen) {
+                return false;
+            }
+            self.bewegt.notify_all();
+            if !i.an.as_ref().is_some_and(|a| a.send(GESCHLOSSEN.to_string()).is_ok()) {
+                return false;
+            }
+        }
+        lauf.fenster_nach(Ansicht::Theke, true, || sperre(&self.innen).offen);
+        true
+    }
+
+    /// Die Seite ist weg oder kam nie: Das Programm kann nicht weiter und läuft aus.
+    pub fn verloren(&self, lauf: &Lauf, meldung: &str) {
+        lauf.abbruch(meldung);
+        let mut i = sperre(&self.innen);
+        i.seite = Seite::Weg;
+        i.wartend = VecDeque::new();
+        (i.gesendet, i.bytes) = (0, 0);
+        if std::mem::take(&mut i.offen) {
+            if let Some(an) = &i.an {
+                let _ = an.send(GESCHLOSSEN.to_string());
+            }
+        }
+        self.bewegt.notify_all();
+    }
 }
 
 #[cfg(target_os = "android")]
 mod eingang {
     //! JNI-Eingänge von `Theke.java`.
-    use jni_sys::{jboolean, jclass, jstring, JNIEnv};
+    use jni_sys::{jboolean, jclass, jint, jstring, JNIEnv};
 
-    use crate::jni::{grenze, rust_text};
+    use crate::jni::{grenze, merke_text, rust_text};
     use crate::lauf::lauf;
+
+    /// `static native void verbinde()` (UI-Faden)
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Theke_verbinde(_env: *mut JNIEnv, _k: jclass) {
+        grenze(|| {
+            if let Some(l) = lauf() {
+                l.theke.verbinde();
+            }
+        })
+    }
+
+    /// `static native boolean hole()` (UI-Faden): JavaScript mit `Kern.text()`; `false` = nichts da
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Theke_hole(_env: *mut JNIEnv, _k: jclass) -> jboolean {
+        grenze(|| match lauf().and_then(|l| l.theke.hole()) {
+            Some(js) => {
+                merke_text(js);
+                true
+            }
+            None => false,
+        })
+    }
 
     /// `static native void vonSeite(String json)` (Faden der WebView)
     #[no_mangle]
@@ -117,13 +365,22 @@ mod eingang {
         })
     }
 
-    /// `static native void verloren(boolean abgestuerzt)` (UI-Faden)
+    /// `static native void verloren(int grund)` (UI-Faden): 0 = gibt es nicht, 1 = abgestürzt, 2 = von Android beendet
     #[no_mangle]
-    pub extern "system" fn Java_pizza_huelle_Theke_verloren(_env: *mut JNIEnv, _k: jclass, abgestuerzt: jboolean) {
+    pub extern "system" fn Java_pizza_huelle_Theke_verloren(_env: *mut JNIEnv, _k: jclass, grund: jint) {
         grenze(|| {
             if let Some(l) = lauf() {
-                l.abbruch(if abgestuerzt { super::VERLOREN } else { super::FEHLT });
-                l.theke.schliessen();
+                l.theke.verloren(l, [super::FEHLT, super::VERLOREN, super::BEENDET][grund.clamp(0, 2) as usize]);
+            }
+        })
+    }
+
+    /// `static native void verdeckt()` (UI-Faden)
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Theke_verdeckt(_env: *mut JNIEnv, _k: jclass) {
+        grenze(|| {
+            if let Some(l) = lauf() {
+                l.theke.verdeckt();
             }
         })
     }
@@ -131,27 +388,272 @@ mod eingang {
     /// `static native boolean schliessen()` (UI-Faden)
     #[no_mangle]
     pub extern "system" fn Java_pizza_huelle_Theke_schliessen(_env: *mut JNIEnv, _k: jclass) -> jboolean {
-        grenze(|| lauf().is_some_and(|l| l.theke.schliessen()))
+        grenze(|| lauf().is_some_and(|l| l.theke.schliessen(l)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    const BAUM: &str = "{\"v\":1,\"op\":\"baum\",\"wurzel\":{}}";
+
+    fn neu() -> Arc<Lauf> {
+        Lauf::neu(Post::neu(Box::new(|| {})))
+    }
+    /// Lauf mit geladener Seite und offenem Fenster, alles schon drüben
+    fn offen() -> (Arc<Lauf>, Receiver<String>) {
+        let l = neu();
+        let von = l.theke.quelle();
+        l.theke.verbinde();
+        l.theke.von_seite("{\"typ\":\"bereit\"}");
+        l.theke.nachricht(&l, BAUM.into());
+        drueben(&l);
+        while l.post.nimm().is_some() {}
+        (l, von)
+    }
+    /// Spielt die Seite: liest die Stücke wie JavaScript und liefert, was bei `pizzaThekeEmpfange` ankommt.
+    fn drueben(l: &Lauf) -> Vec<String> {
+        let (mut an, mut teil) = (vec![], String::new());
+        while let Some(js) = l.theke.hole() {
+            assert!(js.len() <= STUECK + 200, "{}", js.len());
+            let mut rest = js.strip_suffix('0').unwrap();
+            while !rest.is_empty() {
+                if let Some(r) = rest.strip_prefix("pizzaThekeEmpfange(pizzaTeil);pizzaTeil=\"\";") {
+                    an.push(std::mem::take(&mut teil));
+                    rest = r;
+                    continue;
+                }
+                let (was, r) = rest.split_once('"').unwrap();
+                let mut text = String::new();
+                let mut z = r.chars();
+                loop {
+                    match z.next().unwrap() {
+                        '"' => break,
+                        '\\' => match z.next().unwrap() {
+                            'u' => {
+                                let hex: String = z.by_ref().take(4).collect();
+                                text.push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap());
+                            }
+                            c => text.push(c),
+                        },
+                        c => {
+                            assert!(!matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'), "Zeilenende im JS-Text");
+                            text.push(c)
+                        }
+                    }
+                }
+                rest = z.as_str();
+                match was {
+                    "pizzaThekeEmpfange(" => {
+                        an.push(text);
+                        rest = rest.strip_prefix(");").unwrap();
+                    }
+                    "var pizzaTeil=" => {
+                        teil = text;
+                        rest = rest.strip_prefix(';').unwrap();
+                    }
+                    "pizzaTeil+=" => {
+                        teil += &text;
+                        rest = rest.strip_prefix(';').unwrap();
+                    }
+                    w => panic!("{}", w),
+                }
+            }
+        }
+        an
+    }
 
     #[test]
     fn puffert_bis_bereit_und_schliesst_einmal() {
-        let l = Lauf::neu(Post::neu(Box::new(|| {})));
+        let l = neu();
         let von = l.theke.quelle();
+        l.theke.verbinde();
         l.theke.nachricht(&l, "{\"op\":\"baum\",\"t\":\"a\\\"b\"}".into());
         assert_eq!(l.post.nimm().map(|n| (n.art, n.zahl)), Some((art::ANSICHT, 2)));
         assert_eq!(l.post.nimm(), None);
+        assert_eq!(l.theke.hole(), None);
         l.theke.von_seite("{\"typ\": \"bereit\"}");
-        assert_eq!(l.post.nimm().map(|n| n.text).as_deref(), Some("pizzaThekeEmpfange(\"{\\\"op\\\":\\\"baum\\\",\\\"t\\\":\\\"a\\\\\\\"b\\\"}\");"));
+        assert_eq!(l.post.nimm().map(|n| n.art), Some(art::THEKE));
+        assert_eq!(l.theke.hole().as_deref(), Some("pizzaThekeEmpfange(\"{\\\"op\\\":\\\"baum\\\",\\\"t\\\":\\\"a\\\\\\\"b\\\"}\");0"));
+        assert_eq!(l.theke.hole(), None);
         assert!(von.try_recv().is_err(), "bereit geht nicht ans Programm");
         l.theke.von_seite("{\"typ\":\"klick\"}");
         assert_eq!(von.try_recv().as_deref(), Ok("{\"typ\":\"klick\"}"));
-        assert!(l.theke.schliessen() && !l.theke.schliessen());
+        assert!(l.theke.schliessen(&l) && !l.theke.schliessen(&l));
         assert_eq!(von.try_recv().as_deref(), Ok(GESCHLOSSEN));
+    }
+
+    #[test]
+    fn reihenfolge_und_ganze_texte_auch_in_teilen() {
+        let (l, _von) = offen();
+        let boese = "</script>\");alert(1);//\\\n\r\t\0\u{2028}\u{2029}'`${x}🍕\u{7f}";
+        let gross: String = std::iter::repeat_n(boese, 20_000).collect();
+        let soll: Vec<String> = vec!["{\"op\":\"aendere\",\"n\":1}".into(), boese.into(), gross.clone(), "x".into(), gross, "ende".into()];
+        for m in &soll {
+            l.theke.nachricht(&l, m.clone());
+        }
+        assert_eq!(drueben(&l), soll);
+        assert_eq!(sperre(&l.theke.innen).bytes, 0);
+    }
+
+    #[test]
+    fn meldet_nur_einmal_bis_alles_geholt_ist() {
+        let (l, _von) = offen();
+        l.theke.nachricht(&l, "1".into());
+        l.theke.nachricht(&l, "2".into());
+        assert_eq!(l.post.nimm().map(|n| n.art), Some(art::THEKE));
+        assert!(l.theke.hole().is_some());
+        // unterwegs: nach der Quittung holt die Ansicht ohnehin
+        l.theke.nachricht(&l, "3".into());
+        assert_eq!(l.post.nimm(), None);
+        assert_eq!(drueben(&l), ["3"]);
+        l.theke.nachricht(&l, "4".into());
+        assert_eq!(l.post.nimm().map(|n| n.art), Some(art::THEKE));
+        // eine neue Activity: die Meldung kommt noch einmal
+        l.theke.verbinde();
+        assert_eq!(l.post.nimm().map(|n| n.art), Some(art::THEKE));
+    }
+
+    #[test]
+    fn neuer_baum_ersetzt_wartendes_aber_nichts_angefangenes() {
+        let (l, _von) = offen();
+        let fenster = |t: &str| format!("{{\"op\":\"fenster\",\"titel\":\"{}\"}}", t);
+        for m in [fenster("a"), BAUM.into(), "aendern".into(), fenster("b"), BAUM.into(), "danach".into()] {
+            l.theke.nachricht(&l, m);
+        }
+        assert_eq!(drueben(&l), [fenster("b"), BAUM.into(), "danach".into()]);
+
+        let gross = "g".repeat(STUECK * 2);
+        l.theke.nachricht(&l, gross.clone());
+        l.theke.nachricht(&l, "weg".into());
+        let anfang = l.theke.hole().unwrap();
+        assert!(anfang.starts_with("var pizzaTeil=\"ggg"));
+        l.theke.nachricht(&l, BAUM.into());
+        let i = sperre(&l.theke.innen);
+        assert_eq!((i.wartend.len(), i.bytes), (2, gross.len() + BAUM.len()));
+    }
+
+    #[test]
+    fn volle_schlange_haelt_das_programm_an_bis_platz_ist() {
+        for wie in 0..3 {
+            let (l, _von) = offen();
+            let l2 = l.clone();
+            let f = std::thread::spawn(move || {
+                for _ in 0..12 {
+                    l2.theke.nachricht(&l2, "x".repeat(1024 * 1024));
+                }
+            });
+            let mut stand = 0;
+            while stand <= VOLL {
+                stand = sperre(&l.theke.innen).bytes;
+                std::thread::yield_now();
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            assert!(!f.is_finished());
+            assert_eq!(sperre(&l.theke.innen).bytes, 5 * 1024 * 1024);
+            match wie {
+                0 => {
+                    while !f.is_finished() {
+                        l.theke.hole();
+                    }
+                }
+                1 => assert!(l.theke.schliessen(&l)),
+                _ => l.theke.verloren(&l, VERLOREN),
+            }
+            f.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn geschlossen_zaehlt_kein_ereignis_und_die_seite_raeumt_erst_verdeckt_auf() {
+        let (l, von) = offen();
+        l.theke.verdeckt(); // nur vorübergehend (Eingabe in der Konsole)
+        assert_eq!(l.theke.hole(), None);
+        assert!(l.theke.schliessen(&l));
+        assert_eq!(l.post.nimm().map(|n| (n.art, n.zahl)), Some((art::ANSICHT, Ansicht::Konsole as i64)));
+        assert_eq!(l.theke.hole(), None);
+        l.theke.von_seite("{\"typ\":\"takt\",\"id\":\"z1\",\"anzahl\":1}");
+        l.theke.nachricht(&l, "{\"op\":\"aendere\",\"aenderungen\":[]}".into());
+        assert_eq!(von.try_iter().collect::<Vec<_>>(), [GESCHLOSSEN]);
+        l.theke.verdeckt();
+        assert_eq!(drueben(&l), ["{\"v\":1,\"op\":\"schliesse\"}"]);
+        // `zeige` öffnet wieder
+        l.theke.nachricht(&l, BAUM.into());
+        assert!(std::iter::from_fn(|| l.post.nimm()).any(|n| (n.art, n.zahl) == (art::ANSICHT, Ansicht::Theke as i64)));
+        l.theke.von_seite("{\"typ\":\"klick\",\"id\":\"z1\"}");
+        assert_eq!(von.try_iter().count(), 1);
+        // Programm zu Ende ohne `schliesse` (Panik): auch das räumt auf, Zurück verlässt die App
+        drueben(&l);
+        l.theke.ende();
+        l.theke.verdeckt();
+        assert_eq!(drueben(&l).len(), 1);
+        assert!(!l.theke.schliessen(&l));
+    }
+
+    #[test]
+    fn ohne_webview_startet_das_programm_nicht() {
+        use crate::zeichner::pruef::Attrappe;
+        // „Vorher“ ausgeben, Fenster und Baum zeigen, auf ein Ereignis warten, „Nachher“ ausgeben
+        const PROGRAMM: &str = r#"(module
+          (import "pizza" "ausgabe" (func $ausgabe (param i32 i32)))
+          (import "pizza" "ui_senden" (func $senden (param i32 i32)))
+          (import "pizza" "ui_warte" (func $warte (param i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "VorherNachher")
+          (data (i32.const 100) "{\"v\":1,\"op\":\"fenster\",\"titel\":\"T\"}")
+          (data (i32.const 200) "{\"v\":1,\"op\":\"baum\",\"wurzel\":{}}")
+          (func (export "start") (result i32)
+            (call $ausgabe (i32.const 0) (i32.const 6))
+            (call $senden (i32.const 100) (i32.const 34))
+            (call $senden (i32.const 200) (i32.const 31))
+            (drop (call $warte (i32.const 1000) (i32.const 1000)))
+            (call $ausgabe (i32.const 6) (i32.const 7))
+            i32.const 0))"#;
+        for geht in [true, false] {
+            let l = neu();
+            l.starte(Vec::leak(wat::parse_str(PROGRAMM).unwrap()), None, Attrappe::neu);
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(sperre(&l.theke.innen).wartend.len(), 0, "wartet auf die Ansicht");
+            if geht {
+                l.theke.verbinde();
+                l.theke.von_seite("{\"typ\":\"bereit\"}");
+                let mut an = vec![];
+                while an.len() < 2 {
+                    an.extend(drueben(&l));
+                }
+                assert_eq!((operation(&an[0]), operation(&an[1])), (Op::Fenster, Op::Baum));
+                assert!(l.theke.schliessen(&l));
+            } else {
+                l.theke.verloren(&l, FEHLT);
+            }
+            let ende = loop {
+                match l.post.nimm() {
+                    Some(n) if n.art == art::ENDE || n.art == art::SCHLIESSEN => break n,
+                    Some(_) => {}
+                    None => std::thread::yield_now(),
+                }
+            };
+            l.konsole.verbinde();
+            let text: String = std::iter::from_fn(|| l.konsole.hole()).map(|s| s.1).collect();
+            if geht {
+                assert_eq!((ende.art, text.as_str()), (art::SCHLIESSEN, "Vorher\nNachher\n"));
+            } else {
+                assert_eq!((ende.zahl, text), (2, format!("{}\n— Programm beendet (Exit-Code 2)\n", FEHLT)));
+            }
+        }
+    }
+
+    #[test]
+    fn operation_nur_die_eigene() {
+        assert!(operation("{\"v\":1,\"op\":\"baum\",\"wurzel\":{\"op\":\"schliesse\"}}") == Op::Baum);
+        assert!(operation("{ \"titel\" : \"\\\"op\\\":\\\"baum\", \"x\":[{\"op\":\"baum\"}], \"op\" : \"fenster\" }") == Op::Fenster);
+        for m in ["", "{", "\"", "{\"op\"", "{\"op\":", "{\"op\":3}", "{\"a\":\"op\",\"ü\":1}", "[\"op\",\"baum\"]", "{\"op\":\"aendere\"}"] {
+            assert!(operation(m) == Op::Sonst, "{}", m);
+        }
+        // tiefer als ein JSON-Leser mit Rekursionsgrenze mitmacht
+        let tief = "{\"kinder\":[".repeat(500);
+        assert!(operation(&format!("{{\"v\":1,\"wurzel\":{}{},\"op\":\"baum\"}}", tief, "]}".repeat(500))) == Op::Baum);
     }
 }

@@ -8,4 +8,6 @@
     <color name="akzent">#f0604a</color>
     <color name="warnung">#e8b04f</color>
     <color name="fehler">#ff7b6b</color>
+    <!-- Grundfarbe aus site/js/theke/theke.css -->
+    <color name="theke">#16171a</color>
 </resources>

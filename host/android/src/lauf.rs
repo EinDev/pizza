@@ -129,6 +129,10 @@ impl Lauf {
             let l = self.clone();
             let von = self.theke.quelle();
             opt.ui = Some(Ui::Fenster { an: Box::new(move |m| l.theke.nachricht(&l, m)), von });
+            // K-096: ohne WebView läuft kein Befehl des Programms (die Meldung kam mit `Theke::verloren`)
+            if !self.theke.warte_auf_seite() {
+                return;
+            }
         } else {
             self.haupt(Ansicht::Konsole);
         }
@@ -145,6 +149,7 @@ impl Lauf {
         if let Some(w) = w {
             w.ende();
         }
+        self.theke.ende();
         self.fertig(code);
     }
 
@@ -157,9 +162,15 @@ impl Lauf {
 
     /// Fenster des Programms offen (`true`: Herd bzw. Theke zeigen) oder zu (Konsole zeigen).
     pub fn fenster(&self, a: Ansicht, offen: bool) {
+        self.fenster_nach(a, offen, || offen);
+    }
+
+    /// Wie [`Lauf::fenster`], wenn mehrere Fäden öffnen und schließen: `offen` wird erst unter der Sperre gefragt, so zählt der letzte
+    /// Stand. `gab_es`: das Programm hatte ein Fenster.
+    pub fn fenster_nach(&self, a: Ansicht, gab_es: bool, offen: impl FnOnce() -> bool) {
         self.wechsle(|z| {
-            z.fenster |= offen;
-            z.haupt = Some(if offen { a } else { Ansicht::Konsole });
+            z.fenster |= gab_es;
+            z.haupt = Some(if offen() { a } else { Ansicht::Konsole });
         });
     }
 

@@ -9,4 +9,6 @@
     <color name="warnung">#9a6200</color>
     <color name="fehler">#b42318</color>
     <color name="icon_grund">#fbf1dc</color>
+    <!-- Grundfarbe aus site/js/theke/theke.css -->
+    <color name="theke">#fbf7f0</color>
 </resources>

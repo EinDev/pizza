@@ -51,3 +51,16 @@ fn nachrichtenarten_haben_dieselben_zahlen() {
     assert!(soll.contains(&("THEKE".into(), art::THEKE)));
     assert_eq!(zahlen, soll);
 }
+
+#[test]
+fn theke_farbe_hinter_den_leisten_ist_die_der_seite() {
+    let hier = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(hier.join("../../site/js/theke/theke.css")).unwrap();
+    let grund: Vec<&str> = css.lines().filter_map(|z| z.trim().strip_prefix("--theke-grund: ")).map(|z| z.trim_end_matches(';')).collect();
+    let xml = |ordner: &str| fs::read_to_string(hier.join("res").join(ordner).join("farben.xml")).unwrap();
+    // hell; dunkel ausdrücklich; dunkel nach dem System
+    for (farbe, ordner) in grund.iter().zip(["values", "values-night", "values-night"]) {
+        assert!(xml(ordner).contains(&format!("<color name=\"theke\">{}</color>", farbe)), "{} {}", ordner, farbe);
+    }
+    assert_eq!(grund.len(), 3);
+}

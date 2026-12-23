@@ -142,6 +142,11 @@ Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_p
   die Interpreter-CLI `bin/pizza.js` und die Library ohne Renderer. Im Browser gibt es immer ein Fenster.
   `ziele.json` beschreibt Voraussetzungen; der EXE-Dialog zeigt sie an.
 
+### Android-App
+Dieselbe Engine in der System-WebView, ausgeliefert aus den Anlagen der App (`https://theke.lokal/` nur innerhalb der App, kein Netz). `breite`/`hoehe`
+gelten nicht: Das Fenster ist der Bildschirm abzüglich Leisten und Tastatur. Zurück = Fenster schließen (`geschlossen`), Thema und Schriftgröße
+folgen dem System. Ohne nutzbare „Android System WebView“ Abbruch mit Exit 2 wie K-096. Einzelheiten: `host/android/README.md`.
+
 ## 5. Tests
 
 - Beispiele/Tests mit Theke haben eine Datei `.ereignisse` (JSON-Lines, eine Ereigniszeile pro Zeile) → `optionen.uiEreignisse`.

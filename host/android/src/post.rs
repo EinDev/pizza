@@ -29,7 +29,7 @@ pub mod art {
     /// `herd.mausFangen`: `zahl` 1 = gewünscht, 0 = nicht
     pub const MAUSFANG: i32 = 201;
 
-    /// JavaScript-Aufruf für die Theke-Seite (`evaluateJavascript`)
+    /// Nachrichten für die Theke-Seite (`Theke.hole`)
     pub const THEKE: i32 = 300;
 }
 

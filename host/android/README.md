@@ -47,6 +47,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   hält an. Beim Zurückkommen geht es ohne Nachholen weiter (`Taktgeber::weiter`). Konsole und Theke laufen weiter.
 - **Fläche weg** (verdeckt, andere Ansicht vorn): `surfaceDestroyed` wartet, bis der Herd-Faden sie losgelassen hat. Gerät und Ressourcen
   der Glut bleiben (`Glut::flaeche_loesen`/`flaeche_setzen`); Bildpakete, die dann noch kommen, werden mit der neuen Fläche gezeichnet.
+- **Fenster zu** (`schliesse`, Zurück): Die Konsole erscheint erst nach 200 ms (`Huelle.zurKonsole`) – meist ist das Programm da schon zu Ende.
 - **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; reagiert das Programm nicht, verlässt ein zweites Zurück
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit
@@ -87,7 +88,24 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 - **Klang:** `mod geraet` in `host/src/wiedergabe.rs` für `target_os = "android"`; bis dahin meldet der Host „Kein Ton“ ins Protokoll und das Programm läuft
   stumm. `Wiedergabe::pausiere` hält die Spuren an, das Gerät bekommt so lange Stille.
 - **Konsole:** Stücke in `konsole::stueck`; eigene Anzeige/Eingabe des Hosts über `ereignis::Anzeige` und `laufen::Zeilenquelle`.
-- **Theke:** Nachrichten in `theke.rs`, Seite unverändert aus `site/js/theke` (`assets/theke/`, ausgeliefert über `shouldInterceptRequest`).
+- **Theke:** neue Zutaten und Nachrichten brauchen hier nichts; Fenster-Befehle erkennt `theke::operation`.
+
+## Theke
+
+Die Seite `site/js/theke/` läuft unverändert in der WebView des Systems (in ihrem eigenen Prozess); alles andere ist Rust und Java.
+
+- **Start:** Das Programm beginnt erst, wenn die WebView angelegt ist (`Theke::warte_auf_seite`). Gibt es keine, läuft kein Befehl: Meldung,
+  Exit 2 (K-096). Stürzt ihr Prozess später ab oder beendet Android ihn, steht das ebenso in der Konsole; der Stand der Seite ist verloren,
+  das Programm bekommt `geschlossen` und läuft aus.
+- **Programm → Seite:** höchstens ein Stück JavaScript (rund 128 KB) zugleich, das nächste erst nach der Quittung von
+  `evaluateJavascript`; lange Nachrichten in Teilen. Ein neuer `baum` ersetzt, was noch wartet. Ab 4 MB wartet `ui_senden` auf die Seite.
+- **Seite → Programm:** `window.ipc.postMessage`; ist das Fenster zu, zählt nichts mehr. Die geschlossene Seite räumt erst auf (Takte), wenn
+  man sie nicht mehr sieht.
+- **Abgeschottet:** nur die Dateien aus `assets/theke` (`shouldInterceptRequest`, sonst 404), jede Navigation wird abgewiesen, dazu die CSP der
+  Seite; kein Netz, keine Dateien, kein Ausfüllen durch Passwortdienste, keine Nutzungsstatistik und keine Adressprüfung (Manifest).
+- **Aussehen:** hell/dunkel und Schriftgröße setzt die Ansicht bei jeder neuen Activity ausdrücklich (`data-theme`, `textZoom`); mit zwei Fingern
+  vergrößert man wie im Browser. Ränder und Tastatur hält `Huelle` frei, die WebView erfährt davon nichts.
+- **Alte WebView** (Geräte ohne Aktualisierungen, vor Chrome 84): alles geht, aber Abstände (`gap`) fehlen.
 
 ## Was der Packer ersetzt
 

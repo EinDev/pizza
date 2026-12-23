@@ -26,6 +26,7 @@ public final class Huelle extends Activity {
     private final Ansicht[] ansichten = new Ansicht[3];
     private FrameLayout rahmen;
     private Ansicht vorn;
+    private final Runnable zurKonsole = () -> zeige(KONSOLE);
 
     @Override
     protected void onCreate(Bundle stand) {
@@ -66,6 +67,7 @@ public final class Huelle extends Activity {
     @Override
     protected void onDestroy() {
         boolean letzte = Kern.trenne(this);
+        rahmen.removeCallbacks(zurKonsole);
         for (Ansicht a : ansichten) if (a != null) a.entferne();
         super.onDestroy();
         // Wie die EXE: Fenster zu = Programm zu Ende. Der nächste Start beginnt in einem frischen Prozess von vorn.
@@ -75,8 +77,12 @@ public final class Huelle extends Activity {
     /** Nachricht aus Rust ({@link Nachricht}). */
     void nachricht(int art, long zahl, String text) {
         if (art == Nachricht.ANSICHT) {
-            zeige((int) zahl);
+            rahmen.removeCallbacks(zurKonsole);
+            // Hat das Programm sein Fenster geschlossen, ist es meist gleich zu Ende: Die Konsole blitzte sonst nur kurz auf
+            if (zahl == KONSOLE && vorn != null) rahmen.postDelayed(zurKonsole, 200);
+            else zeige((int) zahl);
         } else if (art == Nachricht.SCHLIESSEN) {
+            rahmen.removeCallbacks(zurKonsole);
             finishAndRemoveTask();
         } else {
             // Eine Ansicht, die es noch nicht gibt, holt sich ihren Stand beim Anlegen
