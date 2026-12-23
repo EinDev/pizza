@@ -19,6 +19,11 @@ dorthin.
 Versionsstufe). Die Kennungen im Code (`--version`, `PizzaLang.version`, Crates, Logos) stehen noch auf 3.1.0 und werden bei der
 Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
+### Neu – Beispiel „MeowQueens“
+
+- Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
+  eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
+
 ### Neu – Theke v8: Bretter, Dialoge, Vollbild (K-193 … K-199)
 
 - **`Raster`:** Spielbretter bis 64 × 64 mit Zeichen, Farben, Gruppenlinien, Rahmen und Ecken je Zelle. Klick, Ziehen, Überfahren und Pfeiltasten kommen als
