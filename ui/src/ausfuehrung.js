@@ -54,11 +54,13 @@ export function reiheUiEreignisEin(schlange, ereignis) {
 export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, beiMotor, beiEingabeAnfrage, beiEingabeEnde, beiUi, beiVorrat, beiHerd, beiKlang }) {
   let worker = null, laeuft = false, start = 0, laufId = 0;
   let uiWartet = false, uiSchlange = [];
+  let grosseAntwort = null;   // passt nicht in den Puffer: liegt hier, bis der Worker einen größeren schickt
   let sab = null, wartet = false, wartezeit = 0, warteBeginn = 0;
   const kodierer = new TextEncoder();
 
   function aufraeumen(behalten = false) {
     if ((wartet || uiWartet) && sab) signal(3);
+    grosseAntwort = null;
     wartet = false; uiWartet = false; uiSchlange = [];
     laeuft = false;
     if (worker && behalten) {
@@ -73,14 +75,15 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
     if (worker) { try { worker.terminate(); } catch (e) { /* egal */ } worker = null; }
   }
 
-  function signal(status, bytes) {
-    const ctrl = new Int32Array(sab, 0, 2);
-    if (bytes) {
-      const daten = new Uint8Array(sab, 8);
-      const n = Math.min(bytes.length, daten.length);
-      daten.set(bytes.subarray(0, n));
-      Atomics.store(ctrl, 1, n);
-    } else Atomics.store(ctrl, 1, 0);
+  /** Antwort in den geteilten Puffer schreiben und den Worker wecken. Passt sie nicht hinein, wird sie nie gekürzt (K-013):
+   *  Status 4 nennt die nötige Länge, der Worker antwortet mit einem passenden Puffer („antwort-puffer“). */
+  function signal(status, bytes, puffer = sab) {
+    const ctrl = new Int32Array(puffer, 0, 2);
+    if (bytes && bytes.length > puffer.byteLength - 8) {
+      grosseAntwort = bytes;
+      status = 4;
+    } else if (bytes) new Uint8Array(puffer, 8).set(bytes);
+    Atomics.store(ctrl, 1, bytes ? bytes.length : 0);
     Atomics.store(ctrl, 0, status);
     Atomics.notify(ctrl, 0);
   }
@@ -103,6 +106,12 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
     }
     if (ev.typ === "ende") {
       beende(id, { exitCode: ev.exitCode, schritte: ev.schritte, zeitMs: ev.zeitMs, laufMs: ev.laufMs, motor: ev.motor, koeche: ev.koeche, poolWarm: ev.poolWarm === true });
+      return;
+    }
+    if (ev.typ === "antwort-puffer") {
+      const bytes = grosseAntwort;
+      grosseAntwort = null;
+      if (bytes) signal(1, bytes, ev.puffer);
       return;
     }
     if (ev.typ === "motor") { beiMotor && beiMotor(ev); return; }
