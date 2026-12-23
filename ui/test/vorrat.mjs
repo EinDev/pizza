@@ -1,6 +1,7 @@
 // Vorratskammer-Ablage (K-079 … K-081, K-106): Routing mit/ohne Namensraum, gemischtes Laden, Namensliste,
 // ungültige Kennungen. localStorage wird nachgebaut (Node hat keins, das Modul greift nur über die Web-API zu).
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 const ablage = new Map();
 const mock = {
@@ -75,6 +76,30 @@ assert.equal(vorratEntfernen(VORRAT, "a/b/c"), false, "ungültige Kennung wird n
 assert.equal(ablage.has("pizza.vorrat.a/b/c"), true);
 assert.deepEqual(vorratNamen(VORRAT_BEISPIEL), ["alt/neu"]);
 assert.deepEqual(vorratNamen(VORRAT), ["alt/neu", "altformat", "kaputt", "kasse"]);
+
+// Gemeinsame Leseregel (HOST-ABI, tests/vorrat – dieselben Dateien prüfen CLI und pizza-host). localStorage enthält Text:
+// Latin-1-Bytes gibt es dort nicht, alles andere gilt gleich. Unlesbares wird vor dem ersten Überschreiben gesichert.
+for (const art of ["lesbar", "unlesbar"]) for (const f of readdirSync(new URL(`../../tests/vorrat/${art}/`, import.meta.url))) {
+  if (f === "latin1.json") continue;
+  for (const [praefix, kennung, k, sicher] of [
+    [VORRAT, "stand", "pizza.vorrat.stand", "pizza.vorrat-kaputt.stand"],
+    [VORRAT_BEISPIEL, "stand", "pizza.vorrat-beispiel.stand", "pizza.vorrat-beispiel-kaputt.stand"],
+    [VORRAT_BEISPIEL, "raum/stand", "pizza.vorrat.raum/stand", "pizza.vorrat-kaputt.raum/stand"],
+  ]) {
+    const text = readFileSync(new URL(`../../tests/vorrat/${art}/${f}`, import.meta.url), "utf8");
+    ablage.clear();
+    ablage.set(k, text);
+    assert.deepEqual(vorratLaden(praefix), art === "lesbar" ? { [kennung]: [["alt", 1]] } : {}, f);
+    assert.equal(ablage.get(k), text, f + ": Laden ändert nichts");
+    const gemeldet = [];
+    for (const wert of [1, 2]) assert.equal(vorratSpeichern(praefix, kennung, [["neu", wert]], (n) => gemeldet.push(n)), true);
+    assert.deepEqual(gemeldet, art === "lesbar" ? [] : [kennung], f + ": genau einmal gemeldet");
+    assert.equal(ablage.get(sicher), art === "lesbar" ? undefined : text, f + ": alter Inhalt gesichert");
+    assert.deepEqual(vorratNamen(praefix), [kennung], "Sicherung ist keine Kammer");
+    assert.equal(vorratEntfernen(praefix, kennung), true);
+    assert.equal(ablage.size, 0, "Löschen nimmt die Sicherung mit");
+  }
+}
 
 // Kein Zugriff (z. B. localStorage verweigert) → leere Ergebnisse, kein Absturz
 Object.defineProperty(globalThis, "localStorage", { get() { throw new Error("verweigert"); }, configurable: true });

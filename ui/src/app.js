@@ -12,7 +12,7 @@ import { leseKoeche, koecheFuerLauf } from "./koeche.js";
 import { erstelleVorschau, ladeRenderer } from "./vorschau.js";
 import { erstelleHerdAnzeige, herdLaufVorbereiten, ladeHerdKern, nutztHerd } from "./herd.js";
 import { klangAnbinden, klangLaufVorbereiten } from "./klang.js";
-import { VORRAT, vorratVerfuegbar, vorratLaden, vorratSpeichern } from "./vorrat.js";
+import { VORRAT, vorratVerfuegbar, vorratLaden, vorratSpeichern, vorratKaputtText } from "./vorrat.js";
 import { ladeGeteilt, leseLinkWert, linkWert, appTitel, ohneErzeugteProjektdatei, TeilenFehler, ALT_TEXT, WEG_TEXT } from "./teilen.js";
 import { sammlung, programmText, dateiArt, istVorbackArt } from "./projekt.js";
 import { erstelleVorbacker } from "./bilder.js";
@@ -164,7 +164,8 @@ export function startApp(wert) {
       }
     },
     beiVorrat(name, eintraege) {
-      if (!vorratSpeichern(VORRAT, name, eintraege)) {
+      const ok = vorratSpeichern(VORRAT, name, eintraege, (n) => konsole.system(vorratKaputtText(n), "fehler"));
+      if (!ok) {
         konsole.system("Der Vorrat „" + name + "“ konnte im Browser nicht gespeichert werden (Speicher voll?).", "fehler");
       }
     },

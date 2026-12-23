@@ -47,23 +47,49 @@ function jedeKammer(praefix, fn) {
   } catch (e) { /* kein Zugriff */ }
 }
 
+/** Leseregel gespeicherter Kammern (HOST-ABI, gleich in bin/pizza.js und pizza-host): BOM erlaubt, Objekt mit Array
+ *  eintraege (v fehlt oder 1) oder nur das Array; sonst null (= unlesbar). */
+function leseEintraege(text) {
+  try {
+    const d = JSON.parse(text.replace(/^\ufeff/, ""));
+    if (Array.isArray(d)) return d;
+    return d && (d.v === undefined || d.v === 1) && Array.isArray(d.eintraege) ? d.eintraege : null;
+  } catch (e) { return null; }
+}
+
+// Beim letzten Laden vorhandene, aber unlesbare Einträge: Sie gelten als leer und werden vor dem ersten Überschreiben
+// nach pizza.vorrat-kaputt.<kennung> bzw. pizza.vorrat-beispiel-kaputt.<name> gesichert (außerhalb beider Präfixe).
+const kaputt = new Set();
+const kaputtSchluessel = (k) => k.replace(/^(pizza\.vorrat(?:-beispiel)?)\./, "$1-kaputt.");
+
 export function vorratLaden(praefix) {
   const vorrat = {};
+  kaputt.clear();
   jedeKammer(praefix, (k, kennung) => {
-    try {
-      const d = JSON.parse(localStorage.getItem(k));
-      if (d && d.v === 1 && Array.isArray(d.eintraege)) vorrat[kennung] = d.eintraege;
-    } catch (e) { /* kaputter Eintrag wird ignoriert */ }
+    const e = leseEintraege(localStorage.getItem(k));
+    if (e) vorrat[kennung] = e; else kaputt.add(k);
   });
   return vorrat;
 }
 
-/** Speichert eine Kammer; false nur, wenn der Browser das Schreiben verweigert (z. B. Speicher voll). */
-export function vorratSpeichern(praefix, kennung, eintraege) {
+/** Speichert eine Kammer; false nur, wenn der Browser das Schreiben verweigert (z. B. Speicher voll). `beiKaputt` wird
+ *  gerufen, wenn dabei ein unlesbarer alter Eintrag beiseitegelegt wurde. */
+export function vorratSpeichern(praefix, kennung, eintraege, beiKaputt) {
   const name = String(kennung);
   if (!KENNUNG.test(name)) return true;
-  try { localStorage.setItem(vorratSchluessel(praefix, name), JSON.stringify({ v: 1, name, eintraege })); return true; }
-  catch (e) { return false; }
+  try {
+    const k = vorratSchluessel(praefix, name);
+    const alt = kaputt.has(k) ? localStorage.getItem(k) : null;
+    if (alt !== null) localStorage.setItem(kaputtSchluessel(k), alt);
+    localStorage.setItem(k, JSON.stringify({ v: 1, name, eintraege }));
+    if (kaputt.delete(k) && beiKaputt) beiKaputt(name);
+    return true;
+  } catch (e) { return false; }
+}
+
+/** Meldung zu einem beiseitegelegten Eintrag (Playground und App-Link). */
+export function vorratKaputtText(name) {
+  return "Der gespeicherte Vorrat „" + name + "“ war nicht lesbar und galt als leer – der alte Inhalt bleibt im Browser-Speicher unter pizza.vorrat…-kaputt erhalten.";
 }
 
 /** Entfernt eine Kammer; true, wenn es sie gab. */
@@ -74,6 +100,7 @@ export function vorratEntfernen(praefix, kennung) {
     const k = vorratSchluessel(praefix, name);
     if (localStorage.getItem(k) === null) return false;
     localStorage.removeItem(k);
+    localStorage.removeItem(kaputtSchluessel(k));
     return true;
   } catch (e) { return false; }
 }

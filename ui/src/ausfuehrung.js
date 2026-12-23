@@ -110,7 +110,13 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
     if (ev.typ === "herd") { beiHerd && beiHerd(ev); return; }   // fenster/schliesse (Bilder gehen direkt an den Render-Worker)
     // Klang (K-153): Ereignisse, PCM (einmal je Klang) und Hörer je Bild an die Wiedergabe – nicht in die Konsole
     if (ev.typ === "klang" || ev.typ === "klang-pcm" || ev.typ === "klang-hoerer") { beiKlang && beiKlang(ev); return; }
-    if (ev.typ === "vorrat-speichern") { beiVorrat && beiVorrat(ev.name, ev.eintraege); return; }
+    if (ev.typ === "vorrat-speichern") {
+      // synchron (K-081): Der Worker wartet auf die Antwort – 1 gespeichert, 2 gescheitert (→ LaufzeitAnanas im Programm)
+      let ok = true;
+      try { ok = !beiVorrat || beiVorrat(ev.name, ev.eintraege) !== false; } catch (e) { ok = false; }
+      if (ev.antwort && sab) signal(ok ? 1 : 2);
+      return;
+    }
     if (ev.typ === "ui-warte") {
       if (!sab) return;
       if (uiSchlange.length) { signal(1, kodierer.encode(JSON.stringify(uiSchlange.shift()))); return; }
