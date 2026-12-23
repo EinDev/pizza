@@ -167,7 +167,7 @@ async function konsole() {
     // Erst tippen, wenn die vorige Antwort in der Mitschrift steht und wieder gefragt wird
     const vorher = eingabe.slice(0, i).filter(Boolean).pop();
     const da = await bis(() => { const k = schirm(paket); return eingabefeld(k) && (!vorher || mitschrift(k).includes(vorher)) && k; });
-    if (!ok(!!da, 'Eingabezeile ' + (i + 1))) return;
+    if (!ok(!!da, 'Eingabezeile ' + (i + 1))) { foto('konsole-fehler'); console.log(JSON.stringify(schirm(paket).map((k) => k.text))); return; }
     if (i === 0) foto('konsole-frage');
     if (z) shell('input', 'text', z);
     shell('input', 'keyevent', 'KEYCODE_ENTER');
@@ -340,18 +340,19 @@ async function formular() {
   const paket = await installiere('formular', beispiel('theke/bestellformular'));
   starte(paket);
   const finde = (muster, wo = 40) => bis(() => schirm(paket).find((k) => muster.test(k.text) || muster.test(k.beschreibung)), wo);
-  const feld = async (muster, text) => {
-    const k = await finde(muster);
-    if (!ok(!!k, 'Feld ' + muster)) return;
+  // Platzhalter einer Webseite kommen in `uiautomator dump` nicht vor: Felder von oben gezählt
+  const feld = async (nummer, text) => {
+    const k = await bis(() => schirm(paket).filter((x) => x.klasse === 'android.widget.EditText').sort((a, b) => a.y - b.y)[nummer], 40);
+    if (!ok(!!k, 'Feld ' + (nummer + 1))) return;
     tippe(k);
     await schlafe(700 * FAKTOR);
     shell('input', 'text', text);
     shell('input', 'keyevent', 'KEYCODE_ESCAPE');
     await schlafe(300);
   };
-  await feld(/^Dein Name/, 'Ada');
-  await feld(/^Straße/, 'Ofenweg%s1');
-  await feld(/^Postleitzahl/, '12345');
+  await feld(0, 'Ada');
+  await feld(1, 'Ofenweg%s1');
+  await feld(2, '12345');
   foto('formular');
   // Kalender: Das Feld öffnet den Dialog des Systems; „OK“/„Set“ nimmt den heutigen Tag
   const datum = await bis(() => schirm(paket).find((k) => /DatePicker|Spinner/.test(k.klasse) || /Wunschdatum/.test(k.text + k.beschreibung)));
@@ -422,15 +423,15 @@ async function altdaten() {
   shell('input', 'keyevent', 'KEYCODE_HOME');
   await schlafe(6000);
   const [eigener] = await PizzaApk.schluessel.oeffne(alt.p12, 'geheim');
-  const quelle = 'Vorratskammer v = neu Vorratskammer("altdaten", "pruefung");\nfür (k : v.schlüssel()) { Bote.sage((k + " = " + v.hole(k))); }\nBote.sage(("Starts: " + v.hole("starts", 0)));\nv.lege("starts", v.hole("starts", 0) + 1);\n';
+  const quelle = 'Vorratskammer v = neu Vorratskammer("altdaten", "pruefung");\n// uiautomator liest keinen Bildschirm mit Emoji\nfür (k : v.schlüssel()) { falls (k != "starts") { Bote.sage((k + " = " + v.hole(k).ersetze("🍕", "<Pizza>"))); } }\nBote.sage(("Starts: " + v.hole("starts", 0)));\nv.lege("starts", v.hole("starts", 0) + 1);\n';
   const mehr = { paket, versionCode: 5, versionName: '2.0', schluessel: eigener, uebernahme: { kammer: 'altdaten', namensraum: 'pruefung', einstellungen: 'fall', webspeicher: 'https://appassets.androidplatform.net' } };
   await installiere('altdaten', quelle, mehr);
   starte(paket);
-  const soll = 'chat-1 = ["Hallo",{"n":1}]\ndoppelt = aus den Einstellungen\nfall-1 = {"betrag":"320.000,00","text":"ä\\n🍕"}\nleer = \nStarts: 0\n— Programm beendet (Exit-Code 0)';
+  const soll = 'chat-1 = ["Hallo",{"n":1}]\ndoppelt = aus den Einstellungen\nfall-1 = {"betrag":"320.000,00","text":"ä\\n<Pizza>"}\nleer = \nStarts: 0\n— Programm beendet (Exit-Code 0)';
   vergleiche(await warteAufEnde(paket, 60), soll, 'Update über die alte App: alle Texte sind da, unverändert, die Einstellungen gehen vor');
   foto('altdaten');
   starte(paket);
-  vergleiche(await warteAufEnde(paket, 60), soll.replace('Starts: 0', 'starts = 1\nStarts: 1'), 'zweiter Start: nichts wird noch einmal übernommen');
+  vergleiche(await warteAufEnde(paket, 60), soll.replace('Starts: 0', 'Starts: 1'), 'zweiter Start: nichts wird noch einmal übernommen');
   if (root) ok(/320\.000/.test(shell('cat', '/data/data/' + paket + '/shared_prefs/fall.xml')), 'die alten Daten liegen noch da');
 }
 
