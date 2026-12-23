@@ -351,7 +351,10 @@
       if (![0, 1, 2, 3, 39].includes(exitCode)) throw new Error('unerwarteter Exit-Code ' + exitCode);
     } catch (x) {
       if (typeof process !== 'undefined' && process.env && process.env.PIZZAIOLO_DEBUG) console.error(x && x.stack);
-      emit({ typ: 'fehler', code: 'LaufzeitAnanas', art: 'ananas', text: 'Ungefangene Ananas – LaufzeitAnanas: Interner Fehler im Ofen.', datei: null, zeile: null, spalte: null, detail: String(x && x.message) });
+      const detail = String(x && x.message);
+      // Überlauf des Wirt-Stacks (V8/JSC „call stack“, SpiderMonkey „too much recursion“): derselbe Text wie bei T > 1500 (SPEC §14.4)
+      const grund = /call stack|too much recursion/i.test(detail) ? 'Zu viele Pizzen übereinander (Stapelüberlauf).' : 'Interner Fehler im Ofen.';
+      emit({ typ: 'fehler', code: 'LaufzeitAnanas', art: 'ananas', text: 'Ungefangene Ananas – LaufzeitAnanas: ' + grund, datei: null, zeile: null, spalte: null, detail });
       exitCode = 1;
     }
     const schritte = e.schritte();

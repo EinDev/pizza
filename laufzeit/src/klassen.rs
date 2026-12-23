@@ -302,7 +302,12 @@ fn erwartet_meldung(prefix: &dyn Fn(&mut Tb), n: usize, bekam: usize) {
     wirf_tb(K_LAUFZEIT, &t);
 }
 
+// Die Funktionen auf dem Weg eines Aufrufs (rufe, rufe_decl, konstruiere, rt_neu …) stehen bei tiefer Rekursion hunderte
+// Male auf dem Wirt-Stack und haben dort einen Platz je Wasm-Lokal. Darum sind Fehlertexte und Nebenarbeiten ausgelagert
+// (`inline(never)`) – der Stack des Wirts darf nicht vor T = 1500 überlaufen (SPEC §14.4).
+
 /// bindeParameter → gebundene Argumente in Parameterreihenfolge, direkt auf dem Argumentstapel (Zeiger)
+#[inline(never)]
 pub fn binde(fnid: u32, pos: &[W], ben: &Ben, prefix: &dyn Fn(&mut Tb), strikt: bool) -> Option<u32> {
     let ps = &fnx(fnid).params;
     for &(k, _) in ben.iter() {
@@ -367,21 +372,8 @@ pub fn fuehre_aus(m: u32, dies: W, unten: W, pos: &[W], ben: &Ben) -> W {
 /// rufeDecl(m, dies, pos, ben, node, modus) – modus 0 normal, 1 mikrowelle, 2 frisch
 pub fn rufe_decl(m: u32, dies: W, pos: &[W], ben: &Ben, knoten: i32, modus: u32) -> W {
     let me = meth(m);
-    if me.veraltet != UNDEF && !me.gewarnt {
-        me.gewarnt = true;
-        let mut t = Tb::neu();
-        t.s("Methode '").name(me.name).s("' ist veraltet.");
-        if crate::text::bytes(me.veraltet).len() > 0 { t.s(" Grund: ").t(me.veraltet); }
-        unsafe { crate::kueche::WARN_METH = m as i32; }
-        crate::start::warnung_w("W0003", t.fertig(), knoten);
-        unsafe { crate::kueche::WARN_METH = -1; }
-    }
-    if me.fnid < 0 {
-        let mut t = Tb::neu();
-        t.s("Methode '").name(me.name).s("' ist ein Rohling – sie hat keinen Rumpf.");
-        wirf_tb(K_ROHLING, &t);
-        return KARTON;
-    }
+    if me.veraltet != UNDEF && !me.gewarnt { warne_veraltet(m, knoten); }
+    if me.fnid < 0 { wirf_rohling(m); return KARTON; }
     if me.haltbar >= 0.0 || modus != 0 { return crate::pf::kuehlschrank(m, dies, pos, ben, knoten, modus); }
     if !me.statisch && dies == KARTON && me.klasse >= 0 {
         braucht_instanz(m);
@@ -389,6 +381,24 @@ pub fn rufe_decl(m: u32, dies: W, pos: &[W], ben: &Ben, knoten: i32, modus: u32)
     }
     fuehre_aus(m, if me.statisch { KARTON } else { dies }, KARTON, pos, ben)
 }
+#[inline(never)]
+fn warne_veraltet(m: u32, knoten: i32) {
+    let me = meth(m);
+    me.gewarnt = true;
+    let mut t = Tb::neu();
+    t.s("Methode '").name(me.name).s("' ist veraltet.");
+    if crate::text::bytes(me.veraltet).len() > 0 { t.s(" Grund: ").t(me.veraltet); }
+    unsafe { crate::kueche::WARN_METH = m as i32; }
+    crate::start::warnung_w("W0003", t.fertig(), knoten);
+    unsafe { crate::kueche::WARN_METH = -1; }
+}
+#[inline(never)]
+fn wirf_rohling(m: u32) {
+    let mut t = Tb::neu();
+    t.s("Methode '").name(meth(m).name).s("' ist ein Rohling – sie hat keinen Rumpf.");
+    wirf_tb(K_ROHLING, &t);
+}
+#[inline(never)]
 pub fn braucht_instanz(m: u32) {
     let mut t = Tb::neu();
     t.s("Methode '").name(meth(m).name).s("' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.");
@@ -424,14 +434,17 @@ pub fn rufe(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
             r
         }
         _ => {
-            if fw == KARTON || fw == UNDEF { wirf_leer(); return KARTON; }
-            let mut t = Tb::neu();
-            darstellung(fw, &mut t);
-            t.s(" ist keine Funktion – das kann man nicht aufrufen.");
-            wirf_tb(K_TYP, &t);
+            if fw == KARTON || fw == UNDEF { wirf_leer(); } else { wirf_keine_funktion(fw); }
             KARTON
         }
     }
+}
+#[inline(never)]
+fn wirf_keine_funktion(fw: W) {
+    let mut t = Tb::neu();
+    darstellung(fw, &mut t);
+    t.s(" ist keine Funktion – das kann man nicht aufrufen.");
+    wirf_tb(K_TYP, &t);
 }
 
 /// objMethode(o, name, pos, ben, node, sc)
@@ -446,15 +459,20 @@ pub fn obj_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32
         if ist_funktion(fe.w) { return rufe(fe.w, pos, ben, knoten); }
     }
     // Herd H-K13: eingebaute Methoden der Basisklasse Kniff (teil(), leere Rückrufe)
+    obj_nativ(o, name, pos, ben, knoten)
+}
+#[inline(never)]
+fn obj_nativ(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
     if let Some(r) = crate::herd::kniff_methode(o, name) { return r; }
     if let Some(r) = crate::std_m::ananas_obj_methode(o, name, pos, ben, knoten) { return r; }
     let mut t = Tb::neu();
-    t.s("Methode '").name(name).s("' gibt es auf ").name(kl(ob.klasse).name).s(" nicht.");
+    t.s("Methode '").name(name).s("' gibt es auf ").name(kl(obj::<Obj>(o).klasse).name).s(" nicht.");
     wirf_tb(K_LAUFZEIT, &t);
     KARTON
 }
 
 /// statischerAufruf(k, name, …)
+#[inline(never)]
 pub fn statischer_aufruf(k: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32, ctxd: W, mit_sc: bool) -> W {
     if let Some((_, l)) = finde_methode_liste(k as i32, name) {
         let m = waehle(l, anzahl(pos, ben));
@@ -480,21 +498,29 @@ pub fn rufe_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i3
     match art(o) {
         A_OBJ => obj_methode(o, name, pos, ben, knoten, ctxk, mit_sc),
         A_KLASSE => statischer_aufruf(obj::<Ref>(o).id, name, pos, ben, knoten, ctxk, ctxd, mit_sc),
-        A_ENUMT => {
-            if name == N_WERTE { return blech(enm(obj::<Ref>(o).id).werte.clone()); }
-            let mut t = Tb::neu();
-            t.s("Methode '").name(name).s("' gibt es bei ").name(enm(obj::<Ref>(o).id).name).s(" nicht.");
-            wirf_tb(K_LAUFZEIT, &t);
-            KARTON
-        }
+        A_ENUMT => enum_methode(o, name),
         A_REZEPTUR => { wirf_ananas(K_LAUFZEIT, "Eine Rezeptur kann man nicht aufrufen – sie ist nur ein Rezept."); KARTON }
         _ => crate::std_m::tabellen_methode(o, name, pos, ben, knoten, true),
     }
 }
+#[inline(never)]
+fn enum_methode(o: W, name: u32) -> W {
+    if name == N_WERTE { return blech(enm(obj::<Ref>(o).id).werte.clone()); }
+    let mut t = Tb::neu();
+    t.s("Methode '").name(name).s("' gibt es bei ").name(enm(obj::<Ref>(o).id).name).s(" nicht.");
+    wirf_tb(K_LAUFZEIT, &t);
+    KARTON
+}
 
 // ---------------------------------------------------------------- Objekte
-pub fn instanziiere(k: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
+pub fn instanziiere(k: u32, pos: &[W], ben: &Ben) -> W {
     if kl(k).rohling { wirf_ananas(K_ROHLING, "Ein Rohling ist nicht essbar."); return KARTON; }
+    let o = leeres_objekt(k);
+    konstruiere(k, o, pos, ben);
+    o
+}
+#[inline(never)]
+fn leeres_objekt(k: u32) -> W {
     unsafe { INSTANZEN += 1.0; }
     let mut kette = Vec::new();
     let mut c = k as i32;
@@ -512,34 +538,45 @@ pub fn instanziiere(k: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
         }
     }
     obj::<Obj>(o).felder = felder;
-    konstruiere(k, o, pos, ben, knoten);
     o
 }
 
-pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben, knoten: i32) {
+pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben) {
     if crate::sig() { return; }
+    // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran
+    let mut c = k as i32;
+    while c >= 0 && !(c as u32 == K_ANANAS && kl(c as u32).eingebaut) && kl(c as u32).ktoren.is_empty() { c = kl(c as u32).basis; }
+    if c >= 0 { konstruktor(c as u32, o, pos, ben); }
+    else if !pos.is_empty() || !ben.is_empty() { wirf_kein_konstruktor(k); }
+    // Basis zuerst: je Durchlauf die oberste noch offene Klasse unter `c`
+    while c != k as i32 {
+        if crate::sig() { return; }
+        c = kind_von(k as i32, c);
+        feld_init(c as u32, o);
+    }
+}
+/// Klasse der Kette ab `k`, deren Basis `basis` ist
+fn kind_von(mut k: i32, basis: i32) -> i32 { while kl(k as u32).basis != basis { k = kl(k as u32).basis; } k }
+#[inline(never)]
+fn wirf_kein_konstruktor(mut k: u32) {
+    while kl(k).basis >= 0 { k = kl(k).basis as u32; }
+    let mut t = Tb::neu();
+    t.s("Klasse '").name(kl(k).name).s("' hat keinen Konstruktor, bekam aber Argumente.");
+    wirf_tb(K_LAUFZEIT, &t);
+}
+
+#[inline(never)]
+fn konstruktor(k: u32, o: W, pos: &[W], ben: &Ben) {
     let kk = kl(k);
     if k == K_ANANAS && kk.eingebaut {
         obj::<Obj>(o).nachricht = if !pos.is_empty() && pos[0] != KARTON { text(pos[0]) } else { neu_str("") };
-        return;
-    }
-    if kk.ktoren.is_empty() {
-        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, pos, ben, knoten); }
-        else if !pos.is_empty() || !ben.is_empty() {
-            let mut t = Tb::neu();
-            t.s("Klasse '").name(kk.name).s("' hat keinen Konstruktor, bekam aber Argumente.");
-            wirf_tb(K_LAUFZEIT, &t);
-            return;
-        }
-        if crate::sig() { return; }
-        feld_init(k, o);
         return;
     }
     let m = waehle(&kk.ktoren, anzahl(pos, ben));
     let fnid = meth(m).fnid as u32;
     let blk = match binde(fnid, pos, ben, &|t: &mut Tb| { t.s("Konstruktor von '").name(kl(k).name).s("'"); }, true) { Some(a) => a, None => return };
     if !meth(m).hat_unten {
-        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, &[], &[], knoten); if crate::sig() { args_pop(blk); return; } }
+        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, &[], &[]); if crate::sig() { args_pop(blk); return; } }
         feld_init(k, o);
         if crate::sig() { args_pop(blk); return; }
     }
@@ -553,7 +590,7 @@ pub fn feld_init(k: u32, o: W) {
 
 // ---------------------------------------------------------------- Exports für den Programmcode
 
-#[inline]
+#[inline(never)]
 pub fn ben_von(namen: u32, werte: u32, n: u32) -> Vec<(u32, W)> {
     let mut r = Vec::with_capacity(n as usize);
     for i in 0..n {

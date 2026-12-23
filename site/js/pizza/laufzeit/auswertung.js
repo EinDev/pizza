@@ -149,6 +149,8 @@ class LaufzeitAuswertung {
     const o = this.ausw(n.obj, sc);
     const pos = this.posArgs(n.args, sc);
     const ben = n.args.ben === null ? null : this.benArgs(n.args, sc);
+    // Objekte ohne Umweg über rufeMethode: spart JS-Stack in tiefer Rekursion
+    if (o instanceof Obj) return this.objMethode(o, n.name, pos, ben, n, sc);
     return this.rufeMethode(o, n.name, pos, ben, n, sc);
   }
   aLog(n, sc) {
@@ -187,16 +189,25 @@ class LaufzeitAuswertung {
     if (!ctx.ktor || ctx.klasse === null || !(ctx.dies instanceof Obj)) throw this.ananas('LaufzeitAnanas', 'unten(…) geht nur im Konstruktor.');
     const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
     const k = ctx.klasse;
-    if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben, n);
+    if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben);
     else if (pos.length) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keine Basisklasse für unten(…).');
-    this.feldInit(k, ctx.dies);
+    this.feldInit(k, k.basis, ctx.dies);
     return null;
   }
   aNeu(n, sc) {
     const tn = n.typ.name;
     if (tn === 'Hawaii') throw this.panik();
     const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
-    if (!this.klassen.has(tn)) {
+    const k = this.klassen.get(tn);
+    if (!(k instanceof Klasse)) return this.neuEingebaut(tn, k, pos, ben, n);
+    if (tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
+    const o = this.leeresObjekt(k);
+    this.konstruiere(k, o, pos, ben);
+    return o;
+  }
+  // `neu` für alles außer eigenen Klassen (eigener Rahmen: aNeu bleibt klein für tiefe Rekursion)
+  neuEingebaut(tn, k, pos, ben, n) {
+    if (k === undefined) {
       if (this.kueche !== null) {
         if (UI_KLASSEN[tn] !== undefined || tn === 'Theke') throw this.ananas('KüchenAnanas', 'Die Theke gibt es nur in der Hauptküche.');
         if (tn === 'Zettel') throw this.ananas('KüchenAnanas', 'Zettel gibt es nur in der Hauptküche.');
@@ -235,10 +246,8 @@ class LaufzeitAuswertung {
       case 'Blech': return pos.length && Array.isArray(pos[0]) ? pos[0].slice() : [];
       case 'Speisekarte': return new Map();
     }
-    const k = this.klassen.get(tn);
     if (k === undefined) throw this.ananas('UnbekanntePizzaAnanas', 'Klasse \'' + tn + '\' steht nicht auf der Speisekarte.');
-    if (!(k instanceof Klasse)) throw this.ananas('RohlingAnanas', '\'' + tn + '\' kann man nicht mit neu backen.');
-    return this.instanziiere(k, pos, ben, n);
+    throw this.ananas('RohlingAnanas', '\'' + tn + '\' kann man nicht mit neu backen.');
   }
   aBlech(n, sc) {
     const e = n.elemente;
@@ -457,36 +466,39 @@ class LaufzeitAuswertung {
     return e instanceof AnanasWurf || e instanceof BudgetSig;
   }
 
+  // Fangen und `rand` liegen in eigenen Methoden: der JS-Rahmen von probier bleibt klein (tiefe Rekursion)
   probier(n, sc) {
     let r;
     const st0 = this.st;
     try {
       try {
         r = this.block(n.block, sc);
-      } catch (e0) {
-        this.st = st0;
-        const e = this.normalisiere(e0);
-        if (!(e instanceof AnanasWurf)) throw e;
-        const f = this.findeFang(n.faenge, e.obj);
-        if (f === null) throw e;
-        const s2 = new Scope(sc, null, false);
-        s2.vars.set(f.name, new Var(e.obj, null, false));
-        r = this.block(f.block, s2);
-      }
-    } catch (e0) {
-      this.st = st0;
-      const e = this.normalisiere(e0);
-      if (n.rand !== null && this.randErlaubt(e)) {
-        const rr = this.block(n.rand, sc);
-        if (rr !== undefined) return rr;
-      }
-      throw e;
-    }
-    if (n.rand !== null) {
+      } catch (e) { r = this.fange(n, sc, e, st0); }
+    } catch (e) { return this.randNachWurf(n, sc, e, st0); }
+    return n.rand === null ? r : this.rand(n, sc, r);
+  }
+  fange(n, sc, e0, st0) {
+    this.st = st0;
+    const e = this.normalisiere(e0);
+    if (!(e instanceof AnanasWurf)) throw e;
+    const f = this.findeFang(n.faenge, e.obj);
+    if (f === null) throw e;
+    const s2 = new Scope(sc, null, false);
+    s2.vars.set(f.name, new Var(e.obj, null, false));
+    return this.block(f.block, s2);
+  }
+  randNachWurf(n, sc, e0, st0) {
+    this.st = st0;
+    const e = this.normalisiere(e0);
+    if (n.rand !== null && this.randErlaubt(e)) {
       const rr = this.block(n.rand, sc);
       if (rr !== undefined) return rr;
     }
-    return r;
+    throw e;
+  }
+  rand(n, sc, r) {
+    const rr = this.block(n.rand, sc);
+    return rr !== undefined ? rr : r;
   }
 }
 laufzeitTeil(LaufzeitAuswertung);

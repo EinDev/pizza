@@ -20,6 +20,9 @@ const SNIPPETS = [
   { name: "Ananas", code: 'Bote.sage(("a"));\nwirf neu StreitAnanas(("weg"));', exit: 1 },
   { name: "Schrittlimit", code: "salami n = 0;\nsolange (ja) { n += 1; }", exit: 3 },
   { name: "Hawaii", code: "hawaii h = 1;", exit: 39 },
+  // SPEC §14.4: Rekursion unter T = 1500 läuft auch mit dem Stack eines Browser-Workers
+  { name: "Rekursion über probier/rand", exit: 0, code: 'salami f(salami n) { probier { falls (n == 0) { serviere (0); } serviere (1 + f(n - 1)); } rand { n = 0; } }\nBote.sage((f(290)));' },
+  { name: "Rekursion über Felder", exit: 0, code: 'salami tiefe = 200;\nklasse K { K k = naechster(); }\nhvar naechster() { tiefe--; serviere (tiefe > 0 ? neu K() : karton); }\nneu K();\nBote.sage((tiefe));' },
 ];
 
 async function motorVerfuegbar(page) {

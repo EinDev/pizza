@@ -1,0 +1,17 @@
+// SPEC §14.4: Rekursion über Felder, Konstruktoren und probier/rand – die Grenze ist T, nie der Stack des Wirts
+klasse Knoten { Knoten naechster = neu Knoten(); }
+probier { neu Knoten(); } verbrannt (Ananas a) { Bote.sage((a)); }
+klasse Basis { Basis b = neu Kind(); }
+klasse Kind erbt Basis { }
+probier { neu Kind(); } verbrannt (Ananas a) { Bote.sage((a)); }
+salami tiefe = 200;
+klasse K { K k = naechster(); }
+hvar naechster() { tiefe--; serviere (tiefe > 0 ? neu K() : karton); }
+neu K();
+Bote.sage((tiefe));
+salami f(salami n) { probier { falls (n == 0) { serviere (0); } serviere (1 + f(n - 1)); } rand { n = 0; } }
+Bote.sage((f(290)));
+probier { Bote.sage((f(1000))); } verbrannt (Ananas a) { Bote.sage((a)); }
+klasse M { salami g(salami n) { serviere ((dies.g(n + 1))); } }
+probier { neu M().g(0); } verbrannt (Ananas a) { Bote.sage((a)); }
+Bote.sage("weiter");

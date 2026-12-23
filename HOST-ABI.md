@@ -316,7 +316,8 @@ emit { typ: "ende", exitCode, schritte: inst.schritte(), zeitMs: inst.zeitMs() }
 - Pro Instanz wird `start` **höchstens einmal** aufgerufen.
 - **Trap** (Bug, Wasm-Stapelüberlauf, Speicher des Hosts erschöpft) während `start` (K-014): Der Host meldet
   `{ typ: "fehler", code: "LaufzeitAnanas", art: "ananas", text: "Ungefangene Ananas – LaufzeitAnanas: Interner Fehler im Ofen.", zeile: null, spalte: null, detail: "<Trap-Meldung>" }`
-  (fester Text; Details nur im optionalen Feld `detail`), Exit-Code **1**, danach `ende` mit `schritte()`/`zeitMs()`
+  (fester Text; Details nur im optionalen Feld `detail`; ein Überlauf des Wirt-Stacks bekommt im JS-Host den Text
+  `… LaufzeitAnanas: Zu viele Pizzen übereinander (Stapelüberlauf).`, SPEC §14.4), Exit-Code **1**, danach `ende` mit `schritte()`/`zeitMs()`
   (nach einem Trap weiter aufrufbar). Ausnahme: der Host hat selbst in `panik` abgebrochen → Exit-Code 39 ohne Fehlerereignis.
 - Liefert `start` einen Exit-Code außerhalb {0, 1, 2, 3, 39}, behandelt der Host das wie einen Trap (K-046).
 - **Ladefehler** (kein gültiges Modul, falsche `abi_version`, fehlende Exporte) (K-043/K-044): Ein v2-Host lehnt jede andere

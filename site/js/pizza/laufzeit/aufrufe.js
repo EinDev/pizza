@@ -57,6 +57,9 @@ class LaufzeitAufrufe {
     }
     const f = o.felder.get(name);
     if (f !== undefined && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) return this.rufe(f.w, pos, ben, node);
+    return this.objNativ(o, name, pos, ben, node);
+  }
+  objNativ(o, name, pos, ben, node) {
     if (this.istAnanasKlasse(o.klasse)) {
       const a = ANANAS_M[name];
       if (a !== undefined) return a.call(this, o, pos, ben, node);
@@ -96,19 +99,21 @@ class LaufzeitAufrufe {
   }
 
   rufeDecl(m, dies, pos, ben, node, modus) {
-    if (m.veraltet !== null && !m.gewarnt) {
-      const text = 'Methode \'' + m.name + '\' ist veraltet.' + (m.veraltet ? ' Grund: ' + m.veraltet : '');
-      if (this.kueche === null) {
-        m.gewarnt = true;
-        this.warnung('W0003', text, node);
-      } else if (!this.methodeGewarnt(m)) this.warnung('W0003', text, node, undefined, m);
-    }
+    if (m.veraltet !== null && !m.gewarnt) this.warneVeraltet(m, node);
     if (m.body === null) throw this.ananas('RohlingAnanas', 'Methode \'' + m.name + '\' ist ein Rohling – sie hat keinen Rumpf.');
     if (m.haltbar >= 0 || modus !== 'normal') return this.kuehlschrank(m, dies, pos, ben, node, modus);
-    if (!m.statisch && dies === null && m.klasse !== null) {
-      throw this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
-    }
-    return this.fuehreAus(m, { dies: m.statisch ? null : dies, klasse: m.klasse, ktor: false }, pos, ben, node);
+    if (!m.statisch && dies === null && m.klasse !== null) throw this.brauchtInstanz(m);
+    return this.fuehreAus(m, { dies: m.statisch ? null : dies, klasse: m.klasse, ktor: false }, pos, ben);
+  }
+  warneVeraltet(m, node) {
+    const text = 'Methode \'' + m.name + '\' ist veraltet.' + (m.veraltet ? ' Grund: ' + m.veraltet : '');
+    if (this.kueche === null) {
+      m.gewarnt = true;
+      this.warnung('W0003', text, node);
+    } else if (!this.methodeGewarnt(m)) this.warnung('W0003', text, node, undefined, m);
+  }
+  brauchtInstanz(m) {
+    return this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
   }
 
   cacheSchluessel(pos, ben) {
@@ -131,10 +136,8 @@ class LaufzeitAufrufe {
 
   kuehlschrank(m, dies, pos, ben, node, modus) {
     const rechne = () => {
-      if (!m.statisch && dies === null && m.klasse !== null) {
-        throw this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
-      }
-      return this.fuehreAus(m, { dies, klasse: m.klasse, ktor: false }, pos, ben, node);
+      if (!m.statisch && dies === null && m.klasse !== null) throw this.brauchtInstanz(m);
+      return this.fuehreAus(m, { dies, klasse: m.klasse, ktor: false }, pos, ben);
     };
     if (m.haltbar < 0) {
       const v = rechne();
@@ -215,9 +218,14 @@ class LaufzeitAufrufe {
     }
   }
 
-  fuehreAus(m, ctx, pos, ben, node) {
+  methodenScope(m, ctx, pos, ben, wo) {
     const sc = new Scope(this.global, ctx, true);
-    this.bindeParameter(m.params, sc, pos, ben, 'Methode \'' + m.name + '\'', true);
+    this.bindeParameter(m.params, sc, pos, ben, wo + ' \'' + m.name + '\'', true);
+    return sc;
+  }
+
+  fuehreAus(m, ctx, pos, ben) {
+    const sc = this.methodenScope(m, ctx, pos, ben, 'Methode');
     if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
     const z = this.z, s = this.s, d = this.d;
     try {
@@ -236,10 +244,15 @@ class LaufzeitAufrufe {
     }
   }
 
+  lambdaScope(f, pos, ben) {
+    const sc = new Scope(f.scope, null, false);
+    this.bindeParameter(f.n.params, sc, pos, ben, 'Die Funktion', false);
+    return sc;
+  }
+
   rufeLambda(f, pos, ben) {
     const n = f.n;
-    const sc = new Scope(f.scope, null, false);
-    this.bindeParameter(n.params, sc, pos, ben, 'Die Funktion', false);
+    const sc = this.lambdaScope(f, pos, ben);
     if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
     const z = this.z, s = this.s, d = this.d;
     try {
@@ -262,13 +275,13 @@ class LaufzeitAufrufe {
   namenAufruf(n, sc) {
     const f = this.aufrufZiel(n.name, sc);
     if (f === AUTO) return this.schieb(n, sc);
-    if (f instanceof Gebunden && f.liste[0].sicht !== null) {
-      const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
+    const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
+    if (f instanceof Gebunden) {
       const m = this.waehle(f.liste, this.anzahl(pos, ben));
-      this.pruefeMethodenZugriff(m, sc.ctx);
-      return this.rufeDecl(m, f.obj, pos, ben, n, 'normal');
+      if (f.liste[0].sicht !== null) this.pruefeMethodenZugriff(m, sc.ctx);
+      return this.rufeDecl(m, f.obj, pos, ben, n, 'normal');   // wie rufe(), spart einen Rahmen
     }
-    return this.rufe(f, this.posArgs(n.args, sc), this.benArgs(n.args, sc), n);
+    return this.rufe(f, pos, ben, n);
   }
 
   aufrufZiel(name, sc) {
@@ -323,7 +336,14 @@ class LaufzeitAufrufe {
   }
 
   // ---------- Objekte ----------
-  instanziiere(k, pos, ben, node) {
+  // Objekt anlegen und Konstruktor laufen lassen sind getrennt, damit tiefe Rekursion über `neu` wenig JS-Stack braucht
+  // (T = 1500 muss vor dem Stack des Wirts greifen, SPEC §14.4)
+  instanziiere(k, pos, ben) {
+    const o = this.leeresObjekt(k);
+    this.konstruiere(k, o, pos, ben);
+    return o;
+  }
+  leeresObjekt(k) {
     if (k.rohling) throw this.ananas('RohlingAnanas', 'Ein Rohling ist nicht essbar.');
     const o = new Obj(k, ++this.instanzen);
     o.zugeklappt = this.istCalzone(k);
@@ -339,25 +359,30 @@ class LaufzeitAufrufe {
         }
       }
     }
-    this.konstruiere(k, o, pos, ben, node);
     return o;
   }
 
-  konstruiere(k, o, pos, ben, node) {
+  konstruiere(k, o, pos, ben) {
+    // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran
+    let c = k;
+    while (c !== null && c.nativKtor === null && c.ktoren.length === 0) c = c.basis;
+    if (c !== null) this.konstruktor(c, o, pos, ben);
+    else if (pos.length || ben !== null) this.keinKonstruktor(k);
+    if (c !== k) this.feldInit(k, c, o);
+  }
+  keinKonstruktor(k) {
+    while (k.basis !== null) k = k.basis;
+    throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
+  }
+
+  konstruktor(k, o, pos, ben) {
     if (k.nativKtor !== null) { k.nativKtor(o, pos); return; }
-    if (k.ktoren.length === 0) {
-      if (k.basis !== null) this.konstruiere(k.basis, o, pos, ben, node);
-      else if (pos.length || ben !== null) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
-      this.feldInit(k, o);
-      return;
-    }
     const m = this.waehle(k.ktoren, this.anzahl(pos, ben));
     const ctx = { dies: o, klasse: k, ktor: true };
-    const sc = new Scope(this.global, ctx, true);
-    this.bindeParameter(m.params, sc, pos, ben, 'Konstruktor von \'' + k.name + '\'', true);
+    const sc = this.methodenScope(m, ctx, pos, ben, 'Konstruktor von');
     if (!m.hatUnten) {
-      if (k.basis !== null) this.konstruiere(k.basis, o, [], null, node);
-      this.feldInit(k, o);
+      if (k.basis !== null) this.konstruiere(k.basis, o, [], null);
+      this.feldInit(k, k.basis, o);
     }
     if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
     const z = this.z, s = this.s, d = this.d;
@@ -373,17 +398,27 @@ class LaufzeitAufrufe {
     }
   }
 
-  feldInit(k, o) {
-    const ctx = { dies: o, klasse: k, ktor: true };
-    for (const f of k.felder) {
-      for (const d of f.decls) {
-        if (d.init === null) continue;
-        const sc = new Scope(this.global, ctx, true);
-        const v = this.ausw(d.init, sc);
-        this.pruefeTyp(f.typ, v, d.name);
-        o.felder.get(d.name).w = v;
-      }
+  // Feld-Initialisierer der Klassen von unter `bis` (ausschließlich; null = alle) bis k
+  feldInit(k, bis, o) {
+    const liste = this.feldListe(k, bis, o);
+    for (let i = 0; i < liste.length; i++) {
+      const v = this.ausw(liste[i].d.init, liste[i].sc);
+      this.setzeFeld(o, liste[i], v);
     }
+  }
+  feldListe(k, bis, o) {
+    const r = [];
+    for (let c = k; c !== bis; c = c.basis) {
+      const ctx = { dies: o, klasse: c, ktor: true };
+      const t = [];
+      for (const f of c.felder) for (const d of f.decls) if (d.init !== null) t.push({ f, d, sc: new Scope(this.global, ctx, true) });
+      r.unshift(...t);
+    }
+    return r;
+  }
+  setzeFeld(o, e, v) {
+    this.pruefeTyp(e.f.typ, v, e.d.name);
+    o.felder.get(e.d.name).w = v;
   }
 }
 laufzeitTeil(LaufzeitAufrufe);
