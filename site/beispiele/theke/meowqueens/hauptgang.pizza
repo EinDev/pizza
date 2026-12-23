@@ -119,7 +119,7 @@ leer ordneAn() {
 zuschauer.binde("text", () -> (schmal.wert() == ja ? "👀 Du schaust zu"
     : "👀 Du schaust zu. In der Raumtafel kannst du jederzeit mitspielen."));
 // Das Brett bleibt ganz im Bild: so hoch wie das Fenster ohne das, was darüber steht.
-feld.raster.bindeStil("hoechsthoehe", () -> Mathe.max(240, theke.fensterHoehe() - (schmal.wert() == ja ? 76 : 230)));
+feld.raster.bindeStil("hoechsthoehe", () -> Mathe.max(240, theke.fensterHoehe() - (schmal.wert() == ja ? 76 : 230) - (spiel.raum.schautZu.wert() ? 60 : 0)));
 
 // Die Adresse folgt dem Raum, damit Neuladen und Teilen funktionieren.
 Zettel raumcode = Zettel.aus(() -> spiel.raum.tisch.code());
