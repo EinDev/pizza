@@ -98,6 +98,13 @@ e2e("Esc schließt erst Menü, Lauf-Einstellungen und Suche, bricht dann den Lau
   await page.keyboard.press("Escape");
   assert.equal(await page.$eval("#doku-panel input", (i) => i.value), "", "Suche geleert");
   await wartet("Suche");
+  await page.focus("#editor .cm-content");
+  await strg(page, "f");
+  await page.waitForSelector("#editor .cm-search");
+  await page.focus("#editor .cm-content");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.$("#editor .cm-search"), null, "Suchleiste des Editors zu");
+  await wartet("Suchleiste");
   await page.keyboard.press("Escape");
   await warteLaufEnde(page);
   assert.equal((await exitBadge(page)).text, "abgebrochen");
@@ -189,6 +196,16 @@ e2e("Handy: Konsolenfrage bei offenem Theke-Fenster ist zu sehen", { viewport: S
   await strg(page, "Enter");
   await frageUeberFenster(page);
   await warteLaufEnde(page);
+});
+e2e("Handy: Konsolenfrage über dem Theke-Fenster ist auch bei offenem Doku-Sheet bedienbar", { viewport: SCHMAL }, async ({ page, oeffne }) => {
+  await oeffne();
+  await setzeCode(page, THEKE_FRAGE);
+  await page.tap("#knopf-panel");
+  await page.waitForFunction(() => document.activeElement.id === "tab-doku");
+  await strg(page, "Enter");
+  await frageUeberFenster(page);
+  await page.waitForFunction(() => !document.body.classList.contains("laeuft"));
+  assert.equal(await page.$eval(".werkbank", (w) => w.inert), true, "danach verdeckt das Sheet wieder die Werkbank");
 });
 e2e("App-Link: Konsolenfrage bei offenem Theke-Fenster ist zu sehen", async ({ page, server, basis }) => {
   const { id } = await server.teilen.lege({ name: "frage", code: THEKE_FRAGE });

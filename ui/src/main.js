@@ -631,7 +631,9 @@ async function start() {
 
   /** Was das Sheet oder ein bildschirmfüllendes Programmfenster verdeckt, bekommt keinen Fokus (inert). */
   function wendeInertAn() {
-    const verdeckt = fensterVoll || (schmal.matches && panelOffen);
+    // liegt die Konsole gerade über dem Programmfenster (vorschau.js), muss sie auch bei offenem Sheet bedienbar sein
+    const frage = document.body.classList.contains("eingabe-ueber-fenster");
+    const verdeckt = fensterVoll || (schmal.matches && panelOffen && !frage);
     for (const e of [document.querySelector(".skip-link"), document.querySelector(".kopf"), werkbank]) e.inert = verdeckt;
     panel.inert = fensterVoll || !panelOffen;
   }
@@ -1170,12 +1172,12 @@ async function start() {
 
   // ---------- Tastenkürzel (Capture: vor CodeMirror) ----------
   /** Esc, das ein Element selbst braucht: Theke-Fenster (tut nichts), Umbenennen/neue Datei, gefüllte Suchfelder im Panel,
-   *  Suchleiste und Vervollständigung des Editors. */
+   *  offene Suchleiste und Vervollständigung des Editors. */
   function escGehoertDemZiel(ziel) {
     if (!ziel || !ziel.closest) return false;
     if (ziel.closest("#vorschau, .etab-eingabe, .baum-eingabe, .cm-panel.cm-search")) return true;
     if (ziel.closest("#panel") && ziel.matches("input") && ziel.value) return true;
-    return !!ziel.closest("#editor") && !!document.querySelector("#editor .cm-tooltip-autocomplete");
+    return !!ziel.closest("#editor") && !!document.querySelector("#editor .cm-tooltip-autocomplete, #editor .cm-search");
   }
   window.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
