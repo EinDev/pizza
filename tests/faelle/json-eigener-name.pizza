@@ -1,0 +1,9 @@
+// `Json` ist ein gewöhnlicher Name: eine eigene Klasse geht vor (wie bei Kiste), ebenso Variablen
+klasse Json {
+    tiefkühl margherita lies(margherita t) { serviere (("eigenes " + t)); }
+}
+Bote.sage((Json.lies("[1]")));
+{
+    margherita Json = "Text";
+    Bote.sage((Json.länge()));
+}

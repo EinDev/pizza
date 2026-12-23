@@ -440,6 +440,8 @@ require('./klang.js').pruefe(pruefe);
 require('./projekte.js').pruefe(pruefe);
 // Speicher und Aufwand der Laufzeit (Zwischenablagen, Verketten, Zutaten, Bindungen, wennDa, zeichen)
 require('./speicher.js').pruefe(pruefe);
+// Json.lies/schreibe (K-188): Tabelle, Zufall gegen JSON.parse, Fehlerstellen, voller Speicher
+require('./json.js').pruefe(pruefe);
 
 console.log('▶ e2e');
 const stat = { gleich: 0, fallback: 0, syntax: 0 };

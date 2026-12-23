@@ -936,6 +936,83 @@
       ]
     },
     {
+      id: "std-json",
+      gruppe: STD,
+      ordnung: 587,
+      titel: "Json – Daten austauschen",
+      tier: 1,
+      inhalt: [
+        { art: "kurz", md: "**JSON** ist das Textformat, in dem viele Programme Daten austauschen. `Json.lies` macht aus so einem Text Speisekarten und Bleche, `Json.schreibe` macht aus ihnen wieder Text." },
+        {
+          art: "code",
+          ausfuehrbar: true,
+          tier: 1,
+          code: z(
+            "margherita text = \"{\\\"name\\\":\\\"Hawaii\\\",\\\"preis\\\":8.5,\\\"belag\\\":[\\\"Käse\\\",\\\"Ananas\\\"]}\";",
+            "Speisekarte pizza = Json.lies(text);",
+            "Bote.sage((pizza.hole(\"name\") + \" mit \" + pizza.hole(\"belag\").stück(2)));",
+            "pizza.lege(\"preis\", 9);",
+            "Bote.sage((Json.schreibe(pizza)));"
+          )
+        },
+        { art: "ausgabe", text: z("Hawaii mit Ananas", "{\"name\":\"Hawaii\",\"preis\":9,\"belag\":[\"Käse\",\"Ananas\"]}") },
+        {
+          art: "details",
+          titel: "Was wird woraus?",
+          inhalt: [
+            {
+              art: "tabelle",
+              kopf: ["JSON", "pizza"],
+              zeilen: [
+                ["Objekt `{ … }`", "`Speisekarte` mit Text-Schlüsseln, in der Reihenfolge des Texts (Schlüssel doppelt: der letzte Wert gilt)"],
+                ["Array `[ … ]`", "`Blech`"],
+                ["Text, Zahl", "`margherita`, `salami`/`funghi`"],
+                ["`true` / `false`", "`ja` / `nein`"],
+                ["`null`", "`karton`"]
+              ]
+            },
+            { art: "text", md: "In die andere Richtung gilt dieselbe Tabelle. Mehr kennt JSON nicht: Dauern, eigene Objekte und Funktionen lehnt `Json.schreibe` ab und nennt die Stelle, z. B. `TypAnanas: Json.schreibe() kann Dauer nicht schreiben (bei faelle[2].datum).` Lege stattdessen eine Zahl oder einen Text ab (`d.inMs()`). Auch `NaN`, `Infinity`, Schlüssel, die keine Texte sind, und ein Blech, das sich selbst enthält, gehen nicht." },
+            { art: "text", md: "`Json.schreibe(wert, einzug: 2)` schreibt den Text zum Lesen: jeder Eintrag in einer eigenen Zeile, je Ebene 2 Leerzeichen eingerückt (1 bis 8 sind möglich). Ohne `einzug` steht alles in einer Zeile." },
+            {
+              art: "code",
+              ausfuehrbar: true,
+              tier: 1,
+              code: z(
+                "Speisekarte bestellung = neu Speisekarte();",
+                "bestellung.lege(\"tisch\", 7).lege(\"bezahlt\", nein).lege(\"pizzen\", [\"Margherita\", \"Tonno\"]);",
+                "Bote.sage((Json.schreibe(bestellung, einzug: 2)));"
+              )
+            },
+            { art: "ausgabe", text: z("{", "  \"tisch\": 7,", "  \"bezahlt\": false,", "  \"pizzen\": [", "    \"Margherita\",", "    \"Tonno\"", "  ]", "}") }
+          ]
+        },
+        {
+          art: "details",
+          titel: "Fremde Daten vorsichtig lesen",
+          inhalt: [
+            { art: "text", md: "Ist der Text kein gültiges JSON, kommt eine `LaufzeitAnanas` mit der Stelle, gezählt wie bei `zeichen(i)`. Fang sie ab, dann hält ein kaputter Eintrag das Programm nicht auf. Ob ein Feld da ist, prüfst du mit `hat` oder gibst `hole` einen Ersatz mit." },
+            {
+              art: "code",
+              ausfuehrbar: true,
+              tier: 1,
+              code: z(
+                "für (margherita text : [\"{\\\"punkte\\\":120}\", \"{}\", \"{\\\"punkte\\\":12,}\"]) {",
+                "    probier {",
+                "        Speisekarte stand = Json.lies(text);",
+                "        Bote.sage((\"Punkte: \" + stand.hole(\"punkte\", 0)));",
+                "    } verbrannt (LaufzeitAnanas a) {",
+                "        Bote.sage((a.nachricht()));",
+                "    }",
+                "}"
+              )
+            },
+            { art: "ausgabe", text: z("Punkte: 120", "Punkte: 0", "Das ist kein gültiges JSON (Zeichen 14).") },
+            { art: "text", md: "In die **Vorratskammer** kannst du Bleche und Speisekarten direkt legen, dafür brauchst du kein JSON. `Json` ist für Daten, die von woanders kommen oder dorthin sollen: eine Datei aus der `Kiste` (`Json.lies(Kiste.text(\"daten/level.json\"))`), ein eingefügter Text oder der Stand einer älteren App." }
+          ]
+        }
+      ]
+    },
+    {
       id: "std-theke",
       gruppe: STD,
       ordnung: 590,
@@ -1610,7 +1687,7 @@
           ]
         },
         { art: "text", md: "Dazu kommen die Typen der Pizza-Funktionen (`Teig<T>`, `Lieferung<T>`, `Zustellung<T>`, `Reste<T>`), die Theke-Zutaten und **deine eigenen Klassen** – jede Klasse ist auch ein Typ." },
-        { art: "text", md: "**Eingebaute Funktionen und Objekte** – ebenfalls keine Keywords: `teig`, `bestelle`, `schieb`, `zwischenstand` sowie `Bote` (`sage`, `schreibe`, `fehler`, `leeren`), `Bestellannahme` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`), `Uhr`, `Mathe`, `Zufall` (auch `neu Zufall(saat)`), `Spiegel`, `Vorratskammer` – und für Fenster die Theke-Zutaten `Theke`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe`, `Abschnitt`, `Reiter`, `Fortschritt`, `Tabelle`, `Takt`, `Auswahl`, `Tastatur`. `auto` ist ein ganz gewöhnlicher Name." },
+        { art: "text", md: "**Eingebaute Funktionen und Objekte** – ebenfalls keine Keywords: `teig`, `bestelle`, `schieb`, `zwischenstand` sowie `Bote` (`sage`, `schreibe`, `fehler`, `leeren`), `Bestellannahme` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`), `Uhr`, `Mathe`, `Zufall` (auch `neu Zufall(saat)`), `Spiegel`, `Vorratskammer`, `Json` (`lies`, `schreibe`) – und für Fenster die Theke-Zutaten `Theke`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe`, `Abschnitt`, `Reiter`, `Fortschritt`, `Tabelle`, `Takt`, `Auswahl`, `Tastatur`. `auto` ist ein ganz gewöhnlicher Name." },
         { art: "text", md: "**Einstieg `hauptgang`:** Es zählt nur der Name. Gestartet wird der `hauptgang` der ersten Klasse im Quelltext, gibt es keinen, eine Top-Level-Funktion `hauptgang`. Er darf ohne Parameter auskommen; hat er einen, bekommt der das `Blech<margherita>` der Programm-Argumente. Mehr als ein Parameter ist ein Fehler, ein Rückgabewert wird ignoriert." }
       ]
     },

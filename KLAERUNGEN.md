@@ -2882,6 +2882,22 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Betroffen:** `site/js/theke/fenster.js`, `host/src/theke.rs`, `host/src/laufen.rs`, HOST-ABI §2/§4, THEKE.md §4, `host/README.md`.
   **Status:** umgesetzt.
 
+### K-188 `Json`: JSON lesen und schreiben (SPEC §11.3)
+- **Frage:** Eine portierte App findet ihre alten Fälle als JSON-Text vor und will Daten auch so weitergeben. Welche Werte, welche Fehler?
+- **Entscheidung:** Modul `Json` mit `lies(text)` und `schreibe(wert, einzug: 0)`. Genau RFC 8259, dazu ein BOM am Anfang.
+  1. **Eigener Leser in beiden Motoren** statt `JSON.parse`: dessen Fehlertexte hängen vom JS-Motor ab, und JS-Objekte sortieren
+     Schlüssel wie `"1"` um. Die Fehlerstelle ist als „erstes Zeichen, mit dem es kein JSON mehr werden kann“ festgelegt.
+  2. **Zahlen** wie überall in pizza: nächstes Double, Überlauf → `Infinity` (K-005, wie `alsZahl()` bei sehr langen Zahlen), `-0` → 0
+     (K-007). Der Text ist gültiges JSON, also keine Ananas. Beim Schreiben gibt es `NaN`/`Infinity` nicht → LaufzeitAnanas.
+     Geschrieben wird die Textform (§14.11), auch `1e+21`: gültiges JSON und in allen Motoren gleich.
+  3. **Einzelne Surrogate** (`\ud83d` allein) werden U+FFFD, denn Texte sind Folgen von Codepoints (K-076, in Wasm UTF-8).
+  4. **Tiefe** zählt in T (K-174). Beide Richtungen arbeiten ohne Rekursion, der Stapel des Wirts spielt keine Rolle. Ein Behälter, der
+     sich selbst enthält, bekommt beim Schreiben eine eigene Ananas mit Ort, sobald er wieder auftaucht.
+  5. **Keine stille Umwandlung:** Schlüssel müssen Texte sein, Dauern, Objekte und Funktionen werden abgelehnt (auch solche mit
+     `alsText`). Der Ort (`faelle[2].datum`) zählt Stellen ab 1 wie `stück(i)`.
+- **Betroffen:** SPEC §11, §11.3, §14.4; `site/js/pizza/std/json.js`, `laufzeit/src/json.rs`, `ui/src/woerter.js`, Doku `std-json`;
+  Tests `tests/faelle/json-*`, `tests/wasm/json.js`. Hosts und HOST-ABI unverändert. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

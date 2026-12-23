@@ -129,6 +129,7 @@ class Laufzeit {
       ['Bildchen', new Modul('Bildchen', HERD_BILDCHEN_MOD_M, null)],
       ['Modell', new Modul('Modell', HERD_MODELL_MOD_M, null)],
       ['Kiste', new Modul('Kiste', KISTE_M, null)],
+      ['Json', new Modul('Json', JSON_M, null)],
       ['Klang', new Modul('Klang', KLANG_MOD_M, null)],
       ['teig', new NativFn('teig', function (pos) { return new Teig(L.funktionArg(pos[0], 'teig')); })],
       ['bestelle', new NativFn('bestelle', function (pos) {

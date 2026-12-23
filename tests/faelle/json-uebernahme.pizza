@@ -1,0 +1,29 @@
+// Praxisfall (K-188): eine ältere App hat ihre Fälle als JSON-Text gespeichert; ihre Rohtexte liegen in einer Vorratskammer
+Vorratskammer alt = neu Vorratskammer("alte-app");
+
+klasse Fall {
+    margherita name;
+    funghi preis;
+    Speisekarte daten;
+    Fall(Speisekarte daten) { dies.daten = daten; dies.name = daten.hole("name"); dies.preis = daten.hole("kaufpreis"); }
+    funghi bezahlt() { serviere (daten.hole("zahlungen").belege(z -> z.hole("betrag")).summe()); }
+}
+
+// einlesen; Kaputtes bleibt liegen und stört die übrigen Einträge nicht
+Vorratskammer neue = neu Vorratskammer("faelle");
+für (margherita s : alt.schlüssel()) {
+    probier { neue.lege(s, Json.lies(alt.hole(s))); } verbrannt (LaufzeitAnanas a) { Bote.sage((s + ": " + a.nachricht())); }
+}
+Bote.sage((neue.schlüssel()));
+für (Speisekarte f : neue.hole("faelle")) {
+    Fall x = neu Fall(f);
+    Bote.sage((x.name + ": " + x.preis.währung("€") + ", bezahlt " + x.bezahlt().währung("€") + ", fällig " + f.hole("faellig") + ", offen " + f.hole("offen")));
+}
+
+// ändern und als Text sichern: derselbe Inhalt wie in der Kammer
+Blech<Speisekarte> faelle = neue.hole("faelle");
+faelle.stück(2).lege("zahlungen", [Json.lies("{\"am\":\"2027-02-01\",\"betrag\":100}")]);
+margherita text = Json.schreibe(faelle);
+Bote.sage((text));
+Bote.sage((Json.schreibe(Json.lies(text)) == text));
+Bote.sage((Json.lies(text).stück(1).hole("name") + " / " + alt.hole("faelle").beginntMit("[{\"id\"")));

@@ -69,7 +69,7 @@ Keine Zeichenketten über Zeilengrenzen (der Bau prüft das).
 | `laufzeit/namen.js` | Namen und Felder |
 | `laufzeit/aufrufe.js` | Aufrufe, Kühlschrank, Objekte |
 | `laufzeit/auswertung.js` | Lieferung & Ofen, Ausdrücke, Anweisungen |
-| `std/basis.js` · `std/mathe.js` · `std/zufall.js` · `std/vorrat.js` · `std/spiegel.js` · `std/kiste.js` | Standardbibliothek (Methodentabellen; Vorratskammer und Kiste mit Laufzeit-Teil) |
+| `std/basis.js` · `std/mathe.js` · `std/zufall.js` · `std/vorrat.js` · `std/spiegel.js` · `std/kiste.js` · `std/json.js` | Standardbibliothek (Methodentabellen; Vorratskammer, Kiste und Json mit Laufzeit-Teil) |
 | `theke/tabellen.js` · `theke/laufzeit.js` | Theke: Klassen, Stil, Tabellen · Fenster, Zettel, Bindungen |
 | `std/register.js` | `TABELLEN`, Sperren `nurRechnen`/`nurHauptkueche` (nach allen Tabellen) |
 | `kueche.js` | Küchenbrigade |
@@ -86,7 +86,7 @@ H-K12–H-K14 in `herd/` (H-K13 umgesetzt: Kniffe in `herd/kniff.js`, die eingeb
 PizzaLang.version            // "3.1.0"
 PizzaLang.KEYWORDS           // string[] – reservierte Keywords (SPEC §1)
 PizzaLang.TYPEN              // string[] – eingebaute Typnamen (salami, funghi, …, hawaii)
-PizzaLang.BUILTINS           // string[] – globale Objekte/Funktionen (Bote, Bestellannahme, Uhr, Mathe, Zufall, Spiegel, teig, bestelle, schieb, zwischenstand, Kiste – SPEC §11.2)
+PizzaLang.BUILTINS           // string[] – globale Objekte/Funktionen (Bote, Bestellannahme, Uhr, Mathe, Zufall, Spiegel, teig, bestelle, schieb, zwischenstand, Kiste, Json – SPEC §11.2)
 PizzaLang.ANANAS             // string[] – eingebaute Ananas-Klassennamen (inkl. KüchenAnanas, SPEC §17 – am Ende angehängt)
 
 PizzaLang.parse(quelltext, { datei }?)

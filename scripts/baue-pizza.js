@@ -38,6 +38,7 @@ const ABSCHNITTE = [
   'std/vorrat.js',
   'std/spiegel.js',
   'std/kiste.js',           // Kiste: Projektdateien lesen (SPEC §11.2)
+  'std/json.js',            // Json: JSON lesen und schreiben (SPEC §11.3)
   'theke/tabellen.js',
   'theke/laufzeit.js',
   'std/register.js',        // TABELLEN; Sperren (nurRechnen, nurHauptkueche) – nach allen Tabellen, vor dem Herd

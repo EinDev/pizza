@@ -1,0 +1,28 @@
+Blech 1000: ja
+Speisekarte 1000: ja
+Blech 1484: ja
+Speisekarte 1484: ja
+Blech 1485: ja
+Speisekarte 1485: ja
+Blech 1486: ja
+Speisekarte 1486: ja
+Blech 1487: Zu viele Pizzen übereinander (Stapelüberlauf).
+Speisekarte 1487: Zu viele Pizzen übereinander (Stapelüberlauf).
+Blech 1488: Zu viele Pizzen übereinander (Stapelüberlauf).
+Speisekarte 1488: Zu viele Pizzen übereinander (Stapelüberlauf).
+Blech 1489: Zu viele Pizzen übereinander (Stapelüberlauf).
+Speisekarte 1489: Zu viele Pizzen übereinander (Stapelüberlauf).
+Blech 1500: Zu viele Pizzen übereinander (Stapelüberlauf).
+Speisekarte 1500: Zu viele Pizzen übereinander (Stapelüberlauf).
+Blech 100000: Zu viele Pizzen übereinander (Stapelüberlauf).
+Speisekarte 100000: Zu viele Pizzen übereinander (Stapelüberlauf).
+nur auf: Zu viele Pizzen übereinander (Stapelüberlauf).
+nur auf, flach genug: Das ist kein gültiges JSON (Zeichen 1001).
+1601 Ebenen: Zu viele Pizzen übereinander (Stapelüberlauf).
+101601 Ebenen: Zu viele Pizzen übereinander (Stapelüberlauf).
+Kreis: Json.schreibe() kann nichts schreiben, das sich selbst enthält (bei [1][1][1][1][1]…[1][1][1][1][1]).
+in einer Küche: [200]
+Rekursion 480: [[[[[[[[[[1]]]]]]]]]]
+Rekursion 490: [[[[[[[[[[1]]]]]]]]]]
+Rekursion 495: Zu viele Pizzen übereinander (Stapelüberlauf).
+Rekursion 498: Zu viele Pizzen übereinander (Stapelüberlauf).

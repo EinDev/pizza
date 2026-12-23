@@ -107,7 +107,7 @@ pub fn modul_hat(m: u32, id: u32) -> bool {
         N_G_ZUFALL => crate::vorrat::hat_methode(id),
         N_G_SPIEGEL => id == N_FELDER,
         N_G_ZETTEL => id == N_AUS,   // K-125
-        _ => (crate::kiste::ist_modul(m) && crate::kiste::modul_hat(m, id)) || (crate::herd::ist_modul(m) && crate::herd::modul_hat(m, id))
+        _ => (crate::kiste::ist_modul(m) && crate::kiste::modul_hat(m, id)) || crate::json::modul_hat(m, id) || (crate::herd::ist_modul(m) && crate::herd::modul_hat(m, id))
             || crate::klang::modul_hat(m, id),
     }
 }
@@ -201,6 +201,8 @@ pub fn global_name(id: u32) -> W {
     if let Some(w) = klasse_wert(id) { return w; }
     // Kiste (SPEC §11.2, K-146): eingebautes Modul – eine eigene Klasse `Kiste` hat Vorrang
     if let Some(w) = crate::kiste::modul_wert(id) { return w; }
+    // Json (SPEC §11.3, K-188): ebenso
+    if let Some(w) = crate::json::modul_wert(id) { return w; }
     // Herd (SPEC §18): statisch Herd.farbe, Form.wuerfel, Bildchen.laden … (eine eigene Klasse gleichen Namens hat Vorrang)
     if let Some(w) = crate::herd::modul_wert(id) { return w; }
     // Klang (SPEC §18.8, K-153): statisch Klang.ton, Klang.noten … (eigene Klasse Klang hat Vorrang)
@@ -318,6 +320,7 @@ pub fn modul_methode(m: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W 
             r
         }
         _ if crate::kiste::ist_modul(m) && crate::kiste::modul_hat(m, name) => crate::kiste::modul_methode(name, pos, ben),
+        _ if crate::json::modul_hat(m, name) => crate::json::modul_methode(name, pos, ben),
         _ if crate::herd::ist_modul(m) && crate::herd::modul_hat(m, name) => crate::herd::modul_methode(m, name, pos, ben),
         _ if crate::klang::modul_hat(m, name) => crate::klang::modul_methode(name, pos, ben),
         _ => {
