@@ -97,13 +97,18 @@ pub fn ortsversatz_minuten() -> i64 {
         gmtoff: c_long,
         zone: *const c_char,
     }
+    // time_t: 64 Bit; nur auf 32-Bit-Android ist es noch `long` (32 Bit)
+    #[cfg(all(target_os = "android", target_pointer_width = "32"))]
+    type ZeitT = i32;
+    #[cfg(not(all(target_os = "android", target_pointer_width = "32")))]
+    type ZeitT = i64;
     extern "C" {
         fn tzset();
-        fn time(t: *mut i64) -> i64;
-        fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
+        fn time(t: *mut ZeitT) -> ZeitT;
+        fn localtime_r(t: *const ZeitT, tm: *mut Tm) -> *mut Tm;
     }
     let mut tm = Tm { sek: 0, min: 0, std: 0, tag: 0, mon: 0, jahr: 0, wtag: 0, jtag: 0, sommer: 0, gmtoff: 0, zone: core::ptr::null() };
-    // SAFETY: time_t ist auf allen unterstützten Unix-Zielen (64 Bit) i64; tm ist eine gültige, beschreibbare Struktur.
+    // SAFETY: ZeitT ist die time_t des Ziels; tm ist eine gültige, beschreibbare Struktur.
     let ok = unsafe {
         tzset();
         let t = time(core::ptr::null_mut());

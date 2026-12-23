@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Farben des Playgrounds (site/css/app.css), dunkel -->
+<resources>
+    <color name="flaeche">#1a1c20</color>
+    <color name="flaeche2">#212429</color>
+    <color name="text">#ebe7e1</color>
+    <color name="text2">#aaa39a</color>
+    <color name="akzent">#f0604a</color>
+    <color name="warnung">#e8b04f</color>
+    <color name="fehler">#ff7b6b</color>
+</resources>

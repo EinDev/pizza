@@ -297,6 +297,8 @@ pub struct Wiedergabe {
     mischer: Mutex<Mischer>,
     ziel: Mutex<Ziel>,
     laeuft: AtomicBool,
+    /// App verdeckt (Android): Stille, die Spuren bleiben stehen
+    pausiert: AtomicBool,
     gestartet: AtomicBool,
     halt: Arc<AtomicBool>,
     faden: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -327,6 +329,7 @@ impl Wiedergabe {
             mischer: Mutex::new(Mischer::default()),
             ziel: Mutex::new(ziel),
             laeuft: AtomicBool::new(true),
+            pausiert: AtomicBool::new(false),
             gestartet: AtomicBool::new(false),
             halt: Arc::new(AtomicBool::new(false)),
             faden: Mutex::new(None),
@@ -410,8 +413,17 @@ impl Wiedergabe {
         }
     }
 
+    /// Anhalten bzw. weiterspielen (App verdeckt oder wieder da): so lange liefert das Gerät Stille, die Spuren rücken nicht vor.
+    pub fn pausiere(&self, an: bool) {
+        self.pausiert.store(an, Ordering::Relaxed);
+    }
+
     /// Mischt einen Block (Gerät).
     fn block(&self, puf: &mut [f32]) {
+        if self.pausiert.load(Ordering::Relaxed) {
+            puf.fill(0.0);
+            return;
+        }
         self.mischer().mische(puf);
     }
 }
@@ -711,6 +723,23 @@ mod tests {
         let h = hoerer_aus_paket(k.paket()).expect("SZENE");
         assert!((h.rechts_x * h.rechts_x + h.rechts_y * h.rechts_y + h.rechts_z * h.rechts_z - 1.0).abs() < 1e-6);
         assert!(hoerer_aus_paket(b"XXXX").is_none());
+    }
+
+    #[test]
+    fn pause_haelt_die_spuren_an() {
+        let mut k = herd_klang::Klaenge::neu();
+        let p = ton(&mut k);
+        let w = Wiedergabe::mit(Ziel::Geraet);
+        w.mischer().ereignis("{\"art\":\"spiele\",\"spur\":1,\"klang\":\"aa\",\"lautstaerke\":1,\"tonhoehe\":1,\"panorama\":0,\"schleife\":false}", Some((&p, 48_000, 1)));
+        let mut puf = vec![1f32; 2 * 4800];
+        w.pausiere(true);
+        for _ in 0..3 {
+            w.block(&mut puf);
+            assert!(puf.iter().all(|&x| x == 0.0), "Stille");
+        }
+        w.pausiere(false);
+        w.block(&mut puf);
+        assert!(puf.iter().any(|&x| x.abs() > 0.05), "der ganze Ton kommt erst nach der Pause");
     }
 
     #[test]

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Farben des Playgrounds (site/css/app.css), hell -->
+<resources>
+    <color name="flaeche">#fffdf9</color>
+    <color name="flaeche2">#f3ede3</color>
+    <color name="text">#2b2520</color>
+    <color name="text2">#675d53</color>
+    <color name="akzent">#c8382a</color>
+    <color name="warnung">#9a6200</color>
+    <color name="fehler">#b42318</color>
+    <color name="icon_grund">#fbf1dc</color>
+</resources>

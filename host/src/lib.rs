@@ -2,7 +2,7 @@ pub mod anzeige;
 pub mod ereignis;
 pub mod herd;
 pub mod klang;
-#[cfg(feature = "herd")]
+#[cfg(feature = "herd-teile")]
 pub mod herd_fenster;
 pub mod karton;
 pub mod konsole;

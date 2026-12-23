@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ladefehler">Diese App läuft auf diesem Gerät nicht: %1$s</string>
+    <string name="eingabe">Eingabe</string>
+    <string name="eingabe_zahl">Zahl eingeben</string>
+    <string name="senden">Senden</string>
+    <string name="eingabe_ende">Ende</string>
+    <string name="eingabe_ende_lang">Eingabe beenden (keine weiteren Zeilen)</string>
+    <string name="webview_fehlt">Dieses Programm braucht „Android System WebView“ für sein Theke-Fenster. Bitte im Play Store installieren bzw. in den Einstellungen aktivieren.</string>
+</resources>

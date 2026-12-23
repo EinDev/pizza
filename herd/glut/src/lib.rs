@@ -372,7 +372,8 @@ struct NachPipelines {
 
 enum ZielArt {
     Offscreen { textur: wgpu::Texture, ansicht: wgpu::TextureView, auslesen: wgpu::Buffer, zeile: u32 },
-    Fenster { flaeche: wgpu::Surface<'static>, einrichtung: wgpu::SurfaceConfiguration, ansicht_format: wgpu::TextureFormat },
+    /// `flaeche: None` = gerade ohne Fläche (Android: App verdeckt, [`Glut::flaeche_loesen`])
+    Fenster { flaeche: Option<wgpu::Surface<'static>>, einrichtung: wgpu::SurfaceConfiguration, ansicht_format: wgpu::TextureFormat },
 }
 
 /// Die Glut.
@@ -532,7 +533,7 @@ fn standard_backends() -> wgpu::Backends {
         wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL
     } else if cfg!(windows) {
         wgpu::Backends::DX12
-    } else if cfg!(target_os = "linux") {
+    } else if cfg!(any(target_os = "linux", target_os = "android")) {
         wgpu::Backends::VULKAN | wgpu::Backends::GL
     } else {
         wgpu::Backends::PRIMARY
@@ -880,10 +881,9 @@ impl Glut {
         }
     }
 
-    /// Fenster bzw. Canvas: Gerät anlegen und die Fläche einrichten (Format ohne sRGB-Umwandlung, undurchsichtig).
-    async fn flaeche_glut(instance: wgpu::Instance, adapter: wgpu::Adapter, flaeche: wgpu::Surface<'static>, opt: &Optionen, breite: u32, hoehe: u32) -> Result<Glut, Fehler> {
-        let (device, queue) = Glut::geraet(&adapter).await?;
-        let caps = flaeche.get_capabilities(&adapter);
+    /// Einrichtung einer Fläche: Format ohne sRGB-Umwandlung, undurchsichtig. Liefert dazu das Format der Ansicht.
+    fn einrichtung(adapter: &wgpu::Adapter, flaeche: &wgpu::Surface<'_>, opt: &Optionen, breite: u32, hoehe: u32) -> Result<(wgpu::SurfaceConfiguration, wgpu::TextureFormat), Fehler> {
+        let caps = flaeche.get_capabilities(adapter);
         if caps.formats.is_empty() {
             return Err(Fehler::Flaeche("die Fläche bietet kein Format an".into()));
         }
@@ -904,8 +904,15 @@ impl Glut {
             view_formats: if ansicht_format != format { vec![ansicht_format] } else { vec![] },
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
+        Ok((einrichtung, ansicht_format))
+    }
+
+    /// Fenster bzw. Canvas: Gerät anlegen und die Fläche einrichten.
+    async fn flaeche_glut(instance: wgpu::Instance, adapter: wgpu::Adapter, flaeche: wgpu::Surface<'static>, opt: &Optionen, breite: u32, hoehe: u32) -> Result<Glut, Fehler> {
+        let (device, queue) = Glut::geraet(&adapter).await?;
+        let (einrichtung, ansicht_format) = Glut::einrichtung(&adapter, &flaeche, opt, breite, hoehe)?;
         flaeche.configure(&device, &einrichtung);
-        let z = ZielArt::Fenster { flaeche, einrichtung, ansicht_format };
+        let z = ZielArt::Fenster { flaeche: Some(flaeche), einrichtung, ansicht_format };
         Glut::fertig(instance, adapter, device, queue, opt, z, breite.max(1), hoehe.max(1), ansicht_format)
     }
 
@@ -1683,13 +1690,36 @@ impl Glut {
             ZielArt::Fenster { flaeche, einrichtung, ansicht_format } => {
                 einrichtung.width = b;
                 einrichtung.height = h;
-                flaeche.configure(&self.device, einrichtung);
+                if let Some(f) = flaeche {
+                    f.configure(&self.device, einrichtung);
+                }
                 *ansicht_format
             }
         };
         let (m, t) = Glut::mehrfach_ziele(&self.device, b, h, format, self.msaa);
         self.mehrfach = m;
         self.tiefe = t;
+    }
+
+    /// Gibt die Fläche des Fensters frei, bevor das System sie wegnimmt (Android: App verdeckt, gedreht). Gerät, Texturen und
+    /// Pipelines bleiben; [`Glut::bild`] lädt so lange nur hoch und zeichnet nichts. Offscreen ohne Wirkung.
+    pub fn flaeche_loesen(&mut self) {
+        if let ZielArt::Fenster { flaeche, .. } = &mut self.ziel {
+            *flaeche = None;
+        }
+    }
+
+    /// Zeichnet ab jetzt in ein anderes Fenster (nach [`Glut::flaeche_loesen`]) – ohne neues Gerät, alle Ressourcen bleiben.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn flaeche_setzen(&mut self, fenster: Arc<dyn FensterHandle>, breite: u32, hoehe: u32) -> Result<(), Fehler> {
+        self.flaeche_loesen();
+        let neu = self.instance.create_surface(wgpu::SurfaceTarget::DisplayAndWindow(Box::new(fenster))).map_err(|e| Fehler::Flaeche(e.to_string()))?;
+        let (e, format) = Glut::einrichtung(&self.adapter, &neu, &self.opt, breite, hoehe)?;
+        neu.configure(&self.device, &e);
+        self.ziel = ZielArt::Fenster { flaeche: Some(neu), einrichtung: e, ansicht_format: format };
+        (self.breite, self.hoehe) = (breite.max(1), hoehe.max(1));
+        (self.mehrfach, self.tiefe) = Glut::mehrfach_ziele(&self.device, self.breite, self.hoehe, format, self.msaa);
+        Ok(())
     }
 
     fn pipelines(&mut self, format: wgpu::TextureFormat, proben: u32) -> usize {
@@ -2670,7 +2700,8 @@ impl Glut {
         let mut fenster_textur = None;
         let (format, ziel_ansicht) = match &self.ziel {
             ZielArt::Offscreen { ansicht, .. } => (wgpu::TextureFormat::Rgba8Unorm, ansicht.clone()),
-            ZielArt::Fenster { flaeche, einrichtung, ansicht_format } => {
+            ZielArt::Fenster { flaeche: None, .. } => return Ok(stat),
+            ZielArt::Fenster { flaeche: Some(flaeche), einrichtung, ansicht_format } => {
                 let tex = match flaeche.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(stat),
