@@ -1,0 +1,6 @@
+// Ein Takt braucht eine endliche Dauer (sonst käme im Protokoll "intervall":null an und der Zeichner nähme 1000 ms)
+für (Dauer d : [1ms * Mathe.exp(1000), 1ms * Mathe.wurzel(-1), 50ms]) {
+    probier { neu Takt(d, n -> Bote.sage((n))); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.alsText()); }
+}
+Takt t = neu Takt(1s, n -> Bote.sage((n)));
+probier { t.setzeIntervall(1h * Mathe.exp(1000)); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.alsText()); }

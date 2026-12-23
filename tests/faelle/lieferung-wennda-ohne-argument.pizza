@@ -1,0 +1,5 @@
+// wennDa() ohne Funktion ist wie wennDa(karton): kein Rückruf
+bestelle(() -> 6).wennDa();
+bestelle(() -> 7).wennDa(karton);
+bestelle(() -> 8).wennDa(x -> { Bote.sage((x)); });
+Bote.sage("fertig");

@@ -1,0 +1,19 @@
+// K-021: ein Bereich endet auch dort, wo x + 1 == x ist (ab 2^53) – mit einer Ananas, die man fangen kann
+funghi inf = Mathe.potenz(10, 400);
+Bote.sage([9007199254740992 .. 9007199254740992], [9007199254740989 .. 9007199254740992], [-9007199254740990 .. -9007199254740992]);
+Bote.sage([0.5 .. 2.5], [3 .. 1], [2 .. 2], [4.7 .. 11.7].länge());
+margherita versuch(hvar a, hvar b) {
+    probier { serviere (([a .. b].länge()) + " Stück"); } verbrannt (Ananas x) { serviere (x.alsText()); }
+}
+Bote.sage(versuch(9007199254740991, 9007199254740995));
+Bote.sage(versuch(9007199254740995, 9007199254740980));
+Bote.sage(versuch(-9007199254740995, -9007199254740980));
+Bote.sage(versuch(inf, inf));
+Bote.sage(versuch(1, inf));
+Bote.sage(versuch(inf - inf, 3));
+// a wird geprüft, bevor b ausgewertet wird
+hvar h(margherita m, hvar v) { Bote.sage((m)); serviere (v); }
+probier { Bote.sage(([h("a", "x") .. h("b", 3)])); } verbrannt (e) { Bote.sage((e)); }
+probier { Bote.sage(([h("a", 1) .. h("b", "y")])); } verbrannt (e) { Bote.sage((e)); }
+probier { Bote.sage(([karton .. 1])); } verbrannt (e) { Bote.sage((e)); }
+Bote.sage(Uhr.jetzt());

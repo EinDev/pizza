@@ -1,0 +1,8 @@
+Infinity -Infinity NaN
+[NaN]
+RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht NaN.
+RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht Infinity.
+RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht -Infinity.
+RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht Infinity.
+RechenAnanas: Die Uhr lässt sich nicht zurückdrehen.
+ja

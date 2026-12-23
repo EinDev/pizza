@@ -330,7 +330,7 @@ Blech-Literal `[a, b, c]`, Bereich `[a .. b]` (inklusive), Lambda, `neu Typ<...>
 | Text | roh (ohne Anführungszeichen) |
 | Blech | `[1, 2, 3]` |
 | Speisekarte | `{a: 1, b: 2}` |
-| Dauer | `1min 30s`, `90ms`, `2h`, `3d 4h`; 0 → `0ms` (größte Einheiten zuerst, Nullteile weglassen) |
+| Dauer | `1min 30s`, `90ms`, `2h`, `3d 4h`; 0 → `0ms` (größte Einheiten zuerst, Nullteile weglassen); nicht endlich wie die Zahl: `Infinity`, `-Infinity`, `NaN` |
 | Objekt | `alsText()` falls vorhanden, sonst `Klassenname@N` (N = laufende Instanznummer ab 1) |
 | Ananas | `Typ: Nachricht` |
 
@@ -840,7 +840,7 @@ regelt `EINGABE.md`.
 - Blech: `entferne(i)` liefert das entfernte Element; `hinzu`, `setze` liefern das Blech; `hinzu()` ohne Argument fügt
   `karton` an; `sortiere`, `umdrehen`, `belege`, `filtere` liefern **neue** Bleche; zusätzlich `kopie()`;
   `verbinde()` ohne Trenner = `""`; `zusammenklappen` auf leerem Blech ohne Startwert → `karton`; `summe()` leer → 0
-  (Bleche aus Dauern → Dauer); `schneide(n)` mit n > Länge → leere Teilbleche; `schneide(n < 1)` →
+  (Bleche aus Dauern → Dauer; gemischt → TypAnanas, das erste Stück gibt die Art vor); `schneide(n)` mit n > Länge → leere Teilbleche; `schneide(n < 1)` →
   `StreitAnanas: In n Stücke schneiden? Das geht nicht.`; `blech / 0` → RechenAnanas;
   `blech / n` mit n < 0 → `StreitAnanas: In n Stücke teilen? Das geht nicht.`.
 - Indexfehler: `KeinStückAnanas: Stück i gibt es nicht – das Blech hat n Stück(e).` (Einzahl „Stück“);
@@ -852,6 +852,7 @@ regelt `EINGABE.md`.
 - Mathe: `max`/`min` mit beliebig vielen Zahlen (keine → RechenAnanas), zusätzlich `potenz(a, b)`, `runden(x, n)`; **K-111:** `log(x)`
   (natürlicher Logarithmus), `log10(x)`, `log2(x)`, `exp(x)` und die Konstante `E` – Verhalten und Bitmuster wie `Math.log/log10/log2/exp/E`
   in JavaScript (`log(0)` → `-Infinity`, `log(-1)` → `NaN`, `exp(710)` → `Infinity`; Nicht-Zahl → TypAnanas wie `wurzel`); kein `log(x, basis)`.
+  `potenz` ist ebenso festgelegt: fdlibm `e_pow.c` mit den Sonderfällen von JavaScript (`potenz(1, Infinity)` → `NaN`), nicht `Math.pow`.
   **K-137:** `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)` und `atan2(y, x)` (erst `y`, dann `x`) im Bogenmaß, Ergebnis
   `funghi`. Das Bitmuster ist für jede Eingabe festgelegt durch Sun fdlibm 5.3 (`s_sin.c`, `s_cos.c`, `s_tan.c`, `e_asin.c`, `e_acos.c`,
   `s_atan.c`, `e_atan2.c` mit `e_rem_pio2.c`/`k_rem_pio2.c`, in der Fassung von V8 `src/base/ieee754.cc`) – nicht durch das `Math.*` des
@@ -864,7 +865,8 @@ regelt `EINGABE.md`.
   `Zustellung(<wert>)` / `Zustellung(zu spät)` / `Zustellung(Ananas)`; Reste
   `Reste(<wert>)`; roh-Info `Roh(<teilergebnis>)`; Funktionen `<Funktion>`; Klassen, Module und quattrostagioni-Typen
   ihr Name. Zusätzlich `lieferung.istGeliefert()`, `funktion.rufe(…)`.
-- `Uhr.vorspulen` akzeptiert auch Zahlen (ms); negativ → `RechenAnanas: Die Uhr lässt sich nicht zurückdrehen.`
+- `Uhr.vorspulen` akzeptiert auch Zahlen (ms); negativ → `RechenAnanas: Die Uhr lässt sich nicht zurückdrehen.`, nicht endlich →
+  `RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht NaN.`
 - `Zufall.zahl(a, b)`: Ganzzahlen, a > b werden getauscht; Generator mulberry32 mit Seed 42, pro Lauf neu;
   Ergebnis `a + floor(r × (b − a + 1))`.
 - `Spiegel.felder(obj)`: Felder der Basisklassen zuerst, jeweils in Deklarationsreihenfolge; Nicht-Objekt → TypAnanas.
@@ -894,6 +896,8 @@ Einträge mit **[offen …]** beschreiben das Sollverhalten; die genannte Kompon
   `zeit`, `symbol`, `kompakt`, `haltbar`, `grund`, `ersatz`); unbekannte benannte Argumente werden ignoriert.
 - **K-048** Rundung: `runden()` = `sign(x)·round(|x|)`; `runden(n>0)` = `sign(x)·round(|x|·10^n + 1e-9)/10^n`;
   `währung()` (vormals `euro()`, K-127) = `round(|x|·100 + 1e-9)/100` mit Vorzeichen, Komma, zwei Stellen, nie `-0,00`.
+  `runden(n<0)` = `sign(x)·round(|x|/10^|n|)·10^|n|` (`123456.runden(-4)` = 120000). Ganze Zahlen bleiben für n > 0 (und bei
+  `währung`/`tausender`) unverändert, endliche Zahlen bleiben endlich.
 - **K-049** `Zufall.zahl`: mulberry32, Seed 42 (§11); erste Werte von `zahl(1, 6)`: 4, 3, 6, 5, 2, 4, 2, 4, 6, 3.
 - **K-053** `schrittLimit` ≤ 0/NaN/fehlend → 5 000 000; nicht-ganzzahlig → Abbruch beim Schritt `floor(limit) + 1`.
 
@@ -908,8 +912,9 @@ Einträge mit **[offen …]** beschreiben das Sollverhalten; die genannte Kompon
   Wert gilt, kein Einfluss auf das Budget); eine Zustellung ist endgültig.
 - **K-020** *(Temperatur abgelöst durch K-127)* Ofen: `zeit ≤ 0` → Budget ≤ 0 (erster Schritt überschreitet).
 - **K-021** Bereich `[a .. b]`: beliebige Zahlen, Schritt 1 ab `a`, inklusive, absteigend bei `a > b`;
-  mehr als 10 000 001 Elemente → `RechenAnanas: Der Bereich ist zu groß für ein Blech.`
-- **K-022** `sortiere` ist stabil; Vergleichsfunktion muss eine Zahl liefern (Vorzeichen zählt); ohne Funktion nur
+  mehr als 10 000 001 Elemente → `RechenAnanas: Der Bereich ist zu groß für ein Blech.` NaN und unendliche Grenzen sowie
+  Bereiche, in denen `x + 1` wieder `x` ergibt (ab 2^53), → RechenAnanas. `a` wird geprüft, bevor `b` ausgewertet wird.
+- **K-022** `sortiere` ist stabil; Vergleichsfunktion muss eine Zahl liefern (Vorzeichen zählt, NaN wie 0); ohne Funktion nur
   Zahlen, Texte (UTF-16-Codeeinheiten, K-040), Dauern, Werte eines quattrostagioni – sonst TypAnanas.
 - **K-023** *(abgelöst durch K-105)* Es gibt keine eingebauten Preise mehr.
 - **K-026** Hawaii: Panik bei jeder Zuweisung (auch `karton`) an `hawaii`-Variable/-Feld/-Parameter, nicht bei
@@ -1147,7 +1152,7 @@ kanonisch – Schlüsselreihenfolge egal, Nachrichtenreihenfolge zählt); Doku-C
 - **Takt (K-084):** läuft nur im gezeigten Baum; `anzahl` (salami ≥ 1) = verstrichene Intervalle (Nachholregel des Renderers:
   `floor((jetzt − letzter)/intervall)`, Brücken summieren aufeinanderfolgende Schläge derselben `id`); Schläge auf unbekannte,
   inaktive oder Nicht-Takt-Zutaten werden ignoriert; `anzahl` fehlt/ungültig → 1; `< 100ms` →
-  `LaufzeitAnanas: Ein Takt braucht mindestens 100ms, nicht 50ms.`; Textform `Takt(t1)`; Warten kostet nichts, der Rückruf zählt.
+  `LaufzeitAnanas: Ein Takt braucht mindestens 100ms, nicht 50ms.`, nicht endlich → `LaufzeitAnanas: Ein Takt braucht eine endliche Dauer, nicht Infinity.`; Textform `Takt(t1)`; Warten kostet nichts, der Rückruf zählt.
 - **Zahlformat (K-085):** `x.tausender(n = 0)` → `1.234.567` / `1.234.567,00`; `x.kompakt(n = 2)` → `1,23 Mio.` (Stufen `Tsd.`, `Mio.`,
   `Mrd.`, `Bio.`, `Brd.`, `Trio.`, `Trd.`, `Quadr.`, `Quadrd.`, `Quint.`, … bis `Dezd.` 10⁶³ – K-103; ohne nachgestellte Nullen;
   `< 1000` → `runden(x, n)` mit Komma; `≥ 10⁶⁶` → `1,5 × 10⁷⁰`; ∞/NaN → `∞`/`-∞`/`NaN`); `währung("€", kompakt: ja)` → `1,23 Mio. €`;

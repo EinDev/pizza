@@ -121,7 +121,8 @@ class LaufzeitTheke {
   taktIntervall(d) {
     if (!(d instanceof Dauer)) throw this.ananas('TypAnanas', 'Ein Takt braucht eine Dauer, nicht ' + this.darstellung(d) + '.');
     const ms = Math.round(d.ms);
-    if (!(ms >= 100)) throw this.ananas('LaufzeitAnanas', 'Ein Takt braucht mindestens 100ms, nicht ' + dauerText(d.ms) + '.');
+    if (!isFinite(ms)) throw this.ananas('LaufzeitAnanas', 'Ein Takt braucht eine endliche Dauer, nicht ' + dauerText(ms) + '.');
+    if (ms < 100) throw this.ananas('LaufzeitAnanas', 'Ein Takt braucht mindestens 100ms, nicht ' + dauerText(d.ms) + '.');
     return ms;
   }
 

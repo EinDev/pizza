@@ -1,0 +1,15 @@
+[9007199254740992] [9007199254740989, 9007199254740990, 9007199254740991, 9007199254740992] [-9007199254740990, -9007199254740991, -9007199254740992]
+[0.5, 1.5, 2.5] [3, 2, 1] [2] 8
+RechenAnanas: Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen.
+RechenAnanas: Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen.
+RechenAnanas: Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen.
+RechenAnanas: Bereich [a .. b] braucht endliche Zahlen.
+RechenAnanas: Der Bereich ist zu groß für ein Blech.
+RechenAnanas: Bereich [a .. b] braucht endliche Zahlen.
+a
+TypAnanas: Bereich [a .. b] braucht eine Zahl, nicht "x".
+a
+b
+TypAnanas: Bereich [a .. b] braucht eine Zahl, nicht "y".
+TypAnanas: Bereich [a .. b] braucht eine Zahl, nicht karton.
+191ms

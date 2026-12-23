@@ -1,0 +1,7 @@
+// K-022: NaN aus der Sortierfunktion zählt als 0 – gleiche Stücke behalten ihre Reihenfolge, die Schritte sind überall gleich
+funghi inf = Mathe.potenz(10, 400);
+funghi nan = inf - inf;
+Blech b = [["a", 1], ["b", inf], ["c", inf], ["d", inf]];
+Bote.sage(b.sortiere((x, y) -> (y.stück(2) - x.stück(2))));
+Bote.sage([5, 3, nan, 4, 1, nan, 2].sortiere((x, y) -> (x - y)));
+Bote.sage(Uhr.jetzt());

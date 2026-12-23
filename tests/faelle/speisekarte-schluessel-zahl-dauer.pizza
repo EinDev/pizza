@@ -1,0 +1,12 @@
+// Schlüssel -0 wird 0 (wie in einer Map von JavaScript)
+Speisekarte m = neu Speisekarte().lege(-0, 1);
+Bote.sage(Mathe.atan2(m.schlüssel().erstes(), -1), m.hat(0));
+// K-017: Dauer-Schlüssel gelten je Objekt – auch wenn die Speisekarte aus einer Brigade kommt (SPEC §17.5)
+Blech<Blech> r = [1, 2].brigade(x -> {
+    Dauer d = x * 5s;
+    Speisekarte k = neu Speisekarte();
+    k.lege(d, "drin");
+    serviere ([k, d, d]);
+});
+für (Blech t : r) { Bote.sage(t.stück(1).hole(t.stück(2)), t.stück(1).hat(t.stück(3)), t); }
+Bote.sage(neu Speisekarte().lege(5s, 1).hole(5s));

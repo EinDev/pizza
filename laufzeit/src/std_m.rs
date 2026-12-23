@@ -38,19 +38,8 @@ fn js_upper(s: &str) -> W {
     for c in s.chars() { for u in c.to_uppercase() { o.push(u); } }
     neu_str(&o)
 }
-fn js_lower(s: &str) -> W {
-    let mut o = String::with_capacity(s.len());
-    let cs: Vec<char> = s.chars().collect();
-    for (i, &c) in cs.iter().enumerate() {
-        if c == 'Σ' {
-            let vor = i > 0 && cs[..i].iter().rev().find(|x| !x.is_ascii_punctuation() || x.is_alphabetic()).map_or(false, |x| x.is_alphabetic());
-            let nach = cs.get(i + 1).map_or(false, |x| x.is_alphabetic());
-            if vor && !nach { o.push('ς'); continue; }
-        }
-        for u in c.to_lowercase() { o.push(u); }
-    }
-    neu_str(&o)
-}
+/// `str::to_lowercase` kennt die Final_Sigma-Regel von Unicode (Σ am Wortende → ς) wie JavaScript
+fn js_lower(s: &str) -> W { neu_str(&s.to_lowercase()) }
 
 fn split(s: &str, t: &str) -> Vec<W> {
     if t.is_empty() { return s.chars().map(|c| { let mut b = [0u8; 4]; neu_str(c.encode_utf8(&mut b)) }).collect(); }
@@ -253,6 +242,10 @@ pub fn modul_methode(m: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W 
         (N_G_UHR, N_ZONE) => dauer(crate::host_zone()),   // K-154
         (N_G_UHR, N_VORSPULEN) => {
             let ms = match dauer_ms_pruefen(a(pos, 0), "Uhr.vorspulen") { Some(x) => js_round(x), None => return KARTON };
+            if !ms.is_finite() {
+                let mut t = Tb::neu(); t.s("Die Uhr braucht eine endliche Dauer, nicht ").n(ms).s(".");
+                wirf_tb(K_RECHEN, &t); return KARTON;
+            }
             if ms < 0.0 { wirf_ananas(K_RECHEN, "Die Uhr lässt sich nicht zurückdrehen."); return KARTON; }
             z().offset += ms;
             crate::pf::neu_grenze();
@@ -321,7 +314,7 @@ pub fn modul_methode(m: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W 
     }
 }
 
-/// Math.pow (JS-Sonderfälle)
+/// Mathe.potenz: fdlibm e_pow.c mit den Sonderfällen von JavaScript (Gegenstück: POTENZ in site/js/pizza/std/mathe.js)
 pub fn js_pow(x: f64, y: f64) -> f64 {
     if y != y { return f64::NAN; }
     if y == 0.0 { return 1.0; }
@@ -439,8 +432,8 @@ fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
         }
         N_ERSETZE => {
             let x = text(a(pos, 0)); if sig() { return KARTON; }
+            if bytes(x).is_empty() { return o; } // K-076: leerer Suchtext ersetzt nichts (der Ersatz wird nicht einmal Text)
             let y = text(a(pos, 1)); if sig() { return KARTON; }
-            if bytes(x).is_empty() { return o; } // K-076: leerer Suchtext ersetzt nichts
             let teile = split(st, s(x));
             let mut t = Tb::neu();
             for (i, &w) in teile.iter().enumerate() { if i > 0 { t.t(y); } t.t(w); }
@@ -558,7 +551,13 @@ fn blech_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
         N_SUMME => {
             if !b.is_empty() && art(b[0]) == A_DAUER {
                 let mut s = 0.0;
-                for &x in b.iter() { s += if art(x) == A_DAUER { dauer_ms(x) } else { f64::NAN }; }
+                for &x in b.iter() {
+                    if art(x) != A_DAUER {
+                        let mut t = Tb::neu(); t.s("summe() geht nur mit Dauern, aber im Blech liegt "); darstellung(x, &mut t); t.s(".");
+                        wirf_tb(K_TYP, &t); return KARTON;
+                    }
+                    s += dauer_ms(x);
+                }
                 return dauer(s);
             }
             let mut s = 0.0;

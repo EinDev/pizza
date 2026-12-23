@@ -878,7 +878,11 @@ fn takt_intervall(d: W) -> Option<f64> {
         wirf_tb(K_TYP, &t); return None;
     }
     let ms = zl::js_round(dauer_ms(d));
-    if !(ms >= 100.0) {
+    if !ms.is_finite() {
+        let mut t = Tb::neu(); t.s("Ein Takt braucht eine endliche Dauer, nicht "); zl::dauer_text(ms, &mut t.0); t.s(".");
+        wirf_tb(K_LAUFZEIT, &t); return None;
+    }
+    if ms < 100.0 {
         let mut t = Tb::neu(); t.s("Ein Takt braucht mindestens 100ms, nicht "); zl::dauer_text(dauer_ms(d), &mut t.0); t.s(".");
         wirf_tb(K_LAUFZEIT, &t); return None;
     }

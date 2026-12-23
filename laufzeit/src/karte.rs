@@ -81,6 +81,7 @@ pub fn finde(m: &mut Karte, key: W) -> Option<usize> {
 
 pub fn lege(m: &mut Karte, key: W, val: W) {
     if let Some(i) = finde(m, key) { m.v[i] = val; return; }
+    let key = if ist_zahl(key) && f(key) == 0.0 { zahl(0.0) } else { key }; // -0 wird 0 wie in einer JS-`Map`
     m.k.push(key);
     m.v.push(val);
     m.n += 1;

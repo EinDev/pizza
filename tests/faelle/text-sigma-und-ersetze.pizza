@@ -1,0 +1,9 @@
+// klein(): Σ am Wortende wird ς (Unicode Final_Sigma wie JavaScript), auch neben Satzzeichen und Akzenten
+Bote.sage("Ο.Σ.Ε.".klein(), ("Ο.Σ.Ε.".klein() == "ο.σ.ε."));
+Bote.sage("ΑΣ'Α ΑΣ’Α ΑΣ:Α".klein());
+Bote.sage("ΑΣ ΟΔΟΣ. Σ ΑΣΑ a,Σ ÁΣ aΣ́b İΣ ÄÖÜ".klein());
+// K-076: leerer Suchtext – der Ersatz wird gar nicht erst zu Text
+klasse K { margherita alsText() { Bote.sage("hu"); wirf neu Ananas("kein Ersatz"); } }
+Bote.sage("abc".ersetze("", neu K()));
+probier { Bote.sage("abc".ersetze("b", neu K())); } verbrannt (Ananas a) { Bote.sage(a.alsText()); }
+Bote.sage(Uhr.jetzt());

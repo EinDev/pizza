@@ -25,15 +25,26 @@ pub extern "C" fn rt_blech_aus(args: u32, n: u32) -> W {
     r
 }
 
+/// Der Anfang a eines Bereichs wird geprüft, bevor b ausgewertet wird (wie aBereich im Interpreter)
+#[no_mangle] pub extern "C" fn rt_bereich_anfang(a: W) { zahl_pruefen(a, "Bereich [a .. b]"); }
+
 #[no_mangle]
 pub extern "C" fn rt_bereich(a: W, b: W) -> W {
     let x = match zahl_pruefen(a, "Bereich [a .. b]") { Some(x) => x, None => return KARTON };
     let y = match zahl_pruefen(b, "Bereich [a .. b]") { Some(x) => x, None => return KARTON };
     if (y - x).abs() > 10000000.0 { wirf_ananas(K_RECHEN, "Der Bereich ist zu groß für ein Blech."); return KARTON; }
+    if !(y - x).is_finite() { wirf_ananas(K_RECHEN, "Bereich [a .. b] braucht endliche Zahlen."); return KARTON; }
     let n = crate::zahl::floor((y - x).abs()) as usize + 1;
     let mut r = Vec::with_capacity(n);
-    if x <= y { let mut i = x; while i <= y { r.push(zahl(i)); i += 1.0; } }
-    else { let mut i = x; while i >= y { r.push(zahl(i)); i -= 1.0; } }
+    let s = if x <= y { 1.0 } else { -1.0 };
+    let mut i = x;
+    while if s > 0.0 { i <= y } else { i >= y } {
+        r.push(zahl(i));
+        if i == y { break; }
+        // Ab 2^53 kann i + 1 == i sein – der Bereich käme nie an
+        if i + s == i { wirf_ananas(K_RECHEN, "Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen."); return KARTON; }
+        i += s;
+    }
     let w = blech(r);
     crate::speicher_pruefen();
     w

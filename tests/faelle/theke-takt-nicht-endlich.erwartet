@@ -1,0 +1,4 @@
+LaufzeitAnanas: Ein Takt braucht eine endliche Dauer, nicht Infinity.
+LaufzeitAnanas: Ein Takt braucht eine endliche Dauer, nicht NaN.
+LaufzeitAnanas: Ein Takt braucht mindestens 100ms, nicht 50ms.
+LaufzeitAnanas: Ein Takt braucht eine endliche Dauer, nicht Infinity.

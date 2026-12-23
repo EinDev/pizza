@@ -29,7 +29,8 @@ fn min_run(mut n: i64) -> i64 {
 }
 
 impl<'a> S<'a> {
-    fn c(&mut self, x: W, y: W) -> Option<f64> { (self.cmp)(x, y) }
+    /// NaN zählt als 0 (wie sortieren.js)
+    fn c(&mut self, x: W, y: W) -> Option<f64> { (self.cmp)(x, y).map(|v| if v != v { 0.0 } else { v }) }
 
     fn timsort(&mut self, length: i64) -> Option<()> {
         let mut remaining = length;

@@ -213,6 +213,11 @@ impl Schreiber {
         match a {
             A_TEXT | A_DAUER | A_KLASSE | A_ENUMT | A_ENUMW | A_REZEPTUR | A_MODUL => {
                 if self.fest(w) { self.b.push(P_FEST); self.b.extend_from_slice(&w.to_le_bytes()); return Ok(()); }
+                // Eine Dauer ist als Schlüssel einer Speisekarte dieselbe, nicht die gleiche (K-017) – Teilung bleibt erhalten
+                if a == A_DAUER {
+                    if let Some(i) = self.memo.finde(p(w)) { self.b.push(P_REF); pu32(&mut self.b, i); return Ok(()); }
+                    self.memo.setze(p(w));
+                }
                 let b = &mut self.b;
                 match a {
                     A_TEXT => { b.push(P_TEXT); pbytes(b, bytes(w)); }
@@ -289,7 +294,7 @@ fn lies_wert(l: &mut Leser, memo: &mut Vec<W>) -> W {
         P_UNDEF => UNDEF,
         P_WEG => WEG,
         P_TEXT => neu_text(l.bytes()),
-        P_DAUER => dauer(l.f64()),
+        P_DAUER => { let d = dauer(l.f64()); memo.push(d); d }
         P_FEST => l.u64(),
         P_MODUL => neu_w(Ref { art: A_MODUL, id: l.u32() }),
         P_TYP => {
