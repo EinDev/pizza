@@ -4,7 +4,7 @@ Alle Änderungen der Sprache pizza, neueste zuerst. Verbindlich bleiben `SPEC.md
 dorthin.
 
 > **Versionsnummern:** „pizza 3.x“ ist die Sprache samt Werkzeugen (Interpreter, Compiler pizzaiolo, Laufzeit, `pizza-host`,
-> Playground). Unabhängig davon zählen weiter: „Theke v3 … v7“ (Ausbaustufen des UI-Frameworks), HOST-ABI (seit 3.2 **v2**),
+> Playground). Unabhängig davon zählen weiter: „Theke v3 … v8“ (Ausbaustufen des UI-Frameworks), HOST-ABI (seit 3.2 **v2**),
 > Theke-Protokoll `v: 1`, Kartonformat `pkarton/1`, Projektdatei `"pizza": 1`, Teigling-Format v1, Bildpaket v1 (mit Abschnitten)
 > und das Vorrats-Format `{"v":1,…}`.
 
@@ -18,6 +18,17 @@ dorthin.
 **Versionsnummer:** 3.2 nach dem bisherigen Schema (neue Sprachmittel, inkompatible Änderungen nur an Formaten und Hosts → kleine
 Versionsstufe). Die Kennungen im Code (`--version`, `PizzaLang.version`, Crates, Logos) stehen noch auf 3.1.0 und werden bei der
 Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
+
+### Neu – Theke v8: Bretter, Dialoge, Vollbild (K-193 … K-199)
+
+- **`Raster`:** Spielbretter bis 64 × 64 mit Zeichen, Farben, Gruppenlinien, Rahmen und Ecken je Zelle. Klick, Ziehen, Überfahren und Pfeiltasten kommen als
+  Zeile und Spalte an; gezeichnet werden nur geänderte Zellen. Mit Maus, Stift, Finger und Tastatur spielbar, vorlesbar für Screenreader.
+- **`Dialog`** in der Mitte, als Blatt von unten oder als kleines Aufklappfeld; **`Ueberzug`** legt eine Zutat mittig über eine andere.
+- **Felder:** `Auswahl` als Aufklappliste, `Eingabe` mit `maxlaenge` und `nurlesen`, `aktiv` auch an `Eingabe` und `Haken`.
+- **Tastenkürzel:** `neu Tastatur(fn, kuerzel: ja)` meldet `Strg+z`, `Strg+Umschalt+z`, `Alt+x`.
+- **Stile:** Farben als `#rrggbb`, `hoechsthoehe`, `rollen` (bleibt am Ende stehen) und `anteil`; `Reihe(…, umbruch: ja)` für schmale Fenster.
+- **Fenster:** `theke.fensterBreite()`, `fensterHoehe()`, `beiGroesse(fn)`, `vollbild(ja)`, `kannVollbild()` – im Browser und unter Windows und Linux.
+- **Beispiel „Lichter aus“** zeigt Raster, Dialog und Kürzel. Fehlertexte zu Stilen und Farben nennen die neuen Namen.
 
 ### Neu – Stammtisch: Räume für mehrere Gäste (K-200 … K-204)
 

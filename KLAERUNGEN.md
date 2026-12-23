@@ -3064,6 +3064,56 @@ WebView. Wie kommen sie ins Programm?
 
 **Belege:** `host/android` (`cargo test`), `ui/test/apk.mjs`, `ui/test/android.mjs`, `host/test-apk-js.js`, auf dem Emulator `host/android/test-geraet.js` (CI, mit KVM).
 
+### K-193 Spielbretter: `Raster`
+- **Frage:** Ein Brett aus 144 `Knopf`-Zutaten ist träge, kennt kein Ziehen und schickt bei jeder Änderung ganze Knoten. Wie zeichnet und bedient ein Programm ein Brett?
+- **Entscheidung:** eine Zutat `Raster(zeilen, spalten, name)` mit quadratischen Zellen. `zelle(z, s, …)` setzt benannte Eigenschaften, `aendere` nennt nur geänderte
+  Zellen mit kurzen Schlüsseln, und der Renderer fasst nur diese an. Klick, Ziehen, Überfahren, Fokus und Tasten kommen als `(z, s)`; gemeldet wird
+  nur, worauf das Programm hört (`hoert`). Schnelle Züge rechnet der Renderer Zelle für Zelle nach. Dicke Linien entstehen aus `gruppe` statt aus einzelnen
+  Rändern. Höchstens 64 × 64, weil jede Zelle ein Element mit Vorlesetext bleibt; größere Welten gehören in den Herd. Die Zell-Animationen haben ihr eigenes
+  Limit (4096 je Nachricht), sonst verlöre eine Welle über das Brett ihr Ende.
+- **Betroffen:** Interpreter (`site/js/pizza/theke/`), `laufzeit/src/theke.rs`, `site/js/theke/`, SPEC §16.12. **Status:** umgesetzt.
+
+### K-194 `Dialog` und `Ueberzug`
+- **Frage:** Wie fragt ein Programm nach, ohne die ganze Theke umzubauen?
+- **Entscheidung:** `Dialog` ist ein Behälter irgendwo im Baum, der offen über der Theke liegt. `mitte` und `unten` sperren alles dahinter (`inert`, auch die `Tastatur`), `klein`
+  nicht. Der Gast schließt ihn immer selbst (X, Esc, daneben): Der Zustand wechselt vor dem Rückruf, `beiSchliessen` kommt nur dann, nicht bei `schliesse()`.
+  Unter Android geht mit `theke.beiZurueck` zuerst ein offener Dialog zu; ohne diesen Rückruf schließt Zurück weiter die Theke (K-186, K-192).
+  `Ueberzug(unten, oben)` legt genau zwei Zutaten übereinander, freie Koordinaten gibt es nicht.
+- **Betroffen:** wie K-193, dazu `site/js/theke/fenster.js`. **Status:** umgesetzt.
+
+### K-195 Aufklappliste, `maxlaenge`, `nurlesen`, `aktiv` an Feldern
+- **Frage:** Eine `Auswahl` mit zwanzig Einträgen sprengt jede Zeile, und Codes zum Weitergeben soll man kopieren, aber nicht ändern.
+- **Entscheidung:** `Auswahl(…, art: "liste")` nutzt die Aufklappliste des Systems, `leiste` bleibt Standard. `maxlaenge` begrenzt nur das Tippen: `setzeWert` kürzt nicht, das
+  Programm weiß, was es setzt. Meldungen eines gesperrten Felds zählen nicht, auch wenn sie noch unterwegs waren.
+- **Betroffen:** wie K-193. **Status:** umgesetzt.
+
+### K-196 Tastenkürzel: `Tastatur(fn, kuerzel: ja)`
+- **Frage:** `Strg+Z` kam bisher als `z` an, und der Browser tat daneben sein Eigenes.
+- **Entscheidung:** Nur mit `kuerzel: ja` trägt der Name die Umschalter, damit vorhandene Programme gleich bleiben. ⌘ zählt als `Strg`, AltGr tippt weiter Zeichen. Griffe, die Tab,
+  Fenster oder Zoom steuern, bleiben beim Browser; Kopieren und Einfügen wirken weiter. Die Griffe des Playgrounds gehen dort vor.
+- **Betroffen:** wie K-193. **Status:** umgesetzt.
+
+### K-197 Eigene Farben, rollende Behälter, Anteile, `umbruch`
+- **Frage:** Vier Themenfarben reichen für Brett- und Spielerfarben nicht; ein Chat soll unten bleiben, eine Seitenspalte auf dem Handy nach unten rutschen.
+- **Entscheidung:** Alle Farben nehmen auch `#rrggbb`, sonst nichts – keine CSS-Namen, keine Durchsichtigkeit. Auf eigenem `hintergrund` wählt der Renderer Schwarz oder Weiß als
+  Schrift. `hoechsthoehe`, `rollen: "ende"` und `anteil` sind Stile, `umbruch` gehört zur `Reihe` und greift unter 600 px. Die Fehlertexte nennen die neuen Namen am
+  Ende der Liste.
+- **Betroffen:** wie K-193, `ui/src/woerter.js`. **Status:** umgesetzt.
+
+### K-198 Fenstergröße und Vollbild
+- **Frage:** Programme sollen sich an schmale Fenster anpassen und das Vollbild anbieten können.
+- **Entscheidung:** Der Renderer meldet `groesse` von selbst nach jedem `baum` und bei jeder Änderung, sofern das Programm den Stand noch nicht kennt. Jedes Programm wacht dafür einmal in
+  `bediene()` auf; ohne Bindung oder Rückruf läuft dabei nichts, und es kostet keine Schritte. Bis dahin gelten die Werte des Konstruktors. `vollbild(d)` ist eine Bitte, die der Browser ablehnen darf;
+  deshalb folgt `vollbild()` der Meldung und nicht dem Aufruf.
+- **Betroffen:** wie K-193, HOST-ABI §2, `e2e/hilfen.mjs`. **Status:** umgesetzt.
+
+### K-199 Vollbild in nativen Fenstern
+- **Frage:** Im nativen Fenster gibt es keinen Browser, der das Vollbild schaltet.
+- **Entscheidung:** Der Host liest `op: "vollbild"` mit und schaltet das Fenster um. Der Seite sagt er mit `{"op":"huelle","vollbild":…}`, dass er es kann und wie es steht. Ohne diese
+  Nachricht ist `kannVollbild()` nein (Android: Die App füllt den Bildschirm ohnehin). Esc verlässt das Vollbild wie im Browser, wenn weder ein Dialog noch die `Tastatur`
+  die Taste nimmt.
+- **Betroffen:** `host/src/theke.rs`, `site/js/theke/fenster.js`, THEKE.md §4. **Status:** umgesetzt.
+
 ### K-200 `Stammtisch`: ein Raum je Programm, Code ist kein Schloss (SPEC §19)
 - **Frage:** Wer darf hinein, was passiert mit unbekannten Codes?
 - **Entscheidung:** Ein vierstelliger Code je Bereich, aus 32 Zeichen ohne I, O, 0, 1. Ein unbekannter Code wird angelegt statt abgelehnt: Einladungen

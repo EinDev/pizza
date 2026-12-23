@@ -1183,18 +1183,21 @@
                 ["`Theke`", "das Fenster", "`neu Theke(titel, breite: 480, hoehe: 360)`", "`zeige(zutat)`, `bediene()`, `schliesse()`, `setzeTitel(t)`, `schwebe(text, bei)`"],
                 ["`Schild`", "Text zum Anzeigen", "`neu Schild(text)`", "`text()`, `setzeText(t)`"],
                 ["`Knopf`", "Knopf zum Klicken", "`neu Knopf(text)` oder `neu Knopf(text, () -> { … })`", "`text()`, `setzeText(t)`, `beiKlick(fn)`, `aktiv(ja/nein)`"],
-                ["`Eingabe`", "einzeiliges Textfeld, auf Wunsch mit Kalender oder Zahlentastatur (siehe *Formulare*)", "`neu Eingabe(wert: \"\", platzhalter: \"\", art: \"text\")`", "`wert()`, `setzeWert(t)`, `beiAenderung(fn)` (bekommt den Text), `beiEnter(fn)`"],
+                ["`Eingabe`", "einzeiliges Textfeld, auf Wunsch mit Kalender oder Zahlentastatur (siehe *Formulare*)", "`neu Eingabe(wert: \"\", platzhalter: \"\", art: \"text\")`, dazu `maxlaenge: 20`, `nurlesen: ja`", "`wert()`, `setzeWert(t)`, `beiAenderung(fn)` (bekommt den Text), `beiEnter(fn)`, `aktiv(ja/nein)`, `nurlesen(ja/nein)`"],
                 ["`Verweis`", "Link, der den Browser öffnet", "`neu Verweis(text, \"https://…\")`", "`text()`, `setzeText(t)`, `url()`, `setzeUrl(t)` (siehe *Formulare*)"],
-                ["`Haken`", "Ankreuzfeld", "`neu Haken(text, an: nein)`", "`an()`, `setzeAn(ja/nein)`, `beiAenderung(fn)` (bekommt `ja`/`nein`)"],
+                ["`Haken`", "Ankreuzfeld", "`neu Haken(text, an: nein)`", "`an()`, `setzeAn(ja/nein)`, `beiAenderung(fn)` (bekommt `ja`/`nein`), `aktiv(ja/nein)`"],
                 ["`Stapel`", "Zutaten untereinander", "`neu Stapel([a, b, c])`", "`hinzu(zutat)`, `leeren()`"],
-                ["`Reihe`", "Zutaten nebeneinander", "`neu Reihe([a, b, c])`", "`hinzu(zutat)`, `leeren()`"],
+                ["`Reihe`", "Zutaten nebeneinander", "`neu Reihe([a, b, c])`, `umbruch: ja` für schmale Fenster", "`hinzu(zutat)`, `leeren()`"],
+                ["`Raster`", "Spielbrett aus Zellen", "`neu Raster(zeilen, spalten)`", "`zelle(z, s, zeichen: …)`, `beiKlick(fn)`, `beiZiehen(fn)` … (siehe *Spielbretter und Dialoge*)"],
+                ["`Dialog`", "Fenster über der Theke", "`neu Dialog(titel, inhalt, art: \"mitte\")`", "`oeffne()`, `schliesse()`, `offen()`, `beiSchliessen(fn)`, `hinzu(zutat)`"],
+                ["`Ueberzug`", "eine Zutat mittig über einer anderen", "`neu Ueberzug(unten, oben)`", "–"],
                 ["`Abschnitt`", "Stapel mit Überschrift, auf Wunsch zuklappbar", "`neu Abschnitt(\"Karte\", [a, b])`", "wie `Stapel`, dazu `titel()`, `setzeTitel(t)`, `klappbar(ja)` (der Gast darf am Kopf zu- und aufklappen), `zu(ja)`/`zu()` (Inhalt eingeklappt – geht auch ohne `klappbar`), `beiAenderung(fn)` (bekommt `ja`, wenn zugeklappt wurde)"],
                 ["`Reiter`", "mehrere Seiten mit Reitern oben, eine ist sichtbar", "`neu Reiter([\"Ofen\", \"Karte\"], [seite1, seite2])`", "`waehle(n)` (ab 1), `gewaehlt()`, `beiAenderung(fn)` (bekommt die Seitennummer), `setzeTitel(n, t)`, `titel(n)`. Eine Seite mit `sichtbar(nein)` verliert ihren Reiter"],
-                ["`Auswahl`", "Umschalter: genau eine Option ist gewählt", "`neu Auswahl([\"1×\", \"10×\", \"100×\", \"Max\"], gewaehlt: 1)`", "`waehle(n)` (ab 1), `gewaehlt()`, `optionen()`, `setzeOptionen(b)`, `beiAenderung(fn)` (bekommt die Nummer), `aktiv(ja/nein)`"],
+                ["`Auswahl`", "Umschalter: genau eine Option ist gewählt", "`neu Auswahl([\"1×\", \"10×\", \"100×\", \"Max\"], gewaehlt: 1)`, mit `art: \"liste\"` als Aufklappliste", "`waehle(n)` (ab 1), `gewaehlt()`, `optionen()`, `setzeOptionen(b)`, `beiAenderung(fn)` (bekommt die Nummer), `aktiv(ja/nein)`"],
                 ["`Fortschritt`", "Fortschrittsbalken", "`neu Fortschritt(wert: 0, text: \"\")`", "`wert()`, `setzeWert(x)` (0 bis 1, wird begrenzt), `text()`, `setzeText(t)`"],
                 ["`Tabelle`", "Tabelle zum Anzeigen", "`neu Tabelle(spalten, zeilen)`", "`spalten()`, `setzeSpalten(b)`, `zeilen()`, `setzeZeilen(b)` – Zellen erscheinen als Text"],
                 ["`Takt`", "unsichtbarer Zeitgeber", "`neu Takt(1s, anzahl -> { … })`", "`aktiv(ja/nein)`, `intervall()`, `setzeIntervall(d)`, `beiTakt(fn)`"],
-                ["`Tastatur`", "unsichtbar wie der Takt: meldet Tastendrücke im Fenster", "`neu Tastatur(taste -> { … })`", "`beiTaste(fn)` (bekommt den Tastennamen als Text), `aktiv(ja/nein)` – muss im gezeigten Baum liegen (siehe *Tasten, Umschalter, Klappen*)"],
+                ["`Tastatur`", "unsichtbar wie der Takt: meldet Tastendrücke im Fenster", "`neu Tastatur(taste -> { … })`, mit `kuerzel: ja` auch `Strg+z`, `Alt+x` …", "`beiTaste(fn)` (bekommt den Tastennamen als Text), `aktiv(ja/nein)` – muss im gezeigten Baum liegen (siehe *Tasten, Umschalter, Klappen*)"],
                 ["`Zettel`", "**keine Zutat**: ein beobachtbarer Wert, an den Zutaten ihre Eigenschaften binden", "`neu Zettel(wert)`", "`wert()`, `setze(w)` – siehe *Zettel & Bindungen*"]
               ]
             },
@@ -1332,7 +1335,7 @@
                 ["`binde(eigenschaft, karton)`, `bindeStil(schlüssel, karton)`", "löst die Bindung – danach darf die Eigenschaft wieder von Hand gesetzt werden. Ein erneutes `binde` derselben Eigenschaft ersetzt die alte Bindung."]
               ]
             },
-            { art: "text", md: "**Bindbar sind:** `Schild` `text`; `Knopf` `text`, `aktiv`; `Eingabe` `wert`, `min`, `max`; `Verweis` `text`, `url`; `Haken` `text`, `an`; `Takt` `aktiv`, `intervall`; `Fortschritt` `wert`, `text`; `Abschnitt` `titel`, `klappbar`, `zu`; `Tabelle` `spalten`, `zeilen`; `Reiter` `gewaehlt`; `Auswahl` `optionen`, `gewaehlt`, `aktiv`; `Tastatur` `aktiv` – und bei **jeder** Zutat `sichtbar`, `hinweis` und `marke`. Alle Stile gehen über `bindeStil`. Die Kinder eines Stapels sind nicht bindbar: Listen bleiben bei `hinzu` und `leeren`. Etwas anderes ergibt `LaufzeitAnanas: 'farbe' lässt sich an Schild(z1) nicht binden. Bindbar: text, sichtbar, hinweis, marke.`; ohne Funktion `TypAnanas: binde() braucht eine Funktion, z. B. () -> { … }.`" },
+            { art: "text", md: "**Bindbar sind:** `Schild` `text`; `Knopf` `text`, `aktiv`; `Eingabe` `wert`, `min`, `max`, `aktiv`, `nurlesen`; `Verweis` `text`, `url`; `Haken` `text`, `an`, `aktiv`; `Raster` `aktiv`; `Dialog` `titel`, `offen`; `Takt` `aktiv`, `intervall`; `Fortschritt` `wert`, `text`; `Abschnitt` `titel`, `klappbar`, `zu`; `Tabelle` `spalten`, `zeilen`; `Reiter` `gewaehlt`; `Auswahl` `optionen`, `gewaehlt`, `aktiv`; `Tastatur` `aktiv` – und bei **jeder** Zutat `sichtbar`, `hinweis` und `marke`. Alle Stile gehen über `bindeStil`. Die Kinder eines Stapels sind nicht bindbar: Listen bleiben bei `hinzu` und `leeren`. Etwas anderes ergibt `LaufzeitAnanas: 'farbe' lässt sich an Schild(z1) nicht binden. Bindbar: text, sichtbar, hinweis, marke.`; ohne Funktion `TypAnanas: binde() braucht eine Funktion, z. B. () -> { … }.`" },
             { art: "text", md: "**Quellen: Zettel *und* Zutaten.** Nicht nur `zettel.wert()` wird als Quelle gemerkt, sondern auch jeder **Getter einer Zutat**: `eingabe.wert()`, `haken.an()`, `knopf.aktiv()`, `reiter.gewaehlt()`, `abschnitt.zu()`, `schild.text()` … Tippt der Gast in eine Eingabe oder hakt er etwas an, rechnen alle Bindungen neu, die diesen Getter gelesen haben – ganz ohne `beiAenderung`. Der Pizzarechner braucht so keinen einzigen Rückruf mehr:" },
             {
               art: "code",
@@ -1542,6 +1545,65 @@
         },
         {
           art: "details",
+          titel: "Spielbretter und Dialoge: Raster, Dialog, Vollbild",
+          inhalt: [
+            { art: "text", md: "Ein **`Raster`** ist ein Brett aus quadratischen Zellen, bis 64 × 64. Zeilen und Spalten zählen ab 1. `raster.zelle(z, s, …)` setzt, was du nennst, der Rest bleibt; `karton` setzt zurück. Gezeichnet werden nur geänderte Zellen, darum bleibt auch ein großes Brett flüssig." },
+            {
+              art: "tabelle",
+              kopf: ["Eigenschaft", "Was man sieht"],
+              zeilen: [
+                ["`zeichen`", "Text oder Emoji in der Mitte"],
+                ["`farbe`, `schriftfarbe`", "Hintergrund und Schrift: Farbname wie bei `stil` oder `\"#rrggbb\"`"],
+                ["`toenung`", "halb durchsichtige Farbe über dem Hintergrund"],
+                ["`rahmen`, `rahmenart`", "ein Ring in dieser Farbe: `\"einfach\"`, `\"doppelt\"`, `\"gestrichelt\"`"],
+                ["`ecke`, `eckfarbe`", "kleiner Text oben in der Ecke, auf Wunsch farbig hinterlegt"],
+                ["`gruppe`", "ganze Zahl ≥ 0: zwischen verschiedenen Gruppen liegt eine dicke Linie"],
+                ["`hinweis`", "was ein Vorleseprogramm statt des Zeichens sagt"]
+              ]
+            },
+            {
+              art: "code",
+              ausfuehrbar: true,
+              tier: 1,
+              uiEreignisse: [{"typ": "klick", "id": "blech", "z": 2, "s": 2}, {"typ": "ziehen", "id": "blech", "z": 1, "s": 1, "erste": true}, {"typ": "ziehen", "id": "blech", "z": 1, "s": 2, "erste": false}, {"typ": "ziehende", "id": "blech"}, {"typ": "klick", "id": "blech", "z": 2, "s": 2}],
+              uiErwartet: [
+                {"v": 1, "op": "fenster", "titel": "Bodenplan", "breite": 360, "hoehe": 480},
+                {"v": 1, "op": "baum", "wurzel": {"id": "z2", "art": "stapel", "kinder": [{"id": "stand", "art": "schild", "text": "0 von 9 Stücken"}, {"id": "blech", "art": "raster", "zeilen": 3, "spalten": 3, "zellen": [], "name": "Backblech", "hoert": ["klick", "ziehen"]}, {"id": "fertig", "art": "dialog", "titel": "Alles belegt!", "dialogart": "klein", "kinder": [{"id": "z1", "art": "schild", "text": "Ab in den Ofen."}]}]}},
+                {"v": 1, "op": "aendere", "aenderungen": [{"id": "blech", "zellen": [[4, {"z": "🍄", "f": "#ffe0b3"}]]}, {"id": "stand", "text": "1 von 9 Stücken"}], "animationen": [{"id": "blech", "art": "aufpoppen", "zelle": 4}]},
+                {"v": 1, "op": "aendere", "aenderungen": [{"id": "blech", "zellen": [[0, {"t": "tomate"}]]}]},
+                {"v": 1, "op": "aendere", "aenderungen": [{"id": "blech", "zellen": [[1, {"t": "tomate"}]]}]},
+                {"v": 1, "op": "aendere", "aenderungen": [{"id": "blech", "zellen": [[4, {}]]}, {"id": "stand", "text": "0 von 9 Stücken"}]}
+              ],
+              code: z(
+                "Theke theke = neu Theke(\"Bodenplan\", breite: 360, hoehe: 480);",
+                "Raster boden = neu Raster(3, 3, name: \"Backblech\", id: \"blech\");",
+                "Dialog fertig = neu Dialog(\"Alles belegt!\", neu Schild(\"Ab in den Ofen.\"), art: \"klein\", id: \"fertig\");",
+                "Schild stand = neu Schild(id: \"stand\");",
+                "Zettel belegt = neu Zettel(0);",
+                "stand.binde(\"text\", () -> belegt.wert() + \" von 9 Stücken\");",
+                "",
+                "boden.beiKlick((z, s) -> {",
+                "    diavolo leer_ = boden.liesZelle(z, s, \"zeichen\") == \"\";",
+                "    boden.zelle(z, s, zeichen: leer_ ? \"🍄\" : \"\", farbe: leer_ ? \"#ffe0b3\" : karton);",
+                "    belegt.setze(belegt.wert() + (leer_ ? 1 : -1));",
+                "    falls (leer_) { boden.animiereZelle(z, s, \"aufpoppen\"); }",
+                "    falls (belegt.wert() == 9) { fertig.oeffne(); }",
+                "});",
+                "boden.beiZiehen((z, s, erste) -> boden.zelle(z, s, toenung: \"tomate\"));",
+                "boden.beiZiehEnde(() -> Bote.sage(\"Soße verstrichen.\"));",
+                "",
+                "theke.zeige(neu Stapel([stand, boden, fertig]));",
+                "theke.bediene();"
+              )
+            },
+            { art: "ausgabe", text: "Soße verstrichen." },
+            { art: "text", md: "**Rückrufe am Raster:** `beiKlick((z, s) -> …)`, `beiZiehen((z, s, erste) -> …)` je Zelle eines Zugs, `beiZiehEnde(() -> …)`, `beiUeber((z, s) -> …)` beim Überfahren, `beiFokus((z, s) -> …)` und `beiTaste((taste, z, s) -> …)`. Die Pfeiltasten bewegen den Fokus von selbst; ohne `beiTaste` klicken Enter und Leertaste. Lesen: `liesZelle(z, s, \"zeichen\")`, `zeilen()`, `spalten()`, `fokus()`. Dazu `leereZellen()`, `setzeGroesse(z, s)`, `setzeFokus(z, s)`, `aktiv(nein)` und `animiereZelle(z, s, \"puls\", verzoegerung: 80ms)`. Eine Zelle, die es nicht gibt, ergibt `KeinStückAnanas: Zelle (9, 1) gibt es nicht – das Raster hat 8 Zeilen und 1 Spalte.`" },
+            { art: "text", md: "Ein **`Dialog`** liegt über der Theke, egal wo er im Baum steht: `\"mitte\"` und `\"unten\"` sperren alles dahinter, `\"klein\"` klappt am Knopf auf. `oeffne()`, `schliesse()`, `offen()`. Der Gast schließt ihn mit X, Esc oder einem Klick daneben, dann läuft `beiSchliessen(() -> …)`. **`neu Ueberzug(unten, oben)`** legt eine Zutat mittig über eine andere, zum Beispiel „Gewonnen!“ über das Brett." },
+            { art: "text", md: "**Fenster:** `theke.fensterBreite()` und `theke.fensterHoehe()` nennen den Platz in Pixeln und lassen sich binden, `theke.beiGroesse((b, h) -> …)` meldet jede Änderung. `theke.vollbild(ja)` bittet um Vollbild; der Browser erlaubt es nur gleich nach einem Klick oder Tastendruck. Zeig den Knopf nur, wenn `theke.kannVollbild()` gilt. `neu Reihe([…], umbruch: ja)` stellt ihre Zutaten in schmalen Fenstern untereinander." }
+          ]
+        },
+        {
+          art: "details",
           titel: "Tasten, Umschalter, Klappen",
           inhalt: [
             { art: "text", md: "Drei Zutaten für Spiele, die mehr sind als ein Knopf: Die **`Auswahl`** ist ein Umschalter, bei dem genau eine Option gewählt ist (`1× · 10× · 100×` statt drei Knöpfe); ein **klappbarer `Abschnitt`** räumt Erledigtes aus dem Blick; die **`Tastatur`** hört auf Tastendrücke im Fenster. Sie ist – wie der `Takt` – unsichtbar und muss trotzdem im gezeigten Baum liegen, also mit in den Stapel." },
@@ -1737,11 +1799,14 @@
                 ["`ausrichtung`", "`\"links\"`, `\"mitte\"`, `\"rechts\"`"],
                 ["`senkrecht`", "`\"oben\"`, `\"mitte\"`, `\"unten\"`, `\"strecken\"` – die Lage quer zu einer `Reihe`: an der Reihe für **alle** Kinder (ohne Stil stehen sie mittig), an einer Zutat direkt in einer Reihe nur für sie selbst. `\"oben\"` macht zwei verschieden hohe Spalten oben bündig, `\"strecken\"` gleich hoch. Andere Zutaten ignorieren den Schlüssel."],
                 ["`schrift`", "`\"klein\"`, `\"normal\"`, `\"gross\"`, `\"riesig\"`, `\"mono\"`, `\"fett\"`"],
-                ["`farbe`", "`\"tomate\"`, `\"basilikum\"`, `\"mozzarella\"`, `\"kruste\"`, `\"normal\"`"],
+                ["`farbe`", "`\"tomate\"`, `\"basilikum\"`, `\"mozzarella\"`, `\"kruste\"`, `\"normal\"` oder eine eigene Farbe als `\"#rrggbb\"`"],
                 ["`hintergrund`", "dieselben Farben wie `farbe`: ein getönter Kasten hinter der Zutat, die Schrift bleibt in hell und dunkel lesbar"],
                 ["`zeilen`", "ganze Zahl ≥ 1: die Zutat ist **genau** so viele Textzeilen hoch – auch bei kürzerem Text; längerer Text wird mit „…“ abgeschnitten. Wirkt auf den Text von `Schild`, `Knopf` und `Haken`, auf den Titel eines `Abschnitt`s und auf **jede Zelle** einer `Tabelle` (dann teilen sich die Spalten die Breite gleichmäßig – kein Text schiebt eine Spalte); andere Zutaten ignorieren den Schlüssel. Achtung: `stil(\"zeilen\", 1)` sind Textzeilen **je Zelle**, `tabelle.zeilen()` die Datenzeilen."],
                 ["`mindestbreite`", "Pixel (Zahl ≥ 0): die Zutat wird nie schmaler als das, darf aber wachsen – damit Knöpfe stehen bleiben, wenn ihr Text sich ändert"],
-                ["`spalten`", "nur `Tabelle`: Blech aus Zahlen > 0 – die **Gewichte** der Spalten. `[1, 6, 3]` teilt die Breite 10 % · 60 % · 30 %; fehlende Gewichte zählen 1, überzählige entfallen. Die Spalten stehen dann fest: langer Text bricht in der Zelle um (mit `zeilen` wird er abgeschnitten) und schiebt keine Spalte. Achtung, Namensgleichheit: `stil(\"spalten\", …)` sind Breiten, `tabelle.spalten()` die Überschriften."]
+                ["`spalten`", "nur `Tabelle`: Blech aus Zahlen > 0 – die **Gewichte** der Spalten. `[1, 6, 3]` teilt die Breite 10 % · 60 % · 30 %; fehlende Gewichte zählen 1, überzählige entfallen. Die Spalten stehen dann fest: langer Text bricht in der Zelle um (mit `zeilen` wird er abgeschnitten) und schiebt keine Spalte. Achtung, Namensgleichheit: `stil(\"spalten\", …)` sind Breiten, `tabelle.spalten()` die Überschriften."],
+                ["`hoechsthoehe`", "Pixel (Zahl ≥ 0): längerer Inhalt rollt in der Zutat"],
+                ["`rollen`", "`\"ende\"`: ein rollender Kasten bleibt unten stehen, wenn etwas dazukommt – etwa ein Chat –, außer der Gast hat hochgerollt"],
+                ["`anteil`", "Zahl > 0: Anteil an der Breite einer `Reihe`; mit 2 und 1 bekommt die erste Zutat doppelt so viel Platz"]
               ]
             },
             { art: "text", md: "`zeilen` und `mindestbreite` sorgen für ein **ruhiges Layout**: Ein `Schild` mit `stil(\"zeilen\", 2)` wackelt nicht, wenn die Meldung mal eine Zeile länger ist, und ein Kaufknopf mit `stil(\"mindestbreite\", 120)` springt nicht, wenn aus `9 €` plötzlich `1.250 €` wird. `stil(schlüssel, karton)` entfernt einen Stil wieder. Für feste Raster: Der Inhalt des Fensters ist **immer `breite − 40` Pixel** breit – mit und ohne Rollbalken (bei `breite: 860` also 820: zwei Spalten à 404 mit `abstand` 12 passen genau nebeneinander)." },
@@ -1777,7 +1842,7 @@
               )
             },
             { art: "ausgabe", text: "2 Erfolge" },
-            { art: "text", md: "Unbekannte Schlüssel ergeben `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.`; unpassende Werte eine `LaufzeitAnanas` mit der Liste der erlaubten Werte (`Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`) bzw. eine `TypAnanas` (`Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`)." }
+            { art: "text", md: "Unbekannte Schlüssel ergeben `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.`; unpassende Werte eine `LaufzeitAnanas` mit der Liste der erlaubten Werte (`Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`) bzw. eine `TypAnanas` (`Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`)." }
           ]
         },
         {

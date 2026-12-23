@@ -1187,20 +1187,23 @@ aus `KLAERUNGEN.md` K-056 … K-075 (Stand Referenz-Interpreter da07b46, Rendere
 
 | Klasse | Zweck | Konstruktor | Methoden |
 |---|---|---|---|
-| `Theke` | Fenster | `(titel = "", breite: 480, hoehe: 360)` | `zeige(zutat)` → Theke, `bediene()`, `schliesse()`, `titel()`, `setzeTitel(t)` |
+| `Theke` | Fenster | `(titel = "", breite: 480, hoehe: 360)` | `zeige(zutat)` → Theke, `bediene()`, `schliesse()`, `titel()`, `setzeTitel(t)`; Fenstergröße und Vollbild §16.12 |
 | `Schild` | Text | `(text = "")` | `text()`, `setzeText(t)` |
 | `Knopf` | Button | `(text = "", beiKlick?)` (auch `beiKlick: fn`) | `text()`, `setzeText(t)`, `beiKlick(fn)`, `aktiv(diavolo)` / `aktiv()` |
-| `Eingabe` | Textfeld | `(wert: "", platzhalter: "")`; dazu `art: "text"`, `min: ""`, `max: ""` (§16.11) | `wert()`, `setzeWert(t)`, `beiAenderung(fn)`, `beiEnter(fn)`; `art()`, `min()`, `setzeMin(t)`, `max()`, `setzeMax(t)` |
-| `Haken` | Checkbox | `(text = "", an: nein)` | `an()`, `setzeAn(diavolo)`, `beiAenderung(fn)` |
-| `Stapel` / `Reihe` | Container vertikal / horizontal | `(Blech<Zutat>)` | `hinzu(zutat)` → Container, `leeren()` |
+| `Eingabe` | Textfeld | `(wert: "", platzhalter: "")`; dazu `art: "text"`, `min: ""`, `max: ""` (§16.11), `maxlaenge: 0`, `nurlesen: nein` (§16.12) | `wert()`, `setzeWert(t)`, `beiAenderung(fn)`, `beiEnter(fn)`; `art()`, `min()`, `setzeMin(t)`, `max()`, `setzeMax(t)`; `nurlesen(diavolo)` / `nurlesen()`, `aktiv(diavolo)` / `aktiv()` (§16.12) |
+| `Haken` | Checkbox | `(text = "", an: nein)` | `an()`, `setzeAn(diavolo)`, `beiAenderung(fn)`, `aktiv(diavolo)` / `aktiv()` (§16.12) |
+| `Stapel` / `Reihe` | Container vertikal / horizontal | `(Blech<Zutat>)`; `Reihe` dazu `umbruch: nein` (§16.12) | `hinzu(zutat)` → Container, `leeren()` |
 | `Verweis` (§16.11) | Link nach außen | `(text, url)` | `text()`, `setzeText(t)`, `url()`, `setzeUrl(t)` |
+| `Raster` (§16.12) | Spielbrett aus Zellen | `(zeilen, spalten, name = "")` | §16.12 |
+| `Dialog` (§16.12) | Fenster über der Theke | `(titel = "", inhalt?, art: "mitte")` | §16.12 |
+| `Ueberzug` (§16.12) | zwei Zutaten übereinander | `(unten, oben)` | – |
 | `Zettel` (v5, §16.8) | beobachtbarer Wert (keine Zutat) | `(wert = karton)`; v7: `Zettel.aus(fn)` – abgeleitet (§16.10) | `wert()`, `setze(w)` → Zettel |
 
 Basisklasse `Zutat` (`neu Zutat()` → RohlingAnanas): `id()`, `sichtbar(diavolo)` / `sichtbar()`, `stil(schlüssel, wert)`,
 v5: `binde(eigenschaft, fn)`, `bindeStil(schlüssel, fn)` (§16.8), v6: `marke(t)` / `marke()` (Badge am Reiter-Tab, §16.9), `zeigeDich()` (§16.11).
 Jede Zutat nimmt `id: "…"` im Konstruktor. **Setter liefern die Zutat** (verkettbar); `aktiv()`/`sichtbar()` ohne Argument sind Getter.
 Die Namen `Theke`, `Zutat`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe` (v2: `Takt`, `Fortschritt`, `Abschnitt`, `Tabelle`,
-`Reiter`; v4: `Auswahl`, `Tastatur`; §16.11: `Verweis`) sind eingebaute Klassen: `erbt Knopf` →
+`Reiter`; v4: `Auswahl`, `Tastatur`; §16.11: `Verweis`; §16.12: `Raster`, `Dialog`, `Ueberzug`) sind eingebaute Klassen: `erbt Knopf` →
 PizzaFehler P0010 (nicht erweiterbar); eine **eigene** Klasse gleichen Namens hat Vorrang. Die Programm-Schritte zählen wie bei
 jedem Aufruf (§14.1); **Warten** in `bediene()` kostet weder Schritte noch Zeit noch Ofen-/Lieferbudget.
 
@@ -1263,12 +1266,12 @@ jedem Aufruf (§14.1); **Warten** in `bediene()` kostet weder Schritte noch Zeit
   Merksatz: „Was immer angezeigt wird, nimmt jeden Wert als Text – auch karton. Was man weglassen kann, lässt karton weg.“
 - **Stile (K-068):** `breite`/`hoehe`/`abstand`: Zahl ≥ 0 in Pixeln (Kommazahlen erlaubt, Renderer rundet) –
   `LaufzeitAnanas: Stil 'breite' braucht eine Zahl ≥ 0, nicht -1.` bzw. TypAnanas bei Nicht-Zahl; `ausrichtung` ∈ `links|mitte|rechts`;
-  `schrift` ∈ `klein|normal|gross|mono|riesig|fett`; `farbe` und **K-185** `hintergrund` ∈ `tomate|basilikum|mozzarella|kruste|normal`; **K-113:** `zeilen` ganze Zahl ≥ 1
+  `schrift` ∈ `klein|normal|gross|mono|riesig|fett`; `farbe` und **K-185** `hintergrund` ∈ `tomate|basilikum|mozzarella|kruste|normal` oder `#rrggbb` (K-197); **K-113:** `zeilen` ganze Zahl ≥ 1
   (feste Zeilenzahl mit „…“, wirkt auf den Text von Schild/Knopf/Haken; `TypAnanas: Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`),
   `mindestbreite` Zahl ≥ 0 in Pixeln (`min-width`, jede Zutat); **K-120:** `senkrecht` ∈ `oben|mitte|unten|strecken` (Lage quer zur Reihe,
   §16.9); **K-121:** `zeilen` wirkt auch auf den Abschnitt-Titel und jede Tabellenzelle; **K-126:** `spalten` = Spaltengewichte einer
-  Tabelle (nicht leeres Blech aus Zahlen > 0, §16.10). Unbekannter Schlüssel →
-  `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.`; ungültiger Wert →
+  Tabelle (nicht leeres Blech aus Zahlen > 0, §16.10); **K-197:** `hoechsthoehe`, `rollen`, `anteil` (§16.12). Unbekannter Schlüssel →
+  `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.`; ungültiger Wert →
   `LaufzeitAnanas: Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`. Keine freien CSS-Strings, keine Einheiten.
   **K-075:** `stil(schlüssel, karton)` entfernt den Stil; die Nachricht trägt `null` für entfernte Schlüssel.
 - **Thema (K-083/4):** Das Programmfenster folgt im Playground dem Seiten-Thema (Standard OS-Thema; der Umschalter wirkt auch auf
@@ -1284,7 +1287,7 @@ Programm → Renderer als Ereignis `{ typ: "ui", nachricht }`:
 `{"v":1,"op":"fenster","titel":"…","breite":480,"hoehe":360}` (erstes `zeige`, erneut bei `setzeTitel` und Wiederöffnen) ·
 `{"v":1,"op":"baum","wurzel":{…}}` · `{"v":1,"op":"aendere","aenderungen":[{"id":"z1","text":"…"},{"id":"z3","aktiv":false}]}` ·
 `{"v":1,"op":"schliesse"}` (durch `schliesse()` und am Programmende bei offenem Fenster, K-061).
-Knoten `{"id","art",…}` mit `art` ∈ `schild|knopf|eingabe|haken|stapel|reihe` (v2: `takt|fortschritt|abschnitt|tabelle|reiter`, v4: `auswahl|tastatur`, §16.11: `verweis`). **Zustandsfelder immer:** `schild`/`knopf`: `text`;
+Knoten `{"id","art",…}` mit `art` ∈ `schild|knopf|eingabe|haken|stapel|reihe` (v2: `takt|fortschritt|abschnitt|tabelle|reiter`, v4: `auswahl|tastatur`, §16.11: `verweis`, §16.12: `raster|dialog|ueberzug`). **Zustandsfelder immer:** `schild`/`knopf`: `text`;
 `eingabe`: `wert`; `haken`: `text`, `an`; `stapel`/`reihe`: `kinder` (ggf. `[]`). **Nur bei Abweichung vom Standard:**
 `platzhalter` (nicht leer), `aktiv: false`, `sichtbar: false`, `stil: {…}` (ganzes Objekt), `hinweis` (nicht leer), `marke` (v6, K-124; nicht leer). Zahlen als JSON-Zahlen, Texte als
 Strings, Wahrheitswerte `true`/`false`. In `aendere` gelten dieselben Felder (v3: zusätzlich `uebergang` und die Liste `animationen` neben `aenderungen`, §16.6); `kinder` ist die vollständige Kinderliste – der
@@ -1292,7 +1295,7 @@ Renderer akzeptiert dort auch `{"id":"z1"}` ohne `art` als Verweis auf einen bek
 vollständig); ein vollständiger Knoten (mit `art`) ist dort der ganze Zustand – auch bei wiederverwendetem Element gelten fehlende
 Felder als Standard und `stil` ersetzt den ganzen Stil (K-115); der Renderer behandelt `stil` als Teil-Update (`null` setzt zurück).
 Renderer → Programm: `{"typ":"klick","id"}`, `{"typ":"aenderung","id","wert"}`, `{"typ":"enter","id","wert"}`, `{"typ":"geschlossen"}`
-(v2: `{"typ":"takt","id","anzahl"}`, v4: `{"typ":"taste","id","taste"}`, §16.11: `{"typ":"zurueck"}`).
+(v2: `{"typ":"takt","id","anzahl"}`, v4: `{"typ":"taste","id","taste"}`, §16.11: `{"typ":"zurueck"}`, §16.12: `groesse` und die Ereignisse des Rasters).
 Unbekannte Felder/`art`/`op`/`typ` werden ignoriert bzw. als Platzhalter gerendert (Vorwärtskompatibilität); `v` steigt nur bei
 inkompatiblen Änderungen. Der Renderer kennt für `ausrichtung` zusätzliche Synonyme (`start|oben|zentriert|ende|unten|strecken`) –
 aus pizza sind nur `links|mitte|rechts` erreichbar.
@@ -1365,7 +1368,7 @@ Keine neue Protokollversion, kein neues `op` (neues Feld `animationen` in `aende
   Leerraum nichts und zählt ihn nicht zum Limit, K-093); fehlend oder `karton` → Schwebetext `"karton"`
   (K-093, K-102; keine Ananas, keine Warnung); `bei` ist eine Zutat oder `karton` (= Fenstermitte),
   sonst `TypAnanas: schwebe(bei: …) braucht eine Zutat, nicht 5.`; `farbe` ∈ `tomate|basilikum|mozzarella|kruste|normal` mit den
-  Texten von K-068 (`LaufzeitAnanas: Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal.`).
+  Texten von K-068 (`LaufzeitAnanas: Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal oder #rrggbb.`).
   Optionale Felder (`id`, `farbe`, `dauer`) stehen **genau dann** im Eintrag, wenn das Argument angegeben und nicht `karton` ist.
 - **Prüfreihenfolge:** Argumente (Art, `bei`, `farbe`, `dauer`) werden immer geprüft – Fehler sind Ananas, unabhängig vom Fensterzustand.
   Danach: ist die Theke nicht offen (nie gezeigt, nach `geschlossen`/`schliesse()`, keine Theke) → Warnung (§10, **je Aufrufstelle**)
@@ -1629,6 +1632,64 @@ theke.beiZurueck(() -> { falls (seite == 1) { serviere (nein); } zurSeite(1); se
   schließt wie bei `schliesse()`; anderes → `TypAnanas: Erwartet diavolo (ja/nein), bekam …`. `karton` entfernt den Rückruf. Nur mit Rückruf
   trägt `fenster` als letztes Feld `"zurueck":true`; kommt oder geht er bei offener Theke, folgt ein neues `fenster`. Ereignis
   `{"typ":"zurueck"}`; ohne Rückruf schließt es. Browser und Desktop kennen keine solche Taste und senden es nie von selbst.
+
+### 16.12 Theke v8: `Raster`, `Dialog`, `Ueberzug`, Fenstergröße und Vollbild (K-193 … K-199)
+
+Protokoll bleibt v1. Fälle: `tests/faelle/theke-raster`, `theke-dialog`, `theke-v8`, `theke-v8-fehler`. Beispiel: `theke/lichter-aus`.
+
+```pizza
+Raster brett = neu Raster(8, 8, name: "Spielfeld");
+brett.zelle(1, 1, zeichen: "👑", farbe: "#ffe0b3", gruppe: 1);
+brett.beiKlick((z, s) -> brett.zelle(z, s, zeichen: "✕"));
+brett.beiZiehen((z, s, erste) -> brett.zelle(z, s, toenung: "basilikum"));
+Dialog frage = neu Dialog("Neues Spiel?", neu Knopf("Ja", () -> beginne()));
+neu Tastatur(taste -> { falls (taste == "Strg+z") { zurueck(); } }, kuerzel: ja);
+```
+
+- **`Raster(zeilen, spalten, name = "")` (K-193):** quadratische Zellen, je 1 … 64 Zeilen und Spalten, sonst `LaufzeitAnanas: Ein Raster hat 1 bis 64 Zeilen
+  und Spalten, nicht 0 × 3.` Zeilen und Spalten zählen ab 1; daneben → `KeinStückAnanas: Zelle (9, 1) gibt es nicht – das Raster hat 8 Zeilen
+  und 1 Spalte.` `name` ist der Vorlesename. Das Brett füllt die Breite und bleibt so niedrig, dass es ganz ins Fenster passt.
+  - `zelle(z, s, …)` → Raster setzt die genannten Eigenschaften, die übrigen bleiben; `karton` = Standard:
+    `zeichen` (""), `farbe`, `schriftfarbe`, `rahmen`, `toenung`, `eckfarbe` (Farbe wie im Stil oder `karton`; `normal` = `karton`), `gruppe` (0; ganze Zahl
+    ≥ 0), `rahmenart` (`einfach|doppelt|gestrichelt`), `ecke` (""), `hinweis` ("", Vorlesetext statt `zeichen`). Erst wird alles geprüft, dann geschrieben:
+    Eine Ananas lässt die Zelle, wie sie ist. `liesZelle(z, s, eigenschaft)` liest; `leereZellen()` leert alle.
+  - Zwischen Zellen verschiedener `gruppe` und am Brettrand einer Zelle mit `gruppe` ≠ 0 liegt eine dicke Linie.
+  - `zeilen()`, `spalten()`, `setzeGroesse(z, s)` (leert alle Zellen, Fokus auf (1, 1)).
+  - `animiereZelle(z, s, art, dauer?, verzoegerung?)`: Arten und Dauer wie §16.6, Verzögerung 0 ms bis 10 s. Je Nachricht höchstens 4096, zusätzlich zu den
+    32 anderen Animationen.
+  - Rückrufe, `karton` entfernt: `beiKlick(fn(z, s))` (gedrückt und auf derselben Zelle losgelassen; Enter und Leertaste, wenn `beiTaste` fehlt),
+    `beiZiehen(fn(z, s, erste))` (jede neu betretene Zelle bei gedrücktem Zeiger, zuerst die Startzelle mit `erste` = ja; schnelle Züge überspringen
+    nichts), `beiZiehEnde(fn())`, `beiUeber(fn(z, s))` (höchstens eine Meldung je Bild), `beiFokus(fn(z, s))`, `beiTaste(fn(taste, z, s))` (Tasten,
+    solange das Raster den Fokus hat, außer Pfeilen, Tab, F-Tasten und Kürzeln; eine `Tastatur` hört sie dann nicht zusätzlich).
+  - `fokus()` → `[z, s]`, `setzeFokus(z, s)`: die Zelle, die Pfeiltasten bewegen und ein Druck auf eine Zelle wählt.
+  - `aktiv(nein)` sperrt Klick, Ziehen und Tasten; `beiUeber` und `beiFokus` laufen weiter. Bindbar: `aktiv`.
+- **`Dialog(titel = "", inhalt?, art: "mitte")` (K-194):** Behälter (`hinzu`, `leeren`), der an seiner Stelle keinen Platz einnimmt und offen über der
+  Theke liegt. `art`: `mitte` und `unten` sperren alles dahinter, auch jede `Tastatur` außerhalb; `klein` ist ein Aufklappfeld am Knopf, der es geöffnet hat
+  (sonst an der Zutat davor), ohne Sperre. `oeffne()`, `schliesse()`, `offen()`, `titel()`, `setzeTitel(t)`, `art()`. X, Esc und ein Klick daneben
+  schließen den obersten Dialog und rufen `beiSchliessen(fn())`; `schliesse()` ruft es nicht. Der Fokus geht hinein und danach zurück. Bindbar: `titel`, `offen`.
+  Ist `offen` gebunden, setze in `beiSchliessen` den Zettel zurück – sonst bleibt der Dialog zu, bis sich eine Quelle der Bindung ändert.
+- **`Ueberzug(unten, oben)` (K-194):** `oben` liegt mittig über `unten`; `oben.sichtbar(nein)` nimmt es weg. Beide sind Pflicht und fest.
+- **Felder (K-195):** `Auswahl(…, art: "liste")` ist eine Aufklappliste statt der `leiste`. `Eingabe(…, maxlaenge: 0, nurlesen: nein)`: höchstens so viele
+  Zeichen beim Tippen (0 = beliebig; `setzeWert` kürzt nicht), nur zum Lesen und Kopieren (der Fokus markiert alles). `aktiv(d)` auch an `Eingabe` und `Haken`.
+  Bindbar an `Eingabe`: `aktiv`, `nurlesen`, an `Haken`: `aktiv`.
+- **`Tastatur(fn, kuerzel: ja)` (K-196):** meldet Kürzel als `Strg+z`, `Strg+Umschalt+z`, `Alt+x` (Reihenfolge `Strg+Alt+Umschalt+`, Buchstaben klein, ⌘ = `Strg`) und
+  nimmt sie dem Browser ab. Beim Browser bleiben `Strg` mit `w t n r l q + - = 0` und Tab sowie Kürzel mit F-Tasten; `Strg+c`, `x`, `v`, `a` kommen an und
+  wirken weiter. In Textfeldern gehören alle Tasten dem Feld (K-110). Im Playground behält der Editor seine eigenen Griffe (`Strg+s`, `Strg+b` …).
+- **Stile (K-197):** Farben auch als `#rrggbb` (bei `hintergrund` wählt der Renderer Schwarz oder Weiß als Schrift, außer `farbe` ist gesetzt); `hoechsthoehe` (px,
+  Zahl ≥ 0, Längeres rollt), `rollen` = `ende` (bleibt beim Wachsen unten, solange der Gast nicht hochgerollt hat), `anteil` (Zahl > 0, Breitenanteil in einer
+  Reihe, `TypAnanas: Stil 'anteil' braucht eine Zahl > 0, nicht 0.`). `Reihe(kinder, umbruch: ja)` stellt ihre Kinder unter 600 px Breite untereinander.
+- **Fenster (K-198):** `theke.fensterBreite()`, `fensterHoehe()` (Platz für den Inhalt in px), `vollbild()`, `kannVollbild()`: Quellen für Bindungen, bis zur ersten Meldung
+  des Renderers `breite`/`hoehe` des Konstruktors und `nein`. `beiGroesse(fn(b, h))` läuft bei jeder neuen Größe. `vollbild(d)` → Theke ist eine Bitte: `vollbild()`
+  folgt, wenn das Fenster umgeschaltet hat. Der Browser erlaubt es nur kurz nach einem Klick oder Tastendruck; ohne Vollbild geschieht nichts.
+- **Bindungen (K-118):** Verboten sind auch `zelle`, `leereZellen`, `setzeGroesse`, `animiereZelle`, `setzeFokus`, `oeffne`, `schliesse` und `nurlesen`/`vollbild` mit Argument.
+- **Protokoll:** `raster`: `zeilen`, `spalten`, `zellen` immer; `name`, `fokus` (Nummer ab 0), `hoert` (Teilliste von `klick, ziehen, ueber, taste`),
+  `aktiv:false` bei Abweichung. `zellen` = `[[nummer, {…}], …]`, Nummern ab 0 zeilenweise, Schlüssel `z f s g r a t e k h` (in der Reihenfolge `zeichen, farbe,
+  schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis`), je Eintrag der ganze Zustand ohne Standardwerte; `aendere` nennt nur geänderte
+  Zellen, `{}` = leer. Stehen `zeilen`/`spalten` dabei, sind alle nicht genannten Zellen leer. `dialog`: `titel`, `kinder`, `dialogart`, `offen:true`;
+  `ueberzug`: `kinder`; `auswahlart`, `maxlaenge`, `nurlesen`, `umbruch`, `kuerzel` bei Abweichung. Zell-Animation: `{"id","art","zelle","dauer"?,"verzoegerung"?}`.
+  `{"v":1,"op":"vollbild","an":true}` nach den gepufferten Änderungen, nur wenn das Fenster offen ist, es kann und der Stand ein anderer ist. Ereignisse: `{"typ":"klick|ueber|fokus","id","z","s"}`, `ziehen` mit `erste`, `taste` mit `taste`, `{"typ":"ziehende","id"}`;
+  `{"typ":"aenderung","id","wert":false}` = Dialog geschlossen; `{"typ":"groesse","breite","hoehe","vollbild","kann"}` nach jedem `baum` und bei jeder Änderung, wenn das
+  Programm den Stand noch nicht kennt.
 ---
 
 ## 17. Küchenbrigade – echte Parallelität (Tier 1; K-097 … K-100)

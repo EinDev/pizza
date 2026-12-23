@@ -1195,9 +1195,12 @@ fn raster_nr(o: W, a: W, b: W) -> Option<usize> {
     wirf_tb(K_KEINSTUECK, &t);
     None
 }
+/// Die beiden Standardtexte je Lauf nur einmal anlegen – Werte gibt niemand frei, und Spiele fassen Zellen in jedem Takt an
+static mut ZELL_TEXTE: (W, W) = (KARTON, KARTON);
+fn zell_texte() -> (W, W) { unsafe { if ZELL_TEXTE.0 == KARTON { ZELL_TEXTE = (neu_str(""), neu_str("einfach")); } ZELL_TEXTE } }
 fn zelle_leer() -> Zelle {
-    let l = neu_str("");
-    [l, KARTON, KARTON, zahl(0.0), KARTON, neu_str("einfach"), KARTON, l, KARTON, l]
+    let (l, einfach) = zell_texte();
+    [l, KARTON, KARTON, zahl(0.0), KARTON, einfach, KARTON, l, KARTON, l]
 }
 fn zellwert_gleich(a: W, b: W) -> bool {
     if ist_zahl(a) && ist_zahl(b) { return f(a) == f(b); }
@@ -1218,7 +1221,7 @@ fn zell_eigenschaft(name: &[u8]) -> Option<usize> {
 }
 /// Wert einer Zelleneigenschaft prüfen; karton → Standard, die Farbe normal ist keine
 fn zellwert(i: usize, w: W) -> Option<W> {
-    if w == KARTON || w == UNDEF { return Some(match i { 3 => zahl(0.0), 5 => neu_str("einfach"), 0 | 7 | 9 => neu_str(""), _ => KARTON }); }
+    if w == KARTON || w == UNDEF { return Some(match i { 3 => zahl(0.0), 5 => zell_texte().1, 0 | 7 | 9 => zell_texte().0, _ => KARTON }); }
     match i {
         0 | 7 | 9 => { let t = text(w); if sig() { None } else { Some(t) } }
         3 => {

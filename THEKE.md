@@ -52,13 +52,16 @@ theke.bediene();
 | `Eingabe` | Textfeld (einzeilig); `art: "datum"` mit Kalender, `"zahl"`/`"ganzzahl"` mit Zahlentastatur (K-183) | `(wert: "", platzhalter: "", art: "text", min: "", max: "")` | `wert()`, `setzeWert(t)`, `beiAenderung(fn)` (fn bekommt den Text), `beiEnter(fn)` (fn bekommt den Text) |
 | `Verweis` | Link, öffnet den Browser (nur https, K-184) | `(text, url)` | `text()`, `setzeText(t)`, `url()`, `setzeUrl(t)` |
 | `Haken` | Checkbox | `(text, an: nein)` | `an()`, `setzeAn(diavolo)`, `beiAenderung(fn)` (fn bekommt diavolo) |
+| `Raster` | Spielbrett aus Zellen (K-193) | `(zeilen, spalten, name: "")` | SPEC §16.12 |
+| `Dialog` / `Ueberzug` | Fenster über der Theke / zwei Zutaten übereinander (K-194) | `(titel, inhalt, art: "mitte")` / `(unten, oben)` | SPEC §16.12 |
 | `Stapel` | Container vertikal | `(Blech<Zutat>)` | `hinzu(zutat)`, `leeren()` |
 | `Reihe` | Container horizontal | `(Blech<Zutat>)` | `hinzu(zutat)`, `leeren()` |
 
 - Gemeinsame Basisklasse **`Zutat`** (`neu Zutat()` → RohlingAnanas; `erbt Knopf` → P0010) mit `id()`, `sichtbar(diavolo)` / `sichtbar()`, `stil(schlüssel, wert)`
   (eine kleine Whitelist: `breite`, `hoehe`, `abstand`, `ausrichtung`, `schrift` = `"klein"|"normal"|"gross"|"mono"|"riesig"|"fett"`, `farbe` und `hintergrund` (K-185) = Themenfarben `"tomate"|"basilikum"|"mozzarella"|"kruste"|"normal"`,
   v4: `zeilen` = feste Zeilenzahl mit „…“, `mindestbreite` in px – K-113; v6: `senkrecht` = `"oben"|"mitte"|"unten"|"strecken"` quer zur Reihe – K-120;
-  v7: `spalten` = Spaltengewichte einer Tabelle, z. B. `[1, 6, 3]` – K-126).
+  v7: `spalten` = Spaltengewichte einer Tabelle, z. B. `[1, 6, 3]` – K-126;
+  v8: Farben auch als `#rrggbb`, `hoechsthoehe`, `rollen` = `"ende"`, `anteil` – K-197).
   v6: `marke(t)` / `marke()` – Badge am Reiter-Tab dieser Seite (K-124). `zeigeDich()` rollt die Zutat ins Bild und fokussiert ein Feld (K-185).
   `theke.beiZurueck(fn)`: Zurück-Taste unter Android, `ja` = erledigt, `nein` = schließen (K-186).
   Keine freien CSS-Strings (Sicherheit + Portabilität).
@@ -90,6 +93,7 @@ Programm → Renderer (`ui`-Nachricht):
 {"v":1,"op":"fenster","titel":"Pizzarechner","breite":420,"hoehe":320}
 {"v":1,"op":"baum","wurzel":{"id":"z4","art":"stapel","kinder":[{"id":"z1","art":"schild","text":"…"}, …]}}
 {"v":1,"op":"aendere","aenderungen":[{"id":"z1","text":"Macht 16,00 €"},{"id":"z3","aktiv":false}]}
+{"v":1,"op":"vollbild","an":true}
 {"v":1,"op":"schliesse"}
 ```
 Renderer → Programm (Ereignis):
@@ -101,6 +105,8 @@ Renderer → Programm (Ereignis):
 {"typ":"takt","id":"t1","anzahl":1}            // v2 Takt
 {"typ":"taste","id":"z9","taste":"Leertaste"}  // v4 Tastatur (K-110)
 {"typ":"zurueck"}                              // Zurück-Taste, nur wenn fenster "zurueck":true trug (K-186)
+{"typ":"klick","id":"z5","z":2,"s":3}          // v8 Raster; ebenso ziehen (+erste), ueber, fokus, taste (+taste), ziehende ohne z, s
+{"typ":"groesse","breite":420,"hoehe":560,"vollbild":false,"kann":true}  // v8: nach dem baum und bei jeder Änderung (K-198)
 ```
 - Unbekannte Felder werden ignoriert (Vorwärtskompatibilität), unbekannte `art` → Platzhalter, unbekanntes `op`/`typ` → ignorieren + Konsolenwarnung.
 - Neue Zutaten/Eigenschaften = neue `art`/Felder; `v` steigt nur bei inkompatiblen Änderungen.
@@ -138,6 +144,10 @@ Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_p
   er prüft die Adresse noch einmal und öffnet ohne Shell den Browser des Systems. Klappt das nicht, geschieht nichts.
 - **Zurück-Taste (K-186):** Hüllen mit so einer Taste merken sich `zurueck` aus jeder `fenster`-Nachricht. `true`: `{"op":"zurueck"}` an die Seite,
   die es als `{"typ":"zurueck"}` in die Schlange stellt; sonst schließen wie über das X. Playground, App-Link und Desktop senden es nie.
+  Steht ein Dialog offen, schließt die Seite stattdessen ihn (K-194).
+- **Vollbild (K-199):** Der Host schaltet bei `op: "vollbild"` das Fenster um und verlässt es bei `schliesse`. Kann er es, sagt er der Seite nach `bereit` und nach
+  jedem Wechsel `{"op":"huelle","vollbild":<ja/nein>}`; ohne diese Nachricht ist `kannVollbild()` nein. Esc in der Seite kommt als
+  `{"typ":"vollbild","an":false}` sofort hinaus.
 - Das Fenster erscheint erst beim ersten `zeige`; Programme ohne Theke bleiben reine Konsolenprogramme (kein Fenster).
 - **Terminal (Windows, Nutzerentscheidung):** EXEs mit Theke (Importgruppe `theke`) werden mit PE-Subsystem WINDOWS gebaut und starten
   ohne Terminal; aus einem Terminal gestartet hängen sie sich an dessen Konsole (`AttachConsole`), per Doppelklick gehen Konsolen-Ausgaben
@@ -198,6 +208,7 @@ Tastaturereignisse (`Auswahl`, `Tastatur`, v4 – K-109/K-110).
 - Protokoll: Zustandsfelder immer, `platzhalter`/`aktiv:false`/`sichtbar:false`/`stil` nur bei Abweichung; Renderer akzeptiert in `aendere`-`kinder` auch `{"id"}`-Verweise und behandelt `stil` als Teil-Update (K-067); ein vollständiger Knoten (mit `art`) in `kinder` ist der ganze Zustand – fehlende Felder gelten als Standard, `stil` ersetzt den ganzen Stil (K-115).
 - Stile: Zahlen in Pixeln (auch Kommazahlen), `ausrichtung` `links|mitte|rechts`, Fehlertexte mit erlaubter Liste (K-068); `stil(k, karton)` entfernt den Stil, Nachricht trägt `null` (K-075).
 - Datumsfeld, Zahlentastatur, `Verweis`, `zeigeDich`, `hintergrund`, Zurück-Taste: SPEC §16.11 (K-183 … K-186).
+- **Theke v8:** `Raster`, `Dialog`, `Ueberzug`, Kürzel, Fenstergröße, Vollbild: SPEC §16.12 (K-193 … K-199).
 - HOST-ABI `ui_warte`: Rückgabe = benötigte Länge, Retry mit größerem Puffer (wie K-013); Compiler meldet bis zur Umsetzung `nichtUnterstuetzt` (K-072).
 - **Animationen v3 (K-090 … K-094, SPEC §16.6; umgesetzt: Interpreter U-56, Renderer U-58, Wasm U-57):** `zutat.animiere(art, dauer?)` mit `puls|huepfen|wackeln|funkeln|einblenden|aufpoppen`,
   `theke.schwebe(text, bei?, farbe?, dauer?)` (schwebende „+12“; gleichzeitige Texte am selben Anker stapeln sich senkrecht, K-092; leerer
