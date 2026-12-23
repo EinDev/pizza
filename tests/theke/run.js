@@ -1596,3 +1596,185 @@ test("v7 K-126 Stil spalten: colgroup mit Prozent-Breiten nach Gewicht, fehlende
   assert.equal($("tb").querySelector("colgroup"), null);
   assert.ok(!$("tb").classList.contains("theke-hat-spalten"));
 }));
+
+// ------------------------------------------------------------------ Bedienung im Browser: Umbau, Fokus, Eingabe
+const umbau = (t, ...aenderungen) => t.empfange({ v: 1, op: "aendere", aenderungen });
+const tippe = ({ win }, el, text, marke = text.length) => {
+  el.value = text;
+  el.setSelectionRange(marke, marke);
+  el.dispatchEvent(new win.Event("input", { bubbles: true }));
+};
+
+test("Umbau: aus einer Gruppe herausgehobener Knopf bleibt bedienbar, auch wenn die Gruppe danach neu gebaut wird (K-115)", mitUmgebung(({ t, $, ereignisse, warnungen }) => {
+  const kauf = { id: "kauf", art: "knopf", text: "Kaufen" }, um = { id: "um", art: "knopf", text: "Umbauen" };
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [um, { id: "g", art: "stapel", kinder: [kauf] }] } });
+  const el = $("kauf");
+  umbau(t, { id: "w", kinder: [um, kauf, { id: "g", art: "stapel", kinder: [] }] });
+  assert.equal($("kauf"), el, "Element wiederverwendet");
+  assert.equal(el.parentNode, $("w"));
+  el.click();
+  umbau(t, { id: "kauf", text: "Mehr" });
+  assert.equal(el.textContent, "Mehr");
+  assert.deepEqual(ereignisse, [{ typ: "klick", id: "kauf" }]);
+  assert.deepEqual(warnungen, []);
+}));
+
+test("Umbau: vertauschte Schachtelung (a in b statt b in a) behält beide Anmeldungen", mitUmgebung(({ t, $, warnungen }) => {
+  const s = (id, ...kinder) => ({ id, art: "stapel", kinder });
+  const k = { id: "k", art: "knopf", text: "k" };
+  t.empfange({ v: 1, op: "baum", wurzel: s("w", s("a", s("b", k))) });
+  umbau(t, { id: "w", kinder: [s("b", s("a", k))] });
+  assert.equal($("a").parentNode, $("b"));
+  assert.equal($("k").parentNode, $("a"));
+  umbau(t, { id: "a", hinweis: "A" }, { id: "b", hinweis: "B" }, { id: "k", text: "neu" });
+  assert.deepEqual([$("a").title, $("b").title, $("k").textContent], ["A", "B", "neu"]);
+  assert.deepEqual(warnungen, []);
+}));
+
+test("Umbau: fokussierte Eingabe verlässt das DOM nicht, wenn davor etwas wegfällt oder sich die Reihenfolge ändert", mitUmgebung(({ t, $, win, doc }) => {
+  const s = (id) => ({ id, art: "schild", text: id }), e = { id: "e", art: "eingabe" };
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [s("a"), s("b"), e, s("c")] } });
+  $("e").focus();
+  let weg = 0;
+  $("e").addEventListener("blur", () => weg++);
+  const reihenfolge = () => [...$("w").children].map((x) => x.getAttribute("data-theke-id")).join("");
+  for (const soll of ["be", "ceab", "eabc", "abce", "cbea"]) {
+    umbau(t, { id: "w", kinder: [...soll].map((id) => (id === "e" ? e : s(id))) });
+    assert.equal(reihenfolge(), soll);
+    assert.equal(doc.activeElement, $("e"), soll);
+  }
+  assert.equal(weg, 0, "nie den Fokus verloren");
+  // in einen anderen Behälter verschoben: Fokus kommt zurück
+  umbau(t, { id: "w", kinder: [s("a"), { id: "g", art: "stapel", kinder: [e] }] });
+  assert.equal(doc.activeElement, $("e"));
+  assert.equal($("e").parentNode, $("g"));
+}));
+
+test("Fokus: wird das fokussierte Element inaktiv, versteckt oder entfernt, hört die Tastatur weiter (Fokus an die Wurzel)", mitUmgebung(({ t, $, win, doc, ereignisse }) => {
+  const k = { id: "k", art: "knopf", text: "Start" }, ta = { id: "ta", art: "tastatur" };
+  const faelle = {
+    inaktiv: [{ id: "k", aktiv: false }],
+    versteckt: [{ id: "k", sichtbar: false }],
+    "Reihe versteckt": [{ id: "r", sichtbar: false }],
+    "weich versteckt": [{ id: "r", uebergang: true }, { id: "r", sichtbar: false }],
+    entfernt: [{ id: "r", kinder: [] }],
+  };
+  for (const [name, aenderungen] of Object.entries(faelle)) {
+    t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [ta, { id: "r", art: "reihe", kinder: [k] }] } });
+    $("k").focus();
+    umbau(t, ...aenderungen);
+    assert.equal(doc.activeElement, t.element, name);
+    ereignisse.length = 0;
+    doc.activeElement.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    assert.deepEqual(ereignisse, [{ typ: "taste", id: "ta", taste: "Links" }], name);
+  }
+  // Element bleibt bedienbar → Fokus bleibt; Fokus außerhalb der Theke wird nie geholt
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [ta, k] } });
+  $("k").focus();
+  umbau(t, { id: "k", text: "Weiter" });
+  assert.equal(doc.activeElement, $("k"));
+  const editor = doc.body.appendChild(doc.createElement("textarea"));
+  editor.focus();
+  umbau(t, { id: "k", aktiv: false });
+  assert.equal(doc.activeElement, editor);
+}));
+
+test("Fokus: Auswahl mit kürzerer Optionenliste → die jetzt gewählte Option", mitUmgebung(({ t, $, doc }) => {
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "a", art: "auswahl", optionen: ["x", "y", "z"], gewaehlt: 3 } });
+  $("a").children[2].focus();
+  umbau(t, { id: "a", optionen: ["p", "q"], gewaehlt: 1 });
+  assert.equal(doc.activeElement, $("a").children[0]);
+}));
+
+test("Eingabe: Schreibmarke bleibt an ihrer Stelle, wenn das Programm den Text umschreibt", mitUmgebung((u) => {
+  const { t, $ } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "e", art: "eingabe" } });
+  const el = $("e");
+  el.focus();
+  // [getippt, Marke, vom Programm, Marke danach]
+  for (const [text, marke, neu, soll] of [
+    ["xPIZZA", 1, "XPIZZA", 1],            // Großschreibung
+    ["12a34", 3, "1234", 2],               // Zeichen herausgefiltert
+    ["12345", 4, "12.345", 5],             // Tausenderpunkt davor
+    ["1234", 4, "1.234", 5],               // am Ende bleibt am Ende
+    ["ab", 0, "abc", 0],
+    ["abcd", 3, "", 0],
+  ]) {
+    tippe(u, el, text, marke);
+    umbau(t, { id: "e", wert: neu });
+    assert.deepEqual([el.value, el.selectionStart, el.selectionEnd], [neu, soll, soll], `${text}@${marke} → ${neu}`);
+  }
+}));
+
+/** Einbettung wie im Playground: das Programm holt Ereignisse einzeln ab, der Rest wartet in der Schlange. */
+function mitSchlange(fn) {
+  return () => {
+    const schlange = [];
+    const u = umbauUmgebung(schlange);
+    try { fn(u, schlange); } finally { u.ende(); }
+  };
+}
+const umbauUmgebung = (schlange) => umgebung({ sende: (e) => schlange.push(e), unterwegs: () => schlange });
+
+test("Eingabe: Tasten während eines Rückrufs gehen nicht verloren, Feld und Programm stimmen überein", mitSchlange((u, schlange) => {
+  const { t, $ } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "e", art: "eingabe" } });
+  const el = $("e");
+  // Chat: Enter mit „hallo“, während des Rückrufs x getippt, dann leert das Programm das Feld
+  tippe(u, el, "hallo");
+  schlange.shift();
+  el.dispatchEvent(new u.win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.equal(JSON.stringify(schlange.shift()), '{"typ":"enter","id":"e","wert":"hallo"}');
+  tippe(u, el, "hallox");
+  tippe(u, el, "halloxy");
+  umbau(t, { id: "e", wert: "" });
+  assert.equal(el.value, "xy");
+  assert.deepEqual(schlange.map((e) => e.wert), ["x", "xy"], "das Programm bekommt den Text, der im Feld steht");
+  schlange.length = 0;
+  // Großschreibung bei schnellem Tippen: jede Antwort kommt erst, wenn schon weitergetippt wurde
+  umbau(t, { id: "e", wert: "" });
+  let programm = "";
+  for (const z of "margheritamitvielkaese") {
+    tippe(u, el, el.value + z);
+    if (schlange.length < 3) continue;
+    programm = schlange.shift().wert.toUpperCase();
+    umbau(t, { id: "e", wert: programm });
+  }
+  while (schlange.length) { programm = schlange.shift().wert.toUpperCase(); umbau(t, { id: "e", wert: programm }); }
+  assert.equal(el.value, "MARGHERITAMITVIELKAESE");
+  assert.equal(programm, el.value);
+  // ganzer Knoten mit altem Wert (leeren/hinzu, K-115) überschreibt neueren Text nicht
+  tippe(u, el, "a"); schlange.shift();
+  tippe(u, el, "ab");
+  umbau(t, { id: "e", art: "eingabe", wert: "a" });
+  assert.equal(el.value, "ab");
+  // Emoji werden beim Übertragen nie zerteilt (🍕/🍔 teilen sich die erste Hälfte)
+  schlange.length = 0;
+  tippe(u, el, "🍕"); schlange.shift();
+  tippe(u, el, "🍔");
+  umbau(t, { id: "e", wert: "" });
+  assert.equal(el.value, "🍔");
+}));
+
+test("Eingabe: Komposition (IME, Handy-Tastatur) – das Programm schreibt erst danach ins Feld", mitUmgebung((u) => {
+  const { t, $, win, ereignisse } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "e", art: "eingabe" } });
+  const el = $("e");
+  el.focus();
+  el.dispatchEvent(new win.Event("compositionstart"));
+  for (const text of ["k", "ka", "kafe"]) {
+    tippe(u, el, text);
+    umbau(t, { id: "e", wert: text.toUpperCase() });
+    assert.equal(el.value, text, "während der Komposition unberührt");
+  }
+  el.dispatchEvent(new win.Event("compositionend"));
+  assert.equal(el.value, "KAFE");
+  assert.deepEqual(ereignisse.map((e) => e.wert), ["k", "ka", "kafe"], "aenderung kommt weiter bei jeder Eingabe");
+  // überholte Antwort: nach ihr wurde weitergetippt → nicht mehr anwenden
+  el.dispatchEvent(new win.Event("compositionstart"));
+  tippe(u, el, "KAFEx");
+  umbau(t, { id: "e", wert: "" });
+  tippe(u, el, "KAFExy");
+  el.dispatchEvent(new win.Event("compositionend"));
+  assert.equal(el.value, "KAFExy");
+}));

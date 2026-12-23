@@ -151,6 +151,8 @@
 /* ------------------------------------------------------------------ Behälter: Stapel / Reihe */
 .theke-behaelter { display: flex; min-width: 0; gap: var(--theke-abstand, 12px); }
 .theke-stapel { flex-direction: column; align-items: stretch; }
+/* K-122: Kinder behalten ihre Höhe – ein Stapel mit fester hoehe rollt, statt sie zusammenzudrücken; nur hoehe "voll" gibt nach */
+.theke-stapel > .theke-zutat:not(.theke-hoehe-voll) { flex-shrink: 0; }
 .theke-reihe { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--theke-abstand, 10px); }
 .theke-reihe > .theke-eingabe { flex: 1 1 140px; width: auto; }
 
@@ -307,6 +309,7 @@
 .theke .theke-hat-hoehe  { height: var(--theke-hoehe); }
 .theke .theke-hat-mindestbreite { min-width: var(--theke-mindestbreite); }   /* v4 (K-113): nie schmaler, darf wachsen */
 .theke-behaelter.theke-hat-hoehe { overflow: auto; }
+.theke-abschnitt.theke-hat-hoehe > .theke-abschnitt-inhalt { flex: 1 1 auto; min-height: 0; overflow: auto; }   /* Titel bleibt stehen */
 .theke .theke-schild.theke-hat-abstand,
 .theke .theke-platzhalter.theke-hat-abstand { padding: var(--theke-abstand); }
 .theke .theke-knopf.theke-hat-abstand { padding: var(--theke-abstand) calc(var(--theke-abstand) * 1.6); }
@@ -615,7 +618,7 @@
   cursor: pointer;
   transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
-.theke-auswahl-option:hover:not(:disabled) { color: var(--theke-text); }
+.theke-auswahl-option:hover:not(:disabled):not(.theke-auswahl-option-an) { color: var(--theke-text); }
 .theke-auswahl-option.theke-auswahl-option-an {
   background: var(--theke-ton);
   color: var(--theke-ton-text);

@@ -18,6 +18,7 @@ const theke = PizzaTheke.erzeuge(container, {
   thema: "auto",               // "hell" | "dunkel" | "auto" (Standard)
   fenster(info) {},            // optional: {titel, breite?, hoehe?} bei jedem op "fenster" (auch setzeTitel)
   geschlossen() {},            // optional: Programm hat op "schliesse" gesendet → Fenster/Panel zumachen
+  unterwegs() {},              // optional: Liste der gesendeten Ereignis-Objekte, die das Programm noch nicht abgeholt hat (s. eingabe)
   zeitgeber: {                 // optional (Tests): Uhr für takt & eigene Zutaten; fehlende Funktionen = Standard
     jetzt() {},                //   ms, Standard performance.now() des Fensters (sonst Date.now())
     setzeIntervall(fn, ms) {}, //   → Handle, Standard setInterval von container.ownerDocument.defaultView
@@ -86,7 +87,15 @@ v2-Zutaten (`THEKE-ERWEITERUNGEN.md`, Abschnitt „v2-Zutaten“ in `theke.js`):
 - **`hinzu`/`leeren` (Vorschlag an den Interpreter):** `{"id":"z4","kinder":[…]}` in `aendere` mit der **vollständigen** neuen
   Kinderliste. Bereits bekannte IDs werden wiederverwendet (Element, Fokus und Eingabe bleiben erhalten); ein Kind darf als
   `{"id":"z1"}` ohne `art` referenziert werden. Nicht mehr enthaltene Zutaten werden entfernt.
-- `eingabe.wert` wird nur gesetzt, wenn er sich vom aktuellen Inhalt unterscheidet (kein Cursorsprung beim Tippen).
+- **Fokus beim Umbau:** ein bleibendes Kind mit dem Fokus verlässt das DOM nicht (die Nachbarn wandern um es herum). Wird das fokussierte
+  Element durch ein `aendere` inaktiv, versteckt oder entfernt, geht der Fokus an die gewählte Option/den gewählten Tab derselben Leiste,
+  sonst an die Wurzel – eine `tastatur` hört also weiter. Lag der Fokus nicht in der Theke, wird er nie geholt.
+- `eingabe.wert` wird nur gesetzt, wenn er sich vom aktuellen Inhalt unterscheidet; die Schreibmarke bleibt dabei an ihrer Stelle im Text
+  (kein Cursorsprung beim Tippen). Während einer Komposition (IME, Handy-Tastatur) wird er gemerkt und erst nach ihr gesetzt – außer es
+  wurde inzwischen weitergetippt.
+- **Tippen, während das Programm rechnet:** kennt die Einbettung `optionen.unterwegs`, überträgt der Renderer noch nicht verarbeitete
+  Tasten auf einen neuen `wert` des Programms und führt den `wert` der wartenden Ereignisse nach: nichts geht verloren, Feld und Programm
+  stimmen überein („hallo“ + Enter, währenddessen „x“, Programm leert → im Feld steht „x“). Ohne `unterwegs` (nativer Host) gewinnt der `wert` des Programms.
 - Unbekannte `art` → sichtbarer Platzhalter „Unbekannte Zutat „x““ (Kinder werden darin trotzdem gezeigt).
   Unbekannte Felder → einmalige Warnung je `art.feld`, unbekanntes `op` → Warnung, `v > 1` → Warnung + Versuch.
 
