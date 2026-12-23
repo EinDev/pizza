@@ -388,16 +388,24 @@ fn eckfarben_und_karten() {
     assert_eq!(ohne.netze[0].uv, weiss.netze[0].uv);
     assert_eq!(ohne.materialien, weiss.materialien);
     assert!(!weiss.palette && weiss.materialien[0].bild_leucht.is_some() && weiss.materialien[0].bild_relief.is_some());
-    // bunte: die UV gehören der Palette, also keine Karte – ihr Mittelwert steckt in den Faktoren
+    // bunte: die UV gehören der Palette, also keine Karte – ihr Mittelwert steckt in den Faktoren, beim Leuchten in einem 1 × 1-Bild
     let bunt = flaechen(&[Some(&[ROT; 4])], 1.0, leucht, &bilder);
     let ma = &bunt.materialien[0];
-    assert_eq!((ma.bild_relief, ma.bild_stoff, ma.bild_leucht, bunt.bilder.len()), (None, None, None, 1));
+    assert_eq!((ma.bild_relief, ma.bild_stoff, ma.bild_leucht, bunt.bilder.len()), (None, None, Some(1), 2));
     let mittel = |b: &[u8], k: usize| {
         let b = crate::png::dekodiere(b).unwrap();
         b.rgba.chunks(4).map(|p| p[k] as f32).sum::<f32>() / (b.rgba.len() / 4) as f32 / 255.0
     };
     assert!((ma.rauheit - mittel(bilder[1], 1)).abs() < 1e-4 && (ma.metall - mittel(bilder[1], 2)).abs() < 1e-4, "{:?}", ma);
-    assert!(ma.leucht.iter().all(|&x| (0.0..1.0).contains(&x)) && ma.leucht != [0.0; 3], "{:?}", ma.leucht);
+    // halb Rot, halb Blau leuchtet linear gemittelt, nicht in der Eckfarbe
+    let mut halb = png_quelle(4, 4, 6, 8, 1);
+    halb.proben = (0..16).flat_map(|i| if i % 4 < 2 { ROT } else { BLAU }).map(u16::from).collect();
+    let halb = png(&halb, &PngOpt::default());
+    let m = flaechen(&[Some(&[[0, 255, 0, 255]; 4])], 1.0, r#"{"emissiveTexture":{"index":0},"emissiveFactor":[1,1,1]}"#, &[&halb]);
+    let (b, h) = (&m.bilder[m.materialien[0].bild_leucht.unwrap() as usize].bild, crate::srgb::LINEAR_ZU_SRGB[2048]);
+    let p = &b.rgba;
+    assert!((b.breite, b.hoehe) == (1, 1) && p[0].abs_diff(h) <= 1 && (p[1], p[2], p[3]) == (0, p[0], 255), "{p:?}, erwartet {h}");
+    assert_eq!(m.materialien[0].leucht, [1.0; 3]);
 }
 
 #[test]

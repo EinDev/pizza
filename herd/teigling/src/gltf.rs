@@ -906,7 +906,7 @@ fn texel(b: &Bild, x: u32, y: u32, zb: u32, zh: u32) -> &[u8] {
 
 /// Größe eines Bildes, das die Glut wiederholend abtastet (Karten immer, das Grundfarb-Bild bei `wiederholen`): Das geht nur
 /// mit quadratischen Zweierpotenzen (bis 128 auch Rechtecke aus Zweierpotenzen). Alles andere kommt auf die größte passende
-/// Kante, bei der das Bild um höchstens ein Viertel wächst – so sprengt die Anpassung keine Grenze, die vorher hielt.
+/// Kante, bei der das Bild um höchstens ein Viertel wächst (die Teigmenge bleibt so etwa gleich).
 fn kachelmass(b: u32, h: u32) -> (u32, u32) {
     if b.is_power_of_two() && h.is_power_of_two() && (b == h || b.max(h) <= 128) {
         return (b, h);
@@ -931,14 +931,15 @@ fn skaliert(q: &Bild, b: u32, h: u32) -> ModellBild {
 
 /// Mittelwerte der Kanäle R, G, B eines Bildes nach `wert`.
 fn mittel(b: &Bild, wert: impl Fn(u8) -> u32) -> [f32; 3] {
-    let mut s = [0u64; 3];
+    // erst zählen: `wert` läuft je Helligkeit einmal, nicht je Bildpunkt
+    let mut zahl = [[0u64; 256]; 3];
     for p in b.rgba.chunks_exact(4) {
         for k in 0..3 {
-            s[k] += wert(p[k]) as u64;
+            zahl[k][p[k] as usize] += 1;
         }
     }
     let n = (b.rgba.len() / 4) as f64;
-    s.map(|x| (x as f64 / n) as f32)
+    zahl.map(|z| ((0..=255u8).zip(z).map(|(c, x)| wert(c) as u64 * x).sum::<u64>() as f64 / n) as f32)
 }
 
 /// Umkehrung von [`srgb8`]: linearer Wert × 4095 (Mitte der Tabellenplätze mit diesem sRGB-Wert).
@@ -1288,6 +1289,8 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         Direkt(usize),
         /// auf [`kachelmass`] gebracht
         Kachelbar(usize),
+        /// mittlere Farbe (1 × 1)
+        Mittel(usize),
         Relief(Option<usize>, Option<usize>),
         Stoff(Option<usize>, Option<usize>),
         Palette(u32),
@@ -1320,7 +1323,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         let farbe = f32_feld(pbr.and_then(|p| p.feld("baseColorFactor")), [1.0; 4])?;
         let mut metall = opt_f32(pbr.and_then(|p| p.feld("metallicFactor")), if ma.is_none() { 0.0 } else { 1.0 })?;
         let mut rauheit = opt_f32(pbr.and_then(|p| p.feld("roughnessFactor")), if ma.is_none() { 0.7 } else { 1.0 })?;
-        let mut leucht = f32_feld(mf("emissiveFactor"), [0.0; 3])?;
+        let leucht = f32_feld(mf("emissiveFactor"), [0.0; 3])?;
         let leucht_staerke = opt_f32(mf("extensions").and_then(|e| e.feld("KHR_materials_emissive_strength")).and_then(|e| e.feld("emissiveStrength")), 1.0)?;
         let normal = mf("normalTexture");
         let normal_staerke = opt_f32(normal.and_then(|n| n.feld("scale")), 1.0)?;
@@ -1336,7 +1339,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         let mut mr = textur_bild(pbr.and_then(|p| p.feld("metallicRoughnessTexture")))?.map(|x| x.0);
         let mut nt = textur_bild(normal)?.map(|x| x.0);
         let mut ot = textur_bild(mf("occlusionTexture"))?.map(|x| x.0);
-        let mut et = textur_bild(mf("emissiveTexture"))?.map(|x| x.0);
+        let et = textur_bild(mf("emissiveTexture"))?.map(|x| x.0);
         for s in [grund.map(|x| x.0), mr, nt, ot, et].into_iter().flatten() {
             bild_aus(s, &mut dekodiert)?;
         }
@@ -1359,19 +1362,13 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
             m.palette = true;
             bild_farbe = Some(nimm(Herkunft::Palette(mi as u32), &mut m.bilder, (bild.bild.breite, bild.bild.hoehe), &mut || bild.clone())?);
             // Die UV gehören jetzt der Palette: Karten (Relief, Stoff, Leuchten) träfen nur einen Punkt. Statt ihrer gilt ihr
-            // Mittelwert auf der ganzen Fläche.
+            // Mittelwert auf der ganzen Fläche – beim Leuchten als 1 × 1-Bild, `leuchten` allein hätte die Grundfarbe.
             if let Some(b) = mr.and_then(|s| dekodiert[s].as_ref()) {
                 let k = mittel(&b.bild, |c| c as u32);
                 rauheit *= k[1] / 255.0;
                 metall *= k[2] / 255.0;
             }
-            if let Some(b) = et.and_then(|s| dekodiert[s].as_ref()) {
-                let k = mittel(&b.bild, linear12);
-                for c in 0..3 {
-                    leucht[c] *= k[c] / 4095.0;
-                }
-            }
-            (mr, nt, ot, et) = (None, None, None, None);
+            (mr, nt, ot) = (None, None, None);
         }
         // Relief (Normale x, y + Rauheit)
         let bild_relief = if nt.is_some() || mr.is_some() {
@@ -1428,7 +1425,14 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         let bild_leucht = match et {
             Some(s) => {
                 let b = dekodiert[s].as_ref().ok_or(MFehler::KeinModell)?;
-                Some(nimm_kachelbar(&mut nimm, s, &mut m.bilder, b)?)
+                Some(if grund.is_none() && farbig {
+                    nimm(Herkunft::Mittel(s), &mut m.bilder, (1, 1), &mut || {
+                        let [r, g, b] = mittel(&b.bild, linear12).map(|x| srgb8(x / 4095.0));
+                        eigenes_bild(1, 1, vec![r, g, b, 255])
+                    })?
+                } else {
+                    nimm_kachelbar(&mut nimm, s, &mut m.bilder, b)?
+                })
             }
             None => None,
         };

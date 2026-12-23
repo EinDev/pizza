@@ -961,7 +961,7 @@ vorgebacken) sowie ohne Wasm `kopf`, `stufe` (Vorschau), `teigmenge` (verschiede
   Dreiecks läuft die uv durch die Palette: Liegt dort alles zwischen den Eckfarben (Graustufen; mit Verläufen nach Weiß steht Weiß
   auch am Ende der Reihe), bleibt das ein Verlauf, sonst bekommt das Dreieck eigene Ecken in seiner linear gemittelten Farbe –
   höchstens bis 500 000 Ecken je Modell, danach bleibt es beim Verlauf; ohne Normalen in der Datei wirken getrennte Ecken kantig.
-  Die UV gehören dann der Palette, Karten entfallen, ihr Mittelwert geht in Rauheit, Metall und Leuchten. Karten und Bilder mit
+  Die UV gehören dann der Palette, Karten entfallen, ihr Mittelwert geht in Rauheit, Metall und ein 1 × 1-Leucht-Bild. Karten und Bilder mit
   `wiederholen` tastet die Glut wiederholend ab (§9): keine quadratische Zweierpotenz (bis 128 auch Rechtecke) → größte Zweierpotenz-
   Kante mit höchstens einem Viertel mehr Bildpunkten (`kachelmass`). Abgeleitete Bilder ganzzahlig, nächster Nachbar auf die (so
   angepasste) Größe des Normal- bzw. Metall/Rauheit-Bildes: **Relief** (R, G = Normale, B = ⌈Rauheit-G / 2⌉ bzw. 128 – so ergibt der Relief-Weg des Kerns
