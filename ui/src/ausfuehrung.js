@@ -3,7 +3,7 @@
 // Ausnahme Küchenbrigade (THREADS §4.8, K-104 Punkt 12): Meldet „ende“ poolWarm, hält der Worker einen Köche-Pool
 // (seine Kinder-Worker) – er bleibt dann für den nächsten Lauf liegen, damit die Köche warm bleiben. „Abbrechen“ und
 // Worker-Fehler beenden ihn (und damit alle Köche); der nächste Lauf legt einen neuen an.
-
+import { kopiere } from "./zwischenablage.js";
 
 /** Einmaliger Auftrag an einen eigenen Worker (Kompilieren, Fähigkeiten prüfen). */
 export function workerAuftrag(nachricht, antwortTyp, zeitlimit = 15_000, transfer = []) {
@@ -124,6 +124,13 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
       let ok = true;
       try { ok = !beiVorrat || beiVorrat(ev.name, ev.eintraege) !== false; } catch (e) { ok = false; }
       if (ev.antwort && sab) signal(ok ? 1 : 2);
+      return;
+    }
+    if (ev.typ === "ablage-lege") {
+      // Zwischenablage (K-187): Der Worker wartet, bis der Browser kopiert (1) oder abgelehnt hat (2). Ein inzwischen beendeter
+      // Lauf hat einen neuen oder gar keinen Puffer – seine Antwort verfällt.
+      const puffer = sab;
+      if (puffer) kopiere(ev.text).then((ok) => { if (sab === puffer) signal(ok ? 1 : 2); });
       return;
     }
     if (ev.typ === "ui-warte") {

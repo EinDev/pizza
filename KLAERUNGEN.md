@@ -2882,6 +2882,25 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Betroffen:** `site/js/theke/fenster.js`, `host/src/theke.rs`, `host/src/laufen.rs`, HOST-ABI §2/§4, THEKE.md §4, `host/README.md`.
   **Status:** umgesetzt.
 
+### K-187 `Zwischenablage.lege(text)` – kopieren, nie lesen
+- **Frage:** Programme sollen Text kopieren können (Aufstellungen, Ergebnisse). Im Browser braucht das eine Nutzergeste, der Rückruf läuft
+  aber im Worker. Gilt die Geste dann noch?
+- **Entscheidung:** SPEC §11.4. `ja` = kopiert, sonst `nein`, nie eine Ananas; Lesen gibt es nicht. Der Worker meldet `ablage-lege` und
+  wartet wie beim Speichern des Vorrats (K-081); die Seite kopiert mit `navigator.clipboard.writeText`, ersatzweise mit verstecktem
+  Textfeld und `execCommand("copy")` (Fokus und Auswahl kommen zurück). Eine Knopf-Eigenschaft „kopiert“ ist nicht nötig.
+- **Gemessen (Chromium, headless, echter Klick):** Rechnet der Rückruf 0, 3 oder 4,5 s vor dem Kopieren, klappen beide Wege; nach 6 und
+  8 s lehnen beide ab → `nein`. Das ist die Frist der Geste (5 s). Firefox und Safari sind nicht gemessen; Safari gilt als strenger.
+- **Ohne `SharedArrayBuffer`** erführe das Programm das Ergebnis nicht → immer `nein`, es wird auch nichts kopiert.
+- **Größe:** höchstens 256 KiB UTF-8 je Aufruf, geprüft vor dem Kopieren in jedem Host.
+- **Gruppe `zwischenablage`** (HOST-ABI §2): Hosts ohne sie lehnen das Programm mit der Meldung aus K-043 ab, der EXE-Export über
+  `ziele.json` schon vorher. Hosts, die sie kennen, aber nicht kopieren können, antworten `nein`.
+- **Native Hosts:** `arboard` ohne Bilder. Mit `wayland-data-control`: KWin reicht den X11-Inhalt eines Programms ohne X11-Fenster nicht
+  weiter, `lege` meldete sonst `ja`, ohne dass etwas ankommt. Unter Linux endet der Inhalt mit dem Programm, wenn keine
+  Zwischenablage-Verwaltung läuft. Tests und JSON-Modus fassen die Zwischenablage des Nutzers nicht an.
+- **CLI:** immer `nein`. Der Webserver erlaubt `clipboard-write` nur der eigenen Seite und `clipboard-read` niemandem.
+- **Betroffen:** SPEC §11.4/§17.3, HOST-ABI §2, Interpreter, Compiler, Laufzeit, `site/js/worker.js`, `ui/src/zwischenablage.js`,
+  `host/src/zwischenablage.rs`, `nginx.conf`; Fälle `k187-*`, `e2e/tests/24-zwischenablage`. **Status:** umgesetzt (Android-Hülle offen).
+
 ### K-188 `Json`: JSON lesen und schreiben (SPEC §11.3)
 - **Frage:** Eine portierte App findet ihre alten Fälle als JSON-Text vor und will Daten auch so weitergeben. Welche Werte, welche Fehler?
 - **Entscheidung:** Modul `Json` mit `lies(text)` und `schreibe(wert, einzug: 0)`. Genau RFC 8259, dazu ein BOM am Anfang.

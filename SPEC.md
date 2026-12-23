@@ -535,6 +535,7 @@ Exit-Code: 39
 | `Spiegel` | `felder(obj)` (§7.8) |
 | `Kiste` | Projektdateien lesen: `text(pfad)`, `zeilen(pfad)`, `gibts(pfad)`, `liste(ordner = "")` – §11.2 (K-146, offen) |
 | `Json` | JSON lesen und schreiben: `lies(text)`, `schreibe(wert, einzug: 0)` – §11.3 (K-188) |
+| `Zwischenablage` | Text kopieren: `lege(text)` → `ja` = kopiert – §11.4 (K-187) |
 | Zahl | `währung(symbol)` → `8.währung("€")` = `"8,00 €"` (K-127), `runden()` / `runden(n)`, `abs()`, `alsText()`, `ganz()` (abschneiden) |
 | Text | `länge()`, `groß()`, `klein()`, `enthält(s)`, `zerlege(trenner)` → Blech, `ersetze(a, b)`, `trimme()`, `zeichen(i)` (ab 1), `wiederhole(n)`, `beginntMit(s)`, `alsZahl()` |
 | Blech | `länge()`, `stück(i)` (**ab 1**, außerhalb → `KeinStückAnanas`), `hinzu(x)` (gibt Blech zurück), `entferne(i)`, `setze(i, x)`, `enthält(x)`, `belege(fn)` (map), `filtere(fn)`, `zusammenklappen(fn)` / `zusammenklappen(fn, start)` (reduce), `summe()`, `erstes()`, `letztes()`, `umdrehen()`, `sortiere()` / `sortiere((a, b) -> ...)`, `verbinde(trenner)`, `istLeer()`, `schneide(n)` |
@@ -651,6 +652,26 @@ Aufruf (keine größenabhängigen Schritte). Kein Rückruf ins Programm: `alsTex
 
 `Json.lies(Json.schreibe(x))` hat denselben Inhalt wie `x`. Jeder offene Behälter zählt beim Lesen und Schreiben 1 in T (§14.4); darüber
 kommt der fangbare Stapelüberlauf.
+
+### 11.4 `Zwischenablage` – Text kopieren (K-187)
+
+`Zwischenablage.lege(text)` → `diavolo`: legt einen Text in die Zwischenablage des Systems. `ja` = kopiert, `nein` = nicht (keine
+Zwischenablage, vom Browser oder System abgelehnt, zu groß). Nie eine Ananas deswegen, das Programm läuft weiter. **Nur schreiben:**
+Lesen gibt es nicht. Eingebautes Modul wie `Bote` (eine eigene Klasse oder Variable `Zwischenablage` hat Vorrang).
+
+- Das Argument (auch benannt `text:`) wird Text wie bei `Bote.sage`; ohne Argument `""`. Zeilenumbrüche, Tabs und Umlaute bleiben;
+  Windows bekommt `\n` als `\r\n`.
+- Mehr als 256 KiB (262144 Bytes UTF-8) → `nein`, die Zwischenablage bleibt, wie sie war.
+- Erlaubt überall außer in einer Küche (§17.3 S4), auch vor `bediene()` und in Rückrufen. Ein normaler Aufruf, keine
+  größenabhängigen Schritte; auf die Antwort wartet das Programm.
+- **Browser:** Kopiert wird nur nach einer Nutzergeste. In einem Rückruf der Theke gilt der Klick oder Tastendruck noch, auch wenn der
+  Rückruf vorher rechnet – aber nur kurz (Chromium: 5 s, gemessen; andere Browser können strenger sein). Danach `nein`. Darum zuerst
+  kopieren, dann rechnen, oder das Ergebnis vorher bereithalten. Ohne `SharedArrayBuffer` immer `nein`.
+- **EXE:** Zwischenablage des Systems. Unter Linux liefert das Programm den Inhalt selbst: Er ist da, solange es läuft, danach nur mit
+  einer Zwischenablage-Verwaltung der Arbeitsumgebung. Ohne Anzeige `nein`.
+- **CLI (`bin/pizza.js`), Tests, JSON-Modus:** immer `nein`.
+- **Ereignis** nach jedem Aufruf, auch bei `nein`: `{ typ: "zwischenablage", text, ok }`. Option `onZwischenablage(text)` → nur `true`
+  zählt als kopiert; fehlt sie oder wirft sie, `nein`.
 
 ## 12. Exit-Codes
 
@@ -1636,6 +1657,7 @@ gefangene Wache kostet so viele Schritte wie die gelungene Zuweisung (`y = x + 1
 | `Bestellannahme.*` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`) | `KüchenAnanas: Bestellannahme gibt es nur in der Hauptküche.` |
 | `neu Theke`/`neu <Zutat>` und jede Methode einer Theke oder Zutat | `KüchenAnanas: Die Theke gibt es nur in der Hauptküche.` |
 | `neu Vorratskammer(…)` | `KüchenAnanas: Neue Vorratskammern gibt es nur in der Hauptküche.` |
+| `Zwischenablage.lege` | `KüchenAnanas: Die Zwischenablage gibt es nur in der Hauptküche.` |
 
 Eingabe und Theke warten auf den Menschen und sind an genau einen Ort gebunden (eine Theke pro Programm, K-062); neue Kammern
 lesen vom Host. Ein Leseversuch in der Küche verbraucht keine Eingabe und erzeugt kein `eingabe`-Ereignis. S4 betrifft nur

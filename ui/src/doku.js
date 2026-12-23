@@ -3,6 +3,7 @@
 import { markdownDom, markdownText } from "./markdown.js";
 import { highlightStatisch } from "./sprache.js";
 import { iconSvg } from "./icons.js";
+import { kopiere } from "./zwischenablage.js";
 
 const TIER = {
   1: { text: "läuft im Playground", klasse: "tier-1", titel: "Tier 1 – läuft exakt wie beschrieben" },
@@ -177,8 +178,8 @@ export function erstelleDoku({ oeffneCode, backeCode, zeigeBild, vorAktion }) {
       else if ((b.tier ?? abschnitt.tier) === 3) leiste.appendChild(tierBadge(3, true));
       const kopieren = iconKnopf("kopieren", "Code kopieren");
       kopieren.addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(kopierText); kopieren.innerHTML = ICON.ok; kopieren.classList.add("ok"); }
-        catch (e) { kopieren.title = "Kopieren nicht möglich"; }
+        if (await kopiere(kopierText)) { kopieren.innerHTML = ICON.ok; kopieren.classList.add("ok"); }
+        else kopieren.title = "Kopieren nicht möglich";
         setTimeout(() => { kopieren.innerHTML = ICON.kopieren; kopieren.classList.remove("ok"); }, 1400);
       });
       leiste.appendChild(kopieren);

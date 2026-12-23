@@ -36,7 +36,8 @@
     'Theke', 'Zutat', 'Schild', 'Knopf', 'Eingabe', 'Haken', 'Stapel', 'Reihe',
     'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Zettel', 'Zufall', 'Vorratskammer'];
 
-  const BUILTINS = ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste', 'Json'];
+  const BUILTINS = ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste',
+    'Json', 'Zwischenablage'];
 
   // Reihenfolge verbindlich (SPEC §8, K-105): PizzaLang.ANANAS und die Klassenindizes der Wasm-Laufzeit spiegeln sie.
   const ANANAS_BAUM = [
@@ -1897,6 +1898,7 @@
       this.zufallGlobal = new ZufallGen(typeof saat === 'number' && Number.isInteger(saat) ? saat : 42);
       this.vorratOpt = opt.vorrat !== null && typeof opt.vorrat === 'object' ? opt.vorrat : null;
       this.onVorrat = typeof opt.onVorrat === 'function' ? opt.onVorrat : null;
+      this.onZwischenablage = typeof opt.onZwischenablage === 'function' ? opt.onZwischenablage : null;   // K-187
       this.kammern = new Map();
       this.w0101 = false;
       // Küchenbrigade: aktuelle Küche (null = Hauptküche); kuechenChaos (nur Tests) permutiert die Stück-Reihenfolge
@@ -1940,6 +1942,7 @@
         ['Modell', new Modul('Modell', HERD_MODELL_MOD_M, null)],
         ['Kiste', new Modul('Kiste', KISTE_M, null)],
         ['Json', new Modul('Json', JSON_M, null)],
+        ['Zwischenablage', new Modul('Zwischenablage', ZWISCHENABLAGE_M, null)],
         ['Klang', new Modul('Klang', KLANG_MOD_M, null)],
         ['teig', new NativFn('teig', function (pos) { return new Teig(L.funktionArg(pos[0], 'teig')); })],
         ['bestelle', new NativFn('bestelle', function (pos) {
@@ -2967,7 +2970,7 @@
     globalerName(name) {
       const g = this.globals.get(name);
       // K-125: eine eigene Klasse Zettel hat Vorrang vor dem eingebauten Zettel (K-116)
-      if (g !== undefined && !((name === 'Zettel' || name === 'Herd' || name === 'Form' || name === 'Bildchen' || name === 'Modell' || name === 'Kiste' || name === 'Json' || name === 'Klang') && this.klassen.has(name))) return g;
+      if (g !== undefined && !((name === 'Zettel' || name === 'Herd' || name === 'Form' || name === 'Bildchen' || name === 'Modell' || name === 'Kiste' || name === 'Json' || name === 'Klang' || name === 'Zwischenablage') && this.klassen.has(name))) return g;
       const k = this.klassen.get(name);
       if (k !== undefined) return k;
       throw this.ananas('LaufzeitAnanas', '\'' + name + '\' ist nicht definiert.');
@@ -5950,6 +5953,26 @@
   }
   laufzeitTeil(JsonLaufzeit);
 
+  // ══════════ site/js/pizza/std/zwischenablage.js ══════════
+  // pizza-Interpreter · Standardbibliothek: Zwischenablage (nur schreiben, SPEC §11.4, K-187)
+  // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
+
+  const ZWISCHENABLAGE_MAX = 262144;   // 256 KiB UTF-8 je Text (wie HOST-ABI §2, Gruppe zwischenablage)
+
+  const ZWISCHENABLAGE_M = tabelle({
+    // ja = kopiert; ohne Hülle, bei Ablehnung, Fehler oder zu langem Text nein – nie eine Ananas
+    'lege': function (m, pos, ben) {
+      const t = arg(pos, ben, 0, 'text');
+      const text = t === undefined ? '' : this.text(t);
+      let ok = false;
+      if (this.onZwischenablage !== null && utf8Laenge(text) <= ZWISCHENABLAGE_MAX) {
+        try { ok = this.onZwischenablage(text) === true; } catch (e) { ok = false; }
+      }
+      this.emit({ typ: 'zwischenablage', text, ok });
+      return ok;
+    }
+  });
+
   // ══════════ site/js/pizza/theke/tabellen.js ══════════
   // pizza-Interpreter · Theke: Zutaten-Klassen, Stil, Methodentabellen (THEKE.md)
   // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
@@ -6909,6 +6932,7 @@
     }
   }
   nurHauptkueche(EINGABE_M, 'Bestellannahme gibt es nur in der Hauptküche.');
+  nurHauptkueche(ZWISCHENABLAGE_M, 'Die Zwischenablage gibt es nur in der Hauptküche.');
   for (const t of new Set([THEKE_M].concat(Object.values(UI_TABELLEN)))) nurHauptkueche(t, 'Die Theke gibt es nur in der Hauptküche.');
   nurHauptkueche(ZETTEL_M, 'Zettel gibt es nur in der Hauptküche.');
   nurHauptkueche(ZETTEL_MOD_M, 'Zettel gibt es nur in der Hauptküche.');

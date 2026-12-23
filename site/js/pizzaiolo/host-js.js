@@ -10,6 +10,7 @@
 })(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
   'use strict';
   const ARTEN = ['syntax', 'pizzafehler', 'ananas', 'limit'];
+  const ABLAGE_MAX = 262144;   // Zwischenablage: 256 KiB UTF-8 (K-187)
   const ABI = 2;   // HOST-ABI v2 (K-141)
   const dek = new TextDecoder('utf-8', { ignoreBOM: true });   // Texte des Programms: ein BOM bleibt (SPEC §2.1)
   const enk = new TextEncoder();
@@ -308,6 +309,14 @@
           try { onKlang(art, d); } catch (x) { /* Wiedergabe-Fehler ignorieren */ }
         }
         emit(Object.assign({ typ: 'klang', art }, daten));
+      },
+      // Gruppe zwischenablage (HOST-ABI §2, K-187): 1 = kopiert; fehlt die Option, wirft sie oder ist der Text > 256 KiB → 0
+      zwischenablage_lege: (p, n) => {
+        const text = t(p, n);
+        let ok = false;
+        if (n <= ABLAGE_MAX && typeof optionen.onZwischenablage === 'function') { try { ok = optionen.onZwischenablage(text) === true; } catch (x) { ok = false; } }
+        emit({ typ: 'zwischenablage', text, ok });
+        return ok ? 1 : 0;
       },
     };
     const klangImporte = klang !== null ? klang : klangPlatzhalter(laufzeitModul);

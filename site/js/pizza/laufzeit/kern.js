@@ -87,6 +87,7 @@ class Laufzeit {
     this.zufallGlobal = new ZufallGen(typeof saat === 'number' && Number.isInteger(saat) ? saat : 42);
     this.vorratOpt = opt.vorrat !== null && typeof opt.vorrat === 'object' ? opt.vorrat : null;
     this.onVorrat = typeof opt.onVorrat === 'function' ? opt.onVorrat : null;
+    this.onZwischenablage = typeof opt.onZwischenablage === 'function' ? opt.onZwischenablage : null;   // K-187
     this.kammern = new Map();
     this.w0101 = false;
     // Küchenbrigade: aktuelle Küche (null = Hauptküche); kuechenChaos (nur Tests) permutiert die Stück-Reihenfolge
@@ -130,6 +131,7 @@ class Laufzeit {
       ['Modell', new Modul('Modell', HERD_MODELL_MOD_M, null)],
       ['Kiste', new Modul('Kiste', KISTE_M, null)],
       ['Json', new Modul('Json', JSON_M, null)],
+      ['Zwischenablage', new Modul('Zwischenablage', ZWISCHENABLAGE_M, null)],
       ['Klang', new Modul('Klang', KLANG_MOD_M, null)],
       ['teig', new NativFn('teig', function (pos) { return new Teig(L.funktionArg(pos[0], 'teig')); })],
       ['bestelle', new NativFn('bestelle', function (pos) {

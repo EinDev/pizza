@@ -1,0 +1,6 @@
+// Eigene Klasse namens Zwischenablage geht vor (K-187), auch in Küchen.
+klasse Zwischenablage {
+    speisekarte tiefkühl margherita lege(margherita t) { serviere ("eigene: " + t); }
+}
+Bote.sage((Zwischenablage.lege("a")));
+Bote.sage(([1, 2].brigade((x) -> Zwischenablage.lege(("" + x)))));

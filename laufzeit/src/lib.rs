@@ -23,6 +23,7 @@ pub mod herd;
 pub mod klang;
 pub mod kiste;
 pub mod json;
+pub mod zwischenablage;
 
 use core::panic::PanicInfo;
 use wert::*;

@@ -30,6 +30,13 @@ assert.deepEqual(PizzaExe.fehlendeGruppen(herd, ohneAngabe), ["herd"]);
 assert.deepEqual(PizzaExe.fehlendeGruppen(herd, { ...ohneAngabe, gruppen: ["theke", "vorrat", "echtzeit", "kueche", "herd"] }), []);
 assert.deepEqual(PizzaExe.fehlendeGruppen(hallo, "windows-x64"), [], "Ziel als Kennung → Standard-Gruppen");
 
+// Zwischenablage (K-187): eigene Gruppe – alte Hosts lehnen vorher ab, die von baue-ziele.sh gebauten können sie
+const ablage = backe('Zwischenablage.lege("x");');
+assert.deepEqual(PizzaExe.gruppen(ablage), ["zwischenablage"]);
+assert.deepEqual(PizzaExe.fehlendeGruppen(ablage, ohneAngabe), ["zwischenablage"]);
+const gebaut = JSON.parse("[" + /"gruppen": \[([^\]]+)\]/.exec(fs.readFileSync(new URL("../../host/baue-ziele.sh", import.meta.url), "utf8"))[1] + "]");
+assert.deepEqual(PizzaExe.fehlendeGruppen(ablage, { ...ohneAngabe, gruppen: gebaut }), []);
+
 // Meldungen
 assert.equal(PizzaExe.gruppenMeldung([]), "");
 assert.equal(PizzaExe.gruppenMeldung(["herd"]), "Herd-Spiele lassen sich noch nicht als EXE exportieren – im Playground und per App-Link laufen sie schon.");

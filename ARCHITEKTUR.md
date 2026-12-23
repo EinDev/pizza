@@ -69,7 +69,7 @@ Keine Zeichenketten über Zeilengrenzen (der Bau prüft das).
 | `laufzeit/namen.js` | Namen und Felder |
 | `laufzeit/aufrufe.js` | Aufrufe, Kühlschrank, Objekte |
 | `laufzeit/auswertung.js` | Lieferung & Ofen, Ausdrücke, Anweisungen |
-| `std/basis.js` · `std/mathe.js` · `std/zufall.js` · `std/vorrat.js` · `std/spiegel.js` · `std/kiste.js` · `std/json.js` | Standardbibliothek (Methodentabellen; Vorratskammer, Kiste und Json mit Laufzeit-Teil) |
+| `std/basis.js` · `std/mathe.js` · `std/zufall.js` · `std/vorrat.js` · `std/spiegel.js` · `std/kiste.js` · `std/json.js` · `std/zwischenablage.js` | Standardbibliothek (Methodentabellen; Vorratskammer, Kiste und Json mit Laufzeit-Teil) |
 | `theke/tabellen.js` · `theke/laufzeit.js` | Theke: Klassen, Stil, Tabellen · Fenster, Zettel, Bindungen |
 | `std/register.js` | `TABELLEN`, Sperren `nurRechnen`/`nurHauptkueche` (nach allen Tabellen) |
 | `kueche.js` | Küchenbrigade |
@@ -101,6 +101,7 @@ PizzaLang.run(quelle, optionen)
   //                       eingabe?: string[], onEingabe?(anfrage),      // Ein-/Ausgabe: SPEC §11.1 (aus EINGABE.md)
   //                       onUi?(nachricht), onUiWarte?(), uiEreignisse?: object[],    // Theke: SPEC §16 (aus THEKE.md)
   //                       zufallsSaat?: number, vorrat?: object, onVorrat?(kennung, eintraege),  // SPEC §15.4 (K-077 … K-081, K-106: Kennung = name | namensraum/name)
+  //                       onZwischenablage?(text) → boolean,           // Zwischenablage.lege: SPEC §11.4 (K-187); nur true = kopiert, fehlt/wirft → nein
   //                       koeche?: number | "auto", kuechenChaos?: number,       // Küchenbrigade: SPEC §17 (K-100)
   //                       herdKern?: WebAssembly.Module | ArrayBuffer | Uint8Array,  // Herd: SPEC §18, K-128 – Node ohne Option: site/js/herd/kern.wasm
   //                       onHerd?(art, daten), herdSpion?(kernExporte),            // Herd-Renderer (Bildpaket-Bytes nur hier); herdSpion nur Werkzeuge
@@ -170,6 +171,7 @@ Alle Werte sind Kopien; Änderungen daran wirken nicht auf den Interpreter zurü
 { typ: "eingabe",       text }                                  // nach jedem Leseversuch; text = null bei EOF (nicht in .erwartet)
 { typ: "ui",            nachricht }                             // Theke-Protokollnachricht Programm → Renderer (SPEC §16; nicht in .erwartet, sondern .ui-erwartet)
 { typ: "vorrat",        name, schluessel, wert }                // Vorratskammer-Änderung (SPEC §15.4, K-080; name = Kennung `raum/name`, K-106; nicht in .erwartet)
+{ typ: "zwischenablage", text, ok }                              // Zwischenablage.lege (SPEC §11.4, K-187; nicht in .erwartet); ok = kopiert
 { typ: "herd",          art: "fenster", titel, breite, hoehe }  // Herd (SPEC §18.7; nicht in .erwartet, sondern .herd-erwartet ohne typ); onHerd("fenster", {titel, breite, hoehe})
 { typ: "herd",          art: "bild", bildnummer, szene, paket } // szene/paket = FNV-1a-64-Hex vom Kern; onHerd("bild", {bildnummer, szene, paket, bytes: Uint8Array}) – Bytes nie im Ereignis
 { typ: "herd",          art: "schliesse" }                      // onHerd("schliesse", {}); Kern fehlt → fehler { code: "HOST", art: "intern", text: "PizzaFehler HOST: Der Herd-Kern fehlt (kern.wasm)." }, Exit 2

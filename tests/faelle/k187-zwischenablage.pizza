@@ -1,0 +1,15 @@
+// Zwischenablage.lege (SPEC §11.3, K-187) ohne Zwischenablage (Tests, CLI): nein, das Programm läuft weiter; in Küchen verboten.
+diavolo ok = Zwischenablage.lege("Grüße\n1.234,56 €\t🍕");
+Bote.sage((ok));
+Bote.sage((Zwischenablage.lege(text: [1, "zwei", 3.0])));
+Bote.sage((Zwischenablage.lege()));
+Bote.sage((Zwischenablage));
+
+leer ausKueche(Blech<salami> b) {
+    probier { b.brigade((x) -> Zwischenablage.lege(("" + x))); }
+    verbrannt (KüchenAnanas e) { Bote.sage((e)); }
+}
+ausKueche([1, 2]);
+
+probier { Zwischenablage.lies(); }
+verbrannt (LaufzeitAnanas e) { Bote.sage((e)); }

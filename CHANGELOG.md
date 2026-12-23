@@ -134,6 +134,9 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
   `LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen n).` (K-188)
 - **`Json.schreibe(wert, einzug: 0)`** macht daraus wieder JSON, mit `einzug` 1 bis 8 lesbar eingerückt. Was JSON nicht kennt, wird
   mit Ort abgelehnt, z. B. `(bei faelle[2].datum)`. Beides gleich in Browser, Kommandozeile und nativem Programm.
+- **`Zwischenablage.lege(text)`** kopiert Text in die Zwischenablage (`ja` = kopiert, sonst `nein`) – im Playground, im App-Link
+  und in der EXE. Lesen kann ein Programm sie nicht. Neue Importgruppe `zwischenablage` für `pizza-host` (K-187).
+- Kopieren-Knöpfe des Playgrounds funktionieren auch in Browsern ohne `navigator.clipboard`.
 
 ### Geändert – Regeln und Kleinigkeiten nach der Fehlersuche (2026-12-23)
 

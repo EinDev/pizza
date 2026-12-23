@@ -314,7 +314,7 @@ function api() {
     for (const k of ['belag', 'auf']) ja(!P.KEYWORDS.includes(k), "'" + k + "' ist kein Keyword mehr (K-105)");
     // K-105: kein eingebauter Pizza-/Stück-/Belag-Typ mehr; `Belag` gibt es seit Herd H-K2 nur als Herd-Komponente (aus schema.json)
     for (const t of ['Pizza', 'Stück', 'Belag']) ja(!P.TYPEN.includes(t) || (t === 'Belag' && P.intern.HERD_TYPEN.includes(t)), 'TYPEN ohne ' + t + ' (K-105)');
-    gleich(P.BUILTINS.slice().sort(), ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste', 'Json'].sort(), 'BUILTINS');
+    gleich(P.BUILTINS.slice().sort(), ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste', 'Json', 'Zwischenablage'].sort(), 'BUILTINS');
     ja(P.BELAEGE === undefined, 'BELAEGE entfällt (K-105)');
     // Reihenfolge verbindlich (SPEC §8, K-105) – die Wasm-Laufzeit spiegelt die Klassenindizes
     gleich(P.ANANAS, ['Ananas', 'GeprüfteAnanas', 'VerbranntAnanas', 'LieferAnanas', 'LaufzeitAnanas', 'StreitAnanas', 'RechenAnanas',
@@ -684,6 +684,35 @@ function api() {
     gleich(P.intern.ANANAS_BAUM.length === 17 ? 'geteilt' : 'kopie', 'geteilt', 'intern-Objekt ist einmalig erzeugt');
     gleich(P.run('neu FremdAnanas("x");').exitCode, 1, 'Interpreter unbeeinflusst');
     I.ANANAS_BAUM.pop();
+  });
+
+  test('Zwischenablage (K-187): onZwischenablage bekommt den Text, nur true ist ja, Wurf und fehlende Option nein, über 256 KiB kein Ruf – Wasm gleich', () => {
+    const Z = require(path.join(ROOT, 'site', 'js', 'pizzaiolo.js'));
+    const beide = (q, o) => {
+      const gerufen = [];
+      const lauf = (M, x) => {
+        const f = o && ((t) => { gerufen.push(t); return o(t); });
+        const r = M.run(q, Object.assign({}, x, f ? { onZwischenablage: f } : {}));
+        return { exit: r.exitCode, schritte: r.schritte, ereignisse: r.ereignisse.filter(e => e.typ !== 'motor' && e.typ !== 'ende') };
+      };
+      const a = lauf(P, {}), n = gerufen.length;
+      gleich(lauf(Z, { motor: 'wasm' }), a, 'Wasm wie Interpreter');
+      gleich(gerufen.slice(n), gerufen.slice(0, n), 'gleiche Rufe');
+      return { r: a, gerufen: gerufen.slice(0, n) };
+    };
+    const q = 'Bote.sage((Zwischenablage.lege("Grüße\\n\\t„2“ 🍕")));\nBote.sage((Zwischenablage.lege(text: 2.5)));';
+    const texte = ['Grüße\n\t„2“ 🍕', '2.5'];
+    const erwartet = (ok, wort) => texte.flatMap(t => [{ typ: 'zwischenablage', text: t, ok }, { typ: 'ausgabe', text: wort }]);
+    for (const [f, ok] of [[() => true, true], [() => false, false], [() => 'ja', false], [() => { throw new Error('zu'); }, false]]) {
+      const { r, gerufen } = beide(q, f);
+      gleich([r.exit, r.ereignisse, gerufen], [0, erwartet(ok, ok ? 'ja' : 'nein'), texte]);
+    }
+    gleich(beide(q).r.ereignisse, erwartet(false, 'nein'), 'ohne Option');
+    // Grenze in UTF-8-Bytes: „ä“ zählt zwei; 131072 × ä = 256 KiB
+    const gross = (mehr) => beide('margherita t = "ä";\nfür (salami i : [1 .. 17]) { t = t + t; }\nBote.sage((Zwischenablage.lege((t + "' + mehr + '"))));', () => true);
+    const passt = gross(''), zuGross = gross('x');
+    gleich([passt.gerufen.length, passt.r.ereignisse[1].text], [1, 'ja']);
+    gleich([zuGross.gerufen.length, zuGross.r.ereignisse[0].ok, zuGross.r.ereignisse[0].text.length, zuGross.r.ereignisse[1].text], [0, false, 131073, 'nein']);
   });
 
   test('Vorratskammer: onVorrat erhält die vollständige Kammer (Kopie), Fehlschlag → LaufzeitAnanas, kein W0101', () => {

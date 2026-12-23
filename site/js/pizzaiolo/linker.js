@@ -17,7 +17,8 @@
   /** optionale Importe → Gruppe (HOST-ABI §2: ein .pkarton importiert nur, was das Programm braucht) */
   const OPTIONAL = { ui_senden: 'theke', ui_warte: 'theke', vorrat_lesen: 'vorrat', vorrat_schreiben: 'vorrat', echtzeit_ms: 'echtzeit', zone_ms: 'echtzeit', kueche_auftrag: 'kueche', kueche_bericht: 'kueche',
     herd_kern: 'herd', herd_schreibe: 'herd', herd_lies: 'herd', herd_warte: 'herd', herd_senden: 'herd',
-    klang_kern: 'klang', klang_schreibe: 'klang', klang_lies: 'klang', klang_senden: 'klang' };
+    klang_kern: 'klang', klang_schreibe: 'klang', klang_lies: 'klang', klang_senden: 'klang',
+    zwischenablage_lege: 'zwischenablage' };
   /** Gruppe eines Laufzeit-Imports (Modul „herd“ = Exporte des Herd-Kerns, alle in Gruppe herd; Modul „klang“ = Exporte von klang.wasm, Gruppe klang) */
   const gruppeVon = (im) => (im.modul === 'herd' ? 'herd' : im.modul === 'klang' ? 'klang' : OPTIONAL[im.name]);
   const umgeschrieben = new Map();

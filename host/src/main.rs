@@ -447,6 +447,10 @@ fn main() -> ExitCode {
         Some(pizzahost::wiedergabe::Wiedergabe::geraet())
     };
     opt.klang = klang.clone();
+    // Zwischenablage (K-187): in Tests (JSON-Modus, `--ui-ereignisse`, `--herd-bilder`) bleibt die des Nutzers unberührt → `nein`
+    if !json && opt.ui.is_none() && herd.bilder.is_none() {
+        opt.zwischenablage = pizzahost::zwischenablage::system();
+    }
     let code = ausfuehren(pkarton, ist_exe, debug, a.args, opt, senke, herd);
     if let Some(w) = klang {
         w.ende();

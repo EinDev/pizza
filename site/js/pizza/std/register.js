@@ -38,6 +38,7 @@ function nurHauptkueche(tab, text) {
   }
 }
 nurHauptkueche(EINGABE_M, 'Bestellannahme gibt es nur in der Hauptküche.');
+nurHauptkueche(ZWISCHENABLAGE_M, 'Die Zwischenablage gibt es nur in der Hauptküche.');
 for (const t of new Set([THEKE_M].concat(Object.values(UI_TABELLEN)))) nurHauptkueche(t, 'Die Theke gibt es nur in der Hauptküche.');
 nurHauptkueche(ZETTEL_M, 'Zettel gibt es nur in der Hauptküche.');
 nurHauptkueche(ZETTEL_MOD_M, 'Zettel gibt es nur in der Hauptküche.');

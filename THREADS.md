@@ -132,6 +132,7 @@ die gespeicherte Zustellung, `wert()` usw. sind Lesezugriffe.
 | `Bestellannahme.*` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`) | `KüchenAnanas: Bestellannahme gibt es nur in der Hauptküche.` |
 | `neu Theke`/`neu <Zutat>` und jede Methode einer Theke oder Zutat | `KüchenAnanas: Die Theke gibt es nur in der Hauptküche.` |
 | `neu Vorratskammer(…)` | `KüchenAnanas: Neue Vorratskammern gibt es nur in der Hauptküche.` |
+| `Zwischenablage.lege` | `KüchenAnanas: Die Zwischenablage gibt es nur in der Hauptküche.` |
 
 Begründung: Eingabe und Theke warten auf den Menschen und sind an genau einen Ort gebunden (eine Theke pro Programm, K-062);
 neue Kammern lesen vom Host. Eine Reihenfolge-Regel für Eingaben aus parallelen Stücken wäre nur durch Serialisierung
