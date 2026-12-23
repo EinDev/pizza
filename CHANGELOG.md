@@ -129,6 +129,23 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Kühlschrank bei Speicherdruck:** Gibt der Rechner für einen großen Text keinen Speicher mehr her, wirft die Wasm-Laufzeit die
   fangbare `LaufzeitAnanas` „Der Kühlschrank ist voll“ statt „Interner Fehler im Ofen“ (K-014, Abnahme PZ).
 
+### Geändert – Regeln und Kleinigkeiten nach der Fehlersuche (2026-12-23)
+
+- **Dauer als Schlüssel (K-179):** Gleiche Dauern sind derselbe Schlüssel einer Speisekarte: `m.lege(5s, 1); m.hole(5000ms)`
+  findet den Eintrag. Die Zahl `5000` bleibt ein anderer Schlüssel.
+- **`@Kühlschrank` (K-180):** Ein unbekannter Parametername oder ein fehlendes Argument wirft jetzt auch dann, wenn das Ergebnis
+  schon im Kühlschrank liegt.
+- **`wennDa` ohne Funktion (K-180)** wirft sofort eine `TypAnanas`, egal ob schon geliefert wurde; `wennDa(karton)` meldet keinen
+  Rückruf mehr ab.
+- **`Uhr.vorspulen` (K-180)** über 2^53 ms hinaus wirft `RechenAnanas: So weit lässt sich die Uhr nicht vorspulen.`
+- **Endlose Rekursion über Felder und Konstruktoren (K-180)** endet auch im Browser mit der fangbaren Stapelüberlauf-Ananas;
+  Feld-Initialisierer zählen dafür je Klasse eine Ebene.
+- **Wasm-Motor:** Speisekarten mit vielen Zahlen als Schlüssel sind deutlich schneller.
+- **Theke, dunkle Farbwelt:** Die Schrift auf roten (`tomate`) und grünen (`basilikum`) Knöpfen ist besser lesbar: Beide Farben
+  sind etwas dunkler, der Kontrast liegt überall bei mindestens 4,5:1, auch beim Zeigen und Drücken.
+- **Pizza-Imperium:** In „Nonna im Urlaub“ wirkt wirklich kein Geheimrezept, auch nicht beim Start: Sparstrumpf, Erbstück und
+  Gedächtnis setzen aus und helfen ab der nächsten Neueröffnung wieder.
+
 ### Behoben – große Fehlersuche (2026-12-23)
 
 Rund 260 Grenzfälle, gefunden durch gezieltes Suchen in allen Teilen und einzeln nachgestellt (K-171 … K-176, Nachträge an K-005 … K-162).
