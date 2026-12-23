@@ -48,7 +48,9 @@ Ohne KVM bricht im Emulator-Abbild von Android 14 die System-WebView (113) schon
 |---|---|---|
 | `lauf.rs` | `Huelle` | der Lauf und die Activity: Wahl der Ansicht, Sichtbarkeit, Ränder, Zurück, Ende |
 | `post.rs`, `kern.rs`, `jni.rs` | `Kern`, `Nachricht` | Postfach, Laden, JNI-Hilfen |
-| `konsole.rs` | `Konsole` | Mitschrift, Eingabezeile |
+| `konsole.rs` | `Konsole`, `Textblock` | Mitschrift, Eingabezeile, Zustand, Menü (kopieren, leeren) |
+| `vorrat.rs` | – | Reste abgebrochener Schreibvorgänge in `files/vorrat` entfernen |
+| – | `Neustart` | „Nochmal“: beendet den Prozess und öffnet die App von vorn |
 | `zeichner.rs`, `fenster.rs` | `Fenster` | Herd-Faden, Fläche, Eingaben |
 | `theke.rs` | `Theke` | Brücke zur Theke-Seite |
 | `klang.rs` | – | Wiedergabe anlegen; Ausgabegerät in `host/src/wiedergabe.rs` |
@@ -70,6 +72,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit
   Exit-Code ≠ 0 oder hatten nie ein Fenster – dann steht dort die Mitschrift.
+- **Nochmal** (Konsole nach dem Ende, `Neustart.starte`): neuer Lauf = neuer Prozess. Die Activity `Neustart` läuft im Prozess `:neustart`,
+  beendet den alten und öffnet `Huelle` neu.
 - **Activity beendet** (`isFinishing`): Der Prozess endet. Der nächste Start beginnt von vorn. Android meldet das Ende verzögert: Öffnet der
   Nutzer die App vorher schon wieder, übernimmt die neue Activity das laufende Programm (`Kern.trenne`), und späte Meldungen der alten
   (`onStop`, `surfaceDestroyed`) zählen nicht mehr.
@@ -95,8 +99,9 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   jedes Fadens (`Lauf::faden`) und in `grenze`; der Nutzer sieht „Interner Fehler der App …“, Exit-Code 101. Neue Fäden nur über `Lauf::faden`.
 - Sperren kurz halten und nie zwei fremde zugleich; Reihenfolge: Zustand des Laufs, dann der eines Bereichs, dann Postfach.
 - **Ausgabeflut:** `Mutex` ist nicht gerecht – ein Programm, das ununterbrochen schreibt, sperrte den UI-Faden sonst aus (`Konsole::innen_ui`
-  bekommt Vortritt). Die Ansicht setzt je Bild nur so viel Text, wie das Gerät schafft; kommt sie nicht nach, beginnt sie mit den letzten
-  256 KB neu. `Kern.leere` gibt den UI-Faden nach 8 ms wieder frei.
+  bekommt Vortritt). Die Ansicht setzt je Bild nur so viel Text, wie das Gerät schafft. Ist sie weit zurück (`RUECKSTAND`), springt sie ans Ende
+  (`Konsole::vorspulen`) und setzt das Übersprungene blockweise davor, sobald nichts Neues kommt (`hole_aelter`). Mitschrift und
+  Ansicht behalten die letzten 5000 Zeilen (höchstens 256 KB). `Kern.leere` gibt den UI-Faden nach 8 ms wieder frei.
 
 ## Erweiterungsstellen
 
@@ -105,7 +110,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   (`GlutGrafik`, in Tests eine Attrappe).
 - **Klang:** `mod geraet` in `host/src/wiedergabe.rs` für `target_os = "android"`; bis dahin meldet der Host „Kein Ton“ ins Protokoll und das Programm läuft
   stumm. `Wiedergabe::pausiere` hält die Spuren an, das Gerät bekommt so lange Stille.
-- **Konsole:** Stücke in `konsole::stueck`; eigene Anzeige/Eingabe des Hosts über `ereignis::Anzeige` und `laufen::Zeilenquelle`.
+- **Konsole:** Stücke in `konsole::stueck` (gleiche Namen und Zahlen in `Textblock.java`/`Konsole.java`), Farben in `Textblock.dazu`; eigene Anzeige/Eingabe des Hosts über `ereignis::Anzeige` und `laufen::Zeilenquelle`.
 - **Theke:** Nachrichten in `theke.rs`, Seite unverändert aus `site/js/theke` (`assets/theke/`, ausgeliefert über `shouldInterceptRequest`).
 
 ## Was der Packer ersetzt

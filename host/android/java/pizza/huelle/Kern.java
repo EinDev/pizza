@@ -45,6 +45,10 @@ final class Kern {
         return true;
     }
 
+    static boolean verbunden(Huelle h) {
+        return huelle == h;
+    }
+
     /** Nur die verbundene Activity zählt: Eine alte meldet ihr {@code onStop} oft erst, wenn die neue schon zu sehen ist. */
     static void sichtbar(Huelle h, boolean an) {
         if (huelle == h) sichtbar(an);

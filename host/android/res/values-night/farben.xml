@@ -8,4 +8,11 @@
     <color name="akzent">#f0604a</color>
     <color name="warnung">#e8b04f</color>
     <color name="fehler">#ff7b6b</color>
+    <color name="erfolg">#78c46b</color>
+    <color name="info">#7fb6e6</color>
+    <color name="akzent_weich">#3a2420</color>
+    <color name="warnung_weich">#33291a</color>
+    <color name="fehler_weich">#3a201d</color>
+    <color name="erfolg_weich">#1f2e1f</color>
+    <color name="info_weich">#1d2a36</color>
 </resources>

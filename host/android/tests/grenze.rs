@@ -51,3 +51,27 @@ fn nachrichtenarten_haben_dieselben_zahlen() {
     assert!(soll.contains(&("THEKE".into(), art::THEKE)));
     assert_eq!(zahlen, soll);
 }
+
+/// `konsole::stueck` in Rust, dieselben Namen und Zahlen in `Textblock.java` und `Konsole.java`.
+#[test]
+fn stuecke_der_konsole_haben_dieselben_zahlen() {
+    let rust = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/konsole.rs")).unwrap();
+    let modul = rust.split("pub mod stueck {").nth(1).unwrap().split("\n}").next().unwrap();
+    let soll: BTreeSet<(String, i32)> = modul
+        .lines()
+        .filter_map(|z| z.trim().strip_prefix("pub const ")?.strip_suffix(';')?.split_once(": i32 = "))
+        .map(|(n, z)| (n.to_string(), z.parse().unwrap()))
+        .collect();
+    let mut ist = BTreeSet::new();
+    for (_, text) in dateien("java/pizza/huelle", "java").into_iter().filter(|(n, _)| n == "Textblock" || n == "Konsole") {
+        for zeile in text.lines().filter_map(|z| z.trim().trim_start_matches("private ").strip_prefix("static final int ")?.strip_suffix(';')) {
+            for (name, zahl) in zeile.split(", ").filter_map(|t| t.split_once(" = ")) {
+                if soll.iter().any(|(n, _)| n == name) {
+                    ist.insert((name.to_string(), zahl.parse().unwrap()));
+                }
+            }
+        }
+    }
+    assert!(soll.len() > 10);
+    assert_eq!(ist, soll);
+}

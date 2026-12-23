@@ -27,6 +27,7 @@ extern "C" {
     fn pipe(fds: *mut c_int) -> c_int;
     fn dup2(alt: c_int, neu: c_int) -> c_int;
     fn close(fd: c_int) -> c_int;
+    fn setpriority(was: c_int, wer: u32, nice: c_int) -> c_int;
 }
 
 /// Fläche einer `SurfaceView`. Hält das `ANativeWindow` fest, bis der Letzte loslässt.
@@ -77,6 +78,13 @@ pub fn anlage(env: *mut JNIEnv, verwalter: jobject, name: &std::ffi::CStr) -> Op
         }
         Some(std::slice::from_raw_parts(p, n as usize))
     }
+}
+
+/// Gewöhnlicher Vorrang für diesen Faden (und die Köche, die er startet). Er erbt sonst den erhöhten des UI-Fadens, und ein Programm,
+/// das ununterbrochen rechnet, nähme der Anzeige auf Geräten mit wenigen Kernen die Zeit weg.
+pub fn gewoehnlicher_vorrang() {
+    // PRIO_PROCESS, 0 = der rufende Faden (Linux)
+    unsafe { setpriority(0, 0, 0) };
 }
 
 fn protokoll(prio: c_int, zeile: &str) {
