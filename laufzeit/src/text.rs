@@ -21,18 +21,48 @@ pub fn neu_str(s: &str) -> W { neu_text(s.as_bytes()) }
 // ---------------------------------------------------------------- Verkettung mit Anhänge-Arena
 // Ergebnisse von a + b liegen in einer Arena; endet a genau an deren Spitze, wird b nur angehängt
 // (Texte bleiben unveränderlich: a behält seine Länge, das Ergebnis teilt sich das Präfix).
+// Muss ein schon verketteter, nicht mehr kleiner Text trotzdem umziehen (dazwischen wurde etwas anderes verkettet), bekommt er
+// einen eigenen Puffer mit doppelter Kapazität: vor den Daten stehen `u32 spitze, u32 ende`, der Text trägt EIGEN in `info`.
+// So bleibt abwechselndes Anhängen an beliebig viele Texte linear.
+/// `info` eines Texts: 0 = nichts bekannt, 1 … = Namens-ID, sonst Merker (überschrieben, sobald der Text ein Name wird)
+const VERKETTET: u32 = 1 << 31;
+const EIGEN: u32 = 1 << 30;
+/// aus diesem Text ist schon ein eigener Puffer entstanden (`kopf + i` in einer Schleife): weitere Kopien ohne Vorrat
+const GETEILT: u32 = 1 << 29;
+/// ab dieser Länge lohnt ein eigener Puffer
+const EIGEN_AB: usize = 256;
 static mut ARENA_TOP: u32 = 0;
 static mut ARENA_ENDE: u32 = 0;
 
 pub fn verkette(a: &[u8], b: &[u8], a_w: W) -> W {
     unsafe {
         let n = a.len() + b.len();
-        let a_ende = if art(a_w) == A_TEXT { (*(p(a_w) as *const Text)).daten + (*(p(a_w) as *const Text)).len } else { 0 };
+        let (a_ende, a_info) = if art(a_w) == A_TEXT { let t = &*(p(a_w) as *const Text); (t.daten + t.len, t.info) } else { (0, 0) };
+        let eigen = a_info & (VERKETTET | EIGEN) == VERKETTET | EIGEN;
+        let kopf = if eigen { (*(p(a_w) as *const Text)).daten - 8 } else { 0 } as *mut u32;
+        // Ist a nicht mehr das Ende seines Puffers, wurde schon an ihm angehängt (gemeinsames Präfix): dann nicht auf Vorrat kopieren
+        let ganz = !eigen || *kopf == a_ende;
+        let vorrat = a_info & (VERKETTET | GETEILT) == VERKETTET && ganz && n >= EIGEN_AB && 2 * n as u64 + 24 < 1 << 31;
         let start;
-        if a_ende != 0 && a_ende == ARENA_TOP && ARENA_TOP as usize + b.len() <= ARENA_ENDE as usize {
+        let mut info = VERKETTET;
+        if eigen && ganz && a_ende as usize + b.len() <= *kopf.add(1) as usize && !crate::gefroren(kopf as u32) {
+            core::ptr::copy_nonoverlapping(b.as_ptr(), a_ende as *mut u8, b.len());
+            start = a_ende - a.len() as u32;
+            *kopf += b.len() as u32;
+            info |= EIGEN;
+        } else if !eigen && a_ende != 0 && a_ende == ARENA_TOP && ARENA_TOP as usize + b.len() <= ARENA_ENDE as usize {
             core::ptr::copy_nonoverlapping(b.as_ptr(), ARENA_TOP as *mut u8, b.len());
             start = a_ende - a.len() as u32;
             ARENA_TOP += b.len() as u32;
+        } else if vorrat && crate::speicher_passt(2 * n as u32 + 24) {
+            let q = crate::alloc_roh(2 * n as u32 + 8, 8) as u32;
+            start = q + 8;
+            *(q as *mut u32) = start + n as u32;
+            *((q + 4) as *mut u32) = start + 2 * n as u32;
+            core::ptr::copy_nonoverlapping(a.as_ptr(), start as *mut u8, a.len());
+            core::ptr::copy_nonoverlapping(b.as_ptr(), (start as usize + a.len()) as *mut u8, b.len());
+            info |= EIGEN;
+            if !crate::gefroren(p(a_w)) { (*(p(a_w) as *mut Text)).info |= GETEILT; }
         } else {
             if ARENA_TOP as usize + n > ARENA_ENDE as usize {
                 // Riesentexte (z. B. `t += t` in einer Schleife): erst ohne Anhänge-Reserve versuchen, sonst
@@ -54,7 +84,7 @@ pub fn verkette(a: &[u8], b: &[u8], a_w: W) -> W {
         }
         let q = crate::alloc_roh(16, 8);
         let t = q as *mut Text;
-        (*t).art = A_TEXT; (*t).len = n as u32; (*t).info = 0; (*t).daten = start;
+        (*t).art = A_TEXT; (*t).len = n as u32; (*t).info = info; (*t).daten = start;
         ptr_w(q as u32)
     }
 }
@@ -86,7 +116,7 @@ pub fn namen_init() {
 #[inline(always)]
 pub fn name_id(w: W) -> u32 {
     let i = unsafe { (*(p(w) as *const Text)).info };
-    if i != 0 { return i; }
+    if i != 0 && i & VERKETTET == 0 { return i; }
     name_id_suchen(w)
 }
 #[inline(never)]
@@ -121,7 +151,48 @@ impl Tb {
     pub fn fertig(&self) -> W { neu_text(&self.0) }
 }
 
-pub fn zeichen_anzahl(b: &[u8]) -> usize { b.iter().filter(|&&c| (c & 0xC0) != 0x80).count() }
+fn zeichen_zaehlen(b: &[u8]) -> usize { b.iter().filter(|&&c| (c & 0xC0) != 0x80).count() }
+
+/// Lesemarke in einem längeren Text: `n` Zeichen insgesamt, Zeichen `i` (ab 0) beginnt bei Byte `ab`. Texte sind
+/// unveränderlich, Adresse und Länge benennen den Inhalt also eindeutig.
+struct Marke { daten: u32, len: u32, n: u32, i: u32, ab: u32 }
+const MARKE_LEER: Marke = Marke { daten: 0, len: 0, n: 0, i: 0, ab: 0 };
+/// die zuletzt gelesenen Texte (reihum ersetzt): `länge()`/`zeichen(i)` in einer Schleife zählen nicht jedes Mal von vorn
+static mut MARKEN: [Marke; 4] = [MARKE_LEER; 4];
+static mut MARKE_NR: usize = 0;
+const MARKE_AB: usize = 32;
+
+fn marke(w: W) -> &'static mut Marke {
+    unsafe {
+        let t = &*(p(w) as *const Text);
+        let i = match MARKEN.iter().position(|m| m.daten == t.daten && m.len == t.len) {
+            Some(i) => i,
+            None => {
+                MARKE_NR = (MARKE_NR + 1) % MARKEN.len();
+                MARKEN[MARKE_NR] = Marke { daten: t.daten, len: t.len, n: zeichen_zaehlen(bytes(w)) as u32, i: 0, ab: 0 };
+                MARKE_NR
+            }
+        };
+        &mut MARKEN[i]
+    }
+}
+pub fn zeichen_anzahl(w: W) -> usize {
+    let b = bytes(w);
+    if b.len() < MARKE_AB { zeichen_zaehlen(b) } else { marke(w).n as usize }
+}
+/// Zeichen `i` (ab 0, muss es geben)
+pub fn zeichen_an(w: W, i: usize) -> char {
+    let b = bytes(w);
+    if b.len() < MARKE_AB { return s(w).chars().nth(i).unwrap(); }
+    let m = marke(w);
+    if m.n == m.len { return b[i] as char; } // nur ASCII
+    if i < m.i as usize { m.i = 0; m.ab = 0; }
+    let rest = &s(w)[m.ab as usize..];
+    let (ab, c) = rest.char_indices().nth(i - m.i as usize).unwrap();
+    m.i = i as u32;
+    m.ab += ab as u32;
+    c
+}
 
 /// JS-Stringvergleich (UTF-16-Codeeinheiten-Reihenfolge)
 pub fn vergleich(a: &str, b: &str) -> core::cmp::Ordering {

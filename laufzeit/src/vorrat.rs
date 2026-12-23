@@ -383,6 +383,7 @@ fn kennung_teil_ok(b: &[u8]) -> bool {
 
 /// `neu Vorratskammer(name[, namensraum])` (K-079, K-106)
 pub fn neue_kammer(pos: &[W], ben: &Ben, knoten: i32) -> W {
+    let _frei = crate::freigeben();
     let n = arg(pos, ben, 0, N_NAME);
     let name = if n == UNDEF || n == KARTON { neu_str("") } else { text(n) };
     if sig() { return KARTON; }
@@ -441,6 +442,7 @@ pub fn neue_kammer(pos: &[W], ben: &Ben, knoten: i32) -> W {
 pub fn tabelle_hat(id: u32) -> bool { matches!(id, N_LEGE | N_HOLE | N_HAT | N_ENTFERNE | N_SCHLUESSEL | N_LAENGE | N_LEEREN | N_NAME | N_NAMENSRAUM | N_ALSTEXT) }
 
 pub fn kammer_methode(o: W, id: u32, pos: &[W], ben: &Ben) -> W {
+    let _frei = crate::freigeben();   // Einträge, Serialisierung und Ereignis gehören der Laufzeit
     // Küchenbrigade S3: Kammern entstehen nur in der Hauptküche – jede gehört ihr
     if matches!(id, N_LEGE | N_ENTFERNE | N_LEEREN) && crate::kueche::wache_kammer(bytes(kammer(o).name)) { return KARTON; }
     match id {

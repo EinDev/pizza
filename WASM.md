@@ -50,7 +50,9 @@ quelltext ──► Frontend (PizzaLang.parse → Semantik/Typisierung) ──�
   `laufzeit`) – gleicher Code, gleiches Verhalten.
 - **Speicher (Phase 1):** Bump/Arena-Allocator mit fester Obergrenze (Standard 1024 MiB, `speicher_limit_setzen`). Überschreitung →
   `LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit erreicht).` (fangbar, deterministisch). Ein echter GC
-  folgt in Phase 2. Der Interpreter hat kein eigenes festes Limit, meldet aber Engine-Grenzen
+  folgt in Phase 2. Programmwerte bleiben also liegen; Zwischenablagen der Laufzeit selbst (Eingabepuffer, Ereignis- und
+  Bild-JSON, Kniff-Plan, Kammer-JSON …) werden dagegen wiederverwendet (Freilisten nach Größenklasse, `freigeben()` in
+  `laufzeit/src/lib.rs`), und abwechselnd verlängerte Texte wachsen in eigenen Puffern mit doppelter Kapazität. Der Interpreter hat kein eigenes festes Limit, meldet aber Engine-Grenzen
   (z. B. V8 „Invalid string length“) mit derselben Ananas (K-089); die genaue Grenze darf je Motor abweichen –
   Differenztests werten das als „speicherlimit“.
 - **Ananas ohne Wasm-EH:** globales „schwebende Ananas“-Register + Prüfung nach jedem Aufruf, der werfen kann

@@ -38,8 +38,21 @@ const BOOL_M = tabelle({
   'alsText': function (b) { return b ? 'ja' : 'nein'; }
 });
 
+/* Zeichenliste eines Texts; die zuletzt gelesenen längeren Texte bleiben gemerkt, damit `länge()`/`zeichen(i)` in einer
+   Schleife nicht jedes Mal den ganzen Text zerlegen. Nur zum Lesen – die Liste nie an das Programm geben. */
+const ZEICHEN_AB = 32;
+const zeichenGemerkt = [];
+function zeichenListe(s) {
+  if (s.length < ZEICHEN_AB) return Array.from(s);
+  for (const e of zeichenGemerkt) if (e.s === s) return e.z;
+  const e = { s, z: Array.from(s) };
+  zeichenGemerkt.unshift(e);
+  if (zeichenGemerkt.length > 4) zeichenGemerkt.pop();
+  return e.z;
+}
+
 const TEXT_M = tabelle({
-  'länge': function (s) { return Array.from(s).length; },
+  'länge': function (s) { return zeichenListe(s).length; },
   'groß': function (s) { return s.toUpperCase(); },
   'klein': function (s) { return s.toLowerCase(); },
   'enthält': function (s, pos) { return s.includes(this.text(pos[0])); },
@@ -54,7 +67,7 @@ const TEXT_M = tabelle({
   },
   'trimme': function (s) { return s.trim(); },
   'zeichen': function (s, pos) {
-    const z = Array.from(s);
+    const z = zeichenListe(s);
     const i = pos[0];
     if (typeof i !== 'number' || !Number.isInteger(i) || i < 1 || i > z.length) {
       throw this.ananas('KeinStückAnanas', 'Zeichen ' + this.text(i) + ' gibt es nicht – der Text hat ' + z.length + ' Zeichen.');
@@ -211,6 +224,7 @@ const LIEF_M = tabelle({
     const n = pos[0];
     if (typeof n !== 'number') throw this.ananas('TypAnanas', 'Priorität muss eine Zahl sein, nicht ' + this.darstellung(n) + '.');
     l.prio = n;
+    this.lieferungEinreihen(l);
     return l;
   },
   'warte': function (l, pos, ben, node) {
@@ -226,6 +240,7 @@ const LIEF_M = tabelle({
   'wennDa': function (l, pos, ben, node) {
     if (this.kueche !== null) this.kuecheLieferung(l);
     l.rueckruf = pos[0];
+    this.lieferungEinreihen(l);
     if (l.zustellung !== null && l.zustellung.puenktlich && l.zustellung.fehler === null) this.rufe(l.rueckruf, [l.zustellung.wert], null, node);
     return l;
   },

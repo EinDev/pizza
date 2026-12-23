@@ -272,6 +272,7 @@ pub fn modul_wert(id: u32) -> Option<W> {
 pub fn ist_modul(m: u32) -> bool { m == tabs().id_klang }
 pub fn modul_hat(m: u32, id: u32) -> bool { ist_modul(m) && code(&tabs().m, id) != 0 }
 pub fn modul_methode(id: u32, pos: &[W], ben: &Ben) -> W {
+    let _frei = crate::freigeben();
     if crate::kueche::nur_hauptkueche(T_KLANG) { return KARTON; }
     macro_rules! z { ($i:expr, $n:expr, $wo:expr) => { match zahl_arg(argn(pos, ben, $i, $n), $wo, $n, None) { Some(x) => x, None => return KARTON } };
                      ($i:expr, $n:expr, $wo:expr, $s:expr) => { match zahl_arg(argn(pos, ben, $i, $n), $wo, $n, Some($s)) { Some(x) => x, None => return KARTON } }; }
@@ -385,6 +386,7 @@ pub fn tabelle_hat(o: W, id: u32) -> bool {
     if art(o) == A_KLANG { code(&t.k, id) != 0 } else { code(&t.s, id) != 0 }
 }
 pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, _knoten: i32) -> W {
+    let _frei = crate::freigeben();
     if !tabelle_hat(o, id) { return crate::std_m::nicht_gefunden(o, id); }
     if crate::kueche::nur_hauptkueche(T_KLANG) { return KARTON; }
     if art(o) == A_KLANG { klang_methode(o, id, pos, ben) } else { spur_methode(o, id, pos, ben) }

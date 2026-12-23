@@ -71,6 +71,9 @@ theke.bediene();
   `eingabe.wert()`) sich geändert haben, und sendet nur echte Änderungen. Der `Takt` bleibt für die Simulation, nicht fürs Zeichnen.
   v7 (K-125): `Zettel preis = Zettel.aus(() -> …)` – ein **abgeleiteter Zettel**, den mehrere Bindungen lesen; er rechnet wie eine Bindung
   nur, wenn sich eine seiner Quellen ändert (Text, `aktiv` und Balken teilen eine Rechnung ohne Memo von Hand).
+  Bindungen rechnen auch an Zutaten weiter, die gerade nirgends liegen (K-116) – auch nach `leeren()`. Wer eine Liste oft neu
+  aufbaut, benutzt ihre Zeilen deshalb wieder oder löst die Bindungen vorher mit `binde(eigenschaft, karton)`; sonst kostet jede je
+  gebaute Zeile bei jeder Änderung ihrer Quellen weiter Schritte.
 - `bediene()` ohne vorheriges `zeige` → `LaufzeitAnanas: Die Theke ist leer.` Zweites `bediene()` nach Schließen kehrt sofort zurück; `zeige` danach öffnet wieder. Nur eine Theke pro Programm (`LaufzeitAnanas: Es gibt nur eine Theke pro Programm.`). Textformen `Knopf(z3)`, `Theke(Titel)`.
 - Text-Argumente fehlend oder `karton` (K-102): Zustandsfelder (`text`, `wert`, `titel`, Zellen, Schwebetext) nehmen die Textform – `karton` → „karton“, fehlend im Konstruktor → `""`, fehlend in Methoden = `karton`; optionale Felder (`platzhalter`, `hinweis`, Fortschritt-`text`) lassen `karton` weg → `""`.
 - Ananas in Rückrufen laufen wie gewohnt aus `bediene()` heraus (fangbar mit `probier` um `bediene()`).

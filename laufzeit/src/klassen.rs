@@ -340,6 +340,7 @@ pub fn binde(fnid: u32, pos: &[W], ben: &Ben, prefix: &dyn Fn(&mut Tb), strikt: 
 pub fn rufe_tab_p(fnid: u32, env: u32, dies: W, unten: W, p: u32) -> W {
     let tab = fnx(fnid).tab;
     let fp: extern "C" fn(i32, i64, i64, i32) -> i64 = unsafe { core::mem::transmute(tab as usize) };
+    let _programm = crate::ohne_freigabe();
     let r = fp(env as i32, dies as i64, unten as i64, p as i32) as u64;
     args_pop(p);
     r
@@ -350,6 +351,7 @@ pub fn rufe_tab(fnid: u32, env: u32, dies: W, unten: W, args: &[W]) -> W {
     let tab = fnx(fnid).tab;
     let p = args_push(args);
     let fp: extern "C" fn(i32, i64, i64, i32) -> i64 = unsafe { core::mem::transmute(tab as usize) };
+    let _programm = crate::ohne_freigabe();
     let r = fp(env as i32, dies as i64, unten as i64, p as i32) as u64;
     args_pop(p);
     r
@@ -419,7 +421,7 @@ pub fn rufe(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
             let t = crate::z().tiefe;
             if t + 1 > MAX_STAPEL { crate::programm::rt_stapel(); return KARTON; }
             crate::z().tiefe = t + 1;
-            let r = crate::std_m::nativ_rufen(fw, pos, ben, knoten);
+            let r = { let _programm = crate::ohne_freigabe(); crate::std_m::nativ_rufen(fw, pos, ben, knoten) };
             crate::z().tiefe = t;
             r
         }

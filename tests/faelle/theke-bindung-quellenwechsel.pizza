@@ -1,0 +1,31 @@
+// K-116 … K-118: Quellen gelten je Auswertung – wechselnde, entfallene und wiederkehrende Quellen, neu gebundene und
+// gelöste Eigenschaften, abgeleitete Zettel und Zutaten, die leeren() abgehängt und hinzu() wieder angehängt hat.
+Theke t = neu Theke("Quellen");
+Zettel links = neu Zettel(ja);
+Zettel a = neu Zettel("a0");
+Zettel b = neu Zettel("b0");
+salami rechnungen = 0;
+Schild wahl = neu Schild("", id: "wahl");
+wahl.binde("text", () -> { rechnungen++; serviere (links.wert() ? a.wert() : b.wert()); });
+Zettel beide = Zettel.aus(() -> a.wert() + "/" + b.wert());
+Schild fuss = neu Schild("", id: "fuss");
+fuss.binde("text", () -> beide.wert() + " " + wahl.text());
+Schild frei = neu Schild("frei", id: "frei");
+frei.binde("hinweis", () -> "h" + a.wert());
+Stapel liste = neu Stapel([fuss], id: "liste");
+salami n = 0;
+Knopf k = neu Knopf("weiter", () -> {
+    n++;
+    falls (n == 1) { b.setze("b1"); }                      // keine Quelle von wahl
+    falls (n == 2) { links.setze(nein); }                  // jetzt liest wahl b statt a
+    falls (n == 3) { a.setze("a3"); }                      // a ist keine Quelle von wahl mehr
+    falls (n == 4) { b.setze("b4"); links.setze(ja); }
+    falls (n == 5) { liste.leeren(); a.setze("a5"); }      // fuss rechnet auch abgehängt weiter
+    falls (n == 6) { liste.hinzu(fuss); }
+    falls (n == 7) { frei.binde("hinweis", () -> "neu " + b.wert()); a.setze("a7"); }
+    falls (n == 8) { frei.binde("hinweis", karton); b.setze("b8"); frei.hinweis("von Hand"); }
+    falls (n == 9) { links.setze(nein); links.setze(ja); b.setze("b9"); }
+}, id: "k");
+t.zeige(neu Stapel([k, wahl, frei, liste]));
+t.bediene();
+Bote.sage(wahl.text() + " | " + fuss.text() + " | " + frei.hinweis() + " | " + rechnungen);

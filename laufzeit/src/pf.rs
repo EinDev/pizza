@@ -181,25 +181,39 @@ fn liefere(l: W, budget: f64, knoten: i32) -> W {
     zs
 }
 
+/// Eintrag der Warteschlange für die wennDa-Phase. K-127: höchste Priorität zuerst, Gleichstand in Bestellreihenfolge.
+struct Wartend { prio: f64, nr: u32, l: W }
+impl Ord for Wartend {
+    fn cmp(&self, b: &Self) -> core::cmp::Ordering { self.prio.partial_cmp(&b.prio).unwrap_or(core::cmp::Ordering::Equal).then(b.nr.cmp(&self.nr)) }
+}
+impl PartialOrd for Wartend { fn partial_cmp(&self, b: &Self) -> Option<core::cmp::Ordering> { Some(self.cmp(b)) } }
+impl PartialEq for Wartend { fn eq(&self, b: &Self) -> bool { self.cmp(b).is_eq() } }
+impl Eq for Wartend {}
+/// None = die Phase läuft noch nicht
+static mut SCHLANGE: Option<alloc::collections::BinaryHeap<Wartend>> = None;
+
+/// `NaN` ist keine Rangfolge: zählt wie −∞ (Interpreter ebenso)
+fn rang(prio: f64) -> f64 { if prio != prio { f64::NEG_INFINITY } else { prio } }
+/// In der wennDa-Phase: Lieferung (neu) einreihen, wenn sie einen Rückruf hat und offen ist. Überholte Einträge verwirft die
+/// Phase beim Entnehmen. (In einer Küche nie: deren Lieferungen verfallen, die Schlange gehört der Hauptküche.)
+fn einreihen(l: W) {
+    let li = obj::<Lief>(l);
+    if li.rueckruf == KARTON || li.zust != KARTON || crate::in_kueche() { return; }
+    if let Some(q) = unsafe { SCHLANGE.as_mut() } { q.push(Wartend { prio: rang(li.prio), nr: li.nr, l }); }
+}
+
 pub fn lieferungen_nach_ende() {
+    if sig() { return; }
+    unsafe {
+        SCHLANGE = Some(alloc::collections::BinaryHeap::new());
+        for &l in LIEFERUNGEN.iter() { einreihen(l); }
+    }
     loop {
         if sig() { return; }
-        let mut beste: Option<W> = None;
-        unsafe {
-            for &l in LIEFERUNGEN.iter() {
-                let li = obj::<Lief>(l);
-                if li.rueckruf == KARTON || li.zust != KARTON { continue; }
-                match beste {
-                    None => beste = Some(l),
-                    Some(b) => {
-                        let bi = obj::<Lief>(b);
-                        // K-127: höchste Priorität zuerst, Gleichstand in Bestellreihenfolge
-                        if li.prio > bi.prio || (li.prio == bi.prio && li.nr < bi.nr) { beste = Some(l); }
-                    }
-                }
-            }
-        }
-        let l = match beste { None => return, Some(l) => l };
+        let w = match unsafe { SCHLANGE.as_mut().and_then(|q| q.pop()) } { None => return, Some(w) => w };
+        let l = w.l;
+        let li = obj::<Lief>(l);
+        if li.rueckruf == KARTON || li.zust != KARTON || rang(li.prio) != w.prio { continue; }
         let v = rufe(obj::<Lief>(l).fnw, &[], &[], 0);
         if sig() { return; }
         obj::<Lief>(l).zust = zustellung(true, v, KARTON, 0);
@@ -243,6 +257,7 @@ pub fn pf_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
                         wirf_tb(K_TYP, &t); return KARTON;
                     }
                     l.prio = f(n);
+                    einreihen(o);
                     o
                 }
                 N_WARTE => {
@@ -263,6 +278,7 @@ pub fn pf_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
                 N_WENNDA => {
                     if crate::kueche::wache(o, crate::kueche::T_LIEF) { return KARTON; }
                     l.rueckruf = if pos.is_empty() { KARTON } else { pos[0] };
+                    einreihen(o);
                     if l.zust != KARTON {
                         let zz = obj::<Zust>(l.zust);
                         if zz.puenktlich != 0 && zz.fehler == KARTON { rufe(l.rueckruf, &[zz.wert], &[], knoten); }
@@ -374,14 +390,17 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
 }
 
 // ---------------------------------------------------------------- Eingabe
+/// Lesepuffer für alle Zeilen; wächst nur, wenn eine Zeile nicht hineinpasst (K-013)
+static mut ZEILE: Vec<u8> = Vec::new();
 pub fn lies_zeile(prompt: Option<W>, art: i32) -> W {
     if let Some(p) = prompt { crate::host_schreibe(bytes(p)); }
-    let mut puf: Vec<u8> = alloc::vec![0u8; 65536];
+    let puf = unsafe { &mut ZEILE };
+    if puf.is_empty() { *puf = alloc::vec![0u8; 65536]; }
     loop {
-        let n = crate::host_eingabe(art, prompt.map(bytes), &mut puf);
+        let n = crate::host_eingabe(art, prompt.map(bytes), puf);
         if n < 0 { return KARTON; }
         let n = n as usize;
-        if n > puf.len() { puf = alloc::vec![0u8; n]; continue; }
+        if n > puf.len() { *puf = alloc::vec![0u8; n.max(2 * puf.len())]; continue; }
         return neu_text(&puf[..n]);
     }
 }

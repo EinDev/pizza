@@ -444,6 +444,7 @@ pub fn modul_hat(m: u32, id: u32) -> bool {
 }
 pub fn ist_modul(m: u32) -> bool { modul_art(m) != 0 }
 pub fn modul_methode(m: u32, id: u32, pos: &[W], ben: &Ben) -> W {
+    let _frei = crate::freigeben();
     if crate::kueche::nur_hauptkueche(T_HERD) { return KARTON; }
     let n = bytes(name_text(id));
     if modul_art(m) == 1 {
@@ -499,6 +500,7 @@ pub fn neu_moeglich(id: u32) -> bool {
     }
 }
 pub fn neu(id: u32, pos: &[W], ben: &Ben) -> W {
+    let _frei = crate::freigeben();
     if crate::kueche::nur_hauptkueche(T_HERD) { return KARTON; }
     let n = bytes(name_text(id));
     if n == b"Teil" { wirf_ananas(K_ROHLING, "'Teil' kann man nicht mit neu backen."); return KARTON; }
@@ -857,6 +859,7 @@ pub fn tabelle_hat(o: W, id: u32) -> bool {
 }
 
 pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
+    let _frei = crate::freigeben();   // gilt auch für die Spielschleife (backe); Rückrufe und Kniffe laufen ohne
     if !tabelle_hat(o, id) { return crate::std_m::nicht_gefunden(o, id); }
     if crate::kueche::nur_hauptkueche(T_HERD) { return KARTON; }
     match art(o) {
@@ -1336,6 +1339,9 @@ fn backe(fw: W, knoten: i32) {
             welt().erster = false;
         }
         if !bild() { return; }
+        // K-089: auch ein Spiel ohne eigene Prüfstellen bekommt die fangbare Kühlschrank-Ananas statt eines Traps
+        crate::speicher_pruefen();
+        if sig() { return; }
     }
 }
 /// Programmende (wie K-061): offenes Fenster schließen (nicht bei Panik – der Aufrufer prüft das)
@@ -1494,11 +1500,11 @@ fn kniff_phase(knoten: i32) {
                 if kniff_teil(kn) != id || !kniff_hat(kn, n) { continue; }
                 let fh = match hi(unsafe { k_komp_von(id as i32, art_von(fu.unwrap()).nummer as i32) }) { Some(h) => h as u32, None => return };
                 if fh == 0 { continue; }
-                let l = hole(fh, f);
-                if sig() { return; }
-                for &anderes in blech_v(l).clone().iter() {
+                // wie hole() (Teil-Liste), aber ohne je Takt ein Blech für das Programm anzulegen
+                let andere = match lies_liste(|p, kap| unsafe { k_hole_liste(fh as i32, f.nummer as i32, p, kap) }) { Some(l) => l, None => { fehler(); return; } };
+                for &anderes in andere.iter() {
                     if kniff_teil(kn) != id { break; }
-                    kniff_rufe(kn, n, &[anderes], knoten);
+                    kniff_rufe(kn, n, &[teil_obj(anderes)], knoten);
                     if kniff_halt() { return; }
                 }
             }

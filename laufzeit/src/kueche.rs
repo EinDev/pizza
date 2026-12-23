@@ -450,6 +450,7 @@ fn stueck(a: &Auftrag, i: usize) -> Vec<u8> {
         crate::vorrat::saat_global(a.saaten[i]);
         crate::SPEICHER_LIMIT = (crate::HEAP_TOP - crate::HEAP_START).saturating_add(a.speicher_neu);
         crate::VOLL_MELDEN = false;
+        crate::GEMELDET_BIS = 0;
         FRAME_BASIS = a.frame_basis;
         CACHE_BASIS = a.cache_basis;
         NAMEN_BASIS = NAMENS_TEXT.len() as u32;

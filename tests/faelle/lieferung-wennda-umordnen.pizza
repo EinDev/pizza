@@ -1,0 +1,22 @@
+// K-127: die wennDa-Phase nimmt immer die offene Lieferung mit der höchsten Priorität – auch wenn Rückrufe
+// Prioritäten ändern, neue Lieferungen bestellen, Rückrufe ersetzen oder abmelden. NaN zählt wie die kleinste Priorität.
+Blech<Lieferung> l = [];
+für (salami i : [1 .. 8]) {
+    l.hinzu(bestelle(() -> i).wennDa(x -> Bote.sage("Lieferung " + x)));
+}
+l.stück(6).priorität(5);
+l.stück(3).priorität(9);
+l.stück(3).priorität(2);
+l.stück(8).priorität(-1);
+l.stück(1).priorität(Mathe.wurzel(-1));
+l.stück(6).wennDa(x -> {
+    Bote.sage("sechs ordnet um");
+    l.stück(8).priorität(7);
+    l.stück(3).priorität(-2);
+    l.stück(4).wennDa(karton);
+    l.stück(5).warte();
+    l.stück(7).wennDa(y -> Bote.sage("neuer Rückruf " + y));
+    bestelle(() -> "neu").wennDa(y -> Bote.sage("nachbestellt: " + y)).priorität(6);
+    bestelle(() -> "still").priorität(8);
+});
+Bote.sage("Programmende");

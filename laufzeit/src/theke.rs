@@ -45,9 +45,19 @@ const F_STIL: u32 = 32;
 const FELD_NAMEN: [&str; 17] = ["wert", "text", "wert", "an", "aktiv", "sichtbar", "hinweis", "uebergang", "intervall", "titel", "klappbar", "zu", "gewaehlt", "optionen", "spalten", "zeilen", "marke"];
 
 /// Bindung (K-116): Zutat + Feld ← Ausdruck; Quellen (Objekt, Feld) werden bei jeder Auswertung neu erfasst.
-struct Bindung { zutat: W, feld: u32, fnw: W, dirty: bool, quellen: Vec<(W, u32)>, knoten: i32 }
-/// alle Bindungen in Registrierungsreihenfolge (Ersetzen = alte entfernen, neue anhängen)
+/// `nr` wächst mit der Registrierung; `stand` zählt die Auswertungen (ältere Lesereinträge sind damit überholt).
+struct Bindung { zutat: W, feld: u32, fnw: W, dirty: bool, quellen: Vec<(W, u32)>, knoten: i32, nr: u32, stand: u32 }
+/// alle Bindungen in Registrierungsreihenfolge (Ersetzen = alte entfernen, neue anhängen), also nach `nr` sortiert
 static mut BINDUNGEN: Vec<Bindung> = Vec::new();
+static mut BINDUNG_NR: u32 = 0;
+/// Anzahl schmutziger Bindungen (0 = der Synchronisationspunkt hat nichts zu tun)
+static mut SCHMUTZIGE: u32 = 0;
+/// Leser einer Quelle: (nr, stand) je Bindung; ab `grenze` Einträgen fallen die überholten heraus
+struct Leser { b: Vec<(u32, u32)>, grenze: usize }
+static mut LESER: Vec<Leser> = Vec::new();
+/// (Objekt, Feld) als Quelle → Index in LESER bzw. als Bindungsziel → `nr` der Bindung (KARTON = noch keine Karte)
+static mut QUELLEN: W = KARTON;
+static mut ZIELE: W = KARTON;
 /// Index der gerade rechnenden Bindung (-1 = keine): Getter registrieren Quellen, Setter werfen (K-118)
 static mut AKTIV: i32 = -1;
 /// Wiedereintrittsschutz der Auswertung an Synchronisationspunkten
@@ -79,12 +89,15 @@ pub struct UiZutat {
     pub klappbar: bool, pub zu: bool, pub optionen: Vec<W>, pub bei_taste: W,
     // Theke v6 (K-124): Marke am Reiter-Tab dieser Seite
     pub marke: W,
+    /// Stelle in OFFEN (gilt nur, wenn dort diese Zutat steht)
+    pub offen: u32,
 }
 
 static mut THEKE: W = KARTON;
-static mut ZUTATEN: Vec<(W, W)> = Vec::new();
+/// Zutat-ID → Zutat (Speisekarte; KARTON = noch keine Zutat). Einträge bleiben, IDs sind je Programm eindeutig (K-060).
+static mut ZUTATEN: W = KARTON;
 static mut ID_ZAEHLER: u32 = 0;
-/// offene Änderungen: (Zutat-ID, [(Feld, JSON-Wert)])
+/// offene Änderungen: (Zutat, [(Feld, JSON-Wert)])
 static mut OFFEN: Vec<(W, Vec<(&'static str, String)>)> = Vec::new();
 /// gepufferte Animationen (K-090): fertige JSON-Einträge in Aufrufreihenfolge, höchstens ANIM_MAX je Nachricht
 static mut ANIM: Vec<String> = Vec::new();
@@ -131,14 +144,70 @@ fn quelle(o: W, feld: u32) {
     unsafe {
         if AKTIV < 0 { return; }
         let b = &mut BINDUNGEN[AKTIV as usize];
-        if !b.quellen.iter().any(|&(x, f)| x == o && f == feld) { b.quellen.push((o, feld)); }
+        if b.quellen.iter().any(|&(x, f)| x == o && f == feld) { return; }
+        b.quellen.push((o, feld));
+        let eintrag = (b.nr, b.stand);
+        let i = match karte_hole(QUELLEN, o, feld) {
+            Some(i) => i as usize,
+            None => {
+                LESER.push(Leser { b: Vec::new(), grenze: 8 });
+                karte_lege(&mut QUELLEN, o, feld, LESER.len() as u32 - 1);
+                LESER.len() - 1
+            }
+        };
+        let l = &mut LESER[i];
+        if l.b.len() >= l.grenze {
+            l.b.retain(|&e| leser_gilt(e).is_some());
+            l.grenze = 2 * l.b.len() + 8;
+        }
+        l.b.push(eintrag);
     }
+}
+/// (Objekt, Feld) als Zahlenschlüssel einer Speisekarte
+fn schluessel(o: W, feld: u32) -> W { zahl(p(o) as f64 * 64.0 + feld as f64) }
+fn karte_hole(m: W, o: W, feld: u32) -> Option<u32> {
+    if m == KARTON { return None; }
+    let m = crate::karte::karte(m);
+    crate::karte::finde(m, schluessel(o, feld)).map(|i| f(m.v[i]) as u32)
+}
+fn karte_lege(m: &mut W, o: W, feld: u32, x: u32) {
+    if *m == KARTON { *m = crate::karte::neu_karte(); }
+    crate::karte::lege(crate::karte::karte(*m), schluessel(o, feld), zahl(x as f64));
+}
+/// Stelle der Bindung zu einem Lesereintrag, wenn er zu ihrer letzten Auswertung gehört
+fn leser_gilt((nr, stand): (u32, u32)) -> Option<usize> {
+    unsafe { BINDUNGEN.binary_search_by_key(&nr, |b| b.nr).ok().filter(|&i| BINDUNGEN[i].stand == stand) }
 }
 /// (Objekt, Feld) hat sich wirklich geändert: alle lesenden Bindungen werden schmutzig
 fn schmutzig(o: W, feld: u32) {
-    unsafe { for b in BINDUNGEN.iter_mut() { if b.quellen.iter().any(|&(x, f)| x == o && f == feld) { b.dirty = true; } } }
+    let i = match unsafe { karte_hole(QUELLEN, o, feld) } { Some(i) => i as usize, None => return };
+    unsafe {
+        LESER[i].b.retain(|&e| match leser_gilt(e) {
+            Some(j) => { if !BINDUNGEN[j].dirty { BINDUNGEN[j].dirty = true; SCHMUTZIGE += 1; } true }
+            None => false,
+        });
+    }
 }
-fn bindung_index(o: W, feld: u32) -> Option<usize> { unsafe { BINDUNGEN.iter().position(|b| b.zutat == o && b.feld == feld) } }
+fn sauber(i: usize) { unsafe { if BINDUNGEN[i].dirty { BINDUNGEN[i].dirty = false; SCHMUTZIGE -= 1; } } }
+fn bindung_index(o: W, feld: u32) -> Option<usize> {
+    unsafe { karte_hole(ZIELE, o, feld).and_then(|nr| BINDUNGEN.binary_search_by_key(&nr, |b| b.nr).ok()) }
+}
+/// neue Bindung ans Ende → ihr Index
+fn bindung_neu(zutat: W, feld: u32, fnw: W, knoten: i32) -> usize {
+    unsafe {
+        BINDUNG_NR += 1;
+        karte_lege(&mut ZIELE, zutat, feld, BINDUNG_NR);
+        BINDUNGEN.push(Bindung { zutat, feld, fnw, dirty: false, quellen: Vec::new(), knoten, nr: BINDUNG_NR, stand: 0 });
+        BINDUNGEN.len() - 1
+    }
+}
+fn bindung_weg(i: usize) {
+    unsafe {
+        sauber(i);
+        let b = BINDUNGEN.remove(i);
+        crate::karte::entferne(crate::karte::karte(ZIELE), schluessel(b.zutat, b.feld));
+    }
+}
 /// K-116 „eine Eigenschaft hat einen Schreiber“: Setter auf eine gebundene Eigenschaft (true = geworfen)
 fn gebunden(o: W, feld: u32) -> bool {
     if bindung_index(o, feld).is_none() { return false; }
@@ -183,10 +252,9 @@ fn binde(o: W, id: u32, pos: &[W], knoten: i32) -> W {
     };
     let fnw = match ui_funktion(a(pos, 1), if stil { "bindeStil" } else { "binde" }) { Some(f) => f, None => return KARTON };
     unsafe {
-        if let Some(i) = bindung_index(o, feld) { BINDUNGEN.remove(i); }
+        if let Some(i) = bindung_index(o, feld) { bindung_weg(i); }
         if fnw == KARTON { return o; }
-        BINDUNGEN.push(Bindung { zutat: o, feld, fnw, dirty: false, quellen: Vec::new(), knoten });
-        let i = BINDUNGEN.len() - 1;
+        let i = bindung_neu(o, feld, fnw, knoten);
         let r = match rechne(i) { Some(r) => r, None => return KARTON };
         // W0103 (K-118, je Aufrufstelle): ohne Quelle rechnet die Bindung nie wieder – geprüft nach dem Ausdruck,
         // vor der Setter-Prüfung des Ergebnisses (wirft die, kommt die Warnung trotzdem – wie im Interpreter)
@@ -212,8 +280,7 @@ pub fn zettel_aus(pos: &[W], knoten: i32) -> W {
     }
     let o = neu_w(Zettel { art: A_ZETTEL, abgeleitet: 1, wert: KARTON });
     unsafe {
-        BINDUNGEN.push(Bindung { zutat: o, feld: F_ZETTEL, fnw, dirty: false, quellen: Vec::new(), knoten });
-        let i = BINDUNGEN.len() - 1;
+        let i = bindung_neu(o, F_ZETTEL, fnw, knoten);
         let r = match rechne(i) { Some(r) => r, None => return KARTON };
         if BINDUNGEN[i].quellen.is_empty() {
             crate::start::warnung_w("W0103", Tb::neu().s("Der abgeleitete Zettel liest weder Zettel noch Zutat – er rechnet nur einmal.").fertig(), knoten);
@@ -232,7 +299,7 @@ fn setze_abgeleitet(o: W, r: W) {
 /// Ausdruck einer Bindung rufen (0 Argumente): Quellen neu erfassen, währenddessen ist die Bindung AKTIV.
 /// None = der Ausdruck hat geworfen (die Bindung bleibt sauber, das Signal propagiert).
 fn rechne(i: usize) -> Option<W> {
-    let (fnw, knoten) = unsafe { let b = &mut BINDUNGEN[i]; b.quellen.clear(); (b.fnw, b.knoten) };
+    let (fnw, knoten) = unsafe { let b = &mut BINDUNGEN[i]; b.quellen.clear(); b.stand = b.stand.wrapping_add(1); (b.fnw, b.knoten) };
     let vorher = unsafe { AKTIV };
     unsafe { AKTIV = i as i32; }
     let r = rufe(fnw, &[], &[], knoten);
@@ -249,22 +316,19 @@ fn auswerte(i: usize) {
 /// jede schmutzige wird vor der Auswertung sauber markiert. Danach noch schmutzig → LaufzeitAnanas (erste schmutzige Bindung).
 fn bindungen_auswerten() {
     unsafe {
-        if AUSWERTUNG || sig() || BINDUNGEN.is_empty() { return; }
+        if AUSWERTUNG || sig() || SCHMUTZIGE == 0 { return; }
         AUSWERTUNG = true;
         let mut durchlauf = 0;
-        while durchlauf < DURCHLAEUFE_MAX {
-            let mut etwas = false;
+        while durchlauf < DURCHLAEUFE_MAX && SCHMUTZIGE > 0 {
             let mut i = 0;
             while i < BINDUNGEN.len() {
                 if BINDUNGEN[i].dirty {
-                    BINDUNGEN[i].dirty = false;
-                    etwas = true;
+                    sauber(i);
                     auswerte(i);
                     if sig() { AUSWERTUNG = false; return; }
                 }
                 i += 1;
             }
-            if !etwas { break; }
             durchlauf += 1;
         }
         AUSWERTUNG = false;
@@ -275,7 +339,7 @@ fn bindungen_auswerten() {
                 wirf_tb(K_LAUFZEIT, &t);
             }
             // K-119: nach der Zyklus-Ananas sind alle Bindungen sauber (sie rechnen erst wieder bei einer Quellenänderung)
-            for b in BINDUNGEN.iter_mut() { b.dirty = false; }
+            for i in 0..BINDUNGEN.len() { sauber(i); }
         }
     }
 }
@@ -633,17 +697,17 @@ pub fn ui_flush() {
 fn sende_puffer() {
     unsafe {
         if OFFEN.is_empty() && ANIM.is_empty() { return; }
-        for (id, felder) in OFFEN.iter() {
-            if felder.iter().any(|(k, _)| *k == "stil") { if let Some(z) = finde_id(bytes(*id)) { zutat(z).stil_null = Vec::new(); } }
+        for (z, felder) in OFFEN.iter() {
+            if felder.iter().any(|(k, _)| *k == "stil") { zutat(*z).stil_null = Vec::new(); }
         }
         let mut o = String::from("{\"v\":1,\"op\":\"aendere\",\"aenderungen\":[");
-        for (i, (id, felder)) in OFFEN.iter().enumerate() {
+        for (i, (z, felder)) in OFFEN.iter().enumerate() {
             if i > 0 { o.push(','); }
-            o.push_str("{\"id\":"); json_text(bytes(*id), &mut o);
+            o.push_str("{\"id\":"); json_text(bytes(zutat(*z).id), &mut o);
             for (k, v) in felder.iter() {
                 o.push(','); json_text(k.as_bytes(), &mut o); o.push(':');
                 // K-115: kinder ist nur vorgemerkt – die Liste entsteht jetzt aus dem aktuellen Zustand der Teilbäume
-                if *k == "kinder" { kinder_json(finde_id(bytes(*id)).unwrap(), &mut o); } else { o.push_str(v); }
+                if *k == "kinder" { kinder_json(*z, &mut o); } else { o.push_str(v); }
             }
             o.push('}');
         }
@@ -672,12 +736,13 @@ fn angezeigt(w: W) -> bool {
 
 fn aendere(w: W, feld: &'static str, json: String) {
     if !angezeigt(w) { return; }
-    let id = zutat(w).id;
     unsafe {
-        let e = match OFFEN.iter_mut().position(|(i, _)| bytes(*i) == bytes(id)) {
-            Some(p) => p,
-            None => { OFFEN.push((id, Vec::new())); OFFEN.len() - 1 }
-        };
+        let mut e = zutat(w).offen as usize;
+        if OFFEN.get(e).map(|x| x.0) != Some(w) {
+            OFFEN.push((w, Vec::new()));
+            e = OFFEN.len() - 1;
+            zutat(w).offen = e as u32;
+        }
         let felder = &mut OFFEN[e].1;
         match felder.iter_mut().find(|(k, _)| *k == feld) { Some(x) => x.1 = json, None => felder.push((feld, json)) }
     }
@@ -705,7 +770,7 @@ fn ui_funktion(f: W, wo: &str) -> Option<W> {
     None
 }
 
-fn finde_id(id: &[u8]) -> Option<W> { unsafe { ZUTATEN.iter().find(|(i, _)| bytes(*i) == id).map(|x| x.1) } }
+fn finde_id(id: &[u8]) -> Option<W> { unsafe { if ZUTATEN == KARTON { None } else { crate::karte::hole_text(crate::karte::karte(ZUTATEN), id) } } }
 
 fn kind(c: W, k: W) -> bool {
     if !ist_zutat(k) {
@@ -741,6 +806,7 @@ pub fn neu_moeglich(id: u32) -> bool { matches!(id, N_G_SCHILD | N_G_KNOPF | N_G
 
 /// `neu X(…)` für Theke-Klassen (nur wenn keine gleichnamige eigene Klasse existiert). None = keine Theke-Klasse.
 pub fn neu(id: u32, pos: &[W], ben: &Ben) -> Option<W> {
+    let _frei = crate::freigeben();
     let zart = match id {
         N_G_SCHILD => 0, N_G_KNOPF => 1, N_G_EINGABE => 2, N_G_HAKEN => 3, N_G_STAPEL => 4, N_G_REIHE => 5,
         N_G_TAKT => 6, N_G_FORTSCHRITT => 7, N_G_ABSCHNITT => 8, N_G_TABELLE => 9, N_G_REITER => 10,
@@ -789,7 +855,7 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
         text: leer, wert: leer, platzhalter: leer, kinder: Vec::new(), bei_klick: KARTON, bei_aenderung: KARTON, bei_enter: KARTON,
         hinweis: leer, intervall: 1000.0, bei_takt: KARTON, fortschritt: 0.0, titel: leer, titel_liste: Vec::new(), gewaehlt: 1.0,
         spalten: Vec::new(), zeilen: Vec::new(), uebergang: false,
-        klappbar: false, zu: false, optionen: Vec::new(), bei_taste: KARTON, marke: leer,
+        klappbar: false, zu: false, optionen: Vec::new(), bei_taste: KARTON, marke: leer, offen: 0,
     });
     let txt = |w: W| -> W { if w == UNDEF { neu_str("") } else { text(w) } };
     match zart {
@@ -868,7 +934,10 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
         }
     }
     if sig() { return KARTON; }
-    unsafe { ZUTATEN.push((id, z)); }
+    unsafe {
+        if ZUTATEN == KARTON { ZUTATEN = crate::karte::neu_karte(); }
+        crate::karte::lege(crate::karte::karte(ZUTATEN), id, z);
+    }
     z
 }
 
@@ -967,6 +1036,7 @@ pub fn tabelle_hat(o: W, id: u32) -> bool {
 }
 
 pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
+    let _frei = crate::freigeben();   // gilt auch für die Ereignisschleife (bediene); Rückrufe laufen ohne
     if !tabelle_hat(o, id) { return crate::std_m::nicht_gefunden(o, id); }
     if ist_zettel(o) { return zettel_methode(o, id, pos); }
     // Küchenbrigade S4: die Theke gibt es nur in der Hauptküche (auch Getter)
@@ -1231,6 +1301,8 @@ fn bediene(t: W, knoten: i32) {
     }
     loop {
         ui_flush();
+        // K-089: läuft der Speicher in Rückrufen ohne eigene Prüfung voll, kommt die Kühlschrank-Ananas hier (fangbar)
+        crate::speicher_pruefen();
         if sig() { return; }
         if obj::<UiTheke>(t).geschlossen != 0 { return; }
         let ev = naechstes();
