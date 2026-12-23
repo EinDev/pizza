@@ -69,6 +69,9 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
 - **Begründung:** Kein Nachprüfen jeder Rechenoperation nötig (Wasm-Geschwindigkeit), Formatierung ist in der
   Laufzeit ohnehin JS-identisch; Java-Doubles verhalten sich gleich.
 - **Status:** fest.
+- **Nachtrag:** Eine nicht endliche Dauer hat dieselbe Textform wie die Zahl: `Infinity`, `-Infinity`, `NaN`. `Uhr.vorspulen`
+  lehnt sie ab (`RechenAnanas: Die Uhr braucht eine endliche Dauer, nicht NaN.`), ein `Takt` ebenso (`LaufzeitAnanas: Ein Takt
+  braucht eine endliche Dauer, nicht Infinity.`).
 
 ### K-006 Restoperator `%`
 - **Entscheidung:** Rest mit dem Vorzeichen des Dividenden, auch für Kommazahlen (`-7.5 % 2 = -1.5`), `% 0` →
@@ -174,10 +177,24 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
 - **Begründung:** Stabilität; strukturelles Hashing wäre für den Wasm-Pfad unnötig komplex.
 - **Status:** fest.
 
-### K-018 Kühlschrank-Schlüssel und gecachte Werte
-- **Entscheidung (präzisiert §14.10):** Schlüssel = **Textform** der Argumente (Blech/Pizza/Dauer nach Inhalt, `1` = `1.0`,
-  `"1"` ≠ `1`), Objekte eigener Klassen nach **Identität** (unabhängig von `alsText`). Geworfene Ananas werden nicht
-  gecacht (nächster Aufruf rechnet erneut). Gecachte Werte werden **per Referenz** zurückgegeben (dieselbe Pizza, dasselbe Blech).
+### K-018 Kühlschrank-Schlüssel und gecachte Werte *(Schlüssel präzisiert: Werte statt Textform)*
+- **Entscheidung (präzisiert §14.10):** Schlüssel = die **Werte** der Argumente, nie ihre Textform; `alsText` wird dafür nicht
+  gerufen, der Schlüssel kostet keine Schritte.
+  - **Nach Wert:** Zahl (`1` = `1.0`, `-0` = `0`, jedes `NaN` ist derselbe Schlüssel, obwohl `NaN == NaN` `nein` ergibt), Text
+    (`"1"` ≠ `1`), Wahrheitswert, `karton`, Dauer (ungerundet).
+  - **Nach Inhalt:** Blech und Speisekarte (in Einfügereihenfolge), ebenso die Hüllen Reste, Rohling, Zustellung und Zettel – die
+    Teile darin nach denselben Regeln. Kommt derselbe Behälter in den Argumenten eines Aufrufs mehrfach vor (auch in sich selbst),
+    zählt das als Verweis: `f([r, r])` und `f([[0], [0]])` sind verschiedene Schlüssel.
+  - **Nach Identität:** alles andere, auch innerhalb von Behältern: Objekte eigener Klassen (nicht über `Klasse@N`, die Nummer
+    kann sich nach einer Brigade wiederholen, D10), quattrostagioni-Werte, Funktionen, Teig, Lieferung, Theke-, Herd- und
+    Klang-Werte. Eine Methodenreferenz zählt als Objekt + Methode. Ein Lambda, das im Aufruf steht, ist jedes Mal eine neue
+    Funktion und trifft nie.
+  - Statische Methoden haben einen Cache pro Klasse, egal ob sie über die Klasse, ein Objekt oder aus einer Instanzmethode gerufen
+    werden.
+  - Geworfene Ananas werden nicht gecacht (nächster Aufruf rechnet erneut). Gecachte Werte werden **per Referenz** zurückgegeben
+    (dieselbe Pizza, dasselbe Blech).
+- **Grund:** Die Textform ist nicht eindeutig (jede Funktion heißt `<Funktion>`, Dauern sind gerundet, `[1]` und `["1"]` sehen
+  gleich aus) und lieferte still Ergebnisse anderer Aufrufe.
 - **Status:** fest.
 
 ### K-019 Lieferung: Rückruf, Trinkgeld, Endgültigkeit *(Trinkgeld-Teil abgelöst durch K-127: `priorität(n)`, letzter Wert gilt, kein Budgetfaktor)*
@@ -197,6 +214,11 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
   `[0.5, 1.5, 2.5]`), inklusive bis `b`, absteigend bei `a > b`; mehr als 10 000 001 Elemente →
   `RechenAnanas: Der Bereich ist zu groß für ein Blech.`
 - **Status:** fest.
+- **Nachtrag:** NaN oder zwei gleiche unendliche Grenzen → `RechenAnanas: Bereich [a .. b] braucht endliche Zahlen.` (`[NaN .. 3]`
+  war bisher ein leeres Blech); ist nur eine Grenze unendlich, bleibt es bei „zu groß für ein Blech“. Ergibt `x ± 1` wieder `x`
+  (ab 2^53), bevor `b` erreicht ist → `RechenAnanas: Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen.`;
+  `[2^53 .. 2^53]` hat ein Stück. Die Werte aller übrigen Bereiche (auch nicht-ganze) bleiben unverändert. `a` wird geprüft, bevor
+  `b` ausgewertet wird.
 
 ### K-022 `sortiere`
 - **Entscheidung:** stabil; Vergleichsfunktion muss eine Zahl liefern (sonst TypAnanas), nur das **Vorzeichen** zählt
@@ -204,6 +226,7 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
   §14.6), Dauern, Werte eines quattrostagioni; `diavolo`, Pizzen, Objekte → TypAnanas.
   Die Folge der Vergleiche ist fest (eigener TimSort in Interpreter und Laufzeit), unabhängig von der JS-Engine.
 - **Status:** fest.
+- **Nachtrag:** Liefert die Sortierfunktion NaN, zählt das als 0 – in Interpreter und Laufzeit.
 
 ### K-023 Preisrundung und Sonderpreise *(abgelöst durch K-105)*
 - **Entscheidung:** Für Standardbeläge wird je Schicht `runde2(preis_unten + Standardpreis)` gebildet (vermeidet
@@ -360,6 +383,10 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
   Referenzwerte: `2.675.runden(2)` = 2.68, `1.005.runden(2)` = 1.01, `0.125.runden(2)` = 0.13, `(-0.5).runden()` = −1,
   `0.015.euro()` = `0,02 €`, `(-0.001).euro()` = `0,00 €`.
 - **Status:** fest.
+- **Nachtrag:** Für n < 0 gilt `sign(x) · round(|x| / 10^|n|) · 10^|n|` (ohne 1e-9; ist 10^|n| nicht mehr darstellbar, ist das
+  Ergebnis 0). Für n > 0 bleibt eine ganze Zahl unverändert (auch in `währung` und `tausender`), ebenso jede Zahl, bei der `|x| ·
+  10^n` überläuft: Endliches bleibt endlich. 10^n ist stets der nächste Double. Folge für K-103:
+  `999999999999999900000.0.tausender(7)` zeigt alle Ziffern statt „1 Trd.“ (die Zahl liegt unter 10²¹).
 
 ### K-049 Zufall verbindlich
 - **Entscheidung:** §11 „z. B. mulberry32“ → verbindlich mulberry32, Seed 42, `a + floor(r · (b − a + 1))`;
@@ -1050,7 +1077,7 @@ Verstöße mit Nutzerwirkung – **Entscheidung des Nutzers nötig** (an den Koo
      `kueche`. Die Gruppe wird syntaktisch erkannt (`….brigade(…)`/`….brigade`); eine eigene Methode `brigade` importiert sie
      ebenfalls (harmlos). Ohne Gruppe liefern die Linker-Stubs `-1` → Inline-Pfad.
   4. **Zustand der Hauptküche** (THREADS §4.4 Punkt 6, Variante (c) verallgemeinert): beim Anschnitt wird der ganze veränderliche
-     statische Bereich der Laufzeit `[STATISCH_START, __heap_base)` (.data/.bss, derzeit 640 Bytes; der Linker setzt
+     statische Bereich der Laufzeit `[STATISCH_START, __heap_base)` (.data/.bss, mit den Freilisten rund 2,2 KB; der Linker setzt
      `STATISCH_START` per Datensegment, `laufzeit/baue.js` ermittelt ihn) in den Auftrag kopiert und vor jedem Stück
      zurückgeschrieben (dazu `HEAP_TOP := Grenze`, Klassenzähler, `tot`-Flags der Rahmen, W0003-Flags). Wachsende Laufzeitstrukturen
      (Lieferungen, Warnungen, Namen, Rahmen, Kühlschrank …) fallen damit automatisch auf ihren Stand beim Anschnitt zurück.
@@ -1191,6 +1218,22 @@ Verstöße mit Nutzerwirkung – **Entscheidung des Nutzers nötig** (an den Koo
 - **Festgehalten:** HOST-ABI §2/§3/§6 + Anhang A (Gruppe `kueche` endgültig, `abi_version` bleibt 1), IR.md §1/§6a/§7.
 - **Betroffen:** P3 (U-67, JS-Köche) und P4 (U-68, nativ) setzen auf Punkt 1–3/5 auf; der native Host beantwortet die Gruppe
   bis P4 mit `-1`/`-2` (minimal in `host/src/laufen.rs`); P4 siehe Punkt 11 (U-68 ✅). **Status:** fest; Compiler/Laufzeit entspricht (U-66 ✅), JS-Köche Punkt 10 (U-67 ✅), Playground Punkt 13 (U-69 ✅), Harnische Punkt 14 (U-70 ✅).
+  15. **Tiefe und große Kartons, voller Kühlschrank (ergänzt Punkte 6, 10 und 12):**
+     (a) Kartons werden mit eigenem Stapel statt Rekursion gepackt und ausgepackt (Interpreter und Laufzeit); die Tiefe eines
+     Werts ist nicht begrenzt (SPEC §17.5, §14.4). Reihenfolge und `PKF1`-Format bleiben unverändert.
+     (b) Der Bericht eines Stücks ist Hilfsspeicher und zählt nicht zum Verbrauch des Stücks (D13). Er wird erst gemessen, dann
+     einmal belegt, und darf noch einmal so viel belegen wie das Stück selbst; sonst endet das Stück mit der Kühlschrank-Ananas an
+     der Position des `brigade`-Aufrufs. Passt eine Ausgabe nicht mehr in den Ereignispuffer einer Küche, entfällt sie, und
+     dieselbe Ananas folgt.
+     (c) Die Berichte liegen auf dem Köche- und dem Inline-Pfad gleich hintereinander hinter der Heap-Grenze und ziehen danach in
+     den wiederverwendeten Berichtspuffer um. Dieser wächst auf mindestens das Doppelte (Punkt 12), solange das höchstens ein
+     Viertel des Restspeichers kostet, sonst auf die genaue Länge. Passen die Berichte oder die ausgepackten Ergebnisse nicht
+     unter das Speicherlimit der Hauptküche, wirft diese am `brigade`-Aufruf die Kühlschrank-Ananas. Ereignisse, Schritte und Uhr
+     zählen bis zum letzten Stück, dessen Bericht passte. Der Speicher der verworfenen Ergebnisse wird zurückgegeben. Das
+     Verhalten hängt nicht von der Anzahl der Köche ab.
+     (d) Der JS-Pool hat dieselbe Lohnt-sich-Schätzung wie der native Host (11 d): je Lauf und Stückzahl Arbeit gegen Wandzeit,
+     ohne ≥ 10 % Gewinn Inline-Pfad und Probe nach 1, 2, 4 … 64 Brigaden. Unter `kuechenChaos` immer Köche. Tests und Bench
+     erzwingen Köche mit `kuechenPoolSync(k, { immer: true })`.
 
 ### K-105 Sprach-Bereinigung: das eingebaute Objekt `Pizza`, Beläge und alle Pizza-Fachlogik werden entfernt (Nutzerentscheidung)
 - **Anlass (Nutzer, wörtlich):** „Entferne Konstanten, sowas wie das Objekt ‚Pizza‘ – das ist Fachlogik und gehört auch nicht in eine
@@ -1424,6 +1467,9 @@ Nicht übernommen wird nur W6 (K-112). K-104 ist im Multithreading-Branch vergeb
 - **Betroffen:** SPEC §11-Tabelle (`Mathe`) + §14.11; Interpreter (`MATHE_M`, Modul-Konstante `E`), Wasm (`namen.rs`: `log`, `log10`,
   `log2`, `exp`, `E`; `std_m.rs`, `klassen.rs` Konstante, `zahl.rs`), `tests/wasm/laufzeit-zahlen.js`, Prüfstand a10/a08, `tests/faelle`,
   Differenzkorpus, Doku-Referenz (Mathe-Tabelle). **Status:** fest.
+- **Nachtrag:** `Mathe.potenz` ist wie `log`/`exp` festgelegt: fdlibm `e_pow.c` (Laufzeit: `libm::pow`, Interpreter: Port
+  `POTENZ`) mit den Sonderfällen von JavaScript (`(±1)^±∞` = NaN). `Math.pow` ist kein Bezug: V8 liefert für `potenz(1.21, 3)` und
+  `potenz(10, 26)` andere Bits.
 
 ### K-112 `Meldung`/Toast mit Warteschlange – **abgelehnt** (W6)
 - **Frage:** Mehrere Neuigkeiten kurz hintereinander anzeigen (Warteschlange statt „letzte gewinnt“).
@@ -1784,6 +1830,9 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   THEKE.md/THEKE-ERWEITERUNGEN.md (`euro`); ARCHITEKTUR (Warnungsliste); IR.md; CHANGELOG 3.1. Interpreter, Compiler `pizzaiolo`
   (frontend/backend-wasm), Wasm-Laufzeit (`laufzeit/src/{ops,pf,std_m,zahl,namen,wert}.rs`), Prüfstand a07/a08/a10/a14, `tests/faelle`,
   `tests/wasm`, Differenzkorpus, Fuzz-Generator, Beispiele (ohne Pizza-Imperium: eigener Agent), Doku, Editor-Wortlisten. **Status:** fest.
+- **Nachtrag (Priorität `NaN`):** `priorität(n)` nimmt weiterhin jede Zahl an. `NaN` ist keine Rangfolge und zählt in der
+  wennDa-Phase wie −∞, also als kleinste Priorität; bei Gleichstand gilt die Bestellreihenfolge. Vorher war die Reihenfolge im
+  Interpreter und in der Wasm-Laufzeit verschieden.
 
 ### K-128 Herd: Spiel-Engine für 2D und 3D in drei Schichten (Nutzerwünsche; ersetzt Fassung 1dbf259)
 - **Anlass (Nutzer, wörtlich):** „Kannst du eine simple Game-Engine hinzufügen? Die sollte auf Desktop nativ rendern, nicht mit HTML (wenn
@@ -2139,6 +2188,11 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   `Fuehler.beruehrt`. Ohne feste Kacheln bleibt der Löser bitgleich. **Nachweis:** `tests::hk10` (Gleiten über Fugen mit tempoY = 0
   und amBoden in jedem Takt, Fall an einer Kachelwand ohne Haken, Stapel ruht, Maske ohne Gruppe 1, ohne feste Kacheln bitgleich),
   `fliesen.herd` in `node herd/test-kern.js`, Fall `herd-fliesen.*`, Beispiel `huepfwelt.pizza`.
+- **Nachtrag (`Wucht`, bündige feste Teile):** Für Rechteck-Körper gilt die Seite eines festen Rechtecks oder einer festen Kachel
+  als verdeckt, wenn ein festes Rechteck eines anderen Teils außen bündig anschließt und die ganze berührte Strecke überdeckt (auf
+  0.05 genau). Eine verdeckte Seite schiebt nicht; es gilt die nächste Seite der anderen Achse, ist auch die verdeckt, gibt es
+  keinen Kontakt. Das ist dieselbe Regel wie innerhalb eines Rasters, jetzt über Teile hinweg. Ohne solche Nachbarn rechnet der
+  Takt bitgleich wie vorher; echte Stufen halten weiter auf.
 
 ### K-151 Herd: Maus im Kern und UI-Bausteine `Taster`, `Leiste`, `Regler`, `Tafel` (H-K12)
 - **Frage:** Wie kommen Schaltflächen, Füllbalken, Schieberegler und Tafeln (Unity uGUI mit EventSystem) in den Herd, bitgleich in
@@ -2191,6 +2245,9 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   entferntes Teil. **`kopie()` kopiert keine Kniffe** (Muster: Fabrikfunktion). In `brigade`-Stücken wie alle Herd-Methoden KüchenAnanas.
 - **Nachweis:** Kern `tests::hk13` (Lesefeld RUHT), Fälle `herd-kniff`, `herd-kniff-ereignisse` (Fühler + Taster mit Maus),
   `herd-kniff-ananas`, Differenz-Korpus `herd-kniff-kueche` (auch Köche/Chaos), Prüfstand a18, Beispiel `herd/kniffe`. **Status:** fest.
+- **Nachtrag (entfernte Teile):** Vor `beimBetreten`/`beimVerlassen` fällt ein inzwischen entferntes Teil aus der Liste. Eine
+  Ananas in `beimEntfernen` hält die übrigen `beimEntfernen` desselben `entferne()` nicht auf; die erste fliegt danach. Panik,
+  Schrittlimit und Budget brechen sofort ab.
 
 ### K-153 Importgruppe `klang`: Synthese bitgleich, `.klang-erwartet`, Wiedergabewege, Stumm-Rückfall (H-K14, ergänzt K-135)
 - **Frage:** Wie bekommt pizza Ton (Unity AudioSource/AudioClip) – für Spiele mit Regen, Schritten, Neonsummen und räumlichem Klang –, ohne
@@ -2306,6 +2363,26 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   (Drehimpuls über die Welt-Trägheit), danach Strömungsdämpfung Tempo und Drehtempo · e^(−3 · Anteil · dt). Ein Körper über Wasser
   mit Auftrieb schläft nicht (sonst bliebe er mitten im Pendeln stehen). Ohne `Wasser` oder ohne Auftrieb rechnet der Takt bitgleich
   wie vorher (`tests::hk28::ohne_wasser_bitgleich`).
+- **Nachtrag (`Schwung`, Stapel, bewegte Körper, Schläfer):**
+  - Kasten–Kasten behält alle Punkte der geschnittenen Gegenfläche (bis zu 8 statt 4); Punkte näher als 0.05 (bei kleinen Kästen
+    ein Viertel der kleinsten halben Seite) fallen zusammen. Die Auswahl von 4 Punkten ließ verdrehte Stapel einsinken. Die
+    Bild-Prüfsummen von `kistenturm` und `hafen` sind deshalb neu.
+  - Einen kinematischen Körper, den etwas anderes als sein `tempo` bewegt (Programm, `Gleiten`, `Ablauf`, Eltern-Teil), rechnet
+    der Löser vom alten Ort aus mit dem Tempo dieses Wegs, bis 0.5 Einheiten bzw. 0.25 Bogenmaß je Takt; darüber ist es ein Sprung
+    ohne Tempo, der nur weckt. Die Felder `tempo*` bleiben unberührt. Ohne eigenes Tempo schreibt Schwung die Lage eines
+    kinematischen Körpers nicht mehr zurück.
+  - Hat ein Eltern-Teil den dynamischen Körper im selben Takt schon mitgenommen (Kiste am Lift selbst oder mit ihm im selben
+    fahrenden Raum), zählt gegen ihn nur, was der kinematische Körper ihm voraus hat. Sonst führe die Kiste doppelt so schnell wie
+    der Lift und rutschte herunter; so bleibt sie liegen und schläft weiter.
+  - Schläfer wachen zusätzlich bei geänderter `schwerkraft` auf und wenn das Paar mit einem Kontaktpartner nicht mehr besteht
+    (entfernt, weggesetzt, durch Masken ausgeschlossen). Die Grenze „fester Körper unter Schläfern verschoben“ gilt nur noch,
+    solange sie sich weiter berühren.
+  - Die Drehung eines Körpers folgt aus seinen Winkeln und den Achsen der Eltern, als Umkehrung des Zurückschreibens: er dreht mit
+    dem Eltern-Teil mit, `haenge` lässt seine Winkel stehen, negative Größen spiegeln nur das Bild.
+  - Was ein Körper starr trägt, stößt nicht an ihn: Träger eines Fühlers ist das nächste Teil (es selbst oder ein Vorfahre) mit
+    dynamischem `Schwung` oder `Figur`. Dasselbe gilt für `Figur` (K-165). Nicht jedes Vorfahren-Paar entfällt: eine dynamische
+    Kiste an einem festen Podest liegt weiter auf ihm.
+
 ### K-160 Herd: Schatten für Punkt- und Spotlichter, Sonnen-Kaskaden, Schatten-Budget (H-K18)
 - **Frage:** Wie werfen Punktlichter und Spots Schatten, ohne Cube-Maps (WebGL2), ohne neue Textureinheit im knappen Haupt-Layout
   (wgpu-GL: 16 je Pipeline-Layout über alle Stufen) und ohne bestehende Pakete, Hashes oder Referenzbilder zu ändern?
@@ -2443,6 +2520,17 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   Durchreiche, nginx, E2E-Server, Doku `herd-ausbau`, Beispiel `pizzeria`. **Status:** fest.
 - **Nachtrag H-K23a (`Puppe`):** Animationen aus Modellen spielt die Komponente **`Puppe`** (36, 3D, Takt) an der Wurzel aus `herd.modell`: `folge`, `tempo`, `schleife`, `zeit` (setzen = springen), `laeuft`, `blende` 0.2, Lesefelder `dauer`/`fertig` (Ereignis im Takt des Endes). **Gelenke sind Teile** – die Puppe schreibt nur animierte Größen, Kanäle treffen ihr Teil über die Knotennummer am `Etikett` entlang der Modell-Hierarchie (Namen sind oft leer oder doppelt); das Modell erkennt sie an der Form eines `Koerper`. `STEP`/`LINEAR`, Drehung per Slerp mit `libm`, `CUBICSPLINE` linear über die Stützwerte; Überblenden linear, Größen nur einer Folge gegen die Ruhelage. Gehäutete Netze bleiben bis H-K23b starr. Ebenen/Masken, Clip-Ereignisse, Root Motion, IK später. Modellteig und `herd.modell` unverändert.
 - **Nachtrag H-K23b (Haut):** keine neue Sprachfläche – ein `Koerper` mit Haut-Netz verformt sich nach seinen Gelenk-Teilen, **mit oder ohne Puppe** (**Entscheidung**: die Haut gilt, sobald das Netz eine hat; die Puppe ist nur ein Weg, Gelenke zu bewegen, das Programm darf sie auch selbst drehen). Gelenk-Teile findet derselbe Gang wie bei der Puppe (Knoten-Teil des Körpers → Modell-Wurzel → Hierarchie); fehlt eines (entfernt) oder wären es mehr als 65 536 Gelenke im Bild, bleibt der Körper starr. Der Kern rechnet je Bild `Welt(Körper)⁻¹ · Welt(Gelenk) · inverse Bindematrix` in f64 (nur + − × ÷, Inverse über Kofaktoren), im Paket f32. **Kein Format-Bruch:** Ressourcen-Abschnitt `HAUT` (24, je Netz einmal, Gelenke/Gewichte u16) und je Bild `GELENKE` (25, Palette), Zug-Merkmal `HAUT` (Bit 18), erste Palettenzeile in `ZUSATZ3D.merkmale` Bits 16–31 (frei; `vs_haut` nutzt alle 16 Vertex-Attribute); ohne Haut byte-gleich. Hülle fürs Culling konservativ aus den Gelenken, `trifft`/Fühler behalten die Ruhelage (**Entscheidung**). Glut: Palette RGBA32F an Bindung 23 im Haupt- und Schatten-Layout (Haupt 13/16, Schatten 7/16), Haut-Varianten aller Licht-, Vorlauf- und Schatten-Pipelines vorab; Vorbacker unverändert (las Häute schon seit H-K16).
+- **Eckfarben mit Verlauf (`COLOR_0` ohne Grundfarb-Bild, SPEC §18.5):** Das Paletten-Bild ist für eine Farbe je Fläche gedacht.
+  Ein Dreieck mit verschiedenen Eckfarben zeigt nur dann einen Verlauf, wenn in der Palette nichts Fremdes zwischen seinen Farben
+  liegt; sonst bekommt es eigene Ecken in seiner linear gemittelten Farbe (bis 500 000 Ecken je Modell, danach bleibt es beim
+  Verlauf). Neben bunten Eckfarben entfallen Normal-, Stoff- und Leucht-Bild, weil die UV der Palette gehören; der Mittelwert des
+  Stoff-Bilds geht in Rauheit und Metall, der des Leucht-Bilds bleibt als 1 × 1-Bild (sonst leuchtete die Fläche in ihrer
+  Grundfarbe). Rein weiße Eckfarben zählen als keine.
+- **Karten und wiederholte Bilder aus Modellen**, die keine quadratischen Zweierpotenzen sind (bis 128 Pixel auch Rechtecke),
+  bringt der Vorbacker auf passende Kanten (nächster Nachbar, höchstens ein Viertel mehr Bildpunkte). Für eigene Bilder am `Belag`
+  bleibt es bei der dokumentierten Vorgabe.
+- **Cache-Schlüssel der Modelle** ist jetzt `modell/1.2` (bisher `modell/1`): Die 2 ist der Stand des Vorbackers und steigt, wenn
+  dieselbe Quelle bei gleichem Format einen anderen Teig ergibt.
 
 ### K-167 Herd: Funken-Aufprall – `kollision`, `aufprall`, `abprall` (H-K25)
 - **Frage:** Wie treffen `Funken`-Teilchen eine Ebene oder die Welt (Unity: Collision-Modul, Sub-Emitter), ohne den Regen (`aufschlag`,
@@ -2630,6 +2718,86 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
   (`auftrieb_punkte`), `wind.rs` (`richtung`), `paket.rs` (WASSER, Zug 5); Glut `lib.rs`, `waechter.rs`, `glut-web`; Referenzbild
   `3d-wasser`, Szene `wasser.herd`, Fall `herd-wasser`, `tests::hk28`, Beispiel `hafen`; SPEC §18.6, `herd/README.md` §2/§4/§9, Doku
   `herd-ausbau`, B21. Kein Interpreter/Laufzeit/Host. **Status:** fest.
+
+### K-171 Klassen: Namensgleiche Geheimrezepte, Konstruktor-Sichtbarkeit, geerbte Überladungen, `unten` in Zweigen
+- **Frage:** §3 sagt „`geheimrezept` = nur eigene Klasse“, ließ aber offen, was bei Namensgleichheit mit einer Unterklasse, bei
+  Konstruktoren, bei Methodenreferenzen und bei geerbten Überladungen gilt.
+- **Entscheidung:**
+  1. Vergibt eine Unterklasse den Namen eines `geheimrezept`-Mitglieds der Basisklasse neu, sind das zwei Mitglieder. Code der
+     Basisklasse erreicht auf ihren Objekten immer ihr eigenes (`m()`, `dies.m()`, `obj.m()`, Referenzen, Felder), jeder andere
+     Code das der Unterklasse. `Klasse.m()` meint immer die genannte Klasse. `Spiegel.felder` zeigt das Feld der Unterklasse.
+  2. Sichtbarkeit gilt auch für Konstruktoren. Bei `unten(…)` und beim Basiskonstruktor ohne Aufruf zählt die Unterklasse als
+     rufende Klasse: `familienrezept` ist erlaubt, `geheimrezept` nicht. Das automatische `hauptgang`-Objekt ist ausgenommen.
+  3. Methodenreferenzen werden beim Erzeugen geprüft und behalten die Rechte der erzeugenden Klasse; aufrufen darf sie jeder. Sind
+     nur manche Überladungen erlaubt, entscheidet die Argumentzahl beim Aufruf.
+  4. Überladungen werden die Klassenkette aufwärts gesucht: Eine geerbte Überladung, deren Anzahl die Unterklasse nicht
+     deklariert, bleibt erreichbar. Passt keine Anzahl, gilt weiter die erste Deklaration der untersten Klasse.
+  5. `unten(…)` in Zweigen ersetzt den Basiskonstruktor ohne Argumente, wenn jeder Weg `unten(…)` ruft oder wirft. Ein nur
+     möglicher Aufruf (`falls` ohne `sonst`, Schleifen, ein Zweig, der vorher mit `serviere` oder `abbrechen` enden kann) verhält
+     sich wie bisher.
+  6. `unten.m` als Wert ist die gebundene Methode der Basisklasse; Felder über `unten` sind die des Objekts.
+- **Betroffen:** SPEC §3, §14.5, §14.9.
+- **Status:** fest; Punkt 5 für nur mögliche Aufrufe offen.
+
+### K-172 Klang: Uhrwechsel bei `neu Herd`, Schall und Fensterende (ergänzt K-153, K-164)
+- **Frage:** Welche Zeit gilt für eine Spur, die vor `neu Herd` startet – und was wird aus einem `Schall` in Schleife, wenn das
+  Fenster zugeht und kein Bild mehr kommt?
+- **Entscheidung:** Eine Spur behält ihre Zeitbasis: Für Spuren von vor `neu Herd` läuft die Zeit ab dem Stand von `Uhr.jetzt()`
+  bei `neu Herd` in Bildzeit weiter (`uhrBasis + bildnummer / 60`), alle anderen rechnen wie bisher in reiner Bildzeit. So springt
+  nichts, und Programme ohne Spuren von vor dem Herd ändern sich nicht.
+- **Fensterende:** `schliesse`, „vom Nutzer geschlossen“ und das Programmende stoppen Schalle in Schleife (Ereignis `stoppe` je
+  Spur, vor `herd/schliesse`), denn Stopps meldet der Kern sonst nur mit einem Bild. Klänge ohne Schleife klingen aus. Nach
+  `paket_voll` (neues Fenster) meldet der Kern die in Schleife gestarteten Schalle im nächsten Klangbild als stopp + start, wenn
+  sie noch spielen, sonst nur als stopp. Den Stopp übergeht die heutige Laufzeit (die Spur ist schon aus); früher gebackene
+  `.pkarton`, die beim Schließen nicht selbst stoppen, spielen die Schleife so nicht doppelt. Ein Klang ohne Schleife spielt nicht
+  noch einmal.
+- **`spielt` nein und ja im selben Takt** bleibt kein Neustart (der Nachlauf sieht den Stand am Ende des Takts); so steht es jetzt
+  in SPEC §18.4.
+- **Betroffen:** SPEC §18.4/§18.8, HERD.md H-K22, HOST-ABI §2, `herd/README.md`, Interpreter, Laufzeit, Kern (`schall.rs`,
+  `abi.rs`). **Status:** fest.
+
+### K-173 Verlorene Ausgabe ist kein Erfolg (pizza-host und EXE)
+- **Entscheidung:** Kann der native Host stdout nicht schreiben (Platte voll, Dateigröße begrenzt …), meldet er am Ende `Ausgabe
+  konnte nicht geschrieben werden: …` auf stderr. Aus Exit-Code 0 wird 1, andere Codes bleiben. Das gilt auch für
+  `--ereignisse-json` (das Ereignis `ende` bleibt unverändert) und für Auskünfte wie `--hilfe`. Eine geschlossene Pipe (`… |
+  head`) ist kein Fehler und endet still.
+- **Grund:** Abgeschnittene Ausgabe galt bisher als Erfolg. `bin/pizza.js` endet auf voller Platte ebenfalls mit 1.
+- **Status:** umgesetzt (`host/src/ereignis.rs`), Test `host/tests/kommandozeile.rs`.
+
+### K-174 Stapeltiefe der Textform (SPEC §14.4)
+- **Frage:** Was geschieht, wenn ein Behälter sich selbst enthält oder sehr tief geschachtelt ist und seine Textform gebraucht
+  wird?
+- **Entscheidung:** T erhöht sich auch um 1 je Ebene der Textform von Blech, Speisekarte, Teig, Zustellung, Reste, Ofen-Rohling
+  und Zettel, beim Umwandeln dessen, was ein `alsText` geliefert hat, je Ebene beim Ein- und Auslagern in der Vorratskammer und je
+  Behälter im Zutatenbaum der Theke. Über 1500 kommt die gewohnte fangbare Stapelüberlauf-Ananas.
+- **Folgen:** Bleche mit etwa 1497 und mehr Ebenen werfen jetzt überall (bisher je nach Motor verschieden). `alsText`-Ketten über
+  geschachtelte Bleche reichen weniger tief (`[neu K(n + 1)]`: 374, `[[neu K(n + 1)]]`: 299 statt rund 498 Ebenen). Ein Blech wird
+  mit dem Inhalt ausgegeben, den es zu Beginn seiner Textform hatte, auch wenn ein `alsText` es unterwegs ändert.
+- **Status:** fest.
+
+### K-175 Vorratskammer: Limits, Lesen, Sichern, Löschen in allen Hüllen (ergänzt K-079 … K-081, K-088)
+1. **Gesamtlimit (K-079):** Gezählt werden die Serialisierungen aller in diesem Lauf geöffneten Kammern. Geprüft wird nur bei
+   `lege`, erst 1 MiB je Kammer, dann 2 MiB zusammen (Text: „Der Vorrat ist voll (Limit 2 MiB).“). `entferne` und `leeren`
+   scheitern nie an der Größe.
+2. **Leseregel (K-080):** Eine gespeicherte Kammer ist lesbar, wenn sie nach einem erlaubten führenden BOM gültiges UTF-8 und
+   vollständiges, gültiges JSON ist: ein Objekt mit dem Array `eintraege` (`v` fehlt oder ist 1; bei doppelten Feldern gilt das
+   letzte) oder nur das Array. Alles andere gilt als unlesbar. CLI, `pizza-host` und Playground prüfen dieselben Dateien aus
+   `tests/vorrat/`.
+3. **Unlesbare Kammer:** gilt als leer, wird einmal je Lauf gemeldet und vor dem ersten Überschreiben beiseitegelegt
+   (`<name>.json.kaputt`; im Browser `pizza.vorrat-kaputt.<kennung>` bzw. `pizza.vorrat-beispiel-kaputt.<name>`). „Vorrat löschen“
+   entfernt die Sicherung mit.
+4. **Speicherort (K-081):** CLI und `pizza-host` prüfen einmal je Lauf mit einer Probedatei, ob der Ordner beschreibbar ist
+   (`pizza-host` beim ersten Öffnen, die CLI vor dem Lauf, wenn der Quelltext `Vorratskammer` nennt). Wenn nicht: W0101, der Lauf
+   arbeitet nur im Speicher. Im Browser (Playground und App-Link) wartet der Worker beim Speichern synchron auf die Seite; ohne
+   `SharedArrayBuffer` bleibt es bei der Meldung der Seite.
+5. **Löschen (K-088):** Nicht löschbare Kammern werden einzeln genannt („Vorrat '<kennung>' konnte nicht gelöscht werden.“), Exit
+   1. Im Playground wird ein laufendes Programm vor dem Löschen beendet, wenn es die Kammern benutzen kann.
+- **Status:** fest.
+
+### K-176 Herd: `kopie()` und Verweise (SPEC §18.4)
+- **Entscheidung:** Setzbare Teil-Felder, deren Ziel im kopierten Teilbaum liegt, zeigen in der Kopie auf die Kopie dieses Teils
+  (wie Unitys `Instantiate`), allgemein aus dem Schema; Verweise nach außen und Lesefelder bleiben.
+- **Status:** fest.
 
 ## Offene Umsetzungen (Aufträge für andere Agents)
 

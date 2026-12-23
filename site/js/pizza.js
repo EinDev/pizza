@@ -76,6 +76,8 @@
 
   const STANDARD_LIMIT = 5000000;
   const MAX_STAPEL = 1500;
+  // schneide(n) legt n Bleche an: mehr sprengt den JS-Heap (nicht fangbar) – vorher Kühlschrank-Ananas (K-089)
+  const MAX_STUECKE = 2 ** 25;
 
   // ══════════ site/js/pizza/lexer.js ══════════
   // pizza-Interpreter · Lexer
@@ -165,7 +167,7 @@
           if (!IDENT_REST.test(ch2)) break;
           j += ch2.length;
         }
-        const w = q.slice(i, j);
+        const w = q.slice(i, j).normalize('NFC');   // zerlegte Umlaute (u + ¨) sind derselbe Name; Positionen bleiben am Quelltext
         toks.push({ t: KW.has(w) ? 'kw' : 'name', v: w, z, s, o: i, oe: j });
         i = j;
         continue;
@@ -248,7 +250,7 @@
       while (this.c.t !== 'eof') {
         if (this.istKw('paket') || this.istKw('import')) {
           const w = this.nimm().v;
-          while (!this.istOp(';') && this.c.t !== 'eof') this.p++;
+          this.importPfad(w);
           this.erwarteSemi('nach \'' + w + '\'');
           continue;
         }
@@ -263,6 +265,20 @@
         body.push(this.oberstes());
       }
       return { k: 'Programm', z: 1, s: 1, body };
+    }
+
+    // Pfad nach paket/import: Name ('.' Name)*, bei import auch '.*' am Ende; reservierte Wörter sind als Teil erlaubt (pizza.ofen.*)
+    importPfad(w) {
+      const teil = () => {
+        if (this.c.t !== 'name' && this.c.t !== 'kw') this.fehler('Erwartet einen Namen nach \'' + w + '\', gefunden ' + this.beschreibe(this.c));
+        this.p++;
+      };
+      teil();
+      while (this.istOp('.')) {
+        this.p++;
+        if (w === 'import' && this.istOp('*')) { this.p++; break; }
+        teil();
+      }
     }
 
     oberstes() {
@@ -769,6 +785,7 @@
     serviere() {
       const tok = this.nimm();
       if (this.istOp(';')) { this.p++; return { k: 'Serviere', z: tok.z, s: tok.s, e: null }; }
+      if (this.istOp('}') || this.c.t === 'eof') this.erwarteSemi('nach \'serviere\'');   // hier steht kein Ausdruck, es fehlt nur das ';'
       if (!this.istOp('(')) {
         const st = this.c;
         let src;
@@ -1162,6 +1179,7 @@
           const ns = [];
           for (const f of n.felder) for (const d of f.decls) ns.push({ name: d.name, z: d.z, s: d.s, d: d.di });
           for (const m of n.methoden) ns.push({ name: m.name, z: m.nz, s: m.ns, d: m.di });
+          ns.sort((a, b) => a.z - b.z || a.s - b.s);   // Felder und Methoden in Quelltextreihenfolge (SPEC §14.8)
           pruefe(ns);
           break;
         }
@@ -1182,6 +1200,15 @@
     warn.sort((a, b) => r(a.d) - r(b.d) || a.zeile - b.zeile || a.spalte - b.spalte);
     if (hawaii) warn.unshift({ code: 'W0666', text: 'W0666: Typ \'hawaii\' gefunden. Der Pizzaiolo sagt nichts. Er schaut nur.', zeile: hawaii.z, spalte: hawaii.s, d: hawaii.d });
     return warn;
+  }
+
+  // Liest ein Annotationsargument ein Klassenfeld (`haltbar: K.H`)? Dann wird es erst nach den statischen Initialisierern
+  // ausgewertet, alle übrigen davor (SPEC §14.1) – in beiden Motoren dieselbe Frage. istKlasse(name) → boolean
+  function liestKlassenfeld(n, istKlasse) {
+    if (n === null || typeof n !== 'object') return false;
+    if (n.k === 'Mem' && n.obj.k === 'Name' && istKlasse(n.obj.n)) return true;
+    for (const key in n) if (liestKlassenfeld(n[key], istKlasse)) return true;
+    return false;
   }
 
   // ══════════ site/js/pizza/projekt.js ══════════
@@ -1301,7 +1328,7 @@
     if (Object.prototype.hasOwnProperty.call(sammlung, 'pizza.json')) {
       const ungueltig = (grund) => ({ fehler: f('P0015', 'pizza.json ist ungültig: ' + grund + '.', 'pizza.json') });
       const roh = sammlung['pizza.json'];
-      try { pj = JSON.parse(typeof roh === 'string' ? roh : ''); } catch (e) { return ungueltig('kein gültiges JSON'); }
+      try { pj = JSON.parse(typeof roh === 'string' ? roh.replace(/^\ufeff/, '') : ''); } catch (e) { return ungueltig('kein gültiges JSON'); }
       if (pj === null || typeof pj !== 'object' || Array.isArray(pj)) return ungueltig('kein Objekt');
       if (!Object.prototype.hasOwnProperty.call(pj, 'pizza')) return ungueltig('"pizza" fehlt');
       if (typeof pj.pizza !== 'number' || !Number.isInteger(pj.pizza) || pj.pizza < 1) return ungueltig('"pizza" muss eine Ganzzahl sein');
@@ -1556,7 +1583,7 @@
       this.felder = []; this.statischeFelder = []; this.statisch = new Map();
       this.methoden = new Map(); this.ktoren = [];
       this.rohling = false; this.gebacken = false; this.calzone = false;
-      this.nativKtor = null; this.zaehler = 0; this.cache = null; this.eingebaut = false;
+      this.nativKtor = null; this.zaehler = 0; this.cache = null; this.eingebaut = false; this.initListe = null;
     }
   }
   class Rezeptur { constructor(name, decl) { this.name = name; this.decl = decl; this.basen = []; this.methoden = []; } }
@@ -1565,6 +1592,7 @@
   class Obj {
     constructor(klasse, nr) {
       this.klasse = klasse; this.nr = nr; this.felder = new Map(); this.zugeklappt = false;
+      this.verdeckt = null;   // [{ name, v }]: Geheimrezept-Felder von Basisklassen, deren Namen eine Unterklasse neu vergibt
       this.nachricht = ''; this.cache = null;
     }
   }
@@ -1578,7 +1606,10 @@
       this.hatUnten = false;
     }
   }
-  class Gebunden { constructor(obj, liste, name) { this.obj = obj; this.liste = liste; this.name = name; } }
+  // klasse: ab hier wird die Methode gesucht (null = Top-Level-Funktion, dann zählt nur liste); ck: Klasse, die die Referenz erzeugt hat
+  class Gebunden {
+    constructor(obj, liste, name, klasse, ck) { this.obj = obj; this.liste = liste; this.name = name; this.klasse = klasse; this.ck = ck; }
+  }
   // ziel: Wert, an den die native Methode gebunden ist (z. B. `b.hinzu` als Wert) – nur für den Küchen-Schnappschuss
   class NativFn { constructor(name, fn, ziel) { this.name = name; this.fn = fn; this.ziel = ziel === undefined ? null : ziel; } }
   class Modul { constructor(name, methoden, felder) { this.name = name; this.methoden = methoden; this.felder = felder; } }
@@ -1623,6 +1654,7 @@
   function zahlText(v) { return Object.is(v, -0) ? '0' : String(v); }
 
   function dauerText(ms) {
+    if (!isFinite(ms)) return zahlText(ms);   // K-005: Infinity, -Infinity, NaN
     const neg = ms < 0;
     let r = Math.round(Math.abs(ms));
     if (r === 0) return '0ms';
@@ -1635,11 +1667,20 @@
     return (neg ? '-' : '') + teile.join(' ');
   }
 
+  // 10^0 … 10^308, jeweils der nächste Double (Math.pow trifft ihn nicht immer)
+  const ZEHNER = Array.from({ length: 309 }, (_, i) => Number('1e' + i));
+
+  // K-048: Eine endliche Zahl bleibt beim Runden endlich; ganze Zahlen sind für n > 0 schon gerundet (kein Umweg über |x| · 10^n)
   function rundeAuf(x, n) {
     if (!n) return Math.sign(x) * Math.round(Math.abs(x));
-    const f = Math.pow(10, n);
-    const r = Math.sign(x) * Math.round(Math.abs(x) * f + 1e-9) / f;
-    return Object.is(r, -0) ? 0 : r;
+    if (!isFinite(x)) return x;
+    const f = Math.abs(n) <= 308 ? ZEHNER[Math.abs(n)] : Infinity;
+    const a = Math.abs(x);
+    let r;
+    if (n < 0) r = f === Infinity ? 0 : Math.round(a / f) * f;
+    else r = Number.isInteger(a) || a * f === Infinity ? a : Math.round(a * f + 1e-9) / f;
+    if (r === Infinity) return x;   // Aufrunden über den größten Double hinaus
+    return r === 0 ? 0 : Math.sign(x) * r;
   }
 
   function zahlMitKomma(x) { return zahlText(x).replace('.', ','); }
@@ -1683,7 +1724,7 @@
   // Betrag mit zwei Nachkommastellen und Komma, ohne Tausendertrennung (K-048, K-103, K-127)
   function betragText(x) {
     if (!isFinite(x) || Math.abs(x) >= 1e21) return kompaktText(x, 2);
-    const r = Math.round(Math.abs(x) * 100 + 1e-9) / 100;
+    const r = Math.abs(rundeAuf(x, 2));
     const [g, k] = r.toFixed(2).split('.');
     return (x < 0 && r !== 0 ? '-' : '') + g + ',' + k;
   }
@@ -1702,8 +1743,9 @@
     }
   }
   class Kammer {
-    // K-106: name = reiner Kammername, raum = Namensraum oder null, kennung = name bzw. raum + "/" + name
-    constructor(name, raum) { this.name = name; this.raum = raum; this.kennung = raum === null ? name : raum + '/' + name; this.daten = new Map(); }
+    // K-106: name = reiner Kammername, raum = Namensraum oder null, kennung = name bzw. raum + "/" + name;
+    // groesse = Bytes der Serialisierung (K-079, Grenze für alle Kammern des Programms)
+    constructor(name, raum) { this.name = name; this.raum = raum; this.kennung = raum === null ? name : raum + '/' + name; this.daten = new Map(); this.groesse = 0; }
   }
 
   function mulberry32(a) {
@@ -1742,6 +1784,10 @@
   // =====================================================================
   // LAUFZEIT – Interpreter
   // =====================================================================
+
+  /* wennDa-Phase (K-127): `NaN` ist keine Rangfolge und zählt wie −∞ (Wasm-Laufzeit ebenso). */
+  function lieferRang(prio) { return prio !== prio ? -Infinity : prio; }
+  function lieferVor(a, b) { return a.prio > b.prio || (a.prio === b.prio && a.l.nr < b.l.nr); }
 
   class Laufzeit {
     constructor(ast, opt, emit) {
@@ -1804,9 +1850,11 @@
       this.zone = typeof opt.zone === 'number' && isFinite(opt.zone) ? Math.round(opt.zone) : null;   // K-154
       this.klassen = new Map();
       this.klassenListe = [];
+      this.vonDekl = new Map();   // Deklaration → ihre Klasse/Rezeptur (klassen: Name → die zuletzt deklarierte)
       this.alleMethoden = [];
       this.warnSet = new Set();
       this.lieferungen = [];
+      this.lieferSchlange = null;   // Warteschlange der wennDa-Phase (null = läuft noch nicht)
       this.lieferNr = 0;
       this.rueck = null;
       this.z = null;
@@ -1827,6 +1875,7 @@
       this.globalCtx = { dies: null, klasse: null, ktor: false };
       this.global = new Scope(null, this.globalCtx, true);
       this.globalCache = { cache: null };
+      this.kennungen = new WeakMap(); this.kennungNr = 0; // Identität in Kühlschrank-Schlüsseln (kennung)
       for (const [name, basis] of ANANAS_BAUM) {
         const k = new Klasse(name, null);
         k.basis = basis ? this.klassen.get(basis) : null;
@@ -1909,17 +1958,17 @@
     leer() { return this.ananas('LeererKartonAnanas', 'Der Karton ist leer.'); }
     weggeschoben(name) { return this.ananas('LeererKartonAnanas', '\'' + name + '\' wurde weggeschoben – der Karton ist leer.'); }
     stapel() { return this.ananas('LaufzeitAnanas', 'Zu viele Pizzen übereinander (Stapelüberlauf).'); }
+    voll() { return this.ananas('LaufzeitAnanas', 'Der Kühlschrank ist voll (Speicherlimit erreicht).'); }
     panik() { return new PanikSig(); }
 
     normalisiere(e) {
-      if (e instanceof RangeError && /call stack|too much recursion|stack/i.test(e.message)) {
-        const w = this.stapel();
-        return w;
-      }
+      if (!(e instanceof RangeError)) return e;
+      // ohne Regex: hier ist der Stack noch fast voll, und ein Regex-Test wirft dann selbst (wurde „Interner Fehler“)
+      if (e.message.includes('call stack') || e.message.includes('too much recursion')) return this.stapel();
       // Grenze der JS-Engine (Text/Blech zu groß, z. B. `t += t` in einer Schleife): wie der Wasm-Motor als fangbare
       // Kühlschrank-Ananas melden, nicht als interner Fehler (K-014 ist für echte Motorfehler).
-      if (e instanceof RangeError && /Invalid (string|array|typed array) length|allocation failed|out of memory/i.test(e.message)) {
-        return this.ananas('LaufzeitAnanas', 'Der Kühlschrank ist voll (Speicherlimit erreicht).');
+      if (/Invalid (string|array|typed array) length|allocation failed|out of memory/i.test(e.message)) {
+        return this.voll();
       }
       return e;
     }
@@ -1995,6 +2044,7 @@
       return n;
     }
     schneide(b, n) {
+      if (n > MAX_STUECKE) throw this.voll();
       const len = b.length, basis = Math.floor(len / n), extra = len % n;
       const r = [];
       let i = 0;
@@ -2100,19 +2150,51 @@
       if (haupt) {
         this.z = haupt.decl.z; this.s = haupt.decl.s; this.d = haupt.decl.di;
         const pos = haupt.params.length ? [this.args.slice()] : [];
-        const dies = haupt.statisch || haupt.klasse === null ? null : this.instanziiere(haupt.klasse, [], null, null);
+        const dies = haupt.statisch || haupt.klasse === null ? null : this.instanziiere(haupt.klasse, [], null, haupt.klasse);
         this.rufeDecl(haupt, dies, pos, null, null, 'normal');
       }
       this.lieferungenNachEnde();
       this.uiEnde();
     }
 
-    lieferungenNachEnde() {
+    // K-127: höchste Priorität zuerst, Gleichstand in Bestellreihenfolge (Halde: kein Kind steht vor seinem Elternteil).
+    // In der Phase reihen wennDa/priorität eine offene Lieferung neu ein; überholte Einträge verwirft die Entnahme.
+    lieferungEinreihen(l) {
+      const q = this.lieferSchlange;
+      if (q === null || l.rueckruf === null || l.zustellung !== null || this.kueche !== null) return;
+      const e = { prio: lieferRang(l.prio), l };
+      let i = q.length;
+      while (i > 0) {
+        const v = (i - 1) >> 1;
+        if (!lieferVor(e, q[v])) break;
+        q[i] = q[v];
+        i = v;
+      }
+      q[i] = e;
+    }
+    lieferungEntnehmen() {
+      const q = this.lieferSchlange;
+      const erster = q[0], e = q.pop();
+      if (q.length === 0) return erster;
+      let i = 0;
       for (;;) {
-        const offen = this.lieferungen.filter(l => l.rueckruf !== null && l.zustellung === null);
-        if (!offen.length) break;
-        offen.sort((a, b) => b.prio - a.prio || a.nr - b.nr);
-        const l = offen[0];
+        let k = 2 * i + 1;
+        if (k >= q.length) break;
+        if (k + 1 < q.length && lieferVor(q[k + 1], q[k])) k++;
+        if (!lieferVor(q[k], e)) break;
+        q[i] = q[k];
+        i = k;
+      }
+      q[i] = e;
+      return erster;
+    }
+
+    lieferungenNachEnde() {
+      this.lieferSchlange = [];
+      for (const l of this.lieferungen) this.lieferungEinreihen(l);
+      while (this.lieferSchlange.length) {
+        const e = this.lieferungEntnehmen(), l = e.l;
+        if (l.rueckruf === null || l.zustellung !== null || lieferRang(l.prio) !== e.prio) continue;
         const v = this.rufe(l.fn, [], null, null);
         l.zustellung = new Zustellung(true, v, null);
         this.rufe(l.rueckruf, [v], null, null);
@@ -2186,6 +2268,45 @@
   // pizza-Interpreter · Deklarationen registrieren und Startprüfungen (SPEC §14.7)
   // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
+  // Ruft jeder Weg durch den Konstruktorrumpf unten(…)? Dann entfällt der Basiskonstruktor ohne Argumente (§14.9). Auch vom Compiler
+  // genutzt. Ein unten(…) direkt im Rumpf gilt immer, auch hinter einem vorzeitigen serviere.
+  function untenSicher(body) { return body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall') || untenWege(body) === 2; }
+
+  // 2 = jeder Weg ruft unten(…) oder wirft, 1 = jeder Weg wirft (ohne unten), 0 = es gibt einen Weg ohne beides
+  function untenWege(body) {
+    const arm = (b) => untenWege(b.k === 'Block' ? b.body : [b]);
+    const alle = (arme) => arme.includes(0) ? 0 : Math.max(...arme);
+    const weg = (st) => {
+      switch (st.k) {
+        case 'AusdrAnw': return st.e.k === 'UntenCall' ? 2 : 0;
+        case 'Wirf': return 1;
+        case 'Block': return untenWege(st.body);
+        case 'Falls': return st.sonst !== null ? alle([arm(st.dann), arm(st.sonst)]) : 0;
+        case 'Waehle': return st.faelle.some(c => c.labels === null) ? alle(st.faelle.map(c => arm(c.body))) : 0;
+        case 'Probier': {
+          const r = st.rand !== null ? arm(st.rand) : 0;
+          if (r === 0 && springtRaus(st.rand)) return 0;
+          return Math.max(r, alle([arm(st.block), ...st.faenge.map(f => arm(f.block))]));
+        }
+      }
+      return 0;
+    };
+    for (const st of body) {
+      const w = weg(st);
+      if (w > 0) return w;
+      if (springtRaus(st)) return 0;   // vor dem unten(…) kann der Weg schon enden
+    }
+    return 0;
+  }
+
+  // Enthält die Anweisung serviere, abbrechen oder weiter? (Lambdas sind Ausdrücke und zählen nicht)
+  function springtRaus(st) {
+    if (Array.isArray(st)) return st.some(springtRaus);
+    if (st === null || st === undefined) return false;
+    if (st.k === 'Serviere' || st.k === 'Abbrechen' || st.k === 'Weiter') return true;
+    return [st.body, st.dann, st.sonst, st.block, st.rand, st.faelle, st.faenge].some(springtRaus);
+  }
+
   // Laufzeit: Deklarationen und Startprüfung
   class LaufzeitPruefung {
     registriere(d) {
@@ -2215,10 +2336,11 @@
           for (const kd of d.ktoren) {
             const m = new Methode(kd, k);
             m.statisch = false;
-            m.hatUnten = kd.body.body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall');
+            m.hatUnten = untenSicher(kd.body.body);
             k.ktoren.push(m);
           }
           this.klassen.set(d.name, k);
+          this.vonDekl.set(d, k);
           this.klassenListe.push(k);
           for (const inn of d.innere) this.registriere(inn);
           break;
@@ -2227,11 +2349,12 @@
           const r = new Rezeptur(d.name, d);
           r.methoden = d.methoden.map(m => m.name);
           this.klassen.set(d.name, r);
+          this.vonDekl.set(d, r);
           break;
         }
         case 'Enum': {
           const e = new EnumTyp(d.name);
-          d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); e.nachName.set(w.n, ew); });
+          d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); if (!e.nachName.has(w.n)) e.nachName.set(w.n, ew); });   // doppelter Name: der erste gilt (wie in der Wasm-Laufzeit)
           this.klassen.set(d.name, e);
           break;
         }
@@ -2241,7 +2364,7 @@
           this.alleMethoden.push(m);
           const v = this.global.vars.get(d.name);
           if (v && v.w instanceof Gebunden) v.w.liste.push(m);
-          else this.global.vars.set(d.name, new Var(new Gebunden(null, [m], d.name), null, false));
+          else this.global.vars.set(d.name, new Var(new Gebunden(null, [m], d.name, null, null), null, false));
           break;
         }
       }
@@ -2258,7 +2381,13 @@
         if (d.k === 'Enum') {
           if (d.werte.length !== 4) throw this.pf('Q0004', 'quattrostagioni braucht genau 4 Werte, nicht ' + d.werte.length + '.', d);
         } else if (d.k === 'Klasse') {
-          const k = this.klassen.get(d.name);
+          // Gleicher Name in einer Datei: der spätere gilt (SPEC §2.4), geprüft wird jede Deklaration für sich. Nur eine Klasse, deren
+          // Name danach an etwas anderes geht, kann es nicht geben.
+          if (!(this.klassen.get(d.name) instanceof Klasse)) {
+            const x = dekls.filter(e => e.k !== 'Methode' && e.name === d.name).pop();
+            throw this.pf('P0016', '\'' + d.name + '\' gibt es zweimal – als klasse (Zeile ' + d.z + ') und als ' + (x.k === 'Enum' ? 'quattrostagioni' : 'rezeptur') + ' (Zeile ' + x.z + ').', x);
+          }
+          const k = this.vonDekl.get(d);
           if (d.basis) {
             const b = this.klassen.get(d.basis.name);
             if (!(b instanceof Klasse)) throw this.pf('P0010', 'Klasse \'' + d.name + '\' erbt von \'' + d.basis.name + '\' – diese Klasse gibt es nicht.', d.basis);
@@ -2271,7 +2400,7 @@
             k.erfuellt.push(r);
           }
         } else if (d.k === 'Rezeptur') {
-          const r = this.klassen.get(d.name);
+          const r = this.vonDekl.get(d);
           for (const t of d.basen) {
             const b = this.klassen.get(t.name);
             if (!(b instanceof Rezeptur)) throw this.pf('P0010', 'Rezeptur \'' + d.name + '\' erbt von \'' + t.name + '\' – diese Rezeptur gibt es nicht.', t);
@@ -2287,10 +2416,15 @@
           gesehen.add(c);
         }
       }
+      for (const d of dekls) {
+        if (d.k !== 'Rezeptur') continue;
+        const r = this.vonDekl.get(d);
+        if (r.basen.some(b => this.rezepturErreicht(b, r, new Set()))) throw this.pf('P0010', 'Rezeptur \'' + r.name + '\' erbt im Kreis – das ist ein Teigknoten.', d);
+      }
       // Durchgang 2: R0001, A0001
       for (const d of dekls) {
         if (d.k === 'Klasse') {
-          const k = this.klassen.get(d.name);
+          const k = this.vonDekl.get(d);
           if (!k.rohling) {
             for (let c = k; c; c = c.basis) {
               for (const r of c.erfuellt) {
@@ -2325,6 +2459,14 @@
       return l;
     }
 
+    // Weg von r nach ziel über die Basis-Rezepturen? (kreisfest – für die Suche nach Kreisen selbst; Rauten sind erlaubt)
+    rezepturErreicht(r, ziel, gesehen) {
+      if (r === ziel) return true;
+      if (gesehen.has(r)) return false;
+      gesehen.add(r);
+      return r.basen.some(b => this.rezepturErreicht(b, ziel, gesehen));
+    }
+
     hatImplementierung(k, name) {
       for (let c = k; c; c = c.basis) {
         const l = c.methoden.get(name);
@@ -2340,28 +2482,11 @@
     }
 
     vorbereiten() {
+      const spaeter = [];
       for (const m of this.alleMethoden) {
         for (const a of m.decl.annos) {
-          if (a.name === 'Kühlschrank') {
-            let e = null;
-            if (a.args) {
-              const b = a.args.ben.find(x => x.name === 'haltbar');
-              e = b ? b.e : (a.args.pos[0] || null);
-            }
-            if (e === null) m.haltbar = Infinity;
-            else {
-              this.z = a.z; this.s = a.s; this.d = a.di;
-              m.haltbar = this.dauerMs(this.ausw(e, this.global), '@Kühlschrank(haltbar: …)');
-            }
-          } else if (a.name === 'PizzaVeraltet') {
-            let grund = '';
-            if (a.args) {
-              const b = a.args.ben.find(x => x.name === 'grund');
-              const e = b ? b.e : (a.args.pos[0] || null);
-              if (e) { this.z = a.z; this.s = a.s; this.d = a.di; grund = this.text(this.ausw(e, this.global)); }
-            }
-            m.veraltet = grund;
-          }
+          if (liestKlassenfeld(a.args, n => { const k = this.klassen.get(n); return k instanceof Klasse && !k.eingebaut; })) spaeter.push([m, a]);
+          else this.werteAnnotation(m, a);
         }
       }
       for (const k of this.klassenListe) {
@@ -2376,6 +2501,30 @@
             k.statisch.get(d.name).w = v;
           }
         }
+      }
+      for (const [m, a] of spaeter) this.werteAnnotation(m, a);
+    }
+
+    werteAnnotation(m, a) {
+      if (a.name === 'Kühlschrank') {
+        let e = null;
+        if (a.args) {
+          const b = a.args.ben.find(x => x.name === 'haltbar');
+          e = b ? b.e : (a.args.pos[0] || null);
+        }
+        if (e === null) m.haltbar = Infinity;
+        else {
+          this.z = a.z; this.s = a.s; this.d = a.di;
+          m.haltbar = this.dauerMs(this.ausw(e, this.global), '@Kühlschrank(haltbar: …)');
+        }
+      } else if (a.name === 'PizzaVeraltet') {
+        let grund = '';
+        if (a.args) {
+          const b = a.args.ben.find(x => x.name === 'grund');
+          const e = b ? b.e : (a.args.pos[0] || null);
+          if (e) { this.z = a.z; this.s = a.s; this.d = a.di; grund = this.text(this.ausw(e, this.global)); }
+        }
+        m.veraltet = grund;
       }
     }
   }
@@ -2496,27 +2645,28 @@
         case 'number': return zahlText(v);
         case 'boolean': return v ? 'ja' : 'nein';
       }
-      if (Array.isArray(v)) return '[' + v.map(x => this.text(x)).join(', ') + ']';
-      if (v instanceof Map) {
-        const t = [];
-        for (const [k, w] of v) t.push(this.text(k) + ': ' + this.text(w));
-        return '{' + t.join(', ') + '}';
+      if (Array.isArray(v) || v instanceof Map || v instanceof Teig || v instanceof Zustellung || v instanceof Reste
+        || v instanceof OfenRoh || v instanceof Zettel) {
+        // geschachtelte Textform zählt je Ebene in T (SPEC §14.4) – hält auch Bleche auf, die sich selbst enthalten
+        if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+        const t = Array.isArray(v) ? '[' + this.textListe(v).join(', ') + ']' : this.behaelterText(v);
+        this.st--;
+        return t;
       }
+      if (v instanceof Obj) return this.objText(v);
+      return this.textSonst(v);
+    }
+    // Werte ohne geschachtelte Textform (eigene Methode: text() braucht so wenig JS-Stack je Ebene)
+    textSonst(v) {
       if (v instanceof Dauer) return dauerText(v.ms);
       if (v instanceof EnumWert) return v.name;
-      if (v instanceof Obj) return this.objText(v);
       if (v instanceof Klasse || v instanceof EnumTyp || v instanceof Rezeptur || v instanceof Modul) return v.name;
       if (v instanceof Funktion || v instanceof Gebunden || v instanceof NativFn) return '<Funktion>';
-      if (v instanceof Teig) return v.fertig ? 'Teig(' + this.text(v.wert) + ')' : 'Teig(roh)';
       if (v instanceof Lieferung) return 'Lieferung #' + v.nr;
-      if (v instanceof Zustellung) return v.puenktlich ? 'Zustellung(' + (v.fehler ? 'Ananas' : this.text(v.wert)) + ')' : 'Zustellung(zu spät)';
-      if (v instanceof Reste) return 'Reste(' + this.text(v.wert) + ')';
-      if (v instanceof OfenRoh) return 'Roh(' + this.text(v.teil) + ')';
       if (v instanceof UiTheke) return 'Theke(' + v.titel + ')';
       if (v instanceof ZufallGen) return 'Zufall(' + v.saat + ')';
       if (v instanceof Kammer) return 'Vorratskammer(' + v.kennung + ')';
       if (v instanceof UiZutat) return UI_ART_NAME[v.art] + '(' + v.id + ')';
-      if (v instanceof Zettel) return 'Zettel(' + this.text(v.w) + ')';
       if (v instanceof HerdTeil) return 'Teil(' + v.id + ')';
       if (v instanceof HerdKomp) {
         // lose: <Name>(); zerstört: das Teil, an dem sie zuletzt hing
@@ -2535,12 +2685,38 @@
       return String(v);
     }
 
-    objText(o) {
-      const l = this.findeMethodeListe(o.klasse, 'alsText');
-      if (l) {
-        const m = this.waehle(l, 0);
-        if (m.body !== null && m.params.length === 0) return this.text(this.rufeDecl(m, o, [], null, null, 'normal'));
+    // Textform der Behälter, deren Inhalt wieder Textform braucht; alsText darf den Behälter dabei ändern (Schnappschuss)
+    behaelterText(v) {
+      if (v instanceof Map) {
+        const r = Array.from(v);
+        for (let i = 0; i < r.length; i++) r[i] = this.text(r[i][0]) + ': ' + this.text(r[i][1]);
+        return '{' + r.join(', ') + '}';
       }
+      if (v instanceof Teig) return v.fertig ? 'Teig(' + this.text(v.wert) + ')' : 'Teig(roh)';
+      if (v instanceof Zustellung) return v.puenktlich ? 'Zustellung(' + (v.fehler ? 'Ananas' : this.text(v.wert)) + ')' : 'Zustellung(zu spät)';
+      if (v instanceof Reste) return 'Reste(' + this.text(v.wert) + ')';
+      if (v instanceof OfenRoh) return 'Roh(' + this.text(v.teil) + ')';
+      return 'Zettel(' + this.text(v.w) + ')';
+    }
+
+    // Textformen aller Elemente (Stand beim Aufruf)
+    textListe(b) {
+      const r = b.slice();
+      for (let i = 0; i < r.length; i++) r[i] = this.text(r[i]);
+      return r;
+    }
+
+    objText(o) {
+      const m = this.findeMethode(o.klasse, 'alsText', 0, null);
+      if (m === null || m.body === null || m.params.length > 0) return this.objName(o);
+      const r = this.rufeDecl(m, o, [], null, null, 'normal');
+      // auch das Umwandeln des Ergebnisses zählt in T (alsText, das z. B. `dies` liefert)
+      if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+      const t = this.text(r);
+      this.st--;
+      return t;
+    }
+    objName(o) {
       if (this.istAnanasKlasse(o.klasse)) return o.klasse.name + ': ' + o.nachricht;
       return o.klasse.name + '@' + o.nr;
     }
@@ -2628,8 +2804,8 @@
     feldImKontext(ctx, name) {
       const d = ctx.dies;
       if (d instanceof Obj) {
-        const f = d.felder.get(name);
-        if (f !== undefined) {
+        const f = this.objFeld(d, name, ctx.klasse);
+        if (f !== null) {
           if (f.mod === 'geheimrezept' && f.klasse !== ctx.klasse) this.pruefeZugriff(f, d, ctx, name);
           return f;
         }
@@ -2699,15 +2875,35 @@
       }
     }
 
-    pruefeMethodenZugriff(m, ctx) {
-      if (m.sicht === null || m.klasse === null) return;
-      const ck = ctx.klasse;
+    // Darf Code der Klasse ck (null = außerhalb jeder Klasse) die Methode m rufen?
+    darfRufen(m, ck) {
+      if (m.sicht === null || m.klasse === null || ck === m.klasse) return true;
+      return m.sicht === 'familienrezept' && this.erbtVon(ck, m.klasse);
+    }
+
+    pruefeMethodenZugriff(m, ck) {
+      if (this.darfRufen(m, ck)) return;
       if (m.sicht === 'geheimrezept') {
-        if (ck === m.klasse) return;
         throw this.ananas('ZugriffsAnanas', 'Methode \'' + m.name + '\' ist geheimrezept in \'' + m.klasse.name + '\' – Zugriff verweigert.');
       }
-      for (let k = ck; k; k = k.basis) if (k === m.klasse) return;
       throw this.ananas('ZugriffsAnanas', 'Methode \'' + m.name + '\' ist familienrezept in \'' + m.klasse.name + '\' – nur für die Familie.');
+    }
+
+    erbtVon(k, basis) {
+      for (let c = k; c; c = c.basis) if (c === basis) return true;
+      return false;
+    }
+
+    // Feld eines Objekts, wie Code der Klasse ck es sieht (sonst null). Hat ck ein eigenes Geheimrezept dieses Namens, gilt es
+    // auch dann, wenn eine Unterklasse den Namen neu vergibt (§14.9).
+    objFeld(o, name, ck) {
+      const f = o.felder.get(name);
+      if (ck !== null && o.klasse !== ck && (f === undefined || f.klasse !== ck)) {
+        if (o.verdeckt !== null) for (const h of o.verdeckt) if (h.name === name && h.v.klasse === ck) return h.v;
+        const s = ck.statisch.get(name);
+        if (s !== undefined && s.mod === 'geheimrezept' && this.erbtVon(f === undefined ? o.klasse : f.klasse, ck)) return s;
+      }
+      return f === undefined ? null : f;
     }
 
     statischesFeld(k, name) {
@@ -2726,6 +2922,43 @@
       return null;
     }
 
+    // Methode nach Name und Argumentzahl n, gerufen aus der Klasse ck (null = von außen bzw. ohne Aufrufer): zuerst ein passendes
+    // Geheimrezept von ck selbst, dann von k aufwärts die erste passende Überladung (auch geerbte); passt keine Anzahl, gilt
+    // die erste Deklaration der untersten Klasse mit diesem Namen (→ Aritätsfehler, §14.5).
+    findeMethode(k, name, n, ck) {
+      if (ck !== null && ck !== k) {
+        const l = ck.methoden.get(name);
+        if (l !== undefined) for (const m of l) if (m.sicht === 'geheimrezept' && m.params.length === n && this.erbtVon(k, ck)) return m;
+      }
+      let erste = null;
+      for (let c = k; c; c = c.basis) {
+        const l = c.methoden.get(name);
+        if (l === undefined) continue;
+        for (const m of l) if (m.params.length === n) return m;
+        if (erste === null) erste = l[0];
+      }
+      return erste;
+    }
+
+    // Methodenreferenz, erzeugt in Klasse ck: Zugriffsregeln gelten beim Erzeugen (mindestens eine Überladung muss erlaubt sein);
+    // aufrufen darf sie danach jeder, mit den Rechten von ck.
+    bindeMethode(o, k, liste, name, ck) {
+      let frei = false;
+      for (let c = k; c && !frei; c = c.basis) {
+        const l = c.methoden.get(name);
+        if (l !== undefined) for (const m of l) if (this.darfRufen(m, ck)) { frei = true; break; }
+      }
+      if (!frei) this.pruefeMethodenZugriff(liste[0], ck);
+      return new Gebunden(o, liste, name, k, ck);
+    }
+
+    waehleGebunden(f, n) {
+      if (f.klasse === null) return this.waehle(f.liste, n);
+      const m = this.findeMethode(f.klasse, f.name, n, f.ck);
+      if (m.sicht !== null) this.pruefeMethodenZugriff(m, f.ck);
+      return m;
+    }
+
     waehle(liste, n) {
       if (liste.length === 1) return liste[0];
       for (const m of liste) if (m.params.length === n) return m;
@@ -2735,8 +2968,8 @@
     mitglied(o, name, n, sc) {
       if (o === null || o === undefined) throw this.leer();
       if (o instanceof Obj) {
-        const f = o.felder.get(name);
-        if (f !== undefined) {
+        const f = this.objFeld(o, name, sc.ctx.klasse);
+        if (f !== null) {
           if (f.mod !== null) this.pruefeZugriff(f, o, sc.ctx, name);
           if (f.weg) throw this.weggeschoben(name);
           return f.w;
@@ -2744,7 +2977,7 @@
         const st = this.statischesFeld(o.klasse, name);
         if (st !== null) { if (st.mod !== null) this.pruefeZugriff(st, null, sc.ctx, name); return st.w; }
         const l = this.findeMethodeListe(o.klasse, name);
-        if (l !== null) return new Gebunden(o, l, name);
+        if (l !== null) return this.bindeMethode(o, o.klasse, l, name, sc.ctx.klasse);
         if ((this.istAnanasKlasse(o.klasse) && ANANAS_M[name]) || (KNIFF_NAMEN.has(name) && this.istKniffKlasse(o.klasse)) || OBJ_M[name]) {
           return new NativFn(name, (pos, ben, node) => this.objMethode(o, name, pos, ben, node, sc), o);
         }
@@ -2754,13 +2987,13 @@
         const f = this.statischesFeld(o, name);
         if (f !== null) { if (f.mod !== null) this.pruefeZugriff(f, null, sc.ctx, name); return f.w; }
         const l = this.findeMethodeListe(o, name);
-        if (l !== null) return new Gebunden(null, l, name);
+        if (l !== null) return this.bindeMethode(null, o, l, name, sc.ctx.klasse);
         throw this.ananas('LaufzeitAnanas', 'Feld \'' + name + '\' gibt es in Klasse ' + o.name + ' nicht.');
       }
       if (o instanceof EnumTyp) {
         const w = o.nachName.get(name);
         if (w !== undefined) return w;
-        if (name === 'werte') return new NativFn('werte', () => o.werte.slice());
+        if (name === 'werte') return new NativFn('werte', () => o.werte.slice(), o);
         throw this.ananas('LaufzeitAnanas', '\'' + name + '\' gibt es in ' + o.name + ' nicht.');
       }
       if (o instanceof Modul) {
@@ -2773,6 +3006,25 @@
         return new NativFn(name, (pos, ben, node) => tab[name].call(this, o, pos, ben, node), o);
       }
       throw this.ananas('LaufzeitAnanas', 'Feld \'' + name + '\' gibt es auf ' + this.typName(o) + ' nicht.');
+    }
+
+    // unten.name als Wert: Felder wie bei dies, Methoden ab der Basisklasse (wie unten.name(…))
+    untenMitglied(o, name, n, sc) {
+      const ctx = sc.ctx, basis = ctx.klasse.basis;
+      if (this.objFeld(o, name, ctx.klasse) !== null || this.statischesFeld(o.klasse, name) !== null) return this.mitglied(o, name, n, sc);
+      if (basis === null) throw this.ananas('LaufzeitAnanas', '\'unten\' gibt es hier nicht – keine Basisklasse.');
+      const l = this.findeMethodeListe(basis, name);
+      if (l !== null) return this.bindeMethode(o, basis, l, name, ctx.klasse);
+      const f = this.untenNativ(basis, name);
+      if (f !== null) return new NativFn(name, (pos, ben, node) => f.call(this, o, pos, ben, node), o);
+      throw this.ananas('LaufzeitAnanas', 'Feld \'' + name + '\' gibt es in der Basisklasse \'' + basis.name + '\' nicht.');
+    }
+
+    // eingebaute Methode, die `unten` ohne eigene Methode der Basisklasse erreicht (Ananas, Kniff, jedes Objekt), sonst null
+    untenNativ(basis, name) {
+      if (this.istAnanasKlasse(basis) && ANANAS_M[name]) return ANANAS_M[name];
+      if (KNIFF_NAMEN.has(name) && this.istKniffKlasse(basis)) return KNIFF_M[name];
+      return OBJ_M[name] || null;
     }
 
     tabelleVon(o) {
@@ -2842,14 +3094,20 @@
     }
 
     objMethode(o, name, pos, ben, node, sc) {
-      const l = this.findeMethodeListe(o.klasse, name);
-      if (l !== null) {
-        const m = this.waehle(l, this.anzahl(pos, ben));
-        if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, sc.ctx);
+      const ck = sc ? sc.ctx.klasse : null;
+      const m = this.findeMethode(o.klasse, name, this.anzahl(pos, ben), ck);
+      if (m !== null) {
+        if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, ck);
         return this.rufeDecl(m, o, pos, ben, node, 'normal');
       }
-      const f = o.felder.get(name);
-      if (f !== undefined && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) return this.rufe(f.w, pos, ben, node);
+      const of = this.objFeld(o, name, ck), f = of !== null ? of : this.statischesFeld(o.klasse, name);
+      if (f !== null && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) {
+        if (f.mod !== null && sc) this.pruefeZugriff(f, of !== null ? o : null, sc.ctx, name);
+        return this.rufe(f.w, pos, ben, node);
+      }
+      return this.objNativ(o, name, pos, ben, node);
+    }
+    objNativ(o, name, pos, ben, node) {
       if (this.istAnanasKlasse(o.klasse)) {
         const a = ANANAS_M[name];
         if (a !== undefined) return a.call(this, o, pos, ben, node);
@@ -2862,22 +3120,24 @@
     }
 
     statischerAufruf(k, name, pos, ben, node, sc) {
-      const l = this.findeMethodeListe(k, name);
-      if (l !== null) {
-        const m = this.waehle(l, this.anzahl(pos, ben));
-        if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, sc.ctx);
+      const m = this.findeMethode(k, name, this.anzahl(pos, ben), null);
+      if (m !== null) {
+        if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, sc.ctx.klasse);
         let dies = null;
         if (!m.statisch && sc && sc.ctx.dies instanceof Obj && this.instanzVon(sc.ctx.dies, m.klasse)) dies = sc.ctx.dies;
         return this.rufeDecl(m, dies, pos, ben, node, 'normal');
       }
       const f = this.statischesFeld(k, name);
-      if (f !== null && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) return this.rufe(f.w, pos, ben, node);
+      if (f !== null && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) {
+        if (f.mod !== null && sc) this.pruefeZugriff(f, null, sc.ctx, name);
+        return this.rufe(f.w, pos, ben, node);
+      }
       throw this.ananas('LaufzeitAnanas', 'Methode \'' + name + '\' gibt es in Klasse ' + k.name + ' nicht.');
     }
 
     rufe(f, pos, ben, node) {
       if (f instanceof Funktion) return this.rufeLambda(f, pos, ben);
-      if (f instanceof Gebunden) return this.rufeDecl(this.waehle(f.liste, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'normal');
+      if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'normal');
       if (f instanceof NativFn) {
         if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
         const v = f.fn.call(this, pos, ben, node);
@@ -2889,45 +3149,83 @@
     }
 
     rufeDecl(m, dies, pos, ben, node, modus) {
-      if (m.veraltet !== null && !m.gewarnt) {
-        const text = 'Methode \'' + m.name + '\' ist veraltet.' + (m.veraltet ? ' Grund: ' + m.veraltet : '');
-        if (this.kueche === null) {
-          m.gewarnt = true;
-          this.warnung('W0003', text, node);
-        } else if (!this.methodeGewarnt(m)) this.warnung('W0003', text, node, undefined, m);
-      }
+      if (m.veraltet !== null && !m.gewarnt) this.warneVeraltet(m, node);
       if (m.body === null) throw this.ananas('RohlingAnanas', 'Methode \'' + m.name + '\' ist ein Rohling – sie hat keinen Rumpf.');
       if (m.haltbar >= 0 || modus !== 'normal') return this.kuehlschrank(m, dies, pos, ben, node, modus);
-      if (!m.statisch && dies === null && m.klasse !== null) {
-        throw this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
-      }
-      return this.fuehreAus(m, { dies: m.statisch ? null : dies, klasse: m.klasse, ktor: false }, pos, ben, node);
+      if (!m.statisch && dies === null && m.klasse !== null) throw this.brauchtInstanz(m);
+      return this.fuehreAus(m, { dies: m.statisch ? null : dies, klasse: m.klasse, ktor: false }, pos, ben);
+    }
+    warneVeraltet(m, node) {
+      const text = 'Methode \'' + m.name + '\' ist veraltet.' + (m.veraltet ? ' Grund: ' + m.veraltet : '');
+      if (this.kueche === null) {
+        m.gewarnt = true;
+        this.warnung('W0003', text, node);
+      } else if (!this.methodeGewarnt(m)) this.warnung('W0003', text, node, undefined, m);
+    }
+    brauchtInstanz(m) {
+      return this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
     }
 
-    cacheSchluessel(pos, ben) {
-      const teile = [];
-      const k = (v) => {
-        if (v === null || v === undefined) return 'k';
-        switch (typeof v) {
-          case 'string': return 't' + v;
-          case 'number': return 'z' + v;
-          case 'boolean': return v ? 'j' : 'n';
-        }
-        if (v instanceof Obj) return 'o' + v.klasse.name + '@' + v.nr;
-        const st0 = this.st;
-        try { return 'x' + this.text(v); } catch (e) { this.st = st0; return 'x?'; }
+    // Kennung eines Werts nach Identität (nur für Kühlschrank-Schlüssel; `Klasse@N` taugt nicht: Nummern wiederholen sich
+    // nach einer Brigade, D10). null = 0
+    kennung(v) {
+      if (v === null) return 0;
+      let nr = this.kennungen.get(v);
+      if (nr === undefined) { nr = ++this.kennungNr; this.kennungen.set(v, nr); }
+      return nr;
+    }
+
+    // Kühlschrank-Schlüssel der Argumente (K-018): Text, Zahl, Wahrheitswert, karton, Dauer nach Wert; Blech, Speisekarte und
+    // die Hüllen Reste, Rohling, Zustellung, Zettel nach Inhalt; alles andere nach Identität. Jeder Teil hat eine Marke und
+    // seine Länge bzw. ein Ende, ein schon besuchter Behälter wird zum Verweis (Zyklen). Ruft nie `alsText`, kostet 0 Schritte.
+    // Gleiche Einteilung wie `cache_schluessel` in laufzeit/src/pf.rs.
+    cacheSchluessel(werte) {
+      let aus = '';
+      const besucht = new Map(), stapel = [];
+      const behaelter = (v, marke, kinder) => {
+        const r = besucht.get(v);
+        if (r !== undefined) { aus += 'r' + r + ';'; return; }
+        besucht.set(v, besucht.size);
+        aus += marke + ';';
+        stapel.push({ kinder, i: 0 });
       };
-      for (const v of pos) teile.push(k(v));
-      if (ben !== null) for (const n in ben) teile.push(n + '=' + k(ben[n]));
-      return teile.join('\u0001');
+      const teil = (v) => {
+        if (v === null || v === undefined) { aus += 'k'; return; }
+        switch (typeof v) {
+          case 'string': aus += 't' + v.length + ':' + v; return;
+          case 'number': aus += 'z' + v + ';'; return;
+          case 'boolean': aus += v ? 'j' : 'n'; return;
+        }
+        if (v instanceof Dauer) aus += 'd' + v.ms + ';';
+        else if (Array.isArray(v)) behaelter(v, 'b' + v.length, v);
+        else if (v instanceof Map) behaelter(v, 'm' + v.size, Array.from(v).flat());
+        else if (v instanceof Reste) behaelter(v, 'R' + (v.matschig ? 1 : 0), [v.wert]);
+        else if (v instanceof OfenRoh) behaelter(v, 'H', [v.teil, v.zeit]);
+        else if (v instanceof Zustellung) behaelter(v, 'Z' + (v.puenktlich ? 1 : 0) + (v.fehler !== null ? 1 : 0), [v.wert, v.fehler !== null ? v.fehler.obj : null]);
+        else if (v instanceof Zettel) behaelter(v, 'S', [v.w]);
+        // Methodenreferenzen entstehen bei jedem Zugriff neu: Objekt + Methode statt der Referenz selbst
+        else if (v instanceof Gebunden) aus += 'g' + this.kennung(v.obj) + ',' + this.kennung(v.liste) + ';';
+        else if (v instanceof NativFn) {
+          aus += 'f' + v.name.length + ':' + v.name;
+          if (v.ziel !== null && typeof v.ziel === 'object' && !(v.ziel instanceof Dauer)) aus += 'o' + this.kennung(v.ziel) + ';'; else teil(v.ziel);
+        } else aus += 'o' + this.kennung(v) + ';';
+      };
+      for (const w of werte) {
+        teil(w);
+        while (stapel.length > 0) {
+          const e = stapel[stapel.length - 1];
+          if (e.i < e.kinder.length) teil(e.kinder[e.i++]); else stapel.pop();
+        }
+      }
+      return aus;
     }
 
     kuehlschrank(m, dies, pos, ben, node, modus) {
+      // statische Methoden kennen kein `dies` und teilen einen Cache pro Klasse (§14.10), egal worüber sie gerufen werden
+      if (m.statisch) dies = null;
       const rechne = () => {
-        if (!m.statisch && dies === null && m.klasse !== null) {
-          throw this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
-        }
-        return this.fuehreAus(m, { dies, klasse: m.klasse, ktor: false }, pos, ben, node);
+        if (!m.statisch && dies === null && m.klasse !== null) throw this.brauchtInstanz(m);
+        return this.fuehreAus(m, { dies, klasse: m.klasse, ktor: false }, pos, ben);
       };
       if (m.haltbar < 0) {
         const v = rechne();
@@ -2935,11 +3233,11 @@
       }
       const halter = dies !== null && typeof dies === 'object' ? dies : (m.klasse || this.globalCache);
       let key;
-      if (ben === null) key = this.cacheSchluessel(pos, null);
+      if (ben === null) key = this.cacheSchluessel(pos);
       else {
         const geordnet = [];
         for (let i = 0; i < m.params.length; i++) geordnet.push(i < pos.length ? pos[i] : (m.params[i].name in ben ? ben[m.params[i].name] : null));
-        key = this.cacheSchluessel(geordnet, null);
+        key = this.cacheSchluessel(geordnet);
       }
       const e = this.cacheHole(halter, m, key);
       if (modus === 'frisch' || e === undefined) {
@@ -3008,9 +3306,14 @@
       }
     }
 
-    fuehreAus(m, ctx, pos, ben, node) {
+    methodenScope(m, ctx, pos, ben, wo) {
       const sc = new Scope(this.global, ctx, true);
-      this.bindeParameter(m.params, sc, pos, ben, 'Methode \'' + m.name + '\'', true);
+      this.bindeParameter(m.params, sc, pos, ben, wo + ' \'' + m.name + '\'', true);
+      return sc;
+    }
+
+    fuehreAus(m, ctx, pos, ben) {
+      const sc = this.methodenScope(m, ctx, pos, ben, 'Methode');
       if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
       const z = this.z, s = this.s, d = this.d;
       try {
@@ -3029,10 +3332,15 @@
       }
     }
 
+    lambdaScope(f, pos, ben) {
+      const sc = new Scope(f.scope, null, false);
+      this.bindeParameter(f.n.params, sc, pos, ben, 'Die Funktion', false);
+      return sc;
+    }
+
     rufeLambda(f, pos, ben) {
       const n = f.n;
-      const sc = new Scope(f.scope, null, false);
-      this.bindeParameter(n.params, sc, pos, ben, 'Die Funktion', false);
+      const sc = this.lambdaScope(f, pos, ben);
       if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
       const z = this.z, s = this.s, d = this.d;
       try {
@@ -3053,31 +3361,45 @@
     }
 
     namenAufruf(n, sc) {
-      const f = this.aufrufZiel(n.name, sc);
-      if (f === AUTO) return this.schieb(n, sc);
-      if (f instanceof Gebunden && f.liste[0].sicht !== null) {
+      const v = this.lokaleVar(n.name, sc), ctx = sc.ctx;
+      const k = v === null ? this.methodenKlasse(n.name, ctx) : null;
+      if (k !== null) {
         const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
-        const m = this.waehle(f.liste, this.anzahl(pos, ben));
-        this.pruefeMethodenZugriff(m, sc.ctx);
-        return this.rufeDecl(m, f.obj, pos, ben, n, 'normal');
+        const m = this.findeMethode(k, n.name, this.anzahl(pos, ben), ctx.klasse);
+        if (m.sicht !== null) this.pruefeMethodenZugriff(m, ctx.klasse);
+        return this.rufeDecl(m, ctx.dies instanceof Obj ? ctx.dies : null, pos, ben, n, 'normal');
       }
-      return this.rufe(f, this.posArgs(n.args, sc), this.benArgs(n.args, sc), n);
+      const f = v !== null ? v.w : this.aufrufZiel(n.name, sc);
+      if (f === AUTO) return this.schieb(n, sc);
+      const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
+      if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, n, 'normal');   // wie rufe(), spart einen Rahmen
+      return this.rufe(f, pos, ben, n);
     }
 
-    aufrufZiel(name, sc) {
+    // lokale Variable bis zur Methodengrenze, sonst null
+    lokaleVar(name, sc) {
       for (let s = sc; s !== null; s = s.parent) {
         const v = s.vars.get(name);
         if (v !== undefined) {
           if (v.weg) throw this.weggeschoben(name);
-          return v.w;
+          return v;
         }
         if (s.grenze) break;
       }
+      return null;
+    }
+
+    // Klasse, ab der ein unqualifizierter Aufruf name() seine Methode sucht; null = der Kontext hat keine solche Methode
+    methodenKlasse(name, ctx) {
+      if (ctx.klasse === null) return null;
+      if (ctx.dies instanceof Obj && this.findeMethodeListe(ctx.dies.klasse, name) !== null) return ctx.dies.klasse;
+      return this.findeMethodeListe(ctx.klasse, name) !== null ? ctx.klasse : null;
+    }
+
+    aufrufZiel(name, sc) {
       const ctx = sc.ctx;
       if (ctx.klasse !== null) {
         const d = ctx.dies instanceof Obj ? ctx.dies : null;
-        const l = this.findeMethodeListe(d !== null ? d.klasse : ctx.klasse, name) || (d !== null ? this.findeMethodeListe(ctx.klasse, name) : null);
-        if (l !== null) return new Gebunden(d, l, name);
         // Herd H-K13: `teil()` & Co. in einer Kniff-Klasse – nach den eigenen Methoden, vor globalen Namen
         if (d !== null && KNIFF_NAMEN.has(name) && this.istKniffKlasse(d.klasse)) return this.kniffNativ(d, name, sc);
       }
@@ -3102,21 +3424,27 @@
       const ctx = sc.ctx;
       const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
       if (ctx.klasse === null || ctx.klasse.basis === null) throw this.ananas('LaufzeitAnanas', '\'unten\' gibt es hier nicht – keine Basisklasse.');
-      const l = this.findeMethodeListe(ctx.klasse.basis, n.name);
-      if (l !== null) {
-        const m = this.waehle(l, this.anzahl(pos, ben));
+      const basis = ctx.klasse.basis;
+      const m = this.findeMethode(basis, n.name, this.anzahl(pos, ben), null);
+      if (m !== null) {
+        if (m.sicht !== null) this.pruefeMethodenZugriff(m, ctx.klasse);
         return this.rufeDecl(m, m.statisch ? null : ctx.dies, pos, ben, n, 'normal');
       }
       if (ctx.dies instanceof Obj) {
-        if (this.istAnanasKlasse(ctx.klasse.basis) && ANANAS_M[n.name]) return ANANAS_M[n.name].call(this, ctx.dies, pos, ben, n);
-        if (KNIFF_NAMEN.has(n.name) && this.istKniffKlasse(ctx.klasse.basis)) return KNIFF_M[n.name].call(this, ctx.dies, pos, ben, n);
-        if (OBJ_M[n.name]) return OBJ_M[n.name].call(this, ctx.dies, pos, ben, n);
+        const f = this.untenNativ(basis, n.name);
+        if (f !== null) return f.call(this, ctx.dies, pos, ben, n);
       }
-      throw this.ananas('LaufzeitAnanas', 'Methode \'' + n.name + '\' gibt es in der Basisklasse \'' + ctx.klasse.basis.name + '\' nicht.');
+      throw this.ananas('LaufzeitAnanas', 'Methode \'' + n.name + '\' gibt es in der Basisklasse \'' + basis.name + '\' nicht.');
     }
 
     // ---------- Objekte ----------
-    instanziiere(k, pos, ben, node) {
+    // Objekt anlegen und Konstruktor laufen lassen sind getrennt, damit tiefe Rekursion über `neu` wenig JS-Stack braucht
+    // (T = 1500 muss vor dem Stack des Wirts greifen, SPEC §14.4)
+    // ck: Klasse, deren Code `neu` ruft (null = außerhalb) – für die Sichtbarkeit des Konstruktors
+    instanziiere(k, pos, ben, ck) {
+      return this.konstruiere(k, this.leeresObjekt(k), pos, ben, ck);
+    }
+    leeresObjekt(k) {
       if (k.rohling) throw this.ananas('RohlingAnanas', 'Ein Rohling ist nicht essbar.');
       const o = new Obj(k, ++this.instanzen);
       o.zugeklappt = this.istCalzone(k);
@@ -3128,28 +3456,41 @@
           for (const d of f.decls) {
             const v = new Var(standardWert(f.typ), f.typ, f.gebacken);
             v.mod = f.sicht; v.klasse = c; v.besitzer = o;
+            // ein Geheimrezept der Basisklasse bleibt für ihren eigenen Code bestehen (§14.9)
+            const alt = o.felder.get(d.name);
+            if (alt !== undefined && alt.mod === 'geheimrezept' && alt.klasse !== c) (o.verdeckt = o.verdeckt || []).push({ name: d.name, v: alt });
             o.felder.set(d.name, v);
           }
         }
       }
-      this.konstruiere(k, o, pos, ben, node);
       return o;
     }
 
-    konstruiere(k, o, pos, ben, node) {
+    konstruiere(k, o, pos, ben, ck) {
+      // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran.
+      // Den Konstruktor ruft dann die Klasse direkt darunter.
+      let c = k;
+      while (c !== null && c.nativKtor === null && c.ktoren.length === 0) { ck = c; c = c.basis; }
+      if (c !== null) this.konstruktor(c, o, pos, ben, ck);
+      else if (pos.length || ben !== null) this.keinKonstruktor(k);
+      if (c !== k) this.feldInit(k, o);
+      return o;
+    }
+    keinKonstruktor(k) {
+      while (k.basis !== null) k = k.basis;
+      throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
+    }
+
+    konstruktor(k, o, pos, ben, ck) {
       if (k.nativKtor !== null) { k.nativKtor(o, pos); return; }
-      if (k.ktoren.length === 0) {
-        if (k.basis !== null) this.konstruiere(k.basis, o, pos, ben, node);
-        else if (pos.length || ben !== null) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
-        this.feldInit(k, o);
-        return;
-      }
       const m = this.waehle(k.ktoren, this.anzahl(pos, ben));
+      if (!this.darfRufen(m, ck)) {
+        throw this.ananas('ZugriffsAnanas', 'Konstruktor von \'' + k.name + '\' ist ' + m.sicht + (m.sicht === 'geheimrezept' ? ' – Zugriff verweigert.' : ' – nur für die Familie.'));
+      }
       const ctx = { dies: o, klasse: k, ktor: true };
-      const sc = new Scope(this.global, ctx, true);
-      this.bindeParameter(m.params, sc, pos, ben, 'Konstruktor von \'' + k.name + '\'', true);
+      const sc = this.methodenScope(m, ctx, pos, ben, 'Konstruktor von');
       if (!m.hatUnten) {
-        if (k.basis !== null) this.konstruiere(k.basis, o, [], null, node);
+        if (k.basis !== null) this.konstruiere(k.basis, o, [], null, k);
         this.feldInit(k, o);
       }
       if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
@@ -3166,17 +3507,31 @@
       }
     }
 
+    // Feld-Initialisierer von k; ohne eigenen Konstruktor auch die der Basisklassen bis zur nächsten mit einem (Basis zuerst)
     feldInit(k, o) {
-      const ctx = { dies: o, klasse: k, ktor: true };
-      for (const f of k.felder) {
-        for (const d of f.decls) {
-          if (d.init === null) continue;
-          const sc = new Scope(this.global, ctx, true);
-          const v = this.ausw(d.init, sc);
-          this.pruefeTyp(f.typ, v, d.name);
-          o.felder.get(d.name).w = v;
-        }
+      const liste = k.initListe !== null ? k.initListe : this.feldListe(k);
+      for (let i = 0; i < liste.length; i++) {
+        const sc = this.feldScope(liste[i].klasse, o);
+        const v = this.ausw(liste[i].d.init, sc);
+        this.setzeFeld(o, liste[i], v);
       }
+    }
+    // Einmal je Klasse zusammengestellt
+    feldListe(k) {
+      const r = [];
+      let c = k;
+      do {
+        const t = [];
+        for (const f of c.felder) for (const d of f.decls) if (d.init !== null) t.push({ f, d, klasse: c });
+        r.unshift(...t);
+        c = c.basis;
+      } while (k.ktoren.length === 0 && c !== null && c.nativKtor === null && c.ktoren.length === 0);
+      return k.initListe = r;
+    }
+    feldScope(klasse, o) { return new Scope(this.global, { dies: o, klasse, ktor: true }, true); }
+    setzeFeld(o, e, v) {
+      this.pruefeTyp(e.f.typ, v, e.d.name);
+      this.objFeld(o, e.d.name, e.klasse).w = v;
     }
   }
   laufzeitTeil(LaufzeitAufrufe);
@@ -3254,7 +3609,9 @@
           if (f !== null) {
             const s2 = new Scope(sc, null, false);
             s2.vars.set(f.name, new Var(e.obj, null, false));
-            return this.blockWert(f.block, s2);
+            wert = this.blockWert(f.block, s2);
+            this.z = z0; this.s = s0; this.d = d0;
+            return wert;
           }
         }
         throw e;
@@ -3262,8 +3619,9 @@
       if (roh !== null) {
         const s2 = new Scope(sc, null, false);
         s2.vars.set(n.roh.name, new Var(roh, null, false));
-        return this.blockWert(n.roh.block, s2);
+        wert = this.blockWert(n.roh.block, s2);
       }
+      this.z = z0; this.s = s0; this.d = d0;   // der Rest des Ausdrucks gehört wieder zur umgebenden Anweisung
       return wert;
     }
 
@@ -3311,7 +3669,7 @@
         case 'Bin': r = this.binaer(n.op, this.ausw(n.l, sc), this.ausw(n.r, sc), n); break;
         case 'MCall': r = this.aMCall(n, sc); break;
         case 'NCall': r = this.namenAufruf(n, sc); break;
-        case 'Mem': r = this.mitglied(this.ausw(n.obj, sc), n.name, n, sc); break;
+        case 'Mem': r = n.obj.k === 'Unten' ? this.untenMitglied(this.ausw(n.obj, sc), n.name, n, sc) : this.mitglied(this.ausw(n.obj, sc), n.name, n, sc); break;
         case 'Log': r = this.aLog(n, sc); break;
         case 'Un': r = this.aUn(n, sc); break;
         case 'Tern': r = this.aTern(n, sc); break;
@@ -3333,6 +3691,8 @@
       const o = this.ausw(n.obj, sc);
       const pos = this.posArgs(n.args, sc);
       const ben = n.args.ben === null ? null : this.benArgs(n.args, sc);
+      // Objekte ohne Umweg über rufeMethode: spart JS-Stack in tiefer Rekursion
+      if (o instanceof Obj) return this.objMethode(o, n.name, pos, ben, n, sc);
       return this.rufeMethode(o, n.name, pos, ben, n, sc);
     }
     aLog(n, sc) {
@@ -3371,7 +3731,7 @@
       if (!ctx.ktor || ctx.klasse === null || !(ctx.dies instanceof Obj)) throw this.ananas('LaufzeitAnanas', 'unten(…) geht nur im Konstruktor.');
       const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
       const k = ctx.klasse;
-      if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben, n);
+      if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben, k);
       else if (pos.length) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keine Basisklasse für unten(…).');
       this.feldInit(k, ctx.dies);
       return null;
@@ -3380,7 +3740,14 @@
       const tn = n.typ.name;
       if (tn === 'Hawaii') throw this.panik();
       const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
-      if (!this.klassen.has(tn)) {
+      const k = this.klassen.get(tn);
+      if (!(k instanceof Klasse)) return this.neuEingebaut(tn, k, pos, ben, n);
+      if (tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
+      return this.konstruiere(k, this.leeresObjekt(k), pos, ben, sc.ctx.klasse);
+    }
+    // `neu` für alles außer eigenen Klassen (eigener Rahmen: aNeu bleibt klein für tiefe Rekursion)
+    neuEingebaut(tn, k, pos, ben, n) {
+      if (k === undefined) {
         if (this.kueche !== null) {
           if (UI_KLASSEN[tn] !== undefined || tn === 'Theke') throw this.ananas('KüchenAnanas', 'Die Theke gibt es nur in der Hauptküche.');
           if (tn === 'Zettel') throw this.ananas('KüchenAnanas', 'Zettel gibt es nur in der Hauptküche.');
@@ -3419,10 +3786,8 @@
         case 'Blech': return pos.length && Array.isArray(pos[0]) ? pos[0].slice() : [];
         case 'Speisekarte': return new Map();
       }
-      const k = this.klassen.get(tn);
       if (k === undefined) throw this.ananas('UnbekanntePizzaAnanas', 'Klasse \'' + tn + '\' steht nicht auf der Speisekarte.');
-      if (!(k instanceof Klasse)) throw this.ananas('RohlingAnanas', '\'' + tn + '\' kann man nicht mit neu backen.');
-      return this.instanziiere(k, pos, ben, n);
+      throw this.ananas('RohlingAnanas', '\'' + tn + '\' kann man nicht mit neu backen.');
     }
     aBlech(n, sc) {
       const e = n.elemente;
@@ -3434,16 +3799,26 @@
       const a = this.zahl(this.ausw(n.a, sc), 'Bereich [a .. b]');
       const b = this.zahl(this.ausw(n.b, sc), 'Bereich [a .. b]');
       if (Math.abs(b - a) > 10000000) throw this.ananas('RechenAnanas', 'Der Bereich ist zu groß für ein Blech.');
+      if (!isFinite(b - a)) throw this.ananas('RechenAnanas', 'Bereich [a .. b] braucht endliche Zahlen.');
       const r = [];
-      if (a <= b) for (let x = a; x <= b; x++) r.push(x);
-      else for (let x = a; x >= b; x--) r.push(x);
+      const s = a <= b ? 1 : -1;
+      for (let x = a; s > 0 ? x <= b : x >= b; x += s) {
+        r.push(x);
+        if (x === b) break;
+        // Ab 2^53 kann x + 1 === x sein – der Bereich käme nie an
+        if (x + s === x) throw this.ananas('RechenAnanas', 'Bereich [a .. b]: So große Zahlen lassen sich nicht mehr einzeln abzählen.');
+      }
       return r;
     }
     aWaehle(n, sc) {
       const v = this.ausw(n.subj, sc);
       const c = this.waehleFall(n, v, sc);
       if (c === null) return null;
-      return c.body.k === 'Block' ? this.blockWert(c.body, sc) : this.ausw(c.body, sc);
+      if (c.body.k !== 'Block') return this.ausw(c.body, sc);
+      const z = this.z, s = this.s, d = this.d;
+      const w = this.blockWert(c.body, sc);
+      this.z = z; this.s = s; this.d = d;   // der Rest des Ausdrucks gehört wieder zur umgebenden Anweisung
+      return w;
     }
 
     // ---------- Anweisungen ----------
@@ -3459,13 +3834,11 @@
 
     schreibeVar(v, w, sc, name) {
       if (this.kueche !== null) this.kuecheVar(v, name);
-      if (v.g) {
-        if (v.unbelegt) v.unbelegt = false;
-        else if (!(v.besitzer !== null && sc.ctx.ktor && sc.ctx.dies === v.besitzer)) {
-          throw this.ananas('GebackenAnanas', '\'' + name + '\' ist gebacken und kann nicht mehr verändert werden.');
-        }
+      if (v.g && !v.unbelegt && !(v.besitzer !== null && sc.ctx.ktor && sc.ctx.dies === v.besitzer)) {
+        throw this.ananas('GebackenAnanas', '\'' + name + '\' ist gebacken und kann nicht mehr verändert werden.');
       }
       if (v.t !== null) this.pruefeTyp(v.t, w, name);
+      v.unbelegt = false;   // erst jetzt: eine abgelehnte Zuweisung verbraucht die einzige erlaubte nicht
       v.w = w;
       v.weg = false;
     }
@@ -3480,8 +3853,8 @@
       if (o === null || o === undefined) throw this.leer();
       let v = null;
       if (o instanceof Obj) {
-        v = o.felder.get(ziel.name);
-        if (v === undefined) v = this.statischesFeld(o.klasse, ziel.name);
+        v = this.objFeld(o, ziel.name, sc.ctx.klasse);
+        if (v === null) v = this.statischesFeld(o.klasse, ziel.name);
         if (v === null) throw this.ananas('LaufzeitAnanas', 'Feld \'' + ziel.name + '\' gibt es auf ' + o.klasse.name + ' nicht.');
         if (v.mod !== null) this.pruefeZugriff(v, o, sc.ctx, ziel.name);
       } else if (o instanceof Klasse) {
@@ -3571,6 +3944,7 @@
     }
     sSolange(n, sc) {
       for (;;) {
+        this.z = n.z; this.s = n.s; this.d = n.di;   // nach dem Rumpf wieder die Schleife (SPEC §14.7)
         const c = this.ausw(n.c, sc);
         if (c !== true) { if (c === false) break; this.bool(c); }
         const r = this.block(n.body, sc);
@@ -3588,6 +3962,7 @@
       const upd = n.upd;
       for (;;) {
         if (n.c !== null) {
+          this.z = n.z; this.s = n.s; this.d = n.di;
           const c = this.ausw(n.c, s);
           if (c !== true) { if (c === false) break; this.bool(c); }
         }
@@ -3612,7 +3987,10 @@
       for (let i = 0; i < liste.length; i++) {
         const s = new Scope(sc, null, false);
         const v = liste[i];
-        if (n.typ !== null) this.pruefeTyp(n.typ, v, n.name);
+        if (n.typ !== null) {
+          this.z = n.z; this.s = n.s; this.d = n.di;
+          this.pruefeTyp(n.typ, v, n.name);
+        }
         s.vars.set(n.name, new Var(v, n.typ, false));
         const r = this.block(n.body, s);
         if (r !== undefined) {
@@ -3641,35 +4019,41 @@
       return e instanceof AnanasWurf || e instanceof BudgetSig;
     }
 
+    // Fangen und `rand` liegen in eigenen Methoden: der JS-Rahmen von probier bleibt klein (tiefe Rekursion)
     probier(n, sc) {
       let r;
       const st0 = this.st;
       try {
         try {
           r = this.block(n.block, sc);
-        } catch (e0) {
-          this.st = st0;
-          const e = this.normalisiere(e0);
-          if (!(e instanceof AnanasWurf)) throw e;
-          const f = this.findeFang(n.faenge, e.obj);
-          if (f === null) throw e;
-          const s2 = new Scope(sc, null, false);
-          s2.vars.set(f.name, new Var(e.obj, null, false));
-          r = this.block(f.block, s2);
-        }
-      } catch (e0) {
-        this.st = st0;
-        const e = this.normalisiere(e0);
-        if (n.rand !== null && this.randErlaubt(e)) {
-          const rr = this.block(n.rand, sc);
-          if (rr !== undefined) return rr;
-        }
-        throw e;
-      }
-      if (n.rand !== null) {
+        } catch (e) { r = this.fange(n, sc, e, st0); }
+      } catch (e) { return this.randNachWurf(n, sc, e, st0); }
+      return n.rand === null ? r : this.rand(n, sc, r);
+    }
+    fange(n, sc, e0, st0) {
+      this.st = st0;
+      const e = this.normalisiere(e0);
+      if (!(e instanceof AnanasWurf)) throw e;
+      const f = this.findeFang(n.faenge, e.obj);
+      if (f === null) throw e;
+      const s2 = new Scope(sc, null, false);
+      s2.vars.set(f.name, new Var(e.obj, null, false));
+      return this.block(f.block, s2);
+    }
+    randNachWurf(n, sc, e0, st0) {
+      this.st = st0;
+      const e = this.normalisiere(e0);
+      if (n.rand !== null && this.randErlaubt(e)) {
         const rr = this.block(n.rand, sc);
         if (rr !== undefined) return rr;
       }
+      throw e;
+    }
+    rand(n, sc, r) {
+      const rueck = this.rueck;   // Aufrufe im rand benutzen dasselbe Register
+      const rr = this.block(n.rand, sc);
+      if (rr !== undefined) return rr;
+      this.rueck = rueck;
       return r;
     }
   }
@@ -3937,8 +4321,21 @@
     'alsText': function (b) { return b ? 'ja' : 'nein'; }
   });
 
+  /* Zeichenliste eines Texts; die zuletzt gelesenen längeren Texte bleiben gemerkt, damit `länge()`/`zeichen(i)` in einer
+     Schleife nicht jedes Mal den ganzen Text zerlegen. Nur zum Lesen – die Liste nie an das Programm geben. */
+  const ZEICHEN_AB = 32;
+  const zeichenGemerkt = [];
+  function zeichenListe(s) {
+    if (s.length < ZEICHEN_AB) return Array.from(s);
+    for (const e of zeichenGemerkt) if (e.s === s) return e.z;
+    const e = { s, z: Array.from(s) };
+    zeichenGemerkt.unshift(e);
+    if (zeichenGemerkt.length > 4) zeichenGemerkt.pop();
+    return e.z;
+  }
+
   const TEXT_M = tabelle({
-    'länge': function (s) { return Array.from(s).length; },
+    'länge': function (s) { return zeichenListe(s).length; },
     'groß': function (s) { return s.toUpperCase(); },
     'klein': function (s) { return s.toLowerCase(); },
     'enthält': function (s, pos) { return s.includes(this.text(pos[0])); },
@@ -3953,7 +4350,7 @@
     },
     'trimme': function (s) { return s.trim(); },
     'zeichen': function (s, pos) {
-      const z = Array.from(s);
+      const z = zeichenListe(s);
       const i = pos[0];
       if (typeof i !== 'number' || !Number.isInteger(i) || i < 1 || i > z.length) {
         throw this.ananas('KeinStückAnanas', 'Zeichen ' + this.text(i) + ' gibt es nicht – der Text hat ' + z.length + ' Zeichen.');
@@ -3988,7 +4385,7 @@
     'enthält': function (b, pos) { for (const x of b) if (this.gleich(x, pos[0])) return true; return false; },
     'belege': function (b, pos, ben, node) {
       const f = pos[0];
-      const r = new Array(b.length);
+      const r = new Array(b.length).fill(null);   // verkürzt fn das Blech, bleibt der Rest karton
       for (let i = 0; i < b.length; i++) r[i] = this.rufe(f, [b[i]], null, node);
       return r;
     },
@@ -3997,7 +4394,10 @@
     'filtere': function (b, pos, ben, node) {
       const f = pos[0];
       const r = [];
-      for (let i = 0; i < b.length; i++) if (this.bool(this.rufe(f, [b[i]], null, node))) r.push(b[i]);
+      for (let i = 0; i < b.length; i++) {
+        const x = b[i];   // vor dem Aufruf lesen: fn darf das Blech ändern
+        if (this.bool(this.rufe(f, [x], null, node))) r.push(x);
+      }
       return r;
     },
     'zusammenklappen': function (b, pos, ben, node) {
@@ -4012,7 +4412,7 @@
     'summe': function (b, pos, ben, node) {
       if (b.length && b[0] instanceof Dauer) {
         let s = 0;
-        for (const x of b) s += x.ms;
+        for (const x of b) { if (!(x instanceof Dauer)) throw this.ananas('TypAnanas', 'summe() geht nur mit Dauern, aber im Blech liegt ' + this.darstellung(x) + '.'); s += x.ms; }
         return new Dauer(s);
       }
       let s = 0;
@@ -4031,7 +4431,7 @@
     },
     'verbinde': function (b, pos) {
       const t = pos.length ? this.text(pos[0]) : '';
-      return b.map(x => this.text(x)).join(t);
+      return this.textListe(b).join(t);
     },
     'istLeer': function (b) { return b.length === 0; },
     'schneide': function (b, pos) {
@@ -4110,6 +4510,7 @@
       const n = pos[0];
       if (typeof n !== 'number') throw this.ananas('TypAnanas', 'Priorität muss eine Zahl sein, nicht ' + this.darstellung(n) + '.');
       l.prio = n;
+      this.lieferungEinreihen(l);
       return l;
     },
     'warte': function (l, pos, ben, node) {
@@ -4124,7 +4525,8 @@
     },
     'wennDa': function (l, pos, ben, node) {
       if (this.kueche !== null) this.kuecheLieferung(l);
-      l.rueckruf = pos[0];
+      l.rueckruf = pos.length ? pos[0] : null;
+      this.lieferungEinreihen(l);
       if (l.zustellung !== null && l.zustellung.puenktlich && l.zustellung.fehler === null) this.rufe(l.rueckruf, [l.zustellung.wert], null, node);
       return l;
     },
@@ -4161,11 +4563,11 @@
 
   const FN_M = tabelle({
     'mikrowelle': function (f, pos, ben, node) {
-      if (f instanceof Gebunden) return this.rufeDecl(this.waehle(f.liste, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'mikrowelle');
+      if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'mikrowelle');
       return new Reste(this.rufe(f, pos, ben, node), false);
     },
     'frisch': function (f, pos, ben, node) {
-      if (f instanceof Gebunden) return this.rufeDecl(this.waehle(f.liste, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'frisch');
+      if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'frisch');
       return this.rufe(f, pos, ben, node);
     },
     'rufe': function (f, pos, ben, node) { return this.rufe(f, pos, ben, node); },
@@ -4207,6 +4609,7 @@
     'zone': function () { return new Dauer(this.zone !== null ? this.zone : this.echtzeit !== null ? 0 : ortsVersatzMs(Date.now())); },
     'vorspulen': function (m, pos) {
       const ms = Math.round(this.dauerMs(pos[0], 'Uhr.vorspulen'));
+      if (!isFinite(ms)) throw this.ananas('RechenAnanas', 'Die Uhr braucht eine endliche Dauer, nicht ' + dauerText(ms) + '.');
       if (ms < 0) throw this.ananas('RechenAnanas', 'Die Uhr lässt sich nicht zurückdrehen.');
       this.offset += ms;
       this.neuGrenze();
@@ -4216,7 +4619,7 @@
   });
 
   // ══════════ site/js/pizza/std/mathe.js ══════════
-  // pizza-Interpreter · Standardbibliothek: Mathe (fdlibm-Ports WINKEL und LOGEXP)
+  // pizza-Interpreter · Standardbibliothek: Mathe (fdlibm-Ports WINKEL, LOGEXP und POTENZ)
   // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
   // ---------------------------------------------------------------- K-137: Winkelfunktionen (fdlibm, wie V8 12.x)
@@ -4734,6 +5137,151 @@
     return { log, log10, log2, exp };
   })();
 
+  // ---------------------------------------------------------------- K-111: potenz (fdlibm e_pow.c)
+  // Wie LOGEXP: nicht Math.pow (V8 liefert schon bei potenz(1.21, 3) oder potenz(10, 26) andere Bits als die Wasm-Laufzeit).
+  // Port derselben Routine wie libm::pow in der Laufzeit; Sonderfälle wie JavaScript (js_pow in laufzeit/src/std_m.rs):
+  // x^NaN = NaN, (±1)^±∞ = NaN. Nur Double-Operationen. fdlibm-Lizenzvermerk siehe WINKEL.
+  const POTENZ = (function () {
+    const dv = new DataView(new ArrayBuffer(8));
+    const hi = (x) => { dv.setFloat64(0, x); return dv.getInt32(0); };
+    const lo = (x) => { dv.setFloat64(0, x); return dv.getUint32(4); };
+    const mitHi = (x, h) => { dv.setFloat64(0, x); dv.setInt32(0, h); return dv.getFloat64(0); };
+    const ohneLo = (x) => { dv.setFloat64(0, x); dv.setUint32(4, 0); return dv.getFloat64(0); };
+    const BP = [1, 1.5], DP_H = [0, 5.84962487220764160156e-01], DP_L = [0, 1.35003920212974897128e-08],
+      TWO53 = 9007199254740992,
+      L1 = 5.99999999999994648725e-01, L2 = 4.28571428578550184252e-01, L3 = 3.33333329818377432918e-01,
+      L4 = 2.72728123808534006489e-01, L5 = 2.30660745775561754067e-01, L6 = 2.06975017800338417784e-01,
+      P1 = 1.66666666666666019037e-01, P2 = -2.77777777770155933842e-03, P3 = 6.61375632143793436117e-05,
+      P4 = -1.65339022054652515390e-06, P5 = 4.13813679705723846039e-08,
+      LG2 = 6.93147180559945286227e-01, LG2_H = 6.93147182464599609375e-01, LG2_L = -1.90465429995776804525e-09,
+      OVT = 8.0085662595372944372e-017,
+      CP = 9.61796693925975554329e-01, CP_H = 9.61796700954437255859e-01, CP_L = -7.02846165095275826516e-09,
+      IVLN2 = 1.44269504088896338700e+00, IVLN2_H = 1.44269502162933349609e+00, IVLN2_L = 1.92596299112661746887e-08;
+
+    // z · 2^n für n ≤ 0 mit Ergebnis am Rand des Darstellbaren (scalbn: nur eine Rundung, auch subnormal)
+    function skaliere(z, n) {
+      if (n < -1022) { z *= 2.2250738585072014e-308 * TWO53; n += 969; }
+      return z * mitHi(0, (n + 1023) << 20);
+    }
+
+    return function potenz(x, y) {
+      if (y !== y) return NaN;
+      if (y === 0) return 1;
+      if ((x === 1 || x === -1) && (y === Infinity || y === -Infinity)) return NaN;
+      if (x === 1) return 1;
+      if (x !== x) return NaN;
+      const hx = hi(x), lx = lo(x), hy = hi(y), ly = lo(y);
+      let ix = hx & 0x7FFFFFFF;
+      const iy = hy & 0x7FFFFFFF;
+      // yganz: 0 = y nicht ganz, 1 = ungerade, 2 = gerade (nur für x < 0)
+      let yganz = 0;
+      if (hx < 0) {
+        if (iy >= 0x43400000) yganz = 2;
+        else if (iy >= 0x3FF00000) {
+          const k = (iy >> 20) - 0x3FF;
+          if (k > 20) {
+            const j = ly >>> (52 - k);
+            if (((j << (52 - k)) >>> 0) === ly) yganz = 2 - (j & 1);
+          } else if (ly === 0) {
+            const j = iy >> (20 - k);
+            if ((j << (20 - k)) === iy) yganz = 2 - (j & 1);
+          }
+        }
+      }
+      if (ly === 0) {
+        if (iy === 0x7FF00000) return ix >= 0x3FF00000 ? (hy >= 0 ? y : 0) : (hy >= 0 ? 0 : -y);
+        if (iy === 0x3FF00000) return hy >= 0 ? x : 1 / x;
+        if (hy === 0x40000000) return x * x;
+        if (hy === 0x3FE00000 && hx >= 0) return Math.sqrt(x);
+      }
+      let ax = Math.abs(x);
+      if (lx === 0 && (ix === 0x7FF00000 || ix === 0 || ix === 0x3FF00000)) {   // ±0, ±∞, −1
+        let z = hy < 0 ? 1 / ax : ax;
+        if (hx < 0) {
+          if (ix === 0x3FF00000 && yganz === 0) z = NaN;
+          else if (yganz === 1) z = -z;
+        }
+        return z;
+      }
+      if (hx < 0 && yganz === 0) return NaN;
+      const s = hx < 0 && yganz === 1 ? -1 : 1;
+      const GROSS = s * Infinity, KLEIN = s * 0;
+      let t1, t2;
+      if (iy > 0x41E00000) {   // |y| > 2^31
+        if (iy > 0x43F00000) {   // |y| > 2^64: y gerade
+          if (ix <= 0x3FEFFFFF) return hy < 0 ? Infinity : 0;
+          return hy > 0 ? Infinity : 0;
+        }
+        if (ix < 0x3FEFFFFF) return hy < 0 ? GROSS : KLEIN;
+        if (ix > 0x3FF00000) return hy > 0 ? GROSS : KLEIN;
+        const t = ax - 1;
+        const w = (t * t) * (0.5 - t * (0.3333333333333333333333 - t * 0.25));
+        const u = IVLN2_H * t, v = t * IVLN2_L - w * IVLN2;
+        t1 = ohneLo(u + v);
+        t2 = v - (t1 - u);
+      } else {
+        let n = 0;
+        if (ix < 0x00100000) { ax *= TWO53; n -= 53; ix = hi(ax); }
+        n += (ix >> 20) - 0x3FF;
+        const j = ix & 0x000FFFFF;
+        let k = 0;
+        ix = j | 0x3FF00000;
+        if (j <= 0x3988E) k = 0;
+        else if (j < 0xBB67A) k = 1;
+        else { n += 1; ix -= 0x00100000; }
+        ax = mitHi(ax, ix);
+        const u = ax - BP[k], v = 1 / (ax + BP[k]);
+        const ss = u * v, s_h = ohneLo(ss);
+        let t_h = mitHi(0, ((ix >> 1) | 0x20000000) + 0x00080000 + (k << 18));
+        let t_l = ax - (t_h - BP[k]);
+        const s_l = v * ((u - s_h * t_h) - s_h * t_l);
+        let s2 = ss * ss;
+        let r = s2 * s2 * (L1 + s2 * (L2 + s2 * (L3 + s2 * (L4 + s2 * (L5 + s2 * L6)))));
+        r += s_l * (s_h + ss);
+        s2 = s_h * s_h;
+        t_h = ohneLo(3 + s2 + r);
+        t_l = r - ((t_h - 3) - s2);
+        const u2 = s_h * t_h, v2 = s_l * t_h + t_l * ss;
+        const p_h = ohneLo(u2 + v2), p_l = v2 - (p_h - u2);
+        const z_h = CP_H * p_h, z_l = CP_L * p_h + p_l * CP + DP_L[k];
+        t1 = ohneLo(((z_h + z_l) + DP_H[k]) + n);
+        t2 = z_l - (((t1 - n) - DP_H[k]) - z_h);
+      }
+      // (y1 + y2) · (t1 + t2)
+      const y1 = ohneLo(y);
+      const p_l = (y - y1) * t1 + y * t2;
+      let p_h = y1 * t1;
+      let z = p_l + p_h;
+      let j = hi(z);
+      if (j >= 0x40900000) {   // z ≥ 1024
+        if (j !== 0x40900000 || lo(z) !== 0 || p_l + OVT > z - p_h) return GROSS;
+      } else if ((j & 0x7FFFFFFF) >= 0x4090CC00) {   // z ≤ −1075
+        if ((j >>> 0) !== 0xC090CC00 || lo(z) !== 0 || p_l <= z - p_h) return KLEIN;
+      }
+      // 2^(p_h + p_l)
+      const i = j & 0x7FFFFFFF;
+      let n = 0;
+      if (i > 0x3FE00000) {   // |z| > 0,5: n = [z + 0,5]
+        n = j + (0x00100000 >> ((i >> 20) - 0x3FF + 1));
+        const k = ((n & 0x7FFFFFFF) >> 20) - 0x3FF;
+        const t = mitHi(0, n & ~(0x000FFFFF >> k));
+        n = ((n & 0x000FFFFF) | 0x00100000) >> (20 - k);
+        if (j < 0) n = -n;
+        p_h -= t;
+      }
+      const t = ohneLo(p_l + p_h);
+      const u = t * LG2_H, v = (p_l - (t - p_h)) * LG2 + t * LG2_L;
+      z = u + v;
+      const w = v - (z - u);
+      const q = z * z;
+      const c = z - q * (P1 + q * (P2 + q * (P3 + q * (P4 + q * P5))));
+      const r = (z * c) / (c - 2) - (w + z * w);
+      z = 1 - (r - z);
+      j = (hi(z) + (n << 20)) | 0;
+      return s * ((j >> 20) <= 0 ? skaliere(z, n) : mitHi(z, j));
+    };
+  })();
+
   const MATHE_M = tabelle({
     'wurzel': function (m, pos) { return Math.sqrt(this.zahl(pos[0], 'wurzel')); },
     'max': function (m, pos) { if (!pos.length) throw this.ananas('RechenAnanas', 'max() ohne Zahlen?'); return Math.max.apply(null, pos.map(x => this.zahl(x, 'max'))); },
@@ -4742,7 +5290,7 @@
     'runden': function (m, pos) { return rundeAuf(this.zahl(pos[0], 'runden'), pos.length > 1 ? this.ganzzahl(pos[1], 'runden') : 0); },
     'boden': function (m, pos) { return Math.floor(this.zahl(pos[0], 'boden')); },
     'decke': function (m, pos) { return Math.ceil(this.zahl(pos[0], 'decke')); },
-    'potenz': function (m, pos) { return Math.pow(this.zahl(pos[0], 'potenz'), this.zahl(pos[1], 'potenz')); },
+    'potenz': function (m, pos) { const x = this.zahl(pos[0], 'potenz'); return POTENZ(x, this.zahl(pos[1], 'potenz')); },
     // K-111/U-72: fdlibm-Port LOGEXP statt Math.* (Sonderfälle: log(0) → -Infinity, log(-1) → NaN, exp(710) → Infinity)
     'log': function (m, pos) { return LOGEXP.log(this.zahl(pos[0], 'log')); },
     'log10': function (m, pos) { return LOGEXP.log10(this.zahl(pos[0], 'log10')); },
@@ -4869,49 +5417,97 @@
 
     // Pizza-Wert → JSON-Wert (K-080); wirft TypAnanas für nicht einlagerbare Werte
     einlagern(v) {
-      const nein = () => this.ananas('TypAnanas', '\'' + this.textSicher(v) + '\' lässt sich nicht einlagern (erlaubt: Zahlen, Texte, Wahrheitswerte, karton, Bleche und Speisekarten daraus).');
       if (v === null || v === undefined) return null;
       switch (typeof v) {
-        case 'number': if (!isFinite(v)) throw nein(); return Object.is(v, -0) ? 0 : v;
+        case 'number': if (!isFinite(v)) throw this.nichtEinlagerbar(v); return Object.is(v, -0) ? 0 : v;
         case 'string': case 'boolean': return v;
       }
-      if (Array.isArray(v)) return v.map(x => this.einlagern(x));
-      if (v instanceof Map) {
-        const paare = [];
-        for (const [k, w] of v) {
-          if (typeof k !== 'string') throw nein();
-          paare.push([k, this.einlagern(w)]);
-        }
-        return { speisekarte: paare };
+      if (!Array.isArray(v) && !(v instanceof Map)) throw this.nichtEinlagerbar(v);
+      return this.jeEbene(v, this.einlagernEbene);
+    }
+    einlagernEbene(v) {
+      if (Array.isArray(v)) {
+        const r = [];
+        for (let i = 0; i < v.length; i++) r.push(this.einlagern(v[i]));
+        return r;
       }
-      throw nein();
+      const paare = [];
+      for (const [k, w] of v) {
+        if (typeof k !== 'string') throw this.nichtEinlagerbar(v);
+        paare.push([k, this.einlagern(w)]);
+      }
+      return { speisekarte: paare };
+    }
+    nichtEinlagerbar(v) {
+      return this.ananas('TypAnanas', '\'' + this.textSicher(v) + '\' lässt sich nicht einlagern (erlaubt: Zahlen, Texte, Wahrheitswerte, karton, Bleche und Speisekarten daraus).');
+    }
+    // Geschachtelte Werte zählen je Ebene in T (SPEC §14.4), auch beim Ein- und Auslagern
+    jeEbene(v, f) {
+      if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+      const r = f.call(this, v);
+      this.st--;
+      return r;
     }
 
-    textSicher(v) { try { return this.text(v); } catch (e) { return this.typName(v); } }
+    textSicher(v) { const st0 = this.st; try { return this.text(v); } catch (e) { this.st = st0; return this.typName(v); } }
+
+    // JSON.stringify braucht je Ebene viel Wirt-Stack (eine Speisekarte sind drei Ebenen) und läuft vor T = 1500 über;
+    // dann von Hand mit einem kleinen Rahmen je Ebene
+    jsonText(j) {
+      try { return JSON.stringify(j); } catch (e) { if (!(e instanceof RangeError)) throw e; }
+      return this.jsonTief(j);
+    }
+    jsonTief(j) {
+      if (j === null || typeof j !== 'object') return j === undefined ? 'null' : JSON.stringify(j);
+      const r = [], liste = Array.isArray(j), k = liste ? j : Object.keys(j);
+      for (let i = 0; i < k.length; i++) {
+        const x = liste ? k[i] : j[k[i]];
+        // Paar [Schlüssel, Wert] einer Speisekarte ohne eigenen Rahmen
+        const t = Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' ? '[' + JSON.stringify(x[0]) + ',' + this.jsonTief(x[1]) + ']' : this.jsonTief(x);
+        r.push(liste ? t : JSON.stringify(k[i]) + ':' + t);
+      }
+      return (liste ? '[' : '{') + r.join(',') + (liste ? ']' : '}');
+    }
+    jsonKopie(j) { return JSON.parse(this.jsonText(j)); }
 
     // JSON-Wert → neuer Pizza-Wert (tiefe Kopie)
     auslagern(j) {
       if (j === null || typeof j !== 'object') return j === undefined ? null : j;
-      if (Array.isArray(j)) return j.map(x => this.auslagern(x));
-      if (Array.isArray(j.speisekarte)) {
-        const m = new Map();
-        for (const p of j.speisekarte) if (Array.isArray(p) && typeof p[0] === 'string') m.set(p[0], this.auslagern(p[1]));
-        return m;
+      if (!Array.isArray(j) && !Array.isArray(j.speisekarte)) return null;
+      return this.jeEbene(j, this.auslagernEbene);
+    }
+    auslagernEbene(j) {
+      if (Array.isArray(j)) {
+        const r = [];
+        for (let i = 0; i < j.length; i++) r.push(this.auslagern(j[i]));
+        return r;
       }
-      return null;
+      const m = new Map();
+      for (const p of j.speisekarte) if (Array.isArray(p) && typeof p[0] === 'string') m.set(p[0], this.auslagern(p[1]));
+      return m;
     }
 
     kammerEintraege(k) {
-      return Array.from(k.daten, ([s, w]) => [s, JSON.parse(JSON.stringify(w))]);
+      return Array.from(k.daten, ([s, w]) => [s, this.jsonKopie(w)]);
     }
 
+    kammerGroesse(k) {
+      return new TextEncoder().encode(this.jsonText({ v: 1, name: k.kennung, eintraege: Array.from(k.daten) })).length;
+    }
+
+    // K-079: 1 MiB je Kammer, dann 2 MiB für alle geöffneten Kammern; nur lege() kann scheitern, entferne/leeren nie
     kammerGeaendert(k, schluessel, wert, rueckgaengig) {
-      const groesse = new TextEncoder().encode(JSON.stringify({ v: 1, name: k.kennung, eintraege: Array.from(k.daten) })).length;
-      if (groesse > 1048576 && rueckgaengig !== null) {
-        rueckgaengig();
-        throw this.ananas('LaufzeitAnanas', 'Die Vorratskammer \'' + k.kennung + '\' ist voll (Limit 1 MiB).');
+      const groesse = this.kammerGroesse(k);
+      if (rueckgaengig !== null) {
+        let gesamt = groesse;
+        for (const a of this.kammern.values()) if (a !== k) gesamt += a.groesse;
+        if (groesse > 1048576 || gesamt > 2097152) {
+          rueckgaengig();
+          throw this.ananas('LaufzeitAnanas', groesse > 1048576 ? 'Die Vorratskammer \'' + k.kennung + '\' ist voll (Limit 1 MiB).' : 'Der Vorrat ist voll (Limit 2 MiB).');
+        }
       }
-      this.emit({ typ: 'vorrat', name: k.kennung, schluessel, wert: wert === null ? null : JSON.parse(JSON.stringify(wert)) });
+      k.groesse = groesse;
+      this.emit({ typ: 'vorrat', name: k.kennung, schluessel, wert: wert === null ? null : this.jsonKopie(wert) });
       if (this.onVorrat !== null) {
         let ok = true;
         try { ok = this.onVorrat(k.kennung, this.kammerEintraege(k)) !== false; } catch (e) { ok = false; }
@@ -4940,9 +5536,10 @@
       if (eintraege && !Array.isArray(eintraege) && Array.isArray(eintraege.eintraege)) eintraege = eintraege.eintraege;
       if (Array.isArray(eintraege)) {
         for (const p of eintraege) {
-          if (Array.isArray(p) && typeof p[0] === 'string') k.daten.set(p[0], JSON.parse(JSON.stringify(p[1] === undefined ? null : p[1])));
+          if (Array.isArray(p) && typeof p[0] === 'string') k.daten.set(p[0], this.jsonKopie(p[1] === undefined ? null : p[1]));
         }
       }
+      k.groesse = this.kammerGroesse(k);
       this.kammern.set(kennung, k);
       return k;
     }
@@ -5019,11 +5616,11 @@
   // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
   // ---------- Theke (UI-Framework, THEKE.md) ----------
-  const UI_KLASSEN = {
+  const UI_KLASSEN = tabelle({   // tabelle(): ohne Object.prototype – 'constructor' ist keine Zutat
     Schild: 'schild', Knopf: 'knopf', Eingabe: 'eingabe', Haken: 'haken', Stapel: 'stapel', Reihe: 'reihe',
     Takt: 'takt', Fortschritt: 'fortschritt', Abschnitt: 'abschnitt', Tabelle: 'tabelle', Reiter: 'reiter',
     Auswahl: 'auswahl', Tastatur: 'tastatur'
-  };
+  });
   const UI_ART_NAME = {
     schild: 'Schild', knopf: 'Knopf', eingabe: 'Eingabe', haken: 'Haken', stapel: 'Stapel', reihe: 'Reihe',
     takt: 'Takt', fortschritt: 'Fortschritt', abschnitt: 'Abschnitt', tabelle: 'Tabelle', reiter: 'Reiter',
@@ -5032,7 +5629,7 @@
   const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true };
   // Stil-Whitelist (K-068, K-113, K-120): Reihenfolge der Schlüssel ist der Erlaubt-Text der Fehlermeldung (beide Laufzeiten gleich).
   // 'zahl' = Zahl ≥ 0, 'ganzzahl' = ganze Zahl ≥ 1, Liste = Vokabular.
-  const UI_STIL = {
+  const UI_STIL = tabelle({
     breite: 'zahl', hoehe: 'zahl', abstand: 'zahl',
     ausrichtung: ['links', 'mitte', 'rechts'],
     schrift: ['klein', 'normal', 'gross', 'mono', 'riesig'],
@@ -5042,7 +5639,7 @@
     senkrecht: ['oben', 'mitte', 'unten', 'strecken'],
     // Theke v7 (K-126): Spaltengewichte einer Tabelle – Blech aus Zahlen > 0
     spalten: 'gewichte'
-  };
+  });
   // Theke v3 (K-090): Animationsarten (Laufzeit-Liste; Renderer-Registry kennt dieselben Namen)
   const UI_ANIMATIONEN = ['puls', 'huepfen', 'wackeln', 'funkeln', 'einblenden', 'aufpoppen'];
   const UI_ANIM_MAX = 32;  // höchstens 32 Einträge je aendere-Nachricht, weitere entfallen still
@@ -5426,7 +6023,8 @@
     taktIntervall(d) {
       if (!(d instanceof Dauer)) throw this.ananas('TypAnanas', 'Ein Takt braucht eine Dauer, nicht ' + this.darstellung(d) + '.');
       const ms = Math.round(d.ms);
-      if (!(ms >= 100)) throw this.ananas('LaufzeitAnanas', 'Ein Takt braucht mindestens 100ms, nicht ' + dauerText(d.ms) + '.');
+      if (!isFinite(ms)) throw this.ananas('LaufzeitAnanas', 'Ein Takt braucht eine endliche Dauer, nicht ' + dauerText(ms) + '.');
+      if (ms < 100) throw this.ananas('LaufzeitAnanas', 'Ein Takt braucht mindestens 100ms, nicht ' + dauerText(d.ms) + '.');
       return ms;
     }
 
@@ -5526,8 +6124,18 @@
       if (z.uebergang) o.uebergang = true;
       if (z.stil !== null) o.stil = Object.assign({}, z.stil);
       z.stilNull = null;
-      if (z.kinder !== null) o.kinder = z.kinder.map(k => this.uiBaum(k));
+      if (z.kinder !== null) {
+        // jeder Behälter zählt in T (SPEC §14.4) – zu tief geschachtelte Zutaten geben die Stapelüberlauf-Ananas
+        if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
+        o.kinder = this.uiKinder(z);
+        this.st--;
+      }
       return o;
+    }
+    uiKinder(z) {
+      const r = [];
+      for (let i = 0; i < z.kinder.length; i++) r.push(this.uiBaum(z.kinder[i]));
+      return r;
     }
 
     uiAendere(z, feld, wert) {
@@ -5759,7 +6367,7 @@
       this.uiOffen.clear();
       // K-115: vorgemerkte kinder-Listen jetzt aus dem aktuellen Zustand (in Eintragsreihenfolge)
       for (const a of aenderungen) {
-        if ('kinder' in a) a.kinder = this.uiZutaten.get(a.id).kinder.map(k => this.uiBaum(k));
+        if ('kinder' in a) a.kinder = this.uiKinder(this.uiZutaten.get(a.id));
       }
       for (const a of aenderungen) {
         if ('stil' in a) { const z = this.uiZutaten.get(a.id); if (z !== undefined) z.stilNull = null; }
@@ -5800,6 +6408,7 @@
       if (!(z instanceof UiZutat)) throw this.ananas('TypAnanas', 'zeige() braucht eine Zutat, nicht ' + this.darstellung(z) + '.');
       if (z.eltern !== null) throw this.ananas('LaufzeitAnanas', 'Die Zutat \'' + z.id + '\' liegt schon in einem Behälter und kann nicht die Wurzel sein.');
       this.uiBindungenAuswerten();  // K-116: vor dem Bau des Baums
+      const wurzel = this.uiBaum(z);  // vor jeder Änderung: zu tiefe Zutaten lassen die Theke, wie sie ist
       this.uiOffen.clear();
       this.uiAnim = [];
       t.wurzel = z;
@@ -5808,7 +6417,7 @@
         t.geschlossen = false;
         this.uiSende({ v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe });
       }
-      this.uiSende({ v: 1, op: 'baum', wurzel: this.uiBaum(z) });
+      this.uiSende({ v: 1, op: 'baum', wurzel });
     }
 
     uiSchliesse(t) {
@@ -6046,7 +6655,7 @@
           for (const v of x.vars.values()) merke(v);
           merke(x.parent);
           if (x.ctx !== null) merke(x.ctx.dies);
-        } else if (x instanceof Obj) { for (const v of x.felder.values()) merke(v); cache(x.cache); }
+        } else if (x instanceof Obj) { for (const v of x.felder.values()) merke(v); if (x.verdeckt !== null) for (const h of x.verdeckt) merke(h.v); cache(x.cache); }
         else if (x instanceof Klasse) { for (const v of x.statisch.values()) merke(v); cache(x.cache); }
         else if (x instanceof Funktion) merke(x.scope);
         else if (x instanceof Gebunden) merke(x.obj);
@@ -6082,47 +6691,69 @@
       return null;
     }
     // Tiefe Kopie in den Karton (Teilung/Zyklen über memo); wirft KartonFehler. Ruft nie alsText(), 0 Schritte.
-    kartoniere(v, memo) {
-      if (v === null || v === undefined) return null;
-      if (typeof v !== 'object') return v;
-      if (v instanceof Dauer || v instanceof EnumWert || v instanceof Klasse || v instanceof EnumTyp ||
-          v instanceof Rezeptur || v instanceof Modul || v === AUTO) return v;
-      const da = memo.get(v);
-      if (da !== undefined) return da;
-      if (Array.isArray(v)) {
-        const r = new Array(v.length);
-        memo.set(v, r);
-        for (let i = 0; i < v.length; i++) r[i] = this.kartoniere(v[i], memo);
-        return r;
-      }
-      if (v instanceof Map) {
-        const r = new Map();
-        memo.set(v, r);
-        for (const [k, w] of v) r.set(this.kartoniere(k, memo), this.kartoniere(w, memo));
-        return r;
-      }
-      if (v instanceof Obj) {
-        const r = new Obj(v.klasse, v.nr);
-        memo.set(v, r);
-        r.zugeklappt = v.zugeklappt;
-        r.nachricht = v.nachricht;
-        for (const [name, x] of v.felder) {
-          const y = new Var(null, x.t, x.g);
-          y.weg = x.weg; y.mod = x.mod; y.klasse = x.klasse; y.unbelegt = x.unbelegt;
-          y.besitzer = x.besitzer === v ? r : x.besitzer;
-          r.felder.set(name, y);
-          y.w = this.kartoniere(x.w, memo);
+    // Mit eigenem Stapel statt Rekursion: die Tiefe eines Werts (verkettete Liste, geschachtelte Bleche) ist nicht begrenzt
+    // (§17.5), der Wirt-Stapel darf nie vor T = 1500 überlaufen (§14.4). Reihenfolge = Tiefensuche in Kartonreihenfolge.
+    kartoniere(wurzel, memo) {
+      const stapel = [];   // offene Behälter: { v, r, i, it, k, wert } – der oberste wird weitergepackt
+      // Blatt → Wert; Behälter → neue (noch leere) Kopie, ihr Inhalt kommt über den Stapel als Nächstes dran
+      const packe = (v) => {
+        if (v === null || v === undefined) return null;
+        if (typeof v !== 'object') return v;
+        if (v instanceof Dauer || v instanceof EnumWert || v instanceof Klasse || v instanceof EnumTyp ||
+            v instanceof Rezeptur || v instanceof Modul || v === AUTO) return v;
+        const da = memo.get(v);
+        if (da !== undefined) return da;
+        let r, it = null;
+        if (Array.isArray(v)) r = new Array(v.length);
+        else if (v instanceof Map) { r = new Map(); it = v.entries(); }
+        else if (v instanceof Obj) {
+          r = new Obj(v.klasse, v.nr);
+          r.zugeklappt = v.zugeklappt;
+          r.nachricht = v.nachricht;
+          // verdeckte Geheimrezepte der Basisklassen (§14.9) reisen hinter den Feldern mit
+          it = v.verdeckt === null ? v.felder.entries() : [...v.felder, ...v.verdeckt.map(h => [h.name, h.v, true])].values();
+          if (v.verdeckt !== null) r.verdeckt = [];
+        } else if (v instanceof OfenRoh) r = new OfenRoh(null, v.zeit);
+        else {
+          const art = this.kartonArt(v);
+          throw new KartonFehler(art !== null ? art : this.typName(v));
         }
-        return r;
-      }
-      if (v instanceof OfenRoh) {
-        const r = new OfenRoh(null, v.zeit);
         memo.set(v, r);
-        r.teil = this.kartoniere(v.teil, memo);
+        stapel.push({ v, r, i: 0, it, k: null, wert: null });
         return r;
+      };
+      const kopie = packe(wurzel);
+      while (stapel.length > 0) {
+        const tiefe = stapel.length, o = stapel[tiefe - 1], v = o.v, r = o.r;
+        let fertig = false;
+        // weiter, bis der Behälter fertig ist oder ein innerer Behälter zuerst gepackt werden muss
+        while (!fertig && stapel.length === tiefe) {
+          if (Array.isArray(v)) {
+            if (o.i < v.length) { r[o.i] = packe(v[o.i]); o.i++; } else fertig = true;
+          } else if (v instanceof Map) {
+            if (o.i === 1) { o.i = 0; r.set(o.k, packe(o.wert)); }   // Schlüssel ist gepackt, jetzt der Wert
+            else {
+              const e = o.it.next();
+              if (e.done) fertig = true;
+              else { o.wert = e.value[1]; o.i = 1; o.k = packe(e.value[0]); }
+            }
+          } else if (v instanceof Obj) {
+            const e = o.it.next();
+            if (e.done) fertig = true;
+            else {
+              const x = e.value[1];
+              const y = new Var(null, x.t, x.g);
+              y.weg = x.weg; y.mod = x.mod; y.klasse = x.klasse; y.unbelegt = x.unbelegt;
+              y.besitzer = x.besitzer === v ? r : x.besitzer;
+              if (e.value.length === 3) r.verdeckt.push({ name: e.value[0], v: y }); else r.felder.set(e.value[0], y);
+              y.w = packe(x.w);
+            }
+          } else if (o.i === 0) { o.i = 1; r.teil = packe(v.teil); }   // OfenRoh
+          else fertig = true;
+        }
+        if (fertig) stapel.pop();
       }
-      const art = this.kartonArt(v);
-      throw new KartonFehler(art !== null ? art : this.typName(v));
+      return kopie;
     }
 
     // blech.brigade(fn): Anschnitt → Stücke (je eigene Küche) → Zusammenführen in Stückreihenfolge (D1–D15)
@@ -6248,7 +6879,7 @@
           }
         }
       } catch (x) {
-        // unerwarteter Fehler (Kopie zu tief o. Ä.) → Abbruch dieses Stücks wie im Programm
+        // unerwarteter Fehler (Speicher der JS-Engine o. Ä.) → Abbruch dieses Stücks wie im Programm
         const e = this.normalisiere(x);
         bericht.status = 'abbruch';
         bericht.sig = e;
@@ -6320,7 +6951,7 @@
     'teil-liste': HF_TEIL_LISTE, 'zahl-liste': HF_ZAHL_LISTE, 'klang': HF_KLANG };
 
   const HERD_ENC = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
-  const HERD_DEC = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+  const HERD_DEC = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { ignoreBOM: true }) : null;
 
   // ---------- Kern laden ----------
   let herdStandardModul;                     // undefined: noch nicht versucht · null: nicht vorhanden · WebAssembly.Module
@@ -6450,6 +7081,7 @@
     constructor(titel, breite, hoehe) {
       this.titel = titel; this.breite = breite; this.hoehe = hoehe;
       this.offen = false; this.bildnummer = 0; this.schliessen = false; this.imRueckruf = false;
+      this.uhrBasis = 0;   // Uhr.jetzt() bei „neu Herd“ (Sekunden)
       // Eingabe als Zustand (SPEC §18.3); vor* = Zustand vor dem letzten takt-Ereignis, erster = erster Takt des Ereignisses
       this.tasten = new Set(); this.vorTasten = this.tasten;
       this.mausX = 0; this.mausY = 0; this.knoepfe = 0; this.vorKnoepfe = 0; this.erster = false;
@@ -7277,6 +7909,7 @@
         ho = ho === undefined || ho === null ? 360 : (typeof ho === 'number' ? ho : this.ganzzahl(ho, 'Herd(hoehe: …)'));
         this.herdI(e.welt_neu(b, ho, k.text(titel), k.len));
         this.herd = new HerdWelt(titel, b, ho);
+        this.herd.uhrBasis = (this.schritte + this.offset) / 1000;   // Zeitbasis der Spuren von vor dem Herd (klangJetzt)
         return this.herd;
       }
       if (tn === 'Form') return this.herdFormNeu(pos, ben);
@@ -7477,10 +8110,17 @@
       this.hk.e.paket_voll();     // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
       this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
     },
+    // Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153);
+    // der Mausfang endet mit dem Fenster (SPEC §18.3)
+    herdFensterZu(h) {
+      this.schallAus();
+      h.offen = false;
+      h.gefangen = false;
+      this.klangFlush();
+    },
     herdSchliesseFenster(h) {
       if (!h.offen) return;
-      h.offen = false;
-      this.klangFlush();   // K-153: gesammelte Klang-Ereignisse vor dem Schließen
+      this.herdFensterZu(h);
       this.herdSende('schliesse', {});
     },
     herdBild(h) {
@@ -7544,7 +8184,7 @@
       const e = this.hk.e;
       for (;;) {
         const ev = this.uiNaechstesEreignis();
-        if (ev.typ === 'geschlossen') { h.offen = false; return; }
+        if (ev.typ === 'geschlossen') { this.herdFensterZu(h); return; }
         if (ev.typ !== 'takt') continue;
         this.herdEingabe(h, ev);
         const a = ev.anzahl;
@@ -7681,14 +8321,28 @@
         for (const k of this.kniffAn.get(id)) { this.kniffZ.get(k).teil = 0; weg.push(k); }
         this.kniffAn.delete(id);
       }
-      for (const k of weg) this.kniffRufe(k, 'beimEntfernen', [], node);
+      // eine Ananas hält die übrigen nicht auf (sie hängen schon nirgends mehr, ihr Aufräumen käme nie): die erste fliegt am Ende.
+      // Panik, Schrittlimit und Budget brechen sofort ab
+      let wurf = null;
+      const st0 = this.st;
+      for (const k of weg) {
+        try {
+          this.kniffRufe(k, 'beimEntfernen', [], node);
+        } catch (e0) {
+          this.st = st0;
+          const x = this.normalisiere(e0);
+          if (!(x instanceof AnanasWurf)) throw x;
+          if (wurf === null) wurf = x;
+        }
+      }
+      if (wurf !== null) throw wurf;
     },
     // überschriebener Rückruf? (die Basisklasse Kniff hat keine Methoden-Deklarationen – ihre Rückrufe sind leer)
     kniffHat(k, name) { return this.findeMethodeListe(k.klasse, name) !== null; },
     kniffRufe(k, name, args, node) {
-      const l = this.findeMethodeListe(k.klasse, name);
-      if (l === null) return;
-      this.rufeDecl(this.waehle(l, args.length), k, args, null, node, 'normal');
+      const m = this.findeMethode(k.klasse, name, args.length, null);
+      if (m === null) return;
+      this.rufeDecl(m, k, args, null, node, 'normal');
     },
     // Kniff-Phase je Takt (nach Systemen und Nachlauf, SPEC §18.2): Teile nach ID (ruhende ausgelassen, Stand zu Beginn),
     // je Kniff: start() einmal, beimBetreten/beimVerlassen je Eintrag aus Fuehler.betreten/verlassen, beimKlick bei
@@ -7719,6 +8373,8 @@
             if (fh === 0) continue;
             for (const anderes of this.herdHole(fh, fu, f)) {
               if (z.teil !== id) break;
+              // ein früherer Rückruf hat das Teil inzwischen entfernt: es fällt aus der Liste
+              if (this.herdF(e.teil_hole(anderes.id, KNIFF_TEIL_ENTFERNT)) !== 0) continue;
               this.kniffRufe(kn, name, [anderes], node);
               if (h.schliessen) return;
             }
@@ -7835,9 +8491,10 @@
   // ---------- Objekte ----------
   class KlangObj { constructor(id, dauer, hash) { this.id = id; this.dauer = dauer; this.hash = hash; } }
   // Spur = ein Abspielen eines Klangs. Zustand in simulierter Zeit (klangJetzt): ende = start + dauer / tonhoehe, Schleife ∞.
+  // vorHerd: gestartet, bevor es den Herd gab – ihre Zeiten zählen von der Uhr des Programms an weiter.
   class KlangSpur {
-    constructor(nr, klang) {
-      this.nr = nr; this.klang = klang;
+    constructor(nr, klang, vorHerd) {
+      this.nr = nr; this.klang = klang; this.vorHerd = vorHerd;
       this.laut = 1; this.ton = 1; this.pan = 0; this.lage = null; this.reichweite = 30; this.schleife = false;
       this.start = 0; this.ende = 0; this.gestoppt = false; this.endeFn = null; this.gemeldet = false;
     }
@@ -7851,7 +8508,7 @@
 
   // ---------- Laufzeit-Methoden (this = Laufzeit) ----------
   const KLANG_LAUFZEIT = {
-    // „braucht den Erzeuger“ (wie K-128): das Programm nennt Klang.… und hat keine eigene Klasse Klang
+    // „braucht den Erzeuger“ (wie K-128): das Programm nennt Klang (Klang.… oder als Wert) und hat keine eigene Klasse Klang
     pruefeKlang() {
       let noetig = false;
       const gesehen = new Set();
@@ -7859,7 +8516,7 @@
         if (noetig || x === null || typeof x !== 'object' || gesehen.has(x)) return;
         gesehen.add(x);
         if (Array.isArray(x)) { for (const y of x) geh(y); return; }
-        if ((x.k === 'MCall' || x.k === 'Mem') && x.obj && x.obj.k === 'Name' && x.obj.n === 'Klang') { noetig = true; return; }
+        if (x.k === 'Name' && x.n === 'Klang') { noetig = true; return; }
         for (const k in x) { const v = x[k]; if (v !== null && typeof v === 'object') geh(v); }
       };
       if (!this.klassen.has('Klang')) geh(this.ast.body);
@@ -7916,9 +8573,9 @@
           const k = this.klangIds.get(z[i + 2]);
           if (k === undefined) continue;
           const schleife = z[i + 6] !== 0;
-          const s = new KlangSpur(++this.klangSpurNr, k);
+          const s = new KlangSpur(++this.klangSpurNr, k, false);
           s.laut = laut; s.ton = ton; s.pan = pan; s.schleife = schleife;
-          s.start = this.klangJetzt();
+          s.start = this.klangJetzt(s);
           s.ende = schleife ? Infinity : s.start + k.dauer / ton;
           this.schallSpuren.set(h, s);
           this.klangSende('spiele', { spur: s.nr, klang: k.hash, lautstaerke: laut, tonhoehe: ton, panorama: pan, schleife }, k.id);
@@ -7936,6 +8593,15 @@
         }
       }
     },
+    // Fenster zu: Schalle in Schleife stoppen (ohne Bild meldet der Kern keinen Stopp mehr); ein neues Fenster startet sie wieder
+    // (paket_voll). Klänge ohne Schleife klingen aus. Spiegel: laufzeit/src/klang.rs schall_aus.
+    schallAus() {
+      for (const [h, s] of this.schallSpuren) {
+        if (!s.schleife) continue;
+        this.schallSpuren.delete(h);
+        this.klangStoppe(s);
+      }
+    },
     klangText(v, wo, param, std) {
       if (v === undefined || v === null) { if (std !== undefined) return std; }
       else if (typeof v === 'string') return v;
@@ -7949,9 +8615,14 @@
       if (w >= min && w <= max) return w;
       throw this.ananas('LaufzeitAnanas', wo + '() braucht ' + was + ' von ' + zahlText(min) + ' bis ' + zahlText(max) + ', nicht ' + zahlText(w) + '.');
     },
-    // simulierte Zeit (Sekunden): mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt())
-    klangJetzt() { return this.herd !== null ? this.herd.bildnummer / 60 : (this.schritte + this.offset) / 1000; },
-    klangLaeuft(s) { return !s.gestoppt && this.klangJetzt() < s.ende; },
+    // simulierte Zeit (Sekunden) einer Spur: mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt()). Für
+    // Spuren von vor dem Herd läuft die Bildzeit ab dem Uhrstand bei „neu Herd“ weiter (herd.uhrBasis) – kein Sprung der Zeit.
+    klangJetzt(s) {
+      const h = this.herd;
+      if (h === null) return (this.schritte + this.offset) / 1000;
+      return s.vorHerd ? h.uhrBasis + h.bildnummer / 60 : h.bildnummer / 60;
+    },
+    klangLaeuft(s) { return !s.gestoppt && this.klangJetzt(s) < s.ende; },
     // Ereignis { typ: "klang", art, … }: mit offenem Herd-Fenster bis zum nächsten Bild (bzw. schliesse) gesammelt, damit ein Klang
     // mit dem Bild seines Takts startet; sonst sofort. onKlang(art, daten) vor dem Ereignis, bei „spiele“ mit daten.bytes (PCM).
     klangSende(art, daten, id) {
@@ -7983,9 +8654,9 @@
       const schleife = sw === undefined || sw === null ? false : this.bool(sw);
       const ton = this.klangBereich('spiele', 'eine Tonhöhe', this.herdZahl(arg(pos, ben, 2, 'tonhoehe'), 'spiele', 'tonhoehe', 1), 0.125, 8);
       const pan = this.klangBereich('spiele', 'ein Panorama', this.herdZahl(arg(pos, ben, 3, 'panorama'), 'spiele', 'panorama', 0), -1, 1);
-      const s = new KlangSpur(++this.klangSpurNr, k);
+      const s = new KlangSpur(++this.klangSpurNr, k, this.herd === null);
       s.laut = laut; s.ton = ton; s.pan = pan; s.schleife = schleife;
-      s.start = this.klangJetzt();
+      s.start = this.klangJetzt(s);
       s.ende = schleife ? Infinity : s.start + k.dauer / ton;
       this.klangSende('spiele', { spur: s.nr, klang: k.hash, lautstaerke: laut, tonhoehe: ton, panorama: pan, schleife }, k.id);
       return s;
@@ -7997,7 +8668,7 @@
     },
     // neue Tonhöhe: der Rest einer laufenden Spur (ohne Schleife) wird umgerechnet
     klangTonhoehe(s, t) {
-      const jetzt = this.klangJetzt();
+      const jetzt = this.klangJetzt(s);
       if (!s.schleife && !s.gestoppt && jetzt < s.ende) s.ende = jetzt + (s.ende - jetzt) * s.ton / t;
       s.ton = t;
     },
@@ -8014,12 +8685,12 @@
     // Rückrufe beimEnde nach den Kniffen jedes Takts (nur in herd.backe): Spuren nach Nummer, die in diesem Takt ausgelaufen sind
     // (nicht gestoppt, ohne Schleife, jetzt ≥ ende), je einmal. Schnappschuss zu Beginn der Phase.
     klangEndePhase(h, node) {
-      const jetzt = this.klangJetzt();
-      const faellig = this.klangEnden.filter(s => s.endeFn !== null && !s.gemeldet && !s.gestoppt && !s.schleife && jetzt >= s.ende);
+      const faellig = this.klangEnden.filter(s => s.endeFn !== null && !s.gemeldet && !s.gestoppt && !s.schleife && this.klangJetzt(s) >= s.ende);
       if (faellig.length === 0) return;
       for (const s of faellig) s.gemeldet = true;
       this.klangEnden = this.klangEnden.filter(s => !s.gemeldet);
       for (const s of faellig) {
+        if (s.endeFn === null) continue;   // beimEnde(karton) in einem früheren Rückruf dieser Phase
         this.rufe(s.endeFn, [], null, node);
         if (h.schliessen) return;   // schliesse() im Rückruf: übrige Rückrufe und Bild entfallen
       }
@@ -8148,6 +8819,9 @@
       const x = this.herdZahl(arg(pos, ben, 0, 'x'), 'setzeLage', 'x');
       const y = this.herdZahl(arg(pos, ben, 1, 'y'), 'setzeLage', 'y');
       const z = this.herdZahl(arg(pos, ben, 2, 'z'), 'setzeLage', 'z', 0);
+      for (const [n, w] of [['x', x], ['y', y], ['z', z]]) {
+        if (!isFinite(w)) throw this.ananas('LaufzeitAnanas', 'setzeLage() braucht eine endliche Zahl für \'' + n + '\', nicht ' + zahlText(w) + '.');
+      }
       s.lage = [x, y, z];
       this.klangSetzeEreignis(s);
       return s;
@@ -8268,6 +8942,8 @@
       analysiere: (ast) => analysiere(ast, ast && ast.ladeRang).map(w => ({ code: w.code, text: w.text, zeile: w.zeile, spalte: w.spalte, d: w.d || 0 })),
       pruefe: pruefeStart,
       startpruefung,
+      liestKlassenfeld,
+      untenSicher,   // Konstruktor: unten(…) auf jedem Weg?
       ANANAS_BAUM: ANANAS_BAUM.map(a => [a[0], a[1]]),
       MAX_STAPEL,
       STANDARD_LIMIT,
@@ -8275,7 +8951,9 @@
       HERD_TYPEN: HERD_KLASSEN.concat(HERD_KOMPONENTEN),
       KLANG_TYPEN: KLANG_KLASSEN.slice(),
       WINKEL: Object.assign({}, WINKEL),  // K-137: Winkelfunktionen (Bitgleichheitstest gegen die Wasm-Laufzeit)
-      LOGEXP: Object.assign({}, LOGEXP)   // U-72: log/log10/log2/exp (ebenso)
+      LOGEXP: Object.assign({}, LOGEXP),  // U-72: log/log10/log2/exp (ebenso)
+      POTENZ,                             // potenz (ebenso)
+      TEXTFORM: { rundeAuf, betragText, dauerText }   // Rundung und Textformen (Vergleich mit der Wasm-Laufzeit)
     }
   };
 

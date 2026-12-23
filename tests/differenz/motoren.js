@@ -283,8 +283,9 @@ const wasmRueck = koecheVariante('wasm-rueck', { kuechenChaos: 0 });
 
 // ---------------------------------------------------------------- Nativer Host
 function findeHost() {
+  // Ausdrücklich genannt → genau dieser, kein stiller Rückfall auf einen anderen Bau
+  if (process.env.PIZZA_HOST) return fs.existsSync(process.env.PIZZA_HOST) ? process.env.PIZZA_HOST : null;
   const kandidaten = [];
-  if (process.env.PIZZA_HOST) kandidaten.push(process.env.PIZZA_HOST);
   const exe = process.platform === 'win32' ? '.exe' : '';
   for (const art of ['release', 'debug']) kandidaten.push(path.join(ROOT, 'host', 'target', art, 'pizza-host' + exe));
   kandidaten.push(path.join(ROOT, 'host', 'pizza-host' + exe));

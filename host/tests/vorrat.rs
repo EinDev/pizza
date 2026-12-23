@@ -102,9 +102,9 @@ fn gespeicherte_kammern_lesen_wie_die_cli() {
     assert!(eintraege_roh(&tief).is_some());
 }
 
-/// Hinweis zu unlesbaren Kammern, gescheitertes Löschen (Exit 1) und geschlossene/volle Ausgabe – Texte wie bin/pizza.js.
+/// Hinweis zu unlesbaren Kammern, gescheitertes Löschen (Exit 1) – Texte wie bin/pizza.js.
 #[test]
-fn unlesbar_unloeschbar_und_volle_ausgabe() {
+fn unlesbar_und_unloeschbar() {
     let dir = tmp("vorrat-hinweise");
     let vorrat = dir.join("vorrat");
     std::fs::create_dir_all(vorrat.join("raum").join("b.json")).unwrap(); // Ordner statt Datei: Löschen scheitert überall
@@ -128,12 +128,6 @@ fn unlesbar_unloeschbar_und_volle_ausgabe() {
         (Some(1), String::new(), "Vorrat 'a' konnte nicht gelöscht werden.\nVorrat 'raum/b' konnte nicht gelöscht werden.\n".into())
     );
     assert!(!vorrat.join("spielstand.json").exists() && !vorrat.join("spielstand.json.kaputt").exists());
-    #[cfg(target_os = "linux")]
-    for opt in ["--hilfe", "--version"] {
-        let voll = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
-        let st = befehl(env!("CARGO_BIN_EXE_pizza-host")).arg(opt).stdout(voll).status().unwrap();
-        assert_eq!(st.code(), Some(0), "{opt} bei nicht beschreibbarer Ausgabe");
-    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

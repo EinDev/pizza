@@ -129,6 +129,181 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Kühlschrank bei Speicherdruck:** Gibt der Rechner für einen großen Text keinen Speicher mehr her, wirft die Wasm-Laufzeit die
   fangbare `LaufzeitAnanas` „Der Kühlschrank ist voll“ statt „Interner Fehler im Ofen“ (K-014, Abnahme PZ).
 
+### Behoben – große Fehlersuche (2026-12-23)
+
+Rund 260 Grenzfälle, gefunden durch gezieltes Suchen in allen Teilen und einzeln nachgestellt (K-171 … K-176, Nachträge an K-005 … K-162).
+
+#### Sprache
+
+- **`rand` verliert keinen Rückgabewert mehr:** Ruft ein `rand`-Block eine Funktion mit eigenem `serviere (…)` auf (z. B. zum Aufräumen), kam statt des Werts aus `probier`/`verbrannt` still `karton` zurück.
+- **Fehlendes `;` nach `paket`/`import`** ist jetzt P0001 am Zeilenende; vorher verschwand die nächste Anweisung ohne Meldung. Nach `paket`/`import` steht nur noch ein Pfad (`a.b.c`, bei `import` auch `a.b.*`). `serviere` direkt vor `}` meldet ebenfalls das fehlende `;`.
+- **Interpreter, Wasm und Host wieder gleich:** Felder, die mit anderem Typ neu deklariert sind; oberste Funktionen ohne Rumpf (`RohlingAnanas` beim Aufruf); doppelte Wertnamen in `quattrostagioni` (der erste gilt); zwei Klassen gleichen Namens in einer Datei (die letzte gilt, geprüft wird jede für sich).
+- **Fehlerzeilen:** Scheitert eine Schleifenbedingung nach dem ersten Durchlauf oder der Rest eines Ausdrucks hinter einem `ofen`-/`wähle`-Block, nennt die Meldung die Schleife bzw. die umgebende Anweisung statt der letzten Zeile im Block.
+- **Klare Startfehler statt interner Fehler:** Rezepturen, die im Kreis erben (P0010); eine Klasse und danach eine Rezeptur oder `quattrostagioni` mit demselben Namen (P0016).
+- `gebacken`: Eine an der Typprüfung gescheiterte Zuweisung verbraucht die eine erlaubte nicht mehr.
+- Zerlegte Umlaute (z. B. aus einer PDF kopiert) werden in Namen und Schlüsselwörtern erkannt.
+- W0032 nennt bei Klassenmitgliedern immer die spätere Deklaration; `neu constructor()` und `stil("constructor", …)` melden im Interpreter die üblichen Ananas.
+
+#### Klassen
+
+- **Klassen – Zugriffsregeln lückenlos (Interpreter, Wasm und Host gleich):** Ein `geheimrezept`-Mitglied der Basisklasse bleibt für ihren eigenen Code bestehen, auch wenn eine Unterklasse denselben Namen neu vergibt (bisher `ZugriffsAnanas` oder still das falsche Mitglied). Geprüft wird jetzt auch bei Methodenreferenzen (`(p.geheim)()`), bei `unten.m()`, beim Aufruf von Funktionen in Feldern (`obj.f()`, `Klasse.f()`) und bei **Konstruktoren** (`ZugriffsAnanas: Konstruktor von 'K' ist geheimrezept – Zugriff verweigert.`). Eine Referenz, die eine Klasse selbst herausgibt, darf jeder aufrufen.
+- **`unten`:** `unten.m` ohne `()` ist die Methode der Basisklasse (bisher die überschreibende, oft Stapelüberlauf). `unten(…)` in `falls`/`sonst`, `wähle` mit `standard` und `probier` baut die Basis nur noch einmal, wenn jeder Weg `unten(…)` ruft oder wirft.
+- **Überladung und Vererbung:** Überschreibt eine Unterklasse nur eine Überladung, bleiben die geerbten mit anderer Argumentzahl erreichbar.
+- Ein statisches Feld mit einer Funktion ist auch über Objekte aufrufbar (`obj.g(1)`).
+- Wasm: Ein Feld-Initialisierer der Basisklasse wird gegen den Typ der eigenen Deklaration geprüft, auch wenn eine Unterklasse das Feld mit anderem Typ neu deklariert.
+
+#### Zahlen und Texte
+
+- **Zahlen:** `runden(n)` mit negativem n liefert ganze Zahlen (`(30000).runden(-4)` war im Interpreter `30000.000000000004`), große ganze Zahlen bekommen keine falschen Nachkommastellen mehr (`(360292614311189).währung("€")` → `360292614311189,00 €`, auch `tausender(n)`), und endliche Zahlen bleiben beim Runden endlich (K-048).
+- **`Mathe.potenz`** liefert in jedem Motor und jedem Browser dieselben Bits (fdlibm-Port wie bei `log`/`exp`, K-111).
+- **Dauer:** Nicht endliche Dauern zeigen sich überall als `Infinity`, `-Infinity` bzw. `NaN`; `Uhr.vorspulen` und `Takt` lehnen sie mit einer Ananas ab.
+- **Bereiche:** `[a .. b]` ab 2^53 oder mit unendlichen Grenzen füllt nicht mehr den Speicher, sondern endet richtig oder mit einer fangbaren `RechenAnanas`. NaN als Grenze ist jetzt ein Fehler statt eines leeren Blechs. Im kompilierten Programm wird `a` geprüft, bevor `b` ausgewertet wird (K-021).
+- **Bleche:** `summe()` über Dauern und andere Werte gemischt wirft eine `TypAnanas` statt still Unsinn zu liefern; `belege`, `filtere` und `verbinde` liefern in allen Motoren dasselbe, auch wenn die Funktion bzw. `alsText()` das Blech selbst verändert; `sortiere` behandelt NaN aus der Sortierfunktion überall wie 0 (K-022).
+- **Texte:** `klein()` setzt im Wasm das griechische Schluss-Sigma wie JavaScript; `ersetze("", x)` rührt `x` nicht mehr an; ein BOM am Anfang einer Ausgabe oder Eingabe bleibt auch in Browser und Node erhalten.
+- **Speisekarte und Lieferung:** Dauer-Schlüssel überstehen eine Brigade, `-0` wird als Schlüssel zu `0`, `wennDa()` ohne Funktion ist in allen Motoren „kein Rückruf“.
+
+#### Kühlschrank
+
+- **`@Kühlschrank` verwechselt keine Argumente mehr (K-018):** Der Schlüssel entsteht aus den Werten selbst statt aus ihrer Textform. Objekte aus einer `brigade` (gleiche Nummer `Klasse@N`), verschiedene Funktionen und Teige, gebrochene Dauern (`0.4ms`/`0.1ms`), gleichnamige Werte zweier `quattrostagioni` sowie Bleche wie `[1]`/`["1"]` oder `["a, b"]`/`["a", "b"]` bekamen bisher still das Ergebnis des jeweils anderen Aufrufs. `alsText` wird für den Schlüssel nicht mehr gerufen. Ein Lambda, das direkt im Aufruf steht, ist jedes Mal eine neue Funktion und trifft nie.
+- **Statische `@Kühlschrank`-Methoden** kühlen einmal pro Klasse, auch wenn sie über ein Objekt oder aus einer Instanzmethode gerufen werden (SPEC §14.10); `dies` gibt es in ihnen wie in jeder statischen Methode nicht.
+- **Kühlschrank mit vielen Einträgen:** Wasm und nativer Host suchen über einen Index statt der Reihe nach – 40 000 gemerkte Werte brauchen Millisekunden statt Sekunden.
+- **`@Kühlschrank(haltbar: K.H)` und `@PizzaVeraltet(grund: K.G)`** dürfen Klassenfelder lesen: solche Argumente werden nach den statischen Initialisierern ausgewertet (SPEC §14.1).
+
+#### Tiefe Schachtelung und Ananas
+
+- **Behälter, die sich selbst enthalten:** Die Textform von Blech, Speisekarte, Teig, Zustellung und Zettel sowie ein `alsText`, das wieder ein Objekt liefert, enden nicht mehr in „Interner Fehler im Ofen“, sondern in der fangbaren `LaufzeitAnanas` „Zu viele Pizzen übereinander (Stapelüberlauf).“ Dasselbe gilt für das Einlagern in der Vorratskammer und für sehr tiefe Zutatenbäume der Theke. Jede Ebene zählt jetzt in der Stapeltiefe T (SPEC §14.4); Bleche mit rund 1500 und mehr Ebenen werfen deshalb die Ananas.
+- **Kühlschrank voll ist wirklich fangbar:** Zu große Ergebnisse von `schneide`, `ersetze`, `verbinde` und der Textform werfen die Kühlschrank-Ananas, statt das Programm abzubrechen, und nach dem Fangen läuft ein kompiliertes Programm weiter.
+- **Tiefe Rekursion:** Rekursion über Felder, Konstruktoren, `probier`/`rand`, `f.rufe(…)` und lange Blech-Literale braucht weniger Stack des Wirts; mehrere gültige Programme, die im Browser scheiterten, laufen jetzt. Läuft der Stack des Wirts trotzdem über, meldet der JS-Host den Text des Stapelüberlaufs.
+- **Lange Blech-Literale** (Tabellen mit Zehntausenden Einträgen) belegen im Kompilat nur noch ein Lokal statt eines je Element.
+- Ändert `alsText` das Blech, das gerade ausgegeben wird, zeigen Interpreter und Wasm den Inhalt vom Beginn der Ausgabe.
+
+#### Speicher
+
+- **Speicher der kompilierten Laufzeit:** Was die Laufzeit nur kurz braucht (Ereignisse und Nachrichten der Theke, Takte, Bilder und
+  Kniff-Plan des Herds, Serialisierung der Vorratskammer, Eingabezeilen), wird wiederverwendet statt bis zum Programmende liegen zu
+  bleiben. Programmwerte bleiben wie bisher liegen (kein GC).
+- **Kühlschrank-Ananas auch ohne Prüfstelle:** Läuft der Speicher in Rückrufen von `bediene()` oder `backe()` voll, kommt die
+  fangbare Ananas (K-089) statt „Interner Fehler im Ofen“; ihr `verbrannt`-Block kann danach noch weiterarbeiten.
+- **Kein quadratischer Aufwand mehr:** abwechselnd verlängerte Texte, viele Zutaten, viele Bindungen, viele Lieferungen mit `wennDa`
+  sowie `länge()`/`zeichen(i)` über lange Texte (die letzten beiden auch im Interpreter). `"".wiederhole(n)` ist sofort fertig.
+- **`wennDa` mit Priorität `NaN`:** läuft in allen Motoren zuletzt; vorher war die Reihenfolge je Motor verschieden (K-127).
+
+#### Küchenbrigade
+
+- **Küchenbrigade:** Ergebnisse und geworfene Werte dürfen beliebig tief sein – lange verkettete Listen und tief geschachtelte Bleche enden nicht mehr mit einem falschen Stapelüberlauf (Interpreter) oder „Interner Fehler im Ofen“ (Wasm, nativ).
+- **Küchenbrigade:** Große Ergebnisse brauchen viel weniger Hilfsspeicher (z. B. 8 Millionen Zahlen je Stück). Reicht der Speicher wirklich nicht, kommt die fangbare Ananas „Der Kühlschrank ist voll“ statt eines internen Fehlers – mit jeder Anzahl Köche gleich.
+- **Köche im Playground:** Viele winzige Brigaden bremsen nicht mehr. Der Köche-Pool prüft wie der native Host, ob sich Köche lohnen (1000 Brigaden à 2 Stücke: etwa 0,05 s statt 2,5 s).
+
+#### Herd: Physik und Ablauf
+
+- **Herd, 2D-Physik:** Kisten bleiben nicht mehr an der Fuge zwischen zwei bündigen Böden oder Wänden hängen, egal ob aus Rechtecken, mehreren `Fliesen`-Rastern oder gemischt (K-150).
+- **Herd, 3D-Physik:** Verdrehte Kistenstapel sinken nicht mehr ein und wandern nicht mehr: Kasten auf Kasten behält bis zu 8 Kontaktpunkte. Ein kinematischer Lift nimmt Kisten auch dann mit, wenn ihn `Gleiten`, `Ablauf`, das Programm oder sein Eltern-Teil bewegt. Schläfer wachen auf, wenn sich `schwerkraft` ändert oder ihr Kontaktpartner nicht mehr da ist. Körper drehen mit ihrem Eltern-Teil mit, gespiegelte Teile (negative Größe) springen nicht mehr um 180° (K-162).
+- **`Figur` und `Schwung`** stoßen nicht mehr an feste Fühler ihrer eigenen Kinder – ein Schild am Arm schiebt den Helden nicht mehr davon (K-162, K-165).
+- **`Strahl`** fällt auf Gelände nicht mehr genau auf den Rasterlinien hindurch.
+- **`teil.kopie()`** trägt Verweise zwischen mitkopierten Teilen um (`Leine.ziel`, `Koerper.belag`, `Streu.belag` …); Verweise nach außen bleiben.
+- **Sehr tiefe Teil-Hierarchien** lassen sich in allen Motoren kopieren, ruhen lassen und entfernen (vorher Stapelüberlauf ab etwa 4000 Ebenen).
+- **`Taster`/`Regler`:** `geklickt`, `drueber`, `gedrueckt` und `geaendert` bleiben nicht mehr stehen, wenn ein Klick die eigene `Kulisse` ausschaltet; der `Regler` liefert am Anschlag genau `bis`.
+- **Kniffe:** `beimBetreten`/`beimVerlassen` bekommen keine Teile mehr, die ein früherer Rückruf desselben Takts entfernt hat; eine Ananas in `beimEntfernen` hält die übrigen nicht mehr auf, die erste fliegt am Ende (K-152).
+- **Lange Spiele** werden nicht mehr mit jedem erzeugten und wieder entfernten Teil langsamer.
+
+#### Herd: Modelle und Grafik
+
+- **Kleine Texturen kacheln ohne Löcher:** Bilder und Karten unter 128 × 128 Pixeln machten gekachelte Flächen (`kachel`, `relief`, Karten aus Modellen) stellenweise unsichtbar. Sie werden jetzt lückenlos wiederholt. Karten und wiederholte Bilder aus Modellen, die keine quadratischen Zweierpotenzen sind, passt der Vorbacker an.
+- **Glanzpunkte bleiben weiß:** Auf fast spiegelnden Flächen mit `Stimmung` standen mitten im Glanz von Sonne und Lampen schwarze Punkte.
+- **Spiegelung am Bildrand:** Dinge am linken Rand tauchen im Spiegelbild nicht mehr als Streifen am rechten Rand auf; dasselbe gilt für die Szene hinter dem Wasser.
+- **Eckfarben in Modellen (`COLOR_0`):** Verläufe zeigen keine fremden Farben mehr (Rot nach Blau lief durch Grün). Wo die Palette keinen sauberen Verlauf hergibt, bekommt das Dreieck seine mittlere Farbe. Stoff- und Leucht-Bild neben bunten Eckfarben wirken mit ihrem Mittelwert, das Normal-Bild entfällt dort; rein weiße Eckfarben ändern nichts.
+- **P0020 auch bei sehr großen Bildmengen:** Der Compiler meldet die zu große Teigmenge, statt mit einem internen Compilerfehler abzubrechen.
+
+#### Klang
+
+- **Klang als Wert:** `belag k = Klang; k.ton(440, 0.1).spiele();` läuft jetzt auch kompiliert, nativ und im Browser (vorher „Interner Fehler im Klang“), auch `laden` über einen anderen Namen.
+- **Klang vor dem Herd:** Eine Spur, die vor `neu Herd` startet, läuft über den Wechsel der Uhr glatt weiter – Ausgelaufenes bleibt aus, `beimEnde` kommt pünktlich statt Sekunden zu spät oder nie.
+- **Raumklang und Fenster:** Geht das Herd-Fenster zu, stoppen `Schall`e in Schleife (Ereignis `stoppe` vor `schliesse`); ein neues Fenster startet die, die noch spielen, von vorn. Klänge ohne Schleife klingen aus und spielen nicht noch einmal.
+- **`beimEnde(karton)`** in einem Rückruf nimmt auch einer im selben Takt auslaufenden Spur den Rückruf (vorher `LeererKartonAnanas`).
+- **Klare Fehler:** `setzeLage` lehnt unendliche Zahlen in allen Motoren gleich ab (`LaufzeitAnanas`); `wiederhole` meldet zu lange Klänge auch bei 32-Bit-Überlauf fangbar; `nahtlos(k.dauer() / 2)` geht auch bei ungerader Sample-Zahl.
+- **Nativer Host:** ohne Audiogerät endet ein Programm sofort statt nach 10 Sekunden; winzige Klänge in Schleife mit hoher Tonhöhe stürzen nicht mehr ab.
+
+#### Theke
+
+- **Theke im Playground, Fenster und Tastatur:** `zeige()` nach `schliesse()` oder dem X öffnet das Fenster wieder (K-058; bisher lief das Programm unsichtbar weiter). Ein X während eines laufenden Rückrufs gilt: Das Fenster bleibt zu, auch wenn dieser Rückruf noch `zeige()` ruft. Eine `Tastatur` hört sofort, auch ohne Knopf oder mit inaktivem/verstecktem ersten Knopf.
+- **Theke, Umbau:** Eine Zutat, die im selben Rückruf aus ihrer Gruppe in einen anderen Behälter wandert, bleibt bedienbar (K-115). Eine Eingabe behält beim Umbau mit `leeren()`/`hinzu()` den Fokus. Wird das fokussierte Element inaktiv, versteckt oder entfernt, hört die `Tastatur` weiter (K-110).
+- **Theke, `Eingabe`:** Schreibt das Programm den Text beim Tippen um (z. B. `setzeWert(w.groß())`), bleibt die Schreibmarke an ihrer Stelle, und Kompositionen (IME, Handy-Tastatur) werden nicht mehr verdoppelt. Im Playground gehen Tasten, die während eines Rückrufs getippt werden, nicht mehr verloren; Feld und `wert()` stimmen überein.
+- **Theke, `stil("hoehe", …)`:** Ein Stapel mit fester Höhe rollt, statt Tabelle, Auswahl, Fortschritt und mehrzeilige Schilder zusammenzudrücken; auch ein `Abschnitt` mit fester Höhe rollt seinen Inhalt (K-122). Die gewählte Option einer `Auswahl` bleibt unter dem Zeiger lesbar.
+
+#### EXE und nativer Host
+
+- **Herd nativ:** `setzeTitel()` ändert nur noch die Titelzeile. Bisher baute die EXE dabei Fenster und Grafik neu auf, Texte und andere hochgeladene Dinge fehlten danach für immer (auch mit `--herd-bilder`).
+- **Herd nativ:** Der Klick, der die Maus fängt, meldet `mausGefangen()` in seinem Takt noch `nein` (SPEC §18.3). Eine Taste, die beim Zurückkehren in das Fenster noch gehalten ist, zählt nicht als neu gedrückt. Unter X11 zählt eine Raste des Mausrads auch bei Geräten ohne feines Rollen nur einmal.
+- **Herd:** Nach dem Fensterende ist `mausGefangen()` überall `nein`, direkt nach `backe` und auch im nächsten `backe` (bisher blieb der letzte Wert stehen). Die Doku-Seite zur Eingabe zeigt das jetzt so.
+- **Herd nativ (Linux):** Fehlt libxkbcommon bzw. libxkbcommon-x11, nennt eine Meldung die Pakete (Exit 2) statt eines Absturzes.
+- **Theke nativ:** Kein Browser-Kontextmenü außerhalb von Textfeldern („Neu laden“ leerte das Fenster für immer), unter Windows auch kein F5/Strg+R. `setzeTitel()` setzt die vom Nutzer gezogene Fenstergröße nicht mehr zurück.
+- **`pizza-host exe`** überschreibt nie mehr die Eingabedatei (unter Linux ohne `-o` und ohne Dateiendung möglich) und lässt ein vorhandenes Ziel heil, wenn das Schreiben scheitert.
+- **`pizza-host`:** Geht Ausgabe verloren (z. B. Platte voll), gibt es eine Meldung und Exit 1 statt 0. Dateinamen und Argumente ohne gültiges UTF-8 führen nicht mehr zum Absturz.
+- **CLI und `pizza-host`:** Ein ungültiges `--schritte=…` wird überall mit `Ungültiges Schrittlimit: …` (Exit 2) gemeldet. Ein leeres `--vorrat=` bedeutet auch im Host den Standardordner, `--eingabe` liest dort auch Dateien ohne gültiges UTF-8.
+
+#### Kommandozeile und Vorratskammer
+
+- **Vorratskammer – 2 MiB für alle Kammern:** Das dokumentierte Gesamtlimit (K-079) gilt jetzt wirklich, in Interpreter und Wasm gleich:
+  `lege()` wirft `LaufzeitAnanas: Der Vorrat ist voll (Limit 2 MiB).`; `entferne`/`leeren` scheitern nie an der Größe. Verweigert der
+  Browser das Speichern, bekommt das Programm die Ananas (K-081) – im Playground und im App-Link –, statt dass der Stand still verloren geht.
+- **Gespeicherte Stände gehen nicht mehr still verloren:** CLI, `pizza-host` und Playground lesen Kammern nach derselben Regel (auch mit
+  UTF-8-BOM). Unlesbares wird gemeldet und vor dem Überschreiben gesichert (`<name>.json.kaputt`, im Browser `pizza.vorrat-kaputt.…`).
+- **Nicht beschreibbarer Vorratsordner:** W0101 und Weiterlaufen im Speicher statt Abbruch beim ersten `lege()` (CLI und `pizza-host`).
+- **Vorrat löschen:** `--vorrat-loeschen-alle` nennt nicht löschbare Kammern und endet mit Exit 1; im Playground wird ein laufendes
+  Programm, das die Kammern benutzen kann, vor dem Löschen beendet (die Rückfrage sagt es).
+- **CLI:** `--koeche=N` wird wie zugesagt angenommen (K-100), Verknüpfungen im Projektordner werden verfolgt (ohne Ziel oder im Kreis: Hinweis),
+  `pizza.json` darf ein BOM haben, `| head` führt nicht mehr zum Absturz.
+- **KüchenAnanas** nennt auch in Wasm die volle Kennung `raum/name`.
+- **Werkzeuge:** Prüfstand und Differenztests werden rot, wenn ein Interpreter oder Motor nicht lädt, ein in `PIZZA_MOTOREN` genannter Motor
+  fehlt oder (Prüfstand) kein Fall passt; `scripts/coverage.js` löscht nur eigene Dateien; `test-alles.js` nimmt Theke und Herd mit; `npm test`
+  prüft vorab die erzeugten Dateien; die CI baut die Laufzeit und prüft die Wasm-Teile des Herds.
+
+#### Playground: Projekte und Speichern
+
+- **Playground, kein Datenverlust mehr:** Der letzte Tastendruck und ein Umbenennen überstehen auch ein sofortiges Neuladen (eine Transaktion, bei `pagehide` festgeschrieben; ein gerade laufendes Speichern wird dabei gerettet). Schlägt das Speichern fehl, bleibt alles offen und wird wiederholt; die Übernahme alter Tabs wird beim nächsten Start erneut versucht. Ordner in ihren Elternordner zu verschieben überschreibt keine gleichnamigen Dateien mehr.
+- **Playground in zwei Fenstern:** Tippen im einen Fenster löscht den Bearbeitungsschlüssel und die Argumente aus dem anderen nicht mehr; umbenannte Dateien nimmt das andere Fenster samt Tab und ungespeichertem Text mit.
+- **Playground, Projekte:** Ordner lassen sich im Dateibaum umbenennen. Fehlt die Hauptdatei, folgt `hauptgang.pizza`, sonst die erste `.pizza`-Datei außerhalb von `pruefung/`. Ein geändertes Beispiel gilt auch nach Strg+S als geändert. `pizza.json` wird beim Tippen so streng geprüft wie vom Lader.
+- **ZIP und Teilen:** Das ZIP enthält auch `pruefung/` und behält die Hauptdatei; Projekte mit genau 100 Dateien lassen sich teilen und wieder importieren; viele übersprungene Dateien werden zusammengefasst.
+- **Projekte mit nur einer `.pizza`-Datei:** `args`, `name` und die Kiste aus `pizza.json` gelten jetzt auch im Playground, im `.pkarton` und in der EXE.
+- **Modelle:** Großbuchstaben in den Datei-URIs eines `.gltf`/`.glb` finden die beim Import kleingeschriebene Datei (`Textures/colormap.png` → `textures/colormap.png`).
+
+#### Teilen
+
+- **Teilen verliert keine Schlüssel und Links mehr:** Antwortet nicht der Teilen-Dienst selbst, sondern ein Proxy (Deploy) oder eine Firewall mit 404/403, bleiben Link und Bearbeitungsschlüssel erhalten. Geht die Antwort beim Erstellen verloren, trifft „Erneut versuchen“ denselben Link statt einen zweiten anzulegen; je Projekt läuft höchstens ein Teilen.
+- **Geteilt wird genau das Projekt, für das geklickt wurde** – auch wenn man den Dialog schließt und das Projekt wechselt, während es läuft. Dasselbe gilt für „Link löschen“.
+- **Neuere Version auf dem Server:** „Neue Version teilen“ überholt eine Version von einem anderen Gerät nicht mehr still, sondern fragt („Neuere Version laden“ / „Trotzdem teilen“). Beim Laden bleiben ungeteilte Änderungen als eigenes Projekt erhalten.
+- **Adresse und Neuladen:** `#h=<id>` steht nur noch da, solange ein Projekt dieses Links offen ist; F5 springt nicht mehr ins geteilte Projekt zurück und fragt bei einer geänderten Kopie nicht jedes Mal nach. Nach einem kurzen Ausfall des Dienstes geht Teilen ohne Neuladen weiter.
+- **Betrieb:** `TEILEN_URL=` (leer) schaltet das Teilen mit `compose.yaml` jetzt wirklich aus. `TEILEN_ABLAUF_TAGE` wird auf 36500 gekappt – riesige Werte ließen bisher alle Links sofort ablaufen. Neu in der Schnittstelle: `POST /api/teilen/<id>?bekannt=<n>` (409 mit `version`) und ein selbst erzeugter Schlüssel bei `POST /api/teilen`; nginx reicht dort nun `Authorization` weiter.
+- **Playground:** Der `.pkarton`-Dialog zeigt nur noch gefahrlos kopierbare Befehle (Name ohne Leer- und Shell-Zeichen), und lange Projektnamen werden nicht mehr mitten in einem Emoji abgeschnitten (das geteilte Projekt hieß dann „unbenannt“).
+
+#### Playground: Oberfläche
+
+- **Playground, Kopfzeile:** Die Knöpfe verdecken sich auf keiner Breite mehr und ragen nicht aus dem Bild; zwischen 900 und 1199 px stehen die Werkzeuge nur als Symbole da, unter 620 px auch der Motor, und ein langer Projektname gibt nach.
+- **Playground auf dem Handy:** Die Schublade des Dateibaums schließt per ×, Esc, Tippen daneben und nach dem Anlegen einer Datei. Konsolenleiste und Eingabezeile passen ab 320 px ins Bild, im Querformat bleibt die Kerbe frei. Fragt ein Programm über die Konsole, während sein Fenster den Bildschirm füllt (auch im App-Link), liegt die Konsole so lange darüber.
+- **Esc** schließt erst Menü, Lauf-Einstellungen, Suche, Doku-Sheet oder Schublade; erst wenn nichts davon offen ist, bricht es den Lauf ab.
+- **Konsole:** Nach 5000 Zeilen fällt das Älteste weg, nicht mehr das Neueste. Fehler, Warnungen und die letzte Eingabefrage sind immer zu sehen; gezählt werden Zeilen, nicht Ausgabe-Aufrufe.
+- **Ausgabe und Vorrat sofort:** Was vor einer langen Rechnung ausgegeben oder in eine Vorratskammer gelegt wurde, ist gleich da und geht bei „Abbrechen“ nicht mehr verloren.
+- **Lange Eingaben im Browser:** Konsolenzeilen und Theke-Felder über 64 KB kommen ungekürzt an (K-013); bisher wurde die Zeile abgeschnitten bzw. das Theke-Fenster stillschweigend geschlossen.
+- **Barrierefreiheit:** Hinter dem Doku-Sheet und einem bildschirmfüllenden Programmfenster bekommt nichts mehr den Fokus, der Konsolen-Umschalter hat einen Namen, Nebentexte und Kommentare haben in beiden Themen mindestens 4,5:1 Kontrast.
+
+#### Beispiele, Doku und Editor
+
+- **Pizza-Imperium:** Die Neueröffnung aus „Nonna im Urlaub“ behält Rezeptbuch und Startgebäude; „Neu anfangen“ beendet auch ein
+  laufendes Minispiel; die Weinkeller-Zeilen rechnen den Sommelier mit, der Garten nennt mit Gewächshaus die richtige Grenze; die
+  Abkühlzeit der Sonderschicht steht im Spielstand und läuft offline weiter.
+- **Herd-Beispiele:** Der Kistenturm steht, bis ihn etwas trifft; in der Hüpfwelt sind alle acht Pizzen erreichbar; Figuren, Tafel
+  und Kamerafahrten bleiben in der Szene; Kisten, Kugeln und heruntergefallene Pizzen sammeln sich nicht mehr an; Buchstabentasten
+  wirken auch mit Umschalt- und Feststelltaste. Kleine Ablauffehler in Konfigurator, Kulissen, Teigball, Wiese, Pizzeria, Werkstatt
+  und Steuerung.
+- **Tic-Tac-Toe** macht nach zehn Partien Feierabend, statt mitten im Spiel am Schrittlimit zu scheitern. Lieferweg nennt die
+  wirkliche Saat; Kiste, Kühlschrank, Zahlenraten, Pizzarechner und Hallo Theke: Texte und Kleinigkeiten.
+- **Doku:** Motorauswahl, Küchenbrigade im Wasm, Ton, Animationen und feste Fühler im Herd, fehlende Felder und Fehlercodes
+  (P0013 bis P0021, W0004, W0104), Windows-Pfad des Spielstands; SPEC §2.1 nennt Klangdateien.
+- **Editor:** Keine Vervollständigung mehr in Kommentaren und Texten; Methoden nach jedem Punkt; Bausteine behalten ihre
+  Vorgabewerte; Falten überliest Klammern in Texten und Blockkommentaren; zerlegte Umlaute gehören zum Namen.
+- **Tests:** `tests/spielproben.js` spielt die Beispiele mit anderen Eingaben durch, `ui/test/editor.mjs` prüft die Editor-Hilfe,
+  `doku/nachschlagewerk` vergleicht die Referenztabellen mit Schema und Interpreter.
+
 ---
 
 ## pizza 3.1 (2026-10-22)
