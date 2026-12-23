@@ -316,8 +316,9 @@ e2e("Teilen: Projektwechsel und zweiter Klick, während es läuft – geteilt wi
   // wieder geöffnet: der laufende Schritt, kein zweiter Start
   await page.click("#knopf-teilen");
   await schritt(page, "laeuft");
-  await neuesProjekt(page);
+  await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("dialog-teilen").open);
+  await neuesProjekt(page);
   await setzeCode(page, 'Bote.sage(("GEHEIM"));');
   frei();
   await warteToast(page, /ist geteilt – der App-Link ist in der Zwischenablage/);
@@ -339,7 +340,7 @@ e2e("Teilen: fremde 404/403 (Proxy, Firewall) und verlorene Antworten kosten wed
   const links = server.teilen.links;
   const senden = async () => { await page.click("#teilen-senden"); await schritt(page, "fehler"); const t = await page.$eval("#teilen-fehlertext", (e) => e.textContent); await page.click("#teilen-fehler-schliessen"); return t; };
   await oeffne();
-  await setzeCode(page, V1);
+  await setzeCode(page, 'Bote.sage(("Noch nie hochgeladen"));');   // eigener Inhalt: der Dienst dieser Datei kennt V1 schon
   // Dienst kurz weg: beim nächsten Öffnen wird wieder gefragt
   regel = (req) => (/konfig$/.test(req.url()) ? { status: 200, contentType: "application/json", body: '{"teilen":false}' } : null);
   await page.click("#knopf-teilen");
@@ -446,6 +447,7 @@ e2e("Teilen: Neuladen bleibt beim zuletzt bearbeiteten Projekt und fragt bei ein
   await oeffne("#h=" + id);
   await warteEditor(page, /Version eins/);
   await setzeCode(page, V2);
+  await schlafe(800);   // gespeichert wird entprellt (400 ms)
   await page.reload({ waitUntil: "load" });
   await bereit(page);
   await schlafe(500);
@@ -455,6 +457,7 @@ e2e("Teilen: Neuladen bleibt beim zuletzt bearbeiteten Projekt und fragt bei ein
   await neuesProjekt(page);
   assert.equal(await page.evaluate(() => location.hash), "", "anderes Projekt → Link weg aus der Adresse");
   await setzeCode(page, V3);
+  await schlafe(800);
   const name = await aktivesProjekt(page);
   await page.reload({ waitUntil: "load" });
   await bereit(page);
