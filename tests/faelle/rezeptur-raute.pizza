@@ -1,0 +1,7 @@
+rezeptur Oben { }
+rezeptur Links erbt Oben { }
+rezeptur Rechts erbt Oben { }
+rezeptur Raute erbt Links, Rechts { }
+klasse K erfüllt Raute { }
+Oben o = neu K();
+Bote.sage((o));

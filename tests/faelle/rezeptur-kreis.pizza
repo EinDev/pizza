@@ -1,0 +1,9 @@
+rezeptur Oben { }
+rezeptur Links erbt Oben { }
+rezeptur Rechts erbt Oben { }
+rezeptur Raute erbt Links, Rechts { }
+rezeptur Davor erbt A { }
+rezeptur A erbt B { }
+rezeptur B erbt A { }
+klasse K erfüllt A { }
+Bote.sage(("start"));

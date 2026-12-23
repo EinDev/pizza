@@ -327,6 +327,55 @@ function api() {
     ja(r.ok && r.ast && r.ast.k === 'Programm', 'AST');
   });
 
+  // [Quelltext, Text des Fehler-Ereignisses, Zeile, Spalte] – Interpreter und (wenn gebaut) Wasm
+  const fehlerorte = (liste) => {
+    let Z = null;
+    try { Z = require(path.join(ROOT, 'site', 'js', 'pizzaiolo.js')); } catch (e) { /* ohne Compiler */ }
+    for (const [q, text, zeile, spalte] of liste) {
+      for (const motor of Z ? [P, Z] : [P]) {
+        const e = motor.run(q, {}).ereignisse.find(x => x.typ === 'fehler');
+        gleich(e && [e.text, e.zeile, e.spalte], [text, zeile, spalte], JSON.stringify(q));
+      }
+    }
+  };
+
+  test('parse: fehlendes Semikolon nach paket/import/serviere verschluckt nichts', () => {
+    fehlerorte([
+      ['import pizza.ofen.*\nBote.sage(("eins"));\nBote.sage(("zwei"));', "PizzaFehler P0001: Erwartet ';' nach 'import', gefunden 'Bote'", 1, 20],
+      ['paket de.luigi\nsalami x = 5;\nBote.sage((x));', "PizzaFehler P0001: Erwartet ';' nach 'paket', gefunden 'salami'", 1, 15],
+      ['import a klasse b;', "PizzaFehler P0001: Erwartet ';' nach 'import', gefunden 'klasse'", 1, 10],
+      ['import;', "PizzaFehler P0001: Erwartet einen Namen nach 'import', gefunden ';'", 1, 7],
+      ['leer f() {\n    serviere\n}\nf();', "PizzaFehler P0001: Erwartet ';' nach 'serviere', gefunden '}'", 2, 13],
+      ['leer f() { serviere', "PizzaFehler P0001: Erwartet ';' nach 'serviere', gefunden Dateiende", 1, 20],
+      ['leer f() { serviere 3 * 2; }', 'PizzaFehler K0001: Klammerpflicht! serviere braucht Klammern: serviere (3 * 2);', 1, 12],
+    ]);
+    ja(P.parse('paket de.luigi.pizzeria; import pizza.ofen.*; import wähle;').ok, 'reservierte Wörter im Pfad');
+  });
+
+  test('Startprüfung: Klasse und danach Rezeptur/quattrostagioni gleichen Namens → P0016 mit Ort', () => {
+    fehlerorte([
+      ['klasse K { }\nrezeptur K { }\nBote.sage((1));', "PizzaFehler P0016: 'K' gibt es zweimal – als klasse (Zeile 1) und als rezeptur (Zeile 2).", 2, 1],
+      ['klasse K { }\nquattrostagioni K { A, B, C, D }\nleer K() { }', "PizzaFehler P0016: 'K' gibt es zweimal – als klasse (Zeile 1) und als quattrostagioni (Zeile 2).", 2, 1],
+    ]);
+    gleich(P.run('rezeptur K { } klasse K { } Bote.sage((neu K()));').exitCode, 0, 'umgekehrt läuft es wie bisher');
+  });
+
+  test('Fehlerort: Bedingung nach dem ersten Durchlauf und Rest des Ausdrucks nach ofen/wähle (SPEC §14.7)', () => {
+    const null_ = (z) => 'Ungefangene Ananas – RechenAnanas: Durch null teilen? Das ergibt keine Stücke. (Zeile ' + z + ')';
+    fehlerorte([
+      ['salami i = 0;\nsolange (10 / (2 - i) > 0) {\n  i++;\n}', null_(2), 2, 1],
+      ['salami i = 0;\nsolange (1 / (3 - i) > 0) {\n  i++;\n  falls (i == 1) {\n    weiter; }\n}', null_(2), 2, 1],
+      ['salami k = 0;\nfür (salami i = 0;\n  10 / (2 - i) > 0;\n  i++) {\n  k++;\n}', null_(2), 2, 1],
+      ['für (salami x : [1, "a"]) {\n  Bote.sage((x));\n}', 'Ungefangene Ananas – TypAnanas: \'x\' ist salami, aber der Wert "a" ist keine Zahl. (Zeile 1)', 1, 1],
+      ['salami n = 0;\nsalami x = ofen(zeit: 1s) {\n  serviere (3);\n} / n;', null_(2), 2, 1],
+      ['salami n = 0;\nsalami x = ofen(zeit: 1s) {\n  wirf neu StreitAnanas("x");\n} verbrannt (e) {\n  serviere (1);\n} / n;', null_(2), 2, 1],
+      ['salami n = 0;\nsalami x = ofen(zeit: 9ms) {\n  für (;;) { n = 0; }\n} roh (r) {\n  serviere (1);\n} / n;', null_(2), 2, 1],
+      ['salami n = 0;\nsalami x = wähle (1) { fall 1 -> {\n  serviere (3);\n} } / n;', null_(2), 2, 1],
+      // im Block selbst gilt weiter dessen Anweisung
+      ['salami n = 0;\nsalami x = ofen(zeit: 1s) {\n  serviere (3 / n);\n};', null_(3), 3, 3],
+    ]);
+  });
+
   test('parse: fehlendes Semikolon mit Zeile/Spalte', () => {
     const r = P.parse('salami x = 5\nBote.sage((x));');
     ja(!r.ok, 'sollte fehlschlagen');

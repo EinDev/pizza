@@ -56,6 +56,7 @@ function analysiere(ast, rang) {
         const ns = [];
         for (const f of n.felder) for (const d of f.decls) ns.push({ name: d.name, z: d.z, s: d.s, d: d.di });
         for (const m of n.methoden) ns.push({ name: m.name, z: m.nz, s: m.ns, d: m.di });
+        ns.sort((a, b) => a.z - b.z || a.s - b.s);   // Felder und Methoden in Quelltextreihenfolge (SPEC §14.8)
         pruefe(ns);
         break;
       }

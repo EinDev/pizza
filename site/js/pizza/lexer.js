@@ -85,7 +85,7 @@ function lexe(q) {
         if (!IDENT_REST.test(ch2)) break;
         j += ch2.length;
       }
-      const w = q.slice(i, j);
+      const w = q.slice(i, j).normalize('NFC');   // zerlegte Umlaute (u + ¨) sind derselbe Name; Positionen bleiben am Quelltext
       toks.push({ t: KW.has(w) ? 'kw' : 'name', v: w, z, s, o: i, oe: j });
       i = j;
       continue;

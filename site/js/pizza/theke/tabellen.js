@@ -2,11 +2,11 @@
 // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
 // ---------- Theke (UI-Framework, THEKE.md) ----------
-const UI_KLASSEN = {
+const UI_KLASSEN = tabelle({   // tabelle(): ohne Object.prototype – 'constructor' ist keine Zutat
   Schild: 'schild', Knopf: 'knopf', Eingabe: 'eingabe', Haken: 'haken', Stapel: 'stapel', Reihe: 'reihe',
   Takt: 'takt', Fortschritt: 'fortschritt', Abschnitt: 'abschnitt', Tabelle: 'tabelle', Reiter: 'reiter',
   Auswahl: 'auswahl', Tastatur: 'tastatur'
-};
+});
 const UI_ART_NAME = {
   schild: 'Schild', knopf: 'Knopf', eingabe: 'Eingabe', haken: 'Haken', stapel: 'Stapel', reihe: 'Reihe',
   takt: 'Takt', fortschritt: 'Fortschritt', abschnitt: 'Abschnitt', tabelle: 'Tabelle', reiter: 'Reiter',
@@ -15,7 +15,7 @@ const UI_ART_NAME = {
 const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true };
 // Stil-Whitelist (K-068, K-113, K-120): Reihenfolge der Schlüssel ist der Erlaubt-Text der Fehlermeldung (beide Laufzeiten gleich).
 // 'zahl' = Zahl ≥ 0, 'ganzzahl' = ganze Zahl ≥ 1, Liste = Vokabular.
-const UI_STIL = {
+const UI_STIL = tabelle({
   breite: 'zahl', hoehe: 'zahl', abstand: 'zahl',
   ausrichtung: ['links', 'mitte', 'rechts'],
   schrift: ['klein', 'normal', 'gross', 'mono', 'riesig'],
@@ -25,7 +25,7 @@ const UI_STIL = {
   senkrecht: ['oben', 'mitte', 'unten', 'strecken'],
   // Theke v7 (K-126): Spaltengewichte einer Tabelle – Blech aus Zahlen > 0
   spalten: 'gewichte'
-};
+});
 // Theke v3 (K-090): Animationsarten (Laufzeit-Liste; Renderer-Registry kennt dieselben Namen)
 const UI_ANIMATIONEN = ['puls', 'huepfen', 'wackeln', 'funkeln', 'einblenden', 'aufpoppen'];
 const UI_ANIM_MAX = 32;  // höchstens 32 Einträge je aendere-Nachricht, weitere entfallen still

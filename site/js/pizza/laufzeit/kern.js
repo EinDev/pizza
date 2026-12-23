@@ -66,6 +66,7 @@ class Laufzeit {
     this.zone = typeof opt.zone === 'number' && isFinite(opt.zone) ? Math.round(opt.zone) : null;   // K-154
     this.klassen = new Map();
     this.klassenListe = [];
+    this.vonDekl = new Map();   // Deklaration → ihre Klasse/Rezeptur (klassen: Name → die zuletzt deklarierte)
     this.alleMethoden = [];
     this.warnSet = new Set();
     this.lieferungen = [];
