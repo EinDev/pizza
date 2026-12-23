@@ -1,0 +1,42 @@
+// Herd §18.4: kopie() trägt Verweise zwischen mitkopierten Teilen um (Verweise nach außen bleiben); beliebig tiefe
+// Hierarchien lassen sich in allen Motoren kopieren, ruhen lassen und entfernen
+Herd herd = neu Herd("Verweise", breite: 320, hoehe: 180);
+Teil aussen = herd.raum(9, 0, 0);
+Teil auto = herd.raum(0, 0, 0);
+Teil lack = herd.raum(0, 0, 0);
+lack.haenge(auto);
+lack.mit(neu Etikett(name: "lack"));
+lack.mit(neu Belag(farbe: "tomate"));
+Teil chassis = herd.koerper(Form.wuerfel(), 0, 0, 0);
+chassis.haenge(auto);
+chassis.mit(neu Etikett(name: "chassis"));
+chassis.koerper().setzeBelag(lack);
+Teil hut = herd.raum(0, 5, 0);
+hut.haenge(auto);
+hut.mit(neu Etikett(name: "hut"));
+hut.mit(neu Leine(ziel: chassis, abstandY: 2));
+Teil fahne = herd.raum(0, 6, 0);
+fahne.haenge(auto);
+fahne.mit(neu Etikett(name: "fahne"));
+fahne.mit(neu Leine(ziel: aussen));
+auto.mit(neu Vorlage(name: "Auto"));
+
+Teil k = auto.kopie();
+k.finde("lack").belag().setzeFarbe("basilikum");
+Bote.sage(("Kopie " + k.finde("chassis").koerper().belag().belag().farbe() + ", Original " + chassis.koerper().belag().belag().farbe()));
+Bote.sage((k.finde("hut").leine().ziel() == k.finde("chassis")));
+Bote.sage((hut.leine().ziel() == chassis));
+Bote.sage((k.finde("fahne").leine().ziel() == aussen));
+
+Teil wurzel = herd.gruppe(0, 0);
+Teil tief = wurzel;
+für (salami i = 0; i < 9000; i++) {
+    Teil t = herd.gruppe(1, 0);
+    t.haenge(tief);
+    tief = t;
+}
+Teil zwei = wurzel.kopie();
+wurzel.mit(neu Vorlage());
+Bote.sage((tief + " " + zwei + " " + herd.gruppe()));
+wurzel.entferne();
+Bote.sage((tief.entfernt() + " " + zwei.entfernt()));
