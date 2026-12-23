@@ -66,7 +66,7 @@ Basisklassen/Rezepturen werden **nach** allen Registrierungen über den Namen ve
 ```js
 { id, art: "methode"|"ktor"|"lambda"|"oben"|"feldinit"|"statinit"|"init",
   name, klasse: idx|null, ktor: bool,   // statischer Kontext (ctx.klasse / ctx.ktor)
-  plus1: bool,          // Rumpf zählt +1 Stapeltiefe (Methoden, Konstruktoren, Lambdas)
+  plus1: bool,          // Rumpf zählt +1 Stapeltiefe (Methoden, Konstruktoren, Lambdas, Feld-Initialisierer)
   strikt: bool,         // Argumentzahl prüfen (Methoden ja, Lambdas nein)
   params: [{ name, typ, nieKarton, gebacken, slot, darst }],
   slots: [{ name, typ: {name, feld}|null, gebacken, zelle, weg, unbelegt, darst, redekl? }],

@@ -266,8 +266,6 @@ impl Schreiber {
         match a {
             A_TEXT | A_DAUER | A_KLASSE | A_ENUMT | A_ENUMW | A_REZEPTUR | A_MODUL => {
                 if self.fest(w) { self.u8(P_FEST); self.roh(&w.to_le_bytes()); return Ok(()); }
-                // Eine Dauer ist als Schlüssel einer Speisekarte dieselbe, nicht die gleiche (K-017) – Teilung bleibt erhalten
-                if a == A_DAUER && self.verweis(w)? { return Ok(()); }
                 match a {
                     A_TEXT => { let t = bytes(w); self.u8(P_TEXT); self.u32(t.len() as u32); self.roh(t); }
                     A_DAUER => { self.u8(P_DAUER); self.f64(dauer_ms(w)); }
@@ -439,7 +437,7 @@ fn lies_kopf(l: &mut Leser, memo: &mut Vec<W>, stapel: &mut Vec<Offen>) -> Optio
         }
         P_ENUMW => { let e = l.u32(); let pos = l.f64(); return Some(enm(e).werte[pos as usize - 1]); }
         _ if !passt(core::mem::size_of::<Obj>() as u64) => return None,
-        P_DAUER => { let d = dauer(l.f64()); if !platz(memo) { return None; } memo.push(d); return Some(d); }
+        P_DAUER => return Some(dauer(l.f64())),
         P_MODUL => return Some(neu_w(Ref { art: A_MODUL, id: l.u32() })),
         P_BLECH => {
             let n = l.u32();

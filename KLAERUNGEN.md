@@ -169,7 +169,7 @@ Status: **fest** = Interpreter entspricht, Test grün (a10) · **offen** = Inter
 - **Begründung:** Laufzeit-Referenzzählung wäre teuer und schwer portabel; die syntaktische Regel ist stabil und lehrbar.
 - **Status:** fest.
 
-### K-017 Identität von Pizzen, Gleichheit und Schlüssel *(Pizza-/Belag-Teil abgelöst durch K-105; Schlüsselregeln gelten weiter)*
+### K-017 Identität von Pizzen, Gleichheit und Schlüssel *(Pizza-/Belag-Teil abgelöst durch K-105; Dauer als Schlüssel abgelöst durch K-179)*
 - **Entscheidung:** Der `teile`-Zähler (`übrig`) hängt am Pizza-Objekt; `p + Belag`/`p - Belag` erzeugen eine neue
   Pizza mit `übrig() == 8`. `==` und `Blech.enthält` vergleichen Pizzen nach Belägen. **Speisekarten-Schlüssel**:
   Zahlen, Texte, Wahrheitswerte, `karton` nach Wert (`1` und `1.0` gleich), Beläge nach Name, quattrostagioni-Werte als
@@ -2798,6 +2798,32 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Entscheidung:** Setzbare Teil-Felder, deren Ziel im kopierten Teilbaum liegt, zeigen in der Kopie auf die Kopie dieses Teils
   (wie Unitys `Instantiate`), allgemein aus dem Schema; Verweise nach außen und Lesefelder bleiben.
 - **Status:** fest.
+
+### K-179 Dauer als Schlüssel einer Speisekarte zählt nach Wert (ändert K-017)
+- **Frage:** `m.lege(5s, 1); m.hole(5s)` fand nichts, weil jede Dauer ein eigenes Objekt ist. Sollen gleiche Dauern derselbe
+  Schlüssel sein?
+- **Entscheidung (Nutzer):** Ja. Es zählen die Millisekunden, mit denselben Regeln wie bei Zahlen: `5s` = `5000ms`, `-0` wird `0`,
+  jede NaN-Dauer ist derselbe Schlüssel. Eine Dauer ist nie der Schlüssel der Zahl mit demselben Wert. Verglichen wird ungerundet
+  (`10s / 3` ≠ `3333ms`, obwohl beide fast gleich aussehen).
+- **Folgen:** Im Karton einer Brigade (`PKF1`) muss die Teilung von Dauern nicht mehr erhalten bleiben; Verweise auf Dauern
+  entfallen. Schlüssel der Vorratskammer bleiben Texte.
+- **Betroffen:** SPEC §15.2, HOST-ABI (`PKF1`), Interpreter, Laufzeit. **Status:** fest.
+
+### K-180 Fehler, die still oder zu spät kamen
+1. **Kühlschrank:** Passen benannte Argumente nicht zu den Parametern (unbekannter Name, fehlendes Argument), kommt die gewohnte
+   LaufzeitAnanas auch dann, wenn ein passendes Ergebnis schon im Kühlschrank liegt.
+2. **`wennDa`:** Ohne Funktion (fehlend, `karton`, anderer Wert) wirft der Aufruf `TypAnanas: wennDa() braucht eine Funktion, z. B.
+   x -> { … }.` – egal, ob schon geliefert ist. `wennDa(karton)` meldet also keinen Rückruf mehr ab. In einer Küche gilt zuerst die
+   Wache der Lieferung (K-101).
+3. **`Uhr.vorspulen`:** Käme die Uhr über 2^53 ms hinaus, wo einzelne Schritte nicht mehr zählen, wirft es `RechenAnanas: So weit
+   lässt sich die Uhr nicht vorspulen.`; die Uhr bleibt stehen, wo sie war.
+4. **Stapeltiefe (§14.4):** T erhöht sich um 1 je Klasse, solange ihre Feld-Initialisierer laufen. Rekursion über Felder reicht
+   damit weniger tief (`klasse K { K k = neu K(); }`: 750 statt 1500 Objekte), endet aber auch im Browser-Worker mit der fangbaren
+   Stapelüberlauf-Ananas statt am Stack des Wirts. Ketten von Basiskonstruktoren ohne `unten(…)` laufen dafür in beiden Motoren
+   ohne Rekursion; an Reihenfolge und T ändert das nichts.
+   **Offen:** Läuft die Rekursion über einen Rückruf der Bibliothek (`Blech k = [1].belege(x -> neu K());`, ebenso `sortiere`), kann
+   der kleine Stack eines Browser-Workers (rund 500 KB) weiter vor T = 1500 voll sein; in Node reicht er.
+- **Betroffen:** SPEC §14.3, §14.4, §14.10, §14.11. **Status:** fest.
 
 ## Offene Umsetzungen (Aufträge für andere Agents)
 

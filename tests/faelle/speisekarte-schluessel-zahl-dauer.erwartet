@@ -1,4 +1,10 @@
 3.141592653589793 ja
 drin ja [{5s: drin}, 5s, 5s]
 drin ja [{10s: drin}, 10s, 10s]
-karton
+1
+{5s: 2, 5000: Zahl, 5s: Text, 1min: 3} 4 2 nein Ersatz
+2 karton nein [5000, 5s, 1min, 5s]
+{0ms: neu, NaN: 2, NaN: 3, 3s 333ms: krumm} 2 ja nein 3.141592653589793
+5050 {1min: 1, 2min: 2, 3min: 3, 4min: da} nein da
+[1, 2, karton]
+{1s: 3, 2s: 1}

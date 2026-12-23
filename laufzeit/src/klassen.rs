@@ -624,20 +624,51 @@ fn leeres_objekt(k: u32) -> W {
     o
 }
 
+/// Ein Schritt beim Bauen eines Objekts: Konstruktor `m` der Klasse `c` mit den Argumenten `blk` (0 = kein Rumpf), dann die Felder
+/// der Klassen darunter bis `k`; `danach`: der Konstruktor, der auf diese Basis wartet. Liegt auf dem Argumentstapel hinter `blk`.
+#[repr(C)]
+struct Bau { k: u32, c: i32, m: u32, blk: u32, danach: u32, _r: u32 }
+
 pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben, ctxk: i32) {
     if crate::sig() { return; }
-    // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran
-    // Den Konstruktor ruft dann die Klasse direkt darunter.
-    let (mut c, mut ck) = (k as i32, ctxk);
-    while c >= 0 && !(c as u32 == K_ANANAS && kl(c as u32).eingebaut) && kl(c as u32).ktoren.is_empty() { ck = c; c = kl(c as u32).basis; }
-    if c >= 0 { konstruktor(c as u32, o, pos, ben, ck); }
-    else if !pos.is_empty() || !ben.is_empty() { wirf_kein_konstruktor(k); }
-    // Basis zuerst: je Durchlauf die oberste noch offene Klasse unter `c`
-    while c != k as i32 {
-        if crate::sig() { return; }
-        c = kind_von(k as i32, c);
-        feld_init(c as u32, o);
+    let mut b = bauplan(k, o, pos, ben, ctxk);
+    while b != 0 { b = baue(b, o); }
+}
+/// Ruft ein Konstruktor die Basis nicht selbst (`unten(…)`), kommt sie vor seinem Rumpf ohne Argumente dran: hier als Kette von
+/// Schritten (Basis zuerst) statt als Rekursion, damit lange Klassenketten den Wirt-Stack nicht füllen (§14.4).
+#[inline(never)]
+fn bauplan(mut k: u32, o: W, mut pos: &[W], mut ben: &Ben, mut ctxk: i32) -> u32 {
+    let mut danach = 0u32;
+    loop {
+        // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran
+        // Den Konstruktor ruft dann die Klasse direkt darunter.
+        let mut c = k as i32;
+        while c >= 0 && !(c as u32 == K_ANANAS && kl(c as u32).eingebaut) && kl(c as u32).ktoren.is_empty() { ctxk = c; c = kl(c as u32).basis; }
+        let (mut m, mut blk) = (0, 0);
+        if c >= 0 { (m, blk) = konstruktor(c as u32, o, pos, ben, ctxk); }
+        else if !pos.is_empty() || !ben.is_empty() { wirf_kein_konstruktor(k); }
+        let b = crate::rt_args(3);
+        unsafe { (b as *mut Bau).write(Bau { k, c, m, blk, danach, _r: 0 }); }
+        if blk == 0 || meth(m).hat_unten || kl(c as u32).basis < 0 { return b; }
+        danach = b;
+        ctxk = c;
+        k = kl(c as u32).basis as u32;
+        pos = &[];
+        ben = &[];
     }
+}
+/// Führt einen Schritt aus und räumt ihn vom Argumentstapel (nach einem Wurf nur das) → der nächste, 0 = fertig
+#[inline(always)]
+fn baue(b: u32, o: W) -> u32 {
+    let s = unsafe { &mut *(b as *mut Bau) };
+    let danach = s.danach;
+    if s.blk != 0 && !meth(s.m).hat_unten && !crate::sig() { feld_init(s.c as u32, o); }
+    // der Rumpf räumt seine Argumente samt `s` ab: die Klassen darunter vorher lesen
+    let (k, mut c) = (s.k as i32, s.c);
+    if s.blk == 0 { args_pop(b); } else if crate::sig() { args_pop(s.blk); } else { rufe_tab_p(meth(s.m).fnid as u32, 0, o, KARTON, s.blk); }
+    // Basis zuerst: je Durchlauf die oberste noch offene Klasse unter `c`
+    while c != k && !crate::sig() { c = kind_von(k, c); feld_init(c as u32, o); }
+    danach
 }
 /// Klasse der Kette ab `k`, deren Basis `basis` ist
 fn kind_von(mut k: i32, basis: i32) -> i32 { while kl(k as u32).basis != basis { k = kl(k as u32).basis; } k }
@@ -649,30 +680,25 @@ fn wirf_kein_konstruktor(mut k: u32) {
     wirf_tb(K_LAUFZEIT, &t);
 }
 
+/// Wählt den Konstruktor von `k` und bindet seine Argumente → (Methode, Argumente); Argumente 0 = kein Rumpf zu rufen
 #[inline(never)]
-fn konstruktor(k: u32, o: W, pos: &[W], ben: &Ben, ctxk: i32) {
+fn konstruktor(k: u32, o: W, pos: &[W], ben: &Ben, ctxk: i32) -> (u32, u32) {
     let kk = kl(k);
     if k == K_ANANAS && kk.eingebaut {
         obj::<Obj>(o).nachricht = if !pos.is_empty() && pos[0] != KARTON { text(pos[0]) } else { neu_str("") };
-        return;
+        return (0, 0);
     }
     let m = waehle(&kk.ktoren, anzahl(pos, ben));
     if !darf_rufen(m, ctxk) {
         let mut t = Tb::neu();
         t.s("Konstruktor von '").name(kk.name).s(if meth(m).sicht == SICHT_GEHEIM { "' ist geheimrezept – Zugriff verweigert." } else { "' ist familienrezept – nur für die Familie." });
         wirf_tb(K_ZUGRIFFS, &t);
-        return;
+        return (0, 0);
     }
-    let fnid = meth(m).fnid as u32;
-    let blk = match binde(fnid, pos, ben, &|t: &mut Tb| { t.s("Konstruktor von '").name(kl(k).name).s("'"); }, true) { Some(a) => a, None => return };
-    if !meth(m).hat_unten {
-        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, &[], &[], k as i32); if crate::sig() { args_pop(blk); return; } }
-        feld_init(k, o);
-        if crate::sig() { args_pop(blk); return; }
-    }
-    rufe_tab_p(fnid, 0, o, KARTON, blk);
+    (m, binde(meth(m).fnid as u32, pos, ben, &|t: &mut Tb| { t.s("Konstruktor von '").name(kl(k).name).s("'"); }, true).unwrap_or(0))
 }
 
+/// Felder mit Startwert einer Klasse; ihr Programmcode zählt eine Ebene in T (§14.4)
 pub fn feld_init(k: u32, o: W) {
     let fi = kl(k).feld_init;
     if fi >= 0 { rufe_tab(fi as u32, 0, o, KARTON, &[]); }

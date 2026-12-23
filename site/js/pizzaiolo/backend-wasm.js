@@ -390,7 +390,7 @@
       this.handler.pop();
       this.zu();
       // Epilog (Top-Level, Initialisierer: wie im Interpreter keine Wiederherstellung der Position)
-      if (fn.plus1) c.i32(Z).get(this.altPos).st32(Z_POS);
+      if (fn.plus1 && fn.art !== 'feldinit') c.i32(Z).get(this.altPos).st32(Z_POS);
       c.i32(Z).get(this.altTiefe).st32(Z_TIEFE);
       if (fn.art === 'oben') {
         // Wert der globalen Variable „hauptgang“ zurückgeben

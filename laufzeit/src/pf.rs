@@ -277,7 +277,9 @@ pub fn pf_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
                 }
                 N_WENNDA => {
                     if crate::kueche::wache(o, crate::kueche::T_LIEF) { return KARTON; }
-                    l.rueckruf = if pos.is_empty() { KARTON } else { pos[0] };
+                    // K-180: gleich hier prüfen, nicht erst beim Klingeln
+                    if !ist_funktion(a(pos, 0)) { wirf_ananas(K_TYP, "wennDa() braucht eine Funktion, z. B. x -> { … }."); return KARTON; }
+                    l.rueckruf = pos[0];
                     einreihen(o);
                     if l.zust != KARTON {
                         let zz = obj::<Zust>(l.zust);
@@ -495,6 +497,10 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
     let geordnet: Vec<W>;
     let teile: &[W] = if ben.is_empty() { pos } else {
         let ps = &fnx(me.fnid as u32).params;
+        // passen die Argumente nicht, wirft der Aufruf auch bei einem Treffer (K-180)
+        let passt = ben.iter().all(|(n, _)| ps.iter().any(|p| p.name == *n)) && pos.len() <= ps.len()
+            && ps.iter().skip(pos.len()).all(|p| ben.iter().any(|(n, _)| *n == p.name));
+        if !passt { return rechne(pos, ben); }
         geordnet = ps.iter().enumerate().map(|(i, p)| if i < pos.len() { pos[i] } else { ben.iter().find(|(n, _)| *n == p.name).map(|x| x.1).unwrap_or(KARTON) }).collect();
         &geordnet
     };

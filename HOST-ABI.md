@@ -465,5 +465,5 @@ Bits des Werts, gültig nur zwischen Instanzen mit demselben Schnappschuss) · 8
 (Klasse/quattrostagioni-Typ/Rezeptur) · 10 quattrostagioni-Wert `u32 typ`, `f64 position` · 12 weggeschoben ·
 13 unbelegt · 20 Blech `u32 n`, n Werte · 21 Speisekarte `u32 n`, n × (Schlüssel, Wert) · 24 Objekt `u32 klasse`, `f64 nummer`, `u32 zugeklappt`,
 Wert `nachricht`, `u32 n`, n × (`u32 feldinfo`, `u8 eigen`, Wert) · 25 Rohling Wert `teilergebnis`, Wert `verbrauchteZeit` ·
-30 Verweis `u32 i` (i-tes bereits geschriebenes Blech/Speisekarte/Objekt/Rohling/Dauer – Teilung und Zyklen). Die Tags 11, 22 und 23 (Belag, Pizza, Pizza-Sicht) sind seit K-105 frei.
+30 Verweis `u32 i` (i-tes bereits geschriebenes Blech/Speisekarte/Objekt/Rohling – Teilung und Zyklen). Die Tags 11, 22 und 23 (Belag, Pizza, Pizza-Sicht) sind seit K-105 frei.
 Nicht kartonfähige Werte haben kein Tag (das Stück endet mit der KüchenAnanas bzw. Status 6).

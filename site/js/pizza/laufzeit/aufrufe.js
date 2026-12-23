@@ -187,6 +187,8 @@ class LaufzeitAufrufe {
       return modus === 'mikrowelle' ? new Reste(v, false) : v;
     }
     const halter = dies !== null && typeof dies === 'object' ? dies : (m.klasse || this.globalCache);
+    // passen die Argumente nicht, wirft der Aufruf auch bei einem Treffer (K-180)
+    if (ben !== null && !this.argumentePassen(m.params, pos, ben)) return rechne();
     let key;
     if (ben === null) key = this.cacheSchluessel(pos);
     else {
@@ -235,6 +237,12 @@ class LaufzeitAufrufe {
     let tab = halter.cache.get(m);
     if (tab === undefined) { tab = new Map(); halter.cache.set(m, tab); }
     tab.set(key, e);
+  }
+
+  // Alle Namen bekannt, alle Parameter genau versorgt? Den Fehlertext liefert bindeParameter.
+  argumentePassen(ps, pos, ben) {
+    for (const k in ben) if (!ps.some(p => p.name === k)) return false;
+    return pos.length <= ps.length && ps.every((p, i) => i < pos.length || p.name in ben);
   }
 
   bindeParameter(ps, sc, pos, ben, name, strikt) {
@@ -422,32 +430,49 @@ class LaufzeitAufrufe {
   }
 
   konstruiere(k, o, pos, ben, ck) {
-    // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran.
-    // Den Konstruktor ruft dann die Klasse direkt darunter.
-    let c = k;
-    while (c !== null && c.nativKtor === null && c.ktoren.length === 0) { ck = c; c = c.basis; }
-    if (c !== null) this.konstruktor(c, o, pos, ben, ck);
-    else if (pos.length || ben !== null) this.keinKonstruktor(k);
-    if (c !== k) this.feldInit(k, o);
+    this.baue(this.bauplan(k, o, pos, ben, ck));
     return o;
+  }
+  // Ruft ein Konstruktor die Basis nicht selbst (`unten(…)`), kommt sie vor seinem Rumpf ohne Argumente dran: hier als Kette von
+  // Bau-Schritten (Basis zuerst) statt als Rekursion, damit lange Klassenketten den Stack des Wirts nicht füllen (§14.4).
+  bauplan(k, o, pos, ben, ck) {
+    let danach = null;
+    for (;;) {
+      // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran.
+      // Den Konstruktor ruft dann die Klasse direkt darunter.
+      let c = k, m = null, sc = null;
+      while (c !== null && c.nativKtor === null && c.ktoren.length === 0) { ck = c; c = c.basis; }
+      if (c === null) { if (pos.length || ben !== null) this.keinKonstruktor(k); }
+      else if (c.nativKtor !== null) c.nativKtor(o, pos);
+      else { m = this.waehleKonstruktor(c, pos, ben, ck); sc = this.methodenScope(m, { dies: o, klasse: c, ktor: true }, pos, ben, 'Konstruktor von'); }
+      danach = new Bau(o, k, c, m, sc, danach);
+      if (m === null || m.hatUnten || c.basis === null) return danach;
+      ck = c; k = c.basis; pos = []; ben = null;
+    }
+  }
+  baue(b) {
+    for (; b !== null; b = b.danach) {
+      if (b.m !== null) {
+        if (!b.m.hatUnten) this.feldInit(b.c, b.o);
+        this.konstruktorRumpf(b.m, b.sc);
+      }
+      if (b.c !== b.k) this.feldInit(b.k, b.o);
+    }
   }
   keinKonstruktor(k) {
     while (k.basis !== null) k = k.basis;
     throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
   }
 
-  konstruktor(k, o, pos, ben, ck) {
-    if (k.nativKtor !== null) { k.nativKtor(o, pos); return; }
+  waehleKonstruktor(k, pos, ben, ck) {
     const m = this.waehle(k.ktoren, this.anzahl(pos, ben));
     if (!this.darfRufen(m, ck)) {
       throw this.ananas('ZugriffsAnanas', 'Konstruktor von \'' + k.name + '\' ist ' + m.sicht + (m.sicht === 'geheimrezept' ? ' – Zugriff verweigert.' : ' – nur für die Familie.'));
     }
-    const ctx = { dies: o, klasse: k, ktor: true };
-    const sc = this.methodenScope(m, ctx, pos, ben, 'Konstruktor von');
-    if (!m.hatUnten) {
-      if (k.basis !== null) this.konstruiere(k.basis, o, [], null, k);
-      this.feldInit(k, o);
-    }
+    return m;
+  }
+
+  konstruktorRumpf(m, sc) {
     if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
     const z = this.z, s = this.s, d = this.d;
     try {
@@ -465,11 +490,13 @@ class LaufzeitAufrufe {
   // Feld-Initialisierer von k; ohne eigenen Konstruktor auch die der Basisklassen bis zur nächsten mit einem (Basis zuerst)
   feldInit(k, o) {
     const liste = k.initListe !== null ? k.initListe : this.feldListe(k);
+    if (liste.length === 0) return;
+    // je Klasse mit Initialisierern eine Ebene, solange sie laufen (§14.4)
+    if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
     for (let i = 0; i < liste.length; i++) {
-      const sc = this.feldScope(liste[i].klasse, o);
-      const v = this.ausw(liste[i].d.init, sc);
-      this.setzeFeld(o, liste[i], v);
+      this.setzeFeld(o, liste[i], this.ausw(liste[i].d.init, this.feldScope(liste[i].klasse, o)));
     }
+    this.st--;
   }
   // Einmal je Klasse zusammengestellt
   feldListe(k) {

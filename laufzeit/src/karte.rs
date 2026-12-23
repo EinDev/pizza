@@ -1,4 +1,4 @@
-//! Speisekarte: geordnete Hash-Map mit SameValueZero-Schlüsseln (wie JS `Map`).
+//! Speisekarte: geordnete Hash-Map mit SameValueZero-Schlüsseln (wie JS `Map`), eine Dauer zählt nach ihren ms (K-179).
 //! Einträge liegen in Einfügereihenfolge in `k`/`v`; gelöschte Plätze tragen den Schlüssel UNDEF
 //! (werden bei Bedarf kompaktiert). `idx` ist eine offene Hashtabelle (0 = frei, u32::MAX = gelöscht, sonst Position+1).
 
@@ -21,14 +21,12 @@ fn hash_text(t: &[u8]) -> u32 {
     (h ^ (h >> 32)) as u32
 }
 fn hash(k: W) -> u32 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    if art(k) == A_TEXT { return hash_text(bytes(k)); } else {
-        let mut x = k;
-        if ist_zahl(k) && f(k) == 0.0 { x = 0; }
-        h ^= x; h = h.wrapping_mul(0x100000001b3);
-        h ^= x >> 29; h = h.wrapping_mul(0x100000001b3);
-    }
-    (h ^ (h >> 32)) as u32
+    let a = art(k);
+    if a == A_TEXT { return hash_text(bytes(k)); }
+    let mut x = if a == A_DAUER { zahl(dauer_ms(k)) } else { k };
+    if ist_zahl(x) && f(x) == 0.0 { x = 0; }
+    // kleine ganze Zahlen unterscheiden sich nur in den oberen Bits: erst nach unten falten, dann streuen
+    ((x ^ (x >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32
 }
 
 fn gleich_svz(a: W, b: W) -> bool { crate::ops::same_value_zero(a, b) }
@@ -98,7 +96,8 @@ pub fn hole_text(m: &Karte, key: &[u8]) -> Option<W> {
 
 pub fn lege(m: &mut Karte, key: W, val: W) {
     if let Some(i) = finde(m, key) { m.v[i] = val; return; }
-    let key = if ist_zahl(key) && f(key) == 0.0 { zahl(0.0) } else { key }; // -0 wird 0 wie in einer JS-`Map`
+    // -0 wird 0 wie in einer JS-`Map`
+    let key = if ist_zahl(key) && f(key) == 0.0 { zahl(0.0) } else if art(key) == A_DAUER && dauer_ms(key) == 0.0 { dauer(0.0) } else { key };
     m.k.push(key);
     m.v.push(val);
     m.n += 1;

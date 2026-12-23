@@ -25,6 +25,9 @@ class Obj {
     this.nachricht = ''; this.cache = null;
   }
 }
+// Ein Schritt beim Bauen von o: Konstruktor m der Klasse c (sc: seine Parameter; null = keiner), dann die Felder der Klassen
+// darunter bis k; danach: der Konstruktor, der auf diese Basis wartet
+class Bau { constructor(o, k, c, m, sc, danach) { this.o = o; this.k = k; this.c = c; this.m = m; this.sc = sc; this.danach = danach; } }
 class Funktion { constructor(n, scope) { this.n = n; this.scope = scope; } }
 class Methode {
   constructor(decl, klasse) {
@@ -50,6 +53,29 @@ class Zustellung { constructor(p, w, f) { this.puenktlich = p; this.wert = w; th
 class Reste { constructor(w, m) { this.wert = w; this.matschig = m; } }
 class OfenRoh { constructor(t, d) { this.teil = t; this.zeit = d; } }
 const AUTO = { auto: true };
+
+// Dauer als Schlüssel einer Speisekarte zählt nach Wert (K-179). Eine JS-Map vergleicht Objekte nach Identität; `dauern`
+// (ms → eingetragene Dauer) gibt es darum nur an Karten, die schon eine Dauer als Schlüssel hatten.
+function dauerSchluessel(m, k) {
+  const d = m.dauern === undefined ? undefined : m.dauern.get(k.ms);
+  return d === undefined ? k : d;
+}
+function karteSetze(m, k, w) {
+  if (k instanceof Dauer) {
+    if (m.dauern === undefined) m.dauern = new Map();
+    const d = m.dauern.get(k.ms);
+    if (d !== undefined) k = d;
+    else {
+      if (k.ms === 0) k = new Dauer(0);   // -0 wird 0 wie bei Zahlen
+      m.dauern.set(k.ms, k);
+    }
+  }
+  m.set(k, w);
+}
+function karteEntferne(m, k) {
+  if (k instanceof Dauer && m.dauern !== undefined) m.dauern.delete(k.ms);
+  m.delete(k);
+}
 
 class Var {
   constructor(w, t, g) {

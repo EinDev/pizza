@@ -246,9 +246,9 @@ class Laufzeit {
     if (v === true || v === false) return v;
     throw this.ananas('TypAnanas', 'Erwartet diavolo (ja/nein), bekam ' + this.darstellung(v) + '.');
   }
-  funktionArg(f, wo) {
+  funktionArg(f, wo, beispiel = '() -> (42)') {
     if (f instanceof Funktion || f instanceof Gebunden || f instanceof NativFn) return f;
-    throw this.ananas('TypAnanas', wo + '() braucht eine Funktion, z. B. () -> (42).');
+    throw this.ananas('TypAnanas', wo + '() braucht eine Funktion, z. B. ' + beispiel + '.');
   }
   index(b, i) {
     if (typeof i !== 'number' || !Number.isInteger(i) || i < 1 || i > b.length) {
@@ -256,7 +256,8 @@ class Laufzeit {
     }
     return i;
   }
-  schluessel(k) { return k === undefined ? null : k; }
+  // Schlüssel zum Nachschlagen in der Speisekarte m; fürs Eintragen siehe karteSetze (werte.js)
+  schluessel(m, k) { return k instanceof Dauer ? dauerSchluessel(m, k) : k === undefined ? null : k; }
   anzahl(pos, ben) {
     if (ben === null) return pos.length;
     let n = pos.length;

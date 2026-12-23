@@ -162,16 +162,16 @@ const BLECH_M = tabelle({
 });
 
 const KARTE_M = tabelle({
-  'lege': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); m.set(this.schluessel(pos[0]), pos.length > 1 ? pos[1] : null); return m; },
+  'lege': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); karteSetze(m, pos.length ? pos[0] : null, pos.length > 1 ? pos[1] : null); return m; },
   'hole': function (m, pos, ben) {
     // K-095: hole(k[, ersatz]) – Ersatzwert (positional oder benannt) nur, wenn der Schlüssel fehlt.
-    const k = this.schluessel(pos[0]);
+    const k = this.schluessel(m, pos[0]);
     if (m.has(k)) return m.get(k);
     const e = arg(pos, ben, 1, 'ersatz');
     return e === undefined ? null : e;
   },
-  'hat': function (m, pos) { return m.has(this.schluessel(pos[0])); },
-  'entferne': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); const k = this.schluessel(pos[0]); const v = m.has(k) ? m.get(k) : null; m.delete(k); return v; },
+  'hat': function (m, pos) { return m.has(this.schluessel(m, pos[0])); },
+  'entferne': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); const k = this.schluessel(m, pos[0]); const v = m.has(k) ? m.get(k) : null; karteEntferne(m, k); return v; },
   'schlüssel': function (m) { return Array.from(m.keys()); },
   'werte': function (m) { return Array.from(m.values()); },
   'länge': function (m) { return m.size; },
@@ -242,7 +242,8 @@ const LIEF_M = tabelle({
   },
   'wennDa': function (l, pos, ben, node) {
     if (this.kueche !== null) this.kuecheLieferung(l);
-    l.rueckruf = pos.length ? pos[0] : null;
+    // K-180: gleich hier prüfen, nicht erst beim Klingeln
+    l.rueckruf = this.funktionArg(pos[0], 'wennDa', 'x -> { … }');
     this.lieferungEinreihen(l);
     if (l.zustellung !== null && l.zustellung.puenktlich && l.zustellung.fehler === null) this.rufe(l.rueckruf, [l.zustellung.wert], null, node);
     return l;
@@ -328,6 +329,8 @@ const UHR_M = tabelle({
     const ms = Math.round(this.dauerMs(pos[0], 'Uhr.vorspulen'));
     if (!isFinite(ms)) throw this.ananas('RechenAnanas', 'Die Uhr braucht eine endliche Dauer, nicht ' + dauerText(ms) + '.');
     if (ms < 0) throw this.ananas('RechenAnanas', 'Die Uhr lässt sich nicht zurückdrehen.');
+    // ab 2^53 kämen Schritte nicht mehr dazu (K-180)
+    if (ms > 2 ** 53 - (this.schritte + this.offset)) throw this.ananas('RechenAnanas', 'So weit lässt sich die Uhr nicht vorspulen.');
     this.offset += ms;
     this.neuGrenze();
     if (this.schritte > this.grenze) this.grenzeErreicht();

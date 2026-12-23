@@ -1,0 +1,13 @@
+// K-180: wennDa braucht eine Funktion – geprüft beim Aufruf, vor und nach dem Warten gleich; ein früherer Rückruf bleibt
+Lieferung offen = bestelle(() -> 1).wennDa(x -> Bote.sage("offen", x));
+Lieferung da = bestelle(() -> 2);
+da.warte();
+leer versuch(Rezept f) { probier { f(); } verbrannt (TypAnanas a) { Bote.sage(a); } }
+für (Lieferung l : [offen, da]) {
+    versuch(() -> l.wennDa());
+    versuch(() -> l.wennDa(karton));
+    versuch(() -> l.wennDa(5));
+    versuch(() -> l.wennDa(fn: x -> x));
+}
+da.wennDa(Bote.sage);
+Bote.sage("fertig");

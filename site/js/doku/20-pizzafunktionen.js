@@ -816,7 +816,7 @@
                 ["`warte(max: d)` / `warte(d)`", "Lieferung", "führt **jetzt** aus, Budget genau `d_ms` Schritte → `Zustellung`. Erneutes `warte` liefert dieselbe Zustellung – geliefert ist geliefert."],
                 ["`warte()`", "Lieferung", "ohne Zeitlimit: wartet, bis die Pizza da ist"],
                 ["`istGeliefert()`", "Lieferung", "`ja`, sobald einmal gewartet wurde"],
-                ["`wennDa(fn)`", "Lieferung", "Rückruf mit dem Wert: klingelt direkt nach einem pünktlichen `warte` (bzw. sofort, wenn schon pünktlich geliefert) – sonst **nach Programmende**. Ein zweites `wennDa` ersetzt das erste."],
+                ["`wennDa(fn)`", "Lieferung", "Rückruf mit dem Wert: klingelt direkt nach einem pünktlichen `warte` (bzw. sofort, wenn schon pünktlich geliefert) – sonst **nach Programmende**. Ein zweites `wennDa` ersetzt das erste; ohne Funktion gibt es eine `TypAnanas`."],
                 ["`pünktlich()`", "Zustellung", "`ja`, wenn das Budget gereicht hat"],
                 ["`wert()`", "Zustellung", "der Wert; zu spät → `LieferAnanas: Zu spät – die Pizza ist kalt.`"],
                 ["`oderGratis(v)`", "Zustellung", "der Wert; zu spät → `v` (die Pizza geht aufs Haus)"]

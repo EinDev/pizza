@@ -283,8 +283,11 @@ pub fn schluessel(k: W) -> W { if k == UNDEF { KARTON } else { k } }
 pub fn same_value_zero(a: W, b: W) -> bool {
     if a == b { return true; }
     if ist_zahl(a) && ist_zahl(b) { let (x, y) = (f(a), f(b)); return x == y || (x != x && y != y); }
-    if art(a) == A_TEXT && art(b) == A_TEXT { return bytes(a) == bytes(b); }
-    false
+    match (art(a), art(b)) {
+        (A_TEXT, A_TEXT) => bytes(a) == bytes(b),
+        (A_DAUER, A_DAUER) => { let (x, y) = (dauer_ms(a), dauer_ms(b)); x == y || (x != x && y != y) }   // K-179
+        _ => false,
+    }
 }
 
 /// `===`
