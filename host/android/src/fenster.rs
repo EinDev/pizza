@@ -1,6 +1,7 @@
 //! Herd-Fenster: JNI-Eingänge von `Fenster.java` (alle im UI-Faden). Der Ablauf steht in `zeichner.rs`.
 
 use std::cell::RefCell;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use crate::zeichner::{AnHerd, Tun};
 
 /// So lange hält `surfaceDestroyed` den UI-Faden höchstens auf (Android meldet „reagiert nicht“ nach 5 s). Danach zeichnet
 /// der Herd-Faden schlimmstenfalls noch in ein abgemeldetes Fenster – das meldet Fehler, stürzt aber nicht ab, weil
-/// [`NativesFenster`] es festhält.
+/// [`NativesFenster`] es festhält; an [`Lauf::abgemeldet`](crate::lauf::Lauf) erkennt er, dass sie nichts bedeuten.
 const WARTEN: Duration = Duration::from_secs(4);
 
 fn an_herd(n: AnHerd) -> bool {
@@ -148,6 +149,9 @@ pub extern "system" fn Java_pizza_huelle_Fenster_groesse(_env: *mut JNIEnv, _k: 
 pub extern "system" fn Java_pizza_huelle_Fenster_flaecheWeg(_env: *mut JNIEnv, _k: jclass) {
     grenze(|| {
         let (tx, rx) = mpsc::channel();
+        if let Some(l) = lauf() {
+            l.abgemeldet.fetch_add(1, Ordering::SeqCst);
+        }
         if an_herd(AnHerd::FlaecheWeg(tx)) {
             let _ = rx.recv_timeout(WARTEN);
         }

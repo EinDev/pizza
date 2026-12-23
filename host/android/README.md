@@ -49,6 +49,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   hält an. Beim Zurückkommen geht es ohne Nachholen weiter (`Taktgeber::weiter`). Konsole und Theke laufen weiter.
 - **Fläche weg** (verdeckt, andere Ansicht vorn): `surfaceDestroyed` wartet, bis der Herd-Faden sie losgelassen hat. Gerät und Ressourcen
   der Glut bleiben (`Glut::flaeche_loesen`/`flaeche_setzen`); Bildpakete, die dann noch kommen, werden mit der neuen Fläche gezeichnet.
+  Länger als 4 s hält das den UI-Faden nicht auf; was der Herd-Faden danach auf der alten Fläche nicht mehr zeichnen kann, ist kein Fehler
+  (`Zeichner::flaeche_fort`) – sonst wäre die App zu Ende, wenn man sie beim Übersetzen einer großen Szene verlässt.
 - **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; reagiert das Programm nicht, verlässt ein zweites Zurück
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit

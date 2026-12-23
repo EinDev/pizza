@@ -1,6 +1,7 @@
 package pizza.huelle;
 
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Build;
@@ -116,6 +117,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     public void entferne() {
         flaeche.getHolder().removeCallback(this);
         surfaceDestroyed(flaeche.getHolder());
+        if (aktuell == this) aktuell = null;
     }
 
     // ------------------------------------------------------------ Handy-Steuerung
@@ -464,6 +466,15 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
         protected void onSizeChanged(int b, int h, int altB, int altH) {
             super.onSizeChanged(b, h, altB, altH);
             if (steuerung != null) gestenAus(true);
+        }
+
+        /** Andere Anzeigegröße oder der zweite Bildschirm eines Falthandys: Die Maße der Steuerung hängen an der Pixeldichte. */
+        @Override
+        protected void onConfigurationChanged(Configuration c) {
+            super.onConfigurationChanged(c);
+            if (steuerung == null || steuerung.dichte == dichte()) return;
+            entferneSteuerung();
+            zeigeSteuerung();
         }
 
         @Override

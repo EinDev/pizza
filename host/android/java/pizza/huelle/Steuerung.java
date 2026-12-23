@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import java.util.Arrays;
 
 /**
  * Bild der Handy-Steuerung über dem Spiel: Laufknüppel, Sprungknopf und am Anfang ein Hinweis; Maße und Farben wie im Playground
@@ -19,12 +20,13 @@ final class Steuerung extends FrameLayout {
     private static final int HILFE_MS = 6000;
     private static final int RAND = 0x73ffffff, RAND_SPRINT = 0xffffd23a, FLAECHE = 0x47000000, GEDRUECKT = 0x59ffffff;
 
-    private final float dichte = getResources().getDisplayMetrics().density;
+    /** Pixeldichte, für die sie gebaut ist. */
+    final float dichte = getResources().getDisplayMetrics().density;
     private final GradientDrawable ring = kreis(FLAECHE), sprungGrund = kreis(FLAECHE);
     private final View knueppel = new View(getContext()), knauf = new View(getContext());
     private final TextView sprung = new TextView(getContext()), hilfe = new TextView(getContext());
     /** Knüppel x, y, Knauf-Versatz x, y, Sprint, Sprungknopf x, y, gedrückt (logische Pixel). */
-    private final float[] bild = new float[8];
+    private final float[] bild = new float[8], neu = new float[8];
 
     Steuerung(Huelle h, boolean mitHilfe) {
         super(h);
@@ -65,9 +67,11 @@ final class Steuerung extends FrameLayout {
         post(hilfe::requestLayout);
     }
 
-    /** Übernimmt den Stand aus Rust. */
+    /** Übernimmt den Stand aus Rust. Nur was sich ändert, wird neu gezeichnet: Umsehen kommt mit jeder Bewegung hier vorbei. */
     void zeichne() {
-        Fenster.steuerungsbild(bild);
+        Fenster.steuerungsbild(neu);
+        if (Arrays.equals(neu, bild)) return;
+        System.arraycopy(neu, 0, bild, 0, bild.length);
         mitte(knueppel, bild[0], bild[1], 120);
         mitte(knauf, bild[0] + bild[2], bild[1] + bild[3], 52);
         ring.setStroke(px(2), bild[4] > 0 ? RAND_SPRINT : RAND);
@@ -101,6 +105,6 @@ final class Steuerung extends FrameLayout {
     }
 
     private int px(float dp) {
-        return Math.round(dp * getResources().getDisplayMetrics().density);
+        return Math.round(dp * dichte);
     }
 }

@@ -10,6 +10,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -72,7 +73,7 @@ pub trait Grafik {
     /// Weiter auf einer anderen Fläche, Ressourcen bleiben.
     fn flaeche(&mut self, f: Arc<dyn FensterHandle>, groesse: (u32, u32)) -> Result<(), String>;
     fn flaeche_weg(&mut self);
-    fn groesse(&mut self, breite: u32, hoehe: u32);
+    fn groesse(&mut self, breite: u32, hoehe: u32) -> Result<(), String>;
     fn bild(&mut self, paket: &[u8]) -> Result<(), String>;
     /// So lange stand das letzte Bild vor der Fläche an (Grafik oder Bildschirm kam nicht nach).
     fn gewartet(&self) -> Duration;
@@ -89,6 +90,11 @@ fn reihenfolge(vulkan: &[DeviceType], gl: impl FnOnce() -> Vec<DeviceType>) -> [
     } else {
         [Backends::GL, Backends::VULKAN]
     }
+}
+
+/// wgpu meldet manche Fehler als Panik, etwa eine Fläche, die es nicht mehr gibt.
+fn versuche<T>(was: impl FnOnce() -> Result<T, herd_glut::Fehler>) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(|| was().map_err(|e| e.to_string()))).unwrap_or_else(|e| Err(panik_text(&*e)))
 }
 
 /// Die Glut (wgpu: Vulkan, sonst OpenGL ES) mit den Sparregeln der Handy-Ansicht des Playgrounds.
@@ -114,8 +120,7 @@ impl Grafik for GlutGrafik {
         for s in reihenfolge(&adapter_arten(Backends::VULKAN), || adapter_arten(Backends::GL)) {
             let opt = GlutOptionen { adapter: Adapter::Gpu, msaa: 1, vsync: true, sparsam: true, schnittstellen: Some(s), ..Default::default() };
             let ziel = Ziel::Fenster { fenster: fenster.clone(), breite, hoehe };
-            // manche Treiber scheitern so, dass wgpu mit einer Panik aussteigt – die andere Schnittstelle kann trotzdem gehen
-            match catch_unwind(AssertUnwindSafe(|| Glut::neu(ziel, &opt).map_err(|e| e.to_string()))).unwrap_or_else(|e| Err(panik_text(&*e))) {
+            match versuche(|| Glut::neu(ziel, &opt)) {
                 Ok(g) => {
                     let i = g.adapter_info();
                     println!("Herd: {} ({:?}), {} × {}", i.name, i.backend, breite, hoehe);
@@ -129,7 +134,7 @@ impl Grafik for GlutGrafik {
         Err(fehler.join("; "))
     }
     fn flaeche(&mut self, f: Arc<dyn FensterHandle>, (b, h): (u32, u32)) -> Result<(), String> {
-        self.glut.as_mut().map_or(Ok(()), |g| g.flaeche_setzen(f, b, h).map_err(|e| e.to_string()))?;
+        versuche(|| self.glut.as_mut().map_or(Ok(()), |g| g.flaeche_setzen(f, b, h)))?;
         self.skaliere();
         Ok(())
     }
@@ -138,14 +143,18 @@ impl Grafik for GlutGrafik {
             g.flaeche_loesen();
         }
     }
-    fn groesse(&mut self, breite: u32, hoehe: u32) {
-        if let Some(g) = &mut self.glut {
-            g.groesse(breite, hoehe);
-        }
+    fn groesse(&mut self, breite: u32, hoehe: u32) -> Result<(), String> {
+        versuche(|| {
+            if let Some(g) = &mut self.glut {
+                g.groesse(breite, hoehe);
+            }
+            Ok(())
+        })?;
         self.skaliere();
+        Ok(())
     }
     fn bild(&mut self, paket: &[u8]) -> Result<(), String> {
-        self.glut.as_mut().map_or(Ok(()), |g| g.bild(paket).map(|_| ()).map_err(|e| e.to_string()))
+        versuche(|| self.glut.as_mut().map_or(Ok(()), |g| g.bild(paket).map(|_| ())))
     }
     fn gewartet(&self) -> Duration {
         self.glut.as_ref().map_or(Duration::ZERO, |g| g.gewartet())
@@ -165,6 +174,8 @@ pub struct Zeichner<G: Grafik> {
     von: Sender<String>,
     grafik: G,
     flaeche: Option<(Arc<dyn FensterHandle>, (u32, u32))>,
+    /// So viele [`AnHerd::FlaecheWeg`] sind bearbeitet
+    abgemeldet: u32,
     sichtbar: bool,
     /// Das Programm hat ein Fenster offen
     offen: bool,
@@ -197,6 +208,7 @@ impl<G: Grafik> Zeichner<G> {
             von,
             grafik,
             flaeche: None,
+            abgemeldet: 0,
             sichtbar: true,
             offen: false,
             bereit: false,
@@ -230,17 +242,24 @@ impl<G: Grafik> Zeichner<G> {
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match n {
-                Ok(n) => {
-                    self.nachricht(n, Instant::now());
-                    // alles Wartende zuerst: der nächste Takt soll die neueste Eingabe tragen
-                    while let Ok(n) = rx.try_recv() {
-                        self.nachricht(n, Instant::now());
-                    }
-                }
+                Ok(n) => self.stapel(n, &rx),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             self.weiter(Instant::now());
+        }
+    }
+
+    /// Alles, was wartet, Eingaben zuerst: Ein Bild kann den nächsten Takt schon vor dem Zeichnen anfordern, und der soll die
+    /// neueste Eingabe tragen.
+    fn stapel(&mut self, erste: AnHerd, rx: &Receiver<AnHerd>) {
+        let mut n = Some(erste);
+        while let Some(erste) = n {
+            let (eingaben, rest): (Vec<_>, Vec<_>) = std::iter::once(erste).chain(rx.try_iter()).partition(|n| matches!(n, AnHerd::Tun(_)));
+            for n in eingaben.into_iter().chain(rest) {
+                self.nachricht(n, Instant::now());
+            }
+            n = rx.try_recv().ok();
         }
     }
 
@@ -310,7 +329,9 @@ impl<G: Grafik> Zeichner<G> {
                 if !self.bereit {
                     self.oeffne();
                 } else if let Err(e) = self.grafik.flaeche(f, groesse) {
-                    self.keine_grafik(&e);
+                    if !self.flaeche_fort() {
+                        self.keine_grafik(&e);
+                    }
                 }
                 self.zeichne();
             }
@@ -318,12 +339,15 @@ impl<G: Grafik> Zeichner<G> {
                 if let Some((_, g)) = &mut self.flaeche {
                     if *g != (b, h) {
                         *g = (b, h);
-                        self.grafik.groesse(b, h);
+                        if let Err(e) = self.grafik.groesse(b, h) {
+                            self.zeichnet_nicht(&e);
+                        }
                     }
                 }
                 self.maus();
             }
             AnHerd::FlaecheWeg(weg) => {
+                self.abgemeldet = self.abgemeldet.wrapping_add(1);
                 self.grafik.flaeche_weg();
                 self.flaeche = None;
                 let _ = weg.send(());
@@ -371,9 +395,31 @@ impl<G: Grafik> Zeichner<G> {
         if let Some((f, g)) = self.flaeche.clone() {
             match self.grafik.oeffne(f, g) {
                 Ok(()) => self.bereit = true,
-                Err(e) => self.keine_grafik(&e),
+                Err(e) if !self.flaeche_fort() => self.keine_grafik(&e),
+                Err(_) => {}
             }
         }
+    }
+
+    /// Kam der Fehler nur daher, dass Android die Fläche schon weggenommen hat? Der UI-Faden wartet nicht ewig auf uns
+    /// (`fenster.rs`), und das erste Bild einer großen Szene kann länger dauern. Dann geht es auf der nächsten Fläche weiter.
+    fn flaeche_fort(&mut self) -> bool {
+        let fort = self.lauf.abgemeldet.load(Ordering::SeqCst) != self.abgemeldet;
+        if fort {
+            self.grafik.flaeche_weg();
+            self.flaeche = None;
+        }
+        fort
+    }
+
+    /// Wie im Fenster der EXE: Meldung, Fenster zu, das Programm bekommt `geschlossen`.
+    fn zeichnet_nicht(&mut self, fehler: &str) {
+        if !self.offen || self.flaeche_fort() {
+            return;
+        }
+        self.lauf.konsole.fehlermeldung(&format!("Der Herd konnte nicht zeichnen: {}", fehler));
+        self.schliesse();
+        let _ = self.von.send(GESCHLOSSEN.to_string());
     }
 
     fn keine_grafik(&mut self, detail: &str) {
@@ -389,10 +435,7 @@ impl<G: Grafik> Zeichner<G> {
         }
         while let Some(p) = self.pakete.pop_front() {
             if let Err(e) = self.grafik.bild(&p) {
-                // wie im Fenster der EXE: Meldung, Fenster zu, das Programm bekommt `geschlossen`
-                self.lauf.konsole.fehlermeldung(&format!("Der Herd konnte nicht zeichnen: {}", e));
-                self.schliesse();
-                let _ = self.von.send(GESCHLOSSEN.to_string());
+                self.zeichnet_nicht(&e);
                 return;
             }
             self.messung.1 += 1;
@@ -457,6 +500,8 @@ pub mod pruef {
     pub struct Attrappe {
         pub tat: Arc<Mutex<Vec<String>>>,
         pub kaputt: bool,
+        /// `flaeche`, `groesse` und `bild` scheitern
+        pub stoerung: Arc<Mutex<bool>>,
         /// Antwort auf `gewartet`
         pub wartet: Arc<Mutex<Duration>>,
         /// zuletzt eingestellte 3D-Auflösung
@@ -466,28 +511,27 @@ pub mod pruef {
         pub fn neu() -> Attrappe {
             Attrappe::default()
         }
-        fn t(&self, s: String) {
+        fn t(&self, s: String) -> Result<(), String> {
             self.tat.lock().unwrap().push(s);
+            if *self.stoerung.lock().unwrap() { Err("Fläche weg".into()) } else { Ok(()) }
         }
     }
     impl Grafik for Attrappe {
         fn oeffne(&mut self, _: Arc<dyn FensterHandle>, g: (u32, u32)) -> Result<(), String> {
-            self.t(format!("oeffne {}x{}", g.0, g.1));
+            self.t(format!("oeffne {}x{}", g.0, g.1))?;
             if self.kaputt { Err("kein Vulkan".into()) } else { Ok(()) }
         }
         fn flaeche(&mut self, _: Arc<dyn FensterHandle>, g: (u32, u32)) -> Result<(), String> {
-            self.t(format!("flaeche {}x{}", g.0, g.1));
-            Ok(())
+            self.t(format!("flaeche {}x{}", g.0, g.1))
         }
         fn flaeche_weg(&mut self) {
-            self.t("weg".into());
+            let _ = self.t("weg".into());
         }
-        fn groesse(&mut self, b: u32, h: u32) {
-            self.t(format!("groesse {}x{}", b, h));
+        fn groesse(&mut self, b: u32, h: u32) -> Result<(), String> {
+            self.t(format!("groesse {}x{}", b, h))
         }
         fn bild(&mut self, p: &[u8]) -> Result<(), String> {
-            self.t(format!("bild {}", p[0]));
-            Ok(())
+            self.t(format!("bild {}", p[0]))
         }
         fn gewartet(&self) -> Duration {
             *self.wartet.lock().unwrap()
@@ -496,7 +540,7 @@ pub mod pruef {
             *self.pixel.lock().unwrap() = pixel;
         }
         fn schliesse(&mut self) {
-            self.t("schliesse".into());
+            let _ = self.t("schliesse".into());
         }
     }
 
@@ -551,6 +595,7 @@ mod tests {
             std::mem::take(&mut *self.a.tat.lock().unwrap()).join(",")
         }
         fn weg(&mut self) {
+            self.z.lauf.abgemeldet.fetch_add(1, Ordering::SeqCst);
             let (tx, rx) = mpsc::channel();
             self.an(AnHerd::FlaecheWeg(tx));
             rx.try_recv().expect("sofort bestätigt");
@@ -586,6 +631,38 @@ mod tests {
         assert_eq!(p.taten(), "flaeche 720x1280,bild 1");
         let t = p.von.try_recv().unwrap();
         assert!(t.contains("\"anzahl\":1"), "nichts nachholen: {}", t);
+    }
+
+    #[test]
+    fn fehler_auf_einer_schon_weggenommenen_flaeche_beendet_nichts() {
+        for beim in ["bild", "groesse", "flaeche", "oeffne"] {
+            let mut p = if beim == "oeffne" { Probe::neu(false) } else { Probe::offen(false) };
+            if beim == "oeffne" {
+                p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0 }));
+            } else {
+                p.von.try_recv().unwrap();
+            }
+            // der UI-Faden hat abgemeldet und nicht länger gewartet; seine Nachricht liegt noch in der Schlange
+            p.z.lauf.abgemeldet.fetch_add(1, Ordering::SeqCst);
+            *p.a.stoerung.lock().unwrap() = true;
+            match beim {
+                "bild" => p.bild(1),
+                "groesse" => p.an(AnHerd::Groesse(720, 1280)),
+                _ => p.an(AnHerd::Flaeche(Arc::new(Blech), (720, 1280))),
+            }
+            *p.a.stoerung.lock().unwrap() = false;
+            p.an(AnHerd::FlaecheWeg(mpsc::channel().0));
+            assert!(p.von.try_recv().is_err() && !p.z.lauf.konsole.fehler_gemeldet(), "{}", beim);
+            p.an(AnHerd::Flaeche(Arc::new(Blech), (1280, 720)));
+            assert!(p.z.laeuft(), "{}", beim);
+            // eine echte Störung bleibt eine
+            if beim != "oeffne" && beim != "flaeche" {
+                *p.a.stoerung.lock().unwrap() = true;
+                p.bild(2);
+                assert!(p.z.lauf.konsole.fehler_gemeldet());
+                assert_eq!(std::iter::from_fn(|| p.von.try_recv().ok()).last().as_deref(), Some(GESCHLOSSEN));
+            }
+        }
     }
 
     #[test]
@@ -638,6 +715,21 @@ mod tests {
         p.z.weiter(p.jetzt);
         assert!(p.von.try_recv().is_ok());
         assert!(p.taten().ends_with("bild 1,bild 2,bild 3"));
+    }
+
+    #[test]
+    fn frueher_takt_traegt_die_eingabe_hinter_dem_bild() {
+        let mut p = Probe::offen(false);
+        p.von.try_recv().unwrap();
+        p.bild(1);
+        std::thread::sleep(SCHRITT * 2);
+        p.z.weiter(Instant::now());
+        p.von.try_recv().unwrap();
+        std::thread::sleep(SCHRITT * 2);
+        let (tx, rx) = mpsc::channel();
+        tx.send(AnHerd::Tun(Tun::Taste("Links".into(), true))).unwrap();
+        p.z.stapel(AnHerd::Programm(AnFenster::Bild(vec![2])), &rx);
+        assert!(p.von.try_recv().unwrap().contains("Links"));
     }
 
     #[test]

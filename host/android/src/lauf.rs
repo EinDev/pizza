@@ -12,6 +12,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -66,6 +67,8 @@ pub struct Lauf {
     zustand: Mutex<Zustand>,
     herd: Mutex<Sender<AnHerd>>,
     herd_von: Mutex<Option<Receiver<AnHerd>>>,
+    /// So oft hat der UI-Faden die Herd-Fläche abgemeldet; der Herd-Faden sieht daran, dass seine nichts mehr taugt
+    pub abgemeldet: AtomicU32,
 }
 
 impl Lauf {
@@ -79,6 +82,7 @@ impl Lauf {
             zustand: Mutex::default(),
             herd: Mutex::new(herd),
             herd_von: Mutex::new(Some(herd_von)),
+            abgemeldet: AtomicU32::new(0),
         })
     }
 
