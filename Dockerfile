@@ -2,7 +2,7 @@
 
 # Aufbau (Caching): Jede Stage kopiert nur, was sie braucht. Eine Änderung an site/
 # baut weder Rust noch npm neu, eine an ui/src nur das Bundle, eine an host/src nur
-# das pizza-host-Crate selbst (Abhängigkeiten, xwin-SDK und apt-Pakete liegen in
+# das pizza-host-Crate selbst (Abhängigkeiten, xwin-SDK, Android-NDK und apt-Pakete liegen in
 # stabilen Layern davor). Abhängigkeiten liegen bewusst in normalen Layern, nicht
 # nur in Cache-Mounts: Layer überleben einen Export als Registry-/GHA-Cache
 # (--cache-to type=…,mode=max), Cache-Mounts nicht.
@@ -58,7 +58,8 @@ FROM tests-${SKIP_TESTS} AS tests
 # Nativer Host – Cross-Builds der pizza-host-Binaries für den EXE-Download im
 # Browser – nur Varianten mit Theke-Fenster: Windows x64 (MSVC per xwin, WebView2)
 # und Linux x64 (glibc/bookworm, WebKitGTK 4.1); beide mit Herd (winit + wgpu, unter
-# Linux im Starter selbst, Fenster-/Grafikbibliotheken nur per dlopen).
+# Linux im Starter selbst, Fenster-/Grafikbibliotheken nur per dlopen). Dazu die
+# APK-Vorlage für Android (host/android, NDK + SDK ohne Gradle).
 # Vertrag: host/baue-ziele.sh <ausgabeverzeichnis> legt die Binaries und
 # ziele.json dort ab. Abschalten: --build-arg SKIP_EXE=1 (Stage wird nicht gebaut,
 # /usr/share/nginx/html/bin/ bleibt leer). Schlägt das Skript fehl, wird
@@ -83,6 +84,18 @@ ENV XWIN_DIR=/opt/xwin
 RUN xwin --accept-license --cache-dir /tmp/xwin-dl splat --output "$XWIN_DIR/splat" && \
     rm -rf /tmp/xwin-dl && touch "$XWIN_DIR/splat/.fertig"
 
+# Android: Java für javac/d8, dann NDK und SDK in festen Fassungen mit Prüfsumme (host/android/sdk.sh), je ein Layer.
+RUN mkdir -p /usr/share/man/man1 && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends openjdk-17-jdk-headless curl zip unzip && \
+    rm -rf /var/lib/apt/lists/* && \
+    rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+ENV ANDROID_HOME=/opt/android \
+    ANDROID_NDK_HOME=/opt/android/ndk/30.0.16248370
+COPY host/android/sdk.sh /opt/android-sdk.sh
+RUN sed -i 's/\r$//' /opt/android-sdk.sh && sh /opt/android-sdk.sh /opt/android ndk
+RUN sh /opt/android-sdk.sh /opt/android build-tools platform && test -d "$ANDROID_NDK_HOME"
+
 FROM exe-werkzeug AS exe-0
 WORKDIR /app
 ENV AUSGABE_DIR=/out \
@@ -98,31 +111,42 @@ COPY herd/kern/ herd/kern/
 COPY herd/klang/ herd/klang/
 COPY herd/glut/ herd/glut/
 COPY host/Cargo.toml host/Cargo.lock host/
-RUN mkdir -p host/src && echo 'fn main() {}' > host/src/main.rs && : > host/src/lib.rs && \
-    cargo fetch --locked --manifest-path host/Cargo.toml
+COPY host/android/Cargo.toml host/android/Cargo.lock host/android/
+RUN mkdir -p host/src host/android/src && echo 'fn main() {}' > host/src/main.rs && : > host/src/lib.rs && : > host/android/src/lib.rs && \
+    cargo fetch --locked --manifest-path host/Cargo.toml && \
+    cargo fetch --locked --manifest-path host/android/Cargo.toml
 
-# Abhängigkeiten für beide Ziele vorab bauen: Dummy-Quellen + leerer Theke-Renderer,
-# gleicher Aufruf (baue-ziele.sh, gleiche RUSTFLAGS) wie der echte Build.
+# Abhängigkeiten für alle Ziele vorab bauen: Dummy-Quellen + leerer Theke-Renderer,
+# gleicher Aufruf (baue-ziele.sh bzw. android/baue.sh, gleiche RUSTFLAGS) wie der echte Build.
 COPY host/build.rs host/baue-ziele.sh host/
 RUN sed -i 's/\r$//' host/baue-ziele.sh && \
     mkdir -p /tmp/theke-leer && \
     touch /tmp/theke-leer/fenster.html /tmp/theke-leer/fenster.js /tmp/theke-leer/fenster.css \
           /tmp/theke-leer/theke.js /tmp/theke-leer/theke.css && \
-    { CARGO_NET_OFFLINE=true PIZZA_THEKE_DIR=/tmp/theke-leer sh host/baue-ziele.sh /tmp/vorab || \
+    { CARGO_NET_OFFLINE=true PIZZA_ZIELE="windows-x64 linux-x64" PIZZA_THEKE_DIR=/tmp/theke-leer sh host/baue-ziele.sh /tmp/vorab || \
       echo ">> WARNUNG: Vorab-Build der Abhängigkeiten fehlgeschlagen."; } && \
-    rm -rf /tmp/vorab /tmp/theke-leer host/src
+    rm -rf /tmp/vorab /tmp/theke-leer
+COPY host/android/baue.sh host/android/
+RUN sed -i 's/\r$//' host/android/baue.sh && \
+    { CARGO_NET_OFFLINE=true PIZZA_ANDROID_NUR_RUST=1 sh host/android/baue.sh /tmp/vorab || \
+      echo ">> WARNUNG: Vorab-Build der Android-Abhängigkeiten fehlgeschlagen."; } && \
+    rm -rf /tmp/vorab host/src host/android/src
 
-# Eigentlicher Build: nur pizza-host selbst wird übersetzt und gelinkt.
+# Eigentlicher Build: nur pizza-host selbst wird übersetzt und gelinkt. Die APK-Vorlage liegt zusätzlich gepackt daneben
+# (nginx gzip_static): Ihre Bibliotheken müssen unkomprimiert in der APK stehen, übertragen werden so 8 statt 18 MB.
 # Theke-Renderer (eine Render-Engine für Browser und nativ) – build.rs bettet ihn ins Host-Binary ein.
 COPY site/js/theke/ site/js/theke/
 COPY host/src/ host/src/
+COPY host/android/ host/android/
 # ARG erst hier: STRICT_BUILD soll die Abhängigkeits-Layer davor nicht invalidieren.
 ARG STRICT_BUILD=0
 RUN mkdir -p /out && \
-    find host/src -type f -exec touch {} + && \
+    sed -i 's/\r$//' host/android/*.sh && \
+    find host/src host/android/src -type f -exec touch {} + && \
     start=$(date +%s); \
     { CARGO_NET_OFFLINE=true sh host/baue-ziele.sh /out || { [ "$STRICT_BUILD" != "1" ] && rm -rf /out/* && \
         echo ">> WARNUNG: host/baue-ziele.sh fehlgeschlagen – keine EXE-Downloads."; }; } && \
+    for a in /out/*.apk; do [ ! -f "$a" ] || gzip -9 -n -k "$a"; done && \
     echo ">> Native Builds: $(( $(date +%s) - start )) s" && ls -la /out
 
 FROM scratch AS exe-1

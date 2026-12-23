@@ -133,14 +133,15 @@ Die Binaries baut `host/baue-ziele.sh <ausgabeverzeichnis>` (POSIX-sh, Linux/Doc
 |---|---|---|---|
 | `windows-x64` | `x86_64-pc-windows-msvc` (mit Theke, CRT statisch) | xwin (MSVC-CRT + Windows-SDK) + rust-lld | `pizza-host-windows-x64-<sha12>.exe` |
 | `linux-x64` | `x86_64-unknown-linux-gnu` (glibc ≥ 2.34, gebaut auf Debian bookworm, Starter + eingebetteter Theke-Teil) | gcc + libwebkit2gtk-4.1-dev | `pizza-host-linux-x64-<sha12>` |
+| `android` | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` (Vorlage für den APK-Packer, unten) | Clang aus dem NDK + Android-SDK (`android/sdk.sh`, `android/baue.sh`) | `pizza-host-android-<sha12>.apk` |
 
 Angeboten werden nur Varianten **mit** Theke-Fenster (Browser und nativ verhalten sich gleich); statische
 Varianten ohne Fenster (früher `linux-x64` musl, `linux-arm64` musl) sind gestrichen.
 
-Dazu `ziele.json` (`version`, `ziele: [{ id, name, triple, datei, endung, groesse, sha256, theke, voraussetzung }]`;
-`theke` = Fenster möglich (immer `true`), `voraussetzung` = Text für den EXE-Dialog). Die Dateinamen
-enthalten den Inhalts-Hash → `immutable` cachebar. Auswahl per `PIZZA_ZIELE="windows-x64"` (Standard: beide);
-scheitert `linux-x64`, wird es übersprungen (außer `STRICT_BUILD=1`), `windows-x64` muss gelingen.
+Dazu `ziele.json` (`version`, `ziele: [{ id, name, triple, datei, endung, groesse, sha256, art, theke, voraussetzung }]`;
+`art` nur bei Android: `"apk"`; `theke` = Fenster möglich (immer `true`), `voraussetzung` = Text für den EXE-Dialog). Die Dateinamen
+enthalten den Inhalts-Hash → `immutable` cachebar. Auswahl per `PIZZA_ZIELE="windows-x64"` (Standard: alle);
+scheitern `linux-x64` oder `android` (oder fehlt das Android-SDK), werden sie übersprungen (außer `STRICT_BUILD=1`), `windows-x64` muss gelingen.
 
 **macOS** wird nicht gebaut: Cross-Linken braucht das Apple-SDK (oder zig/cargo-zigbuild), Apple-Silicon-Binaries
 müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quarantäne. Auf einem Mac selbst:

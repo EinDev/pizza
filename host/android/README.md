@@ -13,15 +13,34 @@ Android 8.0 (API 26) oder neuer · `arm64-v8a`, `armeabi-v7a`, `x86_64` · Bibli
 ## Bauen
 
 ```sh
-export ANDROID_HOME=… ANDROID_NDK_HOME=…             # platforms, build-tools; NDK
+host/android/sdk.sh ~/android ndk build-tools platform  # feste Fassungen mit Prüfsumme (rund 900 MB Download); gibt die Pfade aus:
+export ANDROID_HOME=~/android ANDROID_NDK_HOME=~/android/ndk/…
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 host/android/baue.sh /tmp/aus                         # → /tmp/aus/pizza-host-android-<sha12>.apk (Vorlage)
+host/android/pruefe.sh /tmp/aus/pizza-host-android-*.apk        # Platzhalter, Ausrichtung, Abhängigkeiten, Größe
 host/android/probe.sh /tmp/aus/pizza-host-android-*.apk programm.pkarton /tmp/probe.apk   # Test-App, Wegwerf-Schlüssel
 adb uninstall pizza.probe; adb install /tmp/probe.apk && adb logcat -s pizza   # jede Probe hat einen neuen Schlüssel
 ```
 
 Entwicklung am Emulator: `PIZZA_ANDROID_ABIS=x86_64 PIZZA_ANDROID_PROFIL=schnell`. Tests ohne Gerät: `cargo test` in diesem Ordner
 (alles außer `jni.rs`, `kern.rs`, `system.rs`, `fenster.rs` ist frei von Android; `tests/grenze.rs` vergleicht die Java- mit der Rust-Seite).
+
+**Im Image** baut `host/baue-ziele.sh` die Vorlage als Ziel `android` (Dockerfile-Stage `exe`; NDK und SDK je ein eigener Layer). Die
+Bibliotheken liegen unkomprimiert darin, damit Android sie direkt aus der APK lädt; über die Leitung geht die daneben gepackte `.apk.gz`
+(nginx `gzip_static`, 8 statt 18 MB). `pruefe.sh` begrenzt beide Größen.
+
+**Auf dem Gerät** (CI-Job „Android-App (Emulator)“, sonst jedes per adb verbundene Gerät):
+
+```sh
+host/android/sdk.sh ~/android emulator && host/android/emulator.sh /tmp/avd   # nur ohne Gerät; braucht /dev/kvm, ohne sehr langsam
+PIZZA_ZIELE=android sh host/baue-ziele.sh host/ziele
+node host/android/test-geraet.js host/ziele /tmp/bilder   # packt wie der Download, bedient Konsole, Herd und Theke, vergleicht mit dem Interpreter
+```
+
+Ohne KVM bricht im Emulator-Abbild von Android 14 die System-WebView (113) schon bei einer leeren Seite ab: Konsole und Herd
+(`PIZZA_NUR=konsole,vorrat,herd`) lassen sich dort prüfen, die Theke nicht.
+
+**Neue NDK-/SDK-Fassung:** Datei und Prüfsumme in `sdk.sh`, `ANDROID_NDK_HOME` im `Dockerfile`.
 
 ## Aufbau
 

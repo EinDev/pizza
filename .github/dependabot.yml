@@ -4,6 +4,7 @@
 # Kleine Updates kommen gebündelt, Major-Updates einzeln – ein kaputtes Major hält so die übrigen nicht auf.
 # cooldown: Versionen erst nach 3 Tagen übernehmen. Gekaperte Pakete fliegen meist in dieser Zeit auf, und hier merged
 # niemand von Hand. Sicherheits-Updates sind davon ausgenommen und kommen sofort.
+# Nicht von Dependabot: Android-NDK, -SDK und -Emulator – feste Fassungen mit Prüfsumme in host/android/sdk.sh, von Hand.
 version: 2
 
 updates:
@@ -18,7 +19,7 @@ updates:
     commit-message: { prefix: "deps(npm)" }
 
   - package-ecosystem: "cargo"
-    directories: ["/host", "/herd", "/laufzeit"]
+    directories: ["/host", "/host/android", "/herd", "/laufzeit"]
     schedule: { interval: "daily" }
     cooldown: { default-days: 3 }
     open-pull-requests-limit: 10
