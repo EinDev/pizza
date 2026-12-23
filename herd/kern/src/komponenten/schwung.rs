@@ -6,13 +6,16 @@
 //! Je Takt (Takt-System nach `Gelaende`; vor dem Fühler-Nachlauf):
 //! 1. **Lage übernehmen, Kräfte** (je Schwung-Zeile): Hat das Programm Lage oder Drehung gesetzt (Vergleich mit den zuletzt
 //!    geschriebenen Bits in verborgenen Spalten) oder ist es die erste Runde, gilt die Lage des Teils (Drehung als Quaternion
-//!    aus der Welt-Matrix) und der Körper wacht auf. `dynamisch`: tempo += stoss / masse, tempoY −= schwerkraft · dt,
+//!    aus den Winkeln und den Achsen der Eltern) und der Körper wacht auf – ebenso, wenn sich ein Eltern-Teil gedreht hat. Einen
+//!    kinematischen Körper, den etwas anderes als sein Tempo bewegt hat (Programm, `Gleiten`, Eltern-Teil), rechnet der Löser vom
+//!    alten Ort aus mit dem Tempo dieses Wegs (bis [`FAHRT_WEG`]/[`FAHRT_DREH`] je Takt, darüber ist es ein Sprung). `dynamisch`: tempo += stoss / masse, tempoY −= schwerkraft · dt,
 //!    tempo ·= (1 − daempfung)^dt, drehtempo ·= (1 − drehdaempfung)^dt; `drehsperre` → keine Drehung. `stoss` wird 0.
 //! 2. **Formen**: feste Fühler sammeln ([`fuehler::sammle_wenn`]), gedrehte Formen bauen ([`kollision3d::form_aus_fuehler`]),
-//!    Breitphase [`fuehler::breitphase`] auf den umschließenden Kästen (Masken beidseitig, Paare nach Teil-IDs).
+//!    Breitphase [`fuehler::breitphase`] auf den umschließenden Kästen (Masken beidseitig, Paare nach Teil-IDs); was ein Körper
+//!    selbst trägt ([`traeger`]), stößt nicht an ihn.
 //! 3. **Inseln, Schlafen**: dynamische Körper mit überlappenden Kästen bilden Inseln (Vereinigung nach Index). Eine Insel mit
 //!    einem wachen Körper wacht ganz; ein Schläfer wacht auch bei Stoß, gesetztem Tempo, gesetzter Lage, einem bewegten
-//!    kinematischen Nachbarn oder wenn ein Partner seines letzten Kontakts fehlt.
+//!    kinematischen Nachbarn, neuer `schwerkraft` oder wenn ein Partner seines letzten Kontakts nicht mehr da ist.
 //! 4. **Engphase** ([`kollision3d::kontakte`]) für Paare mit einem wachen dynamischen Körper; Kontakte nach (kleinere ID, größere
 //!    ID, Merkmal), ab [`kollision3d::RAND`] vor der Berührung (spekulativ: Annäherung bis zur Berührung frei). Warmstart mit den
 //!    Impulsen des nächstgelegenen Punkts desselben Paars aus dem letzten Takt (Ort im Körperrahmen, verborgene Spalte `kontakte`).
@@ -71,6 +74,13 @@ pub const GESCHRIEBEN: usize = 25;
 pub const STILLE: usize = 31;
 /// verborgen: Teil, für das der Zustand gilt (Kopie/Umhängen → neu übernehmen)
 pub const FUER: usize = 32;
+/// verborgen: Ursprung in Welt am Ende des letzten Takts (3 Spalten ab hier, dann 1 = gilt), nur für kinematische Körper mit
+/// Eltern-Teil – ohne Eltern steht er schon in [`GESCHRIEBEN`]
+pub const ORT: usize = 33;
+/// Bewegt etwas anderes als das eigene Tempo einen kinematischen Körper (Programm, `Gleiten`, `Ablauf`, Eltern-Teil), gilt der Weg
+/// je Takt bis hierher (Einheiten bzw. Bogenmaß) als Fahrt, die Körper mitnimmt; darüber ist es ein Sprung.
+const FAHRT_WEG: f64 = 0.5;
+const FAHRT_DREH: f64 = 0.25;
 /// Nachtragsfeld (H-K28, letztes öffentliches Feld vor den verborgenen): Auftrieb im `Wasser`, Anteil der Gewichtskraft
 /// (`masse` · `schwerkraft`) bei voller Eintauchung, 0 … 2
 pub const AUFTRIEB: usize = 19;
@@ -142,11 +152,24 @@ pub static ART: Art = Art {
             Feld::intern("lageRollen", 0.0),
             Feld::intern("stille", 0.0),
             Feld::intern("fuer", 0.0),
+            Feld::intern("ortX", 0.0).nachtrag(),
+            Feld::intern("ortY", 0.0).nachtrag(),
+            Feld::intern("ortZ", 0.0).nachtrag(),
+            Feld::intern("ortGilt", 0.0).nachtrag(),
         ],
     },
     takt: Some(takt),
+    gesetzt: Some(gesetzt),
     ..Art::LEER
 };
+
+/// Neue `schwerkraft` weckt: ein Körper, der mit 0 wartete, fällt sonst nie.
+fn gesetzt(s: &mut Speicher, z: usize, feld: usize) {
+    if feld == SCHWERKRAFT {
+        s.zahl_mut(SCHLAEFT)[z] = 0.0;
+        s.zahl_mut(STILLE)[z] = 0.0;
+    }
+}
 
 // ------------------------------------------------------------------------------------------------ Drehungen
 
@@ -200,6 +223,60 @@ pub fn drehe(q: &Q, th: V) -> Q {
     let [w, x, y, z] = *q;
     let (a, b, c) = (th[0] * 0.5, th[1] * 0.5, th[2] * 0.5);
     normiere([w - (a * x + b * y + c * z), x + (a * w + b * z - c * y), y + (b * w + c * x - a * z), z + (c * w + a * y - b * x)])
+}
+
+/// a ⊗ b* – die Drehung von b nach a in Weltachsen.
+fn dreh_unterschied(a: &Q, b: &Q) -> Q {
+    let ([w, x, y, z], [bw, bx, by, bz]) = (*a, *b);
+    [
+        w * bw + x * bx + y * by + z * bz, //
+        x * bw - w * bx - y * bz + z * by,
+        y * bw - w * by - z * bx + x * bz,
+        z * bw - w * bz - x * by + y * bx,
+    ]
+}
+
+/// Achsen des Eltern-Teils für die Drehung seiner Kinder; `true`: es ist gespiegelt. Dann steht das Bild als „gedreht, danach an der
+/// eigenen z-Achse gespiegelt“: Welt = U · F · R mit F = diag(1, 1, −1), die Drehung des Kindes ist U · F · R · F.
+fn eltern_achsen(p: &[f64; 12]) -> ([V; 3], bool) {
+    let u = kollision3d::achsen(p).0;
+    let c = |i: usize| [p[i], p[4 + i], p[8 + i]];
+    (u, punkt(kreuz(c(0), c(1)), c(2)) < 0.0)
+}
+
+/// F · R · F (Spalten): das Vorzeichen der Einträge zwischen z und x/y dreht sich.
+fn spiegle(r: &mut [V; 3]) {
+    r[2][0] = -r[2][0];
+    r[2][1] = -r[2][1];
+    r[0][2] = -r[0][2];
+    r[1][2] = -r[1][2];
+}
+
+/// Drehung eines Teils in Welt aus seinen Winkeln und den Achsen der Eltern – die Umkehrung des Zurückschreibens (Schritt 7), ein
+/// Körper in Ruhe behält so seine Winkel. Negative Größen spiegeln das Bild, sie drehen den Körper nicht.
+fn drehung_welt(w: &Welt, tz: usize) -> Q {
+    let mut l = w.teile.lage[tz];
+    for g in [lage::GX, lage::GY, lage::GZ] {
+        l[g] = betrag(l[g]);
+    }
+    let mut r = kollision3d::achsen(&crate::welt::lokal_3d(&l)).0;
+    let e = w.teile.eltern[tz];
+    if let Some(pz) = w.zeile_opt(e).filter(|_| e != 0) {
+        let (u, gespiegelt) = eltern_achsen(&w.teile.welt[pz]);
+        if gespiegelt {
+            spiegle(&mut r);
+        }
+        r = [mat_mal(&u, r[0]), mat_mal(&u, r[1]), mat_mal(&u, r[2])];
+    }
+    quaternion(&r)
+}
+
+/// Dieselbe Drehung bis auf Rundung (q und −q sind gleich)? Nahe `neigung` ±90° geben die drei Winkel sie nur grob wieder
+/// ([`winkel`] setzt dort `rollen` 0).
+fn gleiche_drehung(a: &Q, b: &Q, neigung: f64) -> bool {
+    let tol = if betrag(neigung) > 89.97 { 1e-3 } else { 1e-9 };
+    let s = if a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0 { -1.0 } else { 1.0 };
+    (0..4).all(|k| betrag(a[k] - s * b[k]) <= tol)
 }
 
 /// Winkel (drehung, neigung, rollen) in Grad zu einer Drehmatrix (Spalten), passend zu `lokal_3d`: R = Ry · Rx · Rz.
@@ -291,6 +368,8 @@ struct Leib {
     am_boden: bool,
     dx: V,
     dth: V,
+    /// kinematisch, von außen bewegt: Ursprung und Drehung, an denen das Teil jetzt schon steht (`x` und `q` sind die alten)
+    ziel: Option<(V, Q)>,
 }
 
 impl Leib {
@@ -313,6 +392,7 @@ impl Leib {
             am_boden: false,
             dx: [0.0; 3],
             dth: [0.0; 3],
+            ziel: None,
         }
     }
     #[inline]
@@ -626,6 +706,19 @@ fn bits_gleich(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits()
 }
 
+/// Schreibt die Spalten [`ORT`] der Zeile `z` (Teil-Zeile `tz`): kinematisch mit Eltern-Teil der Ursprung in Welt, sonst 0.
+fn merke_ort(w: &mut Welt, s: &mut Speicher, z: usize, tz: usize) {
+    let mut ort = [0.0; 4];
+    if w.teile.eltern[tz] != 0 && s.zahl(ART_FELD)[z] as u32 == art::KINEMATISCH {
+        w.aktualisiere(tz);
+        let m = &w.teile.welt[tz];
+        ort = [m[3], m[7], m[11], 1.0];
+    }
+    for (kk, x) in ort.into_iter().enumerate() {
+        s.zahl_mut(ORT + kk)[z] = x;
+    }
+}
+
 fn takt(w: &mut Welt, s: &mut Speicher) {
     let n = s.len();
     if n == 0 {
@@ -637,6 +730,7 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
     // 1. Lage übernehmen, Kräfte
     let mut leiber: Vec<Leib> = Vec::with_capacity(n);
     let mut von_zeile = vec![usize::MAX; n];
+    let mut versetzt: Vec<usize> = Vec::new(); // kinematische Körper nach einem Sprung
     for z in 0..n {
         let teil = s.teil[z];
         let Some(tz) = wach(w, teil) else { continue };
@@ -644,7 +738,9 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
         let m = w.teile.welt[tz];
         if s.zahl(FUER)[z] != teil as f64 {
             s.zahl_mut(FUER)[z] = teil as f64;
-            s.zahl_mut(QW)[z] = 0.0;
+            for k in 0..4 {
+                s.zahl_mut(QW + k)[z] = 0.0;
+            }
             s.zahl_mut(STILLE)[z] = 0.0;
             s.zahl_mut(SCHLAEFT)[z] = 0.0;
             if let Spalte::Puffer(v) = &mut s.spalten[KONTAKTE] {
@@ -653,13 +749,16 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
         }
         let l = w.teile.lage[tz];
         let felder = [lage::X, lage::Y, lage::Z, lage::DREHUNG, lage::NEIGUNG, lage::ROLLEN];
-        let neu = (0..4).all(|k| s.zahl(QW + k)[z] == 0.0) || (0..6).any(|k| !bits_gleich(l[felder[k]], s.zahl(GESCHRIEBEN + k)[z]));
-        let q = if neu {
+        let qw = [s.zahl(QW)[z], s.zahl(QW + 1)[z], s.zahl(QW + 2)[z], s.zahl(QW + 3)[z]];
+        let q_teil = drehung_welt(w, tz);
+        // auch ein gedrehtes Eltern-Teil oder `haenge` dreht den Körper (die eigenen Winkel sind dann dieselben)
+        let neu = qw == [0.0; 4] || (0..6).any(|k| !bits_gleich(l[felder[k]], s.zahl(GESCHRIEBEN + k)[z])) || !gleiche_drehung(&qw, &q_teil, l[lage::NEIGUNG]);
+        let mut q = if neu {
             s.zahl_mut(STILLE)[z] = 0.0;
             s.zahl_mut(SCHLAEFT)[z] = 0.0;
-            quaternion(&kollision3d::achsen(&m).0)
+            q_teil
         } else {
-            [s.zahl(QW)[z], s.zahl(QW + 1)[z], s.zahl(QW + 2)[z], s.zahl(QW + 3)[z]]
+            qw
         };
         let a = s.zahl(ART_FELD)[z] as u32;
         let mut v = [s.zahl(TEMPO_X)[z], s.zahl(TEMPO_Y)[z], s.zahl(TEMPO_Z)[z]];
@@ -704,13 +803,45 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
             s.zahl_mut(AM_BODEN)[z] = 0.0;
         }
         let dyn_ = a == art::DYNAMISCH;
+        let mut x = [m[3], m[7], m[11]];
+        let mut ziel = None;
+        if a == art::KINEMATISCH && qw != [0.0; 4] {
+            // Wo stand der Körper am Ende des letzten Takts? Hat ihn seitdem etwas bewegt, fährt er von dort mit dem Tempo dieses Wegs
+            let alt = if s.zahl(ORT + 3)[z] != 0.0 {
+                Some([s.zahl(ORT)[z], s.zahl(ORT + 1)[z], s.zahl(ORT + 2)[z]])
+            } else if w.teile.eltern[tz] == 0 {
+                Some([s.zahl(GESCHRIEBEN)[z], s.zahl(GESCHRIEBEN + 1)[z], s.zahl(GESCHRIEBEN + 2)[z]])
+            } else {
+                None
+            };
+            if let Some(alt) = alt {
+                let weg = minus(x, alt);
+                let d = dreh_unterschied(&q, &qw);
+                let (sin, cos) = (libm::sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3]), betrag(d[0]));
+                let winkel = 2.0 * libm::atan2(sin, cos);
+                let laenge = kollision3d::laenge(weg);
+                if laenge > 1e-9 || winkel > 1e-9 {
+                    if laenge <= FAHRT_WEG && winkel <= FAHRT_DREH {
+                        ziel = Some((x, q));
+                        v = plus(v, mal(weg, 1.0 / DT));
+                        if sin > 0.0 {
+                            om = plus(om, mal([d[1], d[2], d[3]], (if d[0] < 0.0 { -winkel } else { winkel }) / sin / DT));
+                        }
+                        x = alt;
+                        q = qw;
+                    } else {
+                        versetzt.push(leiber.len());
+                    }
+                }
+            }
+        }
         von_zeile[z] = leiber.len();
         leiber.push(Leib {
             teil,
             zeile: z,
             art: a,
             wach: dyn_ && !schlaeft,
-            x: [m[3], m[7], m[11]],
+            x,
             q,
             v,
             w: om,
@@ -723,6 +854,7 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
             am_boden: false,
             dx: [0.0; 3],
             dth: [0.0; 3],
+            ziel,
         });
         s.zahl_mut(SCHLAEFT)[z] = if schlaeft { 1.0 } else { 0.0 };
     }
@@ -743,7 +875,24 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
             let tz = w.zeile_opt(c.teil).expect("Kandidat lebt");
             let zeile = w.komp_zeile(tz, si).filter(|&z| von_zeile[z] != usize::MAX);
             let beweglich = zeile.is_some_and(|z| leiber[von_zeile[z]].art != art::FEST);
-            let Some(form) = kollision3d::form_aus_fuehler(w, &fs, fz, tz, c.huelle, beweglich) else { continue };
+            let Some(mut form) = kollision3d::form_aus_fuehler(w, &fs, fz, tz, c.huelle, beweglich) else { continue };
+            if let Some((l, (ziel, qz))) = zeile.map(|z| &leiber[von_zeile[z]]).and_then(|l| l.ziel.map(|t| (l, t))) {
+                // von außen bewegt: die Form des Teils zurück an die alte Lage
+                let (rz, ra) = (matrix(&qz), matrix(&l.q));
+                let zurueck = |d: V| mat_mal(&ra, mat_t_mal(&rz, d));
+                match &mut form {
+                    Form::Kugel { m, .. } => *m = plus(l.x, zurueck(minus(*m, ziel))),
+                    Form::Kapsel { m, achse, .. } => {
+                        *m = plus(l.x, zurueck(minus(*m, ziel)));
+                        *achse = zurueck(*achse);
+                    }
+                    Form::Kasten { m, achsen, .. } => {
+                        *m = plus(l.x, zurueck(minus(*m, ziel)));
+                        *achsen = achsen.map(zurueck);
+                    }
+                    _ => {}
+                }
+            }
             let kasten = match form {
                 Form::Netz { netz, .. } => {
                     kollision3d::baum_bereit(&mut w.ressourcen, netz);
@@ -835,7 +984,13 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
             }
         }
     }
-    let paare = if k.is_empty() { Vec::new() } else { fuehler::breitphase(&k) };
+    let mut paare = if k.is_empty() { Vec::new() } else { fuehler::breitphase(&k) };
+    // Was ein Körper starr mit sich trägt, stößt nicht an ihn
+    let getragen = |w: &Welt, a: usize, b: usize| {
+        let (la, lb) = (&leiber[kl[a]], &leiber[kl[b]]);
+        lb.art == art::DYNAMISCH && la.art != art::DYNAMISCH && w.zeile_opt(la.teil).is_some_and(|z| w.teile.eltern[z] != 0) && traeger(w, Some(&*s), la.teil) == lb.teil
+    };
+    paare.retain(|&(i, j)| !getragen(w, i, j) && !getragen(w, j, i));
     // 3. Inseln und Wecken
     let mut eltern: Vec<usize> = (0..leiber.len()).collect();
     let dyn_ = |l: &Leib| l.art == art::DYNAMISCH && l.zeile != usize::MAX;
@@ -852,24 +1007,29 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
                 }
             }
         }
-        // ein bewegter kinematischer Nachbar weckt
-        if leiber[a].art == art::KINEMATISCH && leiber[a].bewegt() {
+        // ein bewegter (oder an diese Stelle gesprungener) kinematischer Nachbar weckt
+        let faehrt = |i: usize| leiber[i].art == art::KINEMATISCH && (leiber[i].bewegt() || versetzt.contains(&i));
+        if faehrt(a) {
             weck[b] = true;
         }
-        if leiber[b].art == art::KINEMATISCH && leiber[b].bewegt() {
+        if faehrt(b) {
             weck[a] = true;
         }
     }
-    // Schläfer, deren letzter Kontaktpartner fehlt, wachen auf
-    let mut teile_da: Vec<u32> = kl.iter().map(|&i| leiber[i].teil).collect();
-    teile_da.sort_unstable();
+    // Schläfer, deren letzter Kontaktpartner nicht mehr da ist (entfernt, weggesetzt, andere Maske), wachen auf
+    let mut paare_da: Vec<(u32, u32)> = Vec::new();
+    if leiber.iter().any(|l| dyn_(l) && !l.wach) {
+        paare_da.extend(paare.iter().map(|&(i, j)| (leiber[kl[i]].teil, leiber[kl[j]].teil)).map(|(a, b)| if a < b { (a, b) } else { (b, a) }));
+        paare_da.sort_unstable();
+    }
     if let Spalte::Puffer(cache) = &s.spalten[KONTAKTE] {
         for (i, l) in leiber.iter().enumerate() {
             if dyn_(l) && !l.wach {
                 let liste = &cache[l.zeile];
                 let mut q = 0;
                 while q + EINTRAG <= liste.len() {
-                    if teile_da.binary_search(&(liste[q] as u32)).is_err() {
+                    let p = liste[q] as u32;
+                    if paare_da.binary_search(&if p < l.teil { (p, l.teil) } else { (l.teil, p) }).is_err() {
                         weck[i] = true;
                     }
                     q += EINTRAG;
@@ -1023,6 +1183,17 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
             insel_still[r] = false;
         }
     }
+    // Den Impuls eines Paars merkt sich nur sein Halter; schläft auch der andere, merkt er sich den Partner (ohne Impuls): er wacht
+    // auf, wenn der Halter verschwindet
+    let schlaeft_ein: Vec<bool> = (0..leiber.len()).map(|i| dyn_(&leiber[i]) && leiber[i].wach && insel_still[wurzel(&mut eltern, i)]).collect();
+    if let Spalte::Puffer(cache) = &mut s.spalten[KONTAKTE] {
+        for (i, c) in kontakte.iter().enumerate() {
+            let zweiter = i > 0 && (kontakte[i - 1].a, kontakte[i - 1].b) == (c.a, c.b);
+            if schlaeft_ein[c.a] && schlaeft_ein[c.b] && !zweiter {
+                cache[leiber[c.b].zeile].extend_from_slice(&[leiber[c.a].teil as f64, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            }
+        }
+    }
     // 7. Bewegen und zurückschreiben (in Speicher-Reihenfolge)
     for z in 0..n {
         let li = von_zeile[z];
@@ -1045,21 +1216,47 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
         } else if l.art == art::DYNAMISCH {
             continue; // schläft: Lage, Tempo und amBoden bleiben
         }
+        let tz = w.zeile_opt(l.teil).expect("Schwung-Teil lebt");
+        let e = w.teile.eltern[tz];
+        if l.art == art::KINEMATISCH {
+            let v = [s.zahl(TEMPO_X)[z], s.zahl(TEMPO_Y)[z], s.zahl(TEMPO_Z)[z]];
+            let om = [s.zahl(DREHTEMPO_X)[z] * GRAD, s.zahl(DREHTEMPO_Y)[z] * GRAD, s.zahl(DREHTEMPO_Z)[z] * GRAD];
+            if let Some((ziel, qz)) = l.ziel {
+                // schon bewegt: von der jetzigen Lage aus nur noch das eigene Tempo
+                l.x = plus(ziel, mat_mal(&matrix(&qz), l.o));
+                l.q = qz;
+                l.dx = mal(v, DT);
+                l.dth = mal(om, DT);
+            }
+            if v == [0.0; 3] && om == [0.0; 3] {
+                // ohne eigenes Tempo: Lage unberührt lassen (Hin- und Rückrechnen rundete sie jeden Takt etwas weiter)
+                let lg = w.teile.lage[tz];
+                for (kk, f) in [lage::X, lage::Y, lage::Z, lage::DREHUNG, lage::NEIGUNG, lage::ROLLEN].into_iter().enumerate() {
+                    s.zahl_mut(GESCHRIEBEN + kk)[z] = lg[f];
+                }
+                for kk in 0..4 {
+                    s.zahl_mut(QW + kk)[z] = l.q[kk];
+                }
+                merke_ort(w, s, z, tz);
+                continue;
+            }
+        }
         let x = plus(l.x, l.dx);
         let q = drehe(&l.q, l.dth);
         // Ursprung des Teils aus dem Schwerpunkt
         let rm = matrix(&q);
         let ursprung = minus(x, mat_mal(&rm, l.o));
-        let tz = w.zeile_opt(l.teil).expect("Schwung-Teil lebt");
-        let e = w.teile.eltern[tz];
         let (lokal, lr) = match w.zeile_opt(e).filter(|_| e != 0) {
             Some(pz) => {
                 w.aktualisiere(pz);
                 let p = w.teile.welt[pz];
                 match kollision3d::invers(&p) {
                     Some(inv) => {
-                        let (pa, _) = kollision3d::achsen(&p);
-                        let lr = [mat_t_mal(&pa, rm[0]), mat_t_mal(&pa, rm[1]), mat_t_mal(&pa, rm[2])];
+                        let (pa, gespiegelt) = eltern_achsen(&p);
+                        let mut lr = [mat_t_mal(&pa, rm[0]), mat_t_mal(&pa, rm[1]), mat_t_mal(&pa, rm[2])];
+                        if gespiegelt {
+                            spiegle(&mut lr);
+                        }
                         (crate::welt::punkt_3d(&inv, ursprung), lr)
                     }
                     None => continue,
@@ -1085,6 +1282,7 @@ fn takt(w: &mut Welt, s: &mut Speicher) {
         for (kk, x) in q.iter().enumerate() {
             s.zahl_mut(QW + kk)[z] = *x;
         }
+        merke_ort(w, s, z, tz);
         if l.art == art::DYNAMISCH {
             for kk in 0..3 {
                 s.zahl_mut(TEMPO_X + kk)[z] = l.v[kk];

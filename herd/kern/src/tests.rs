@@ -160,6 +160,94 @@ fn hierarchie_kopie_entferne() {
     assert!(neu > b2);
 }
 
+/// Verweise zwischen kopierten Teilen zeigen in der Kopie auf die Kopien, Verweise nach außen bleiben.
+#[test]
+fn kopie_traegt_verweise_um() {
+    let mut k = welt();
+    let (leine, probe) = (typ(&mut k, "Leine"), typ(&mut k, "Probe"));
+    let (ziel, ziele) = (feld(&mut k, leine, "ziel"), feld(&mut k, probe, "ziele"));
+    let aussen = k.teil_neu(2);
+    let wurzel = k.teil_neu(2);
+    let kinder: Vec<i32> = (0..3).map(|_| k.teil_neu(2)).collect();
+    for &t in &kinder {
+        assert_eq!(k.teil_haenge(t, wurzel), 0);
+    }
+    let an = |k: &mut Kern, t: i32, ty: i32| {
+        let c = k.komp_neu(ty);
+        assert_eq!(k.komp_haenge(c, t), 0, "{}", k.fehler_text());
+        c
+    };
+    // Kind 0 → Kind 2 (später kopiert), Kind 1 → außen, Kind 2 → Wurzel; Liste gemischt
+    for (i, z) in [kinder[2], aussen, wurzel].into_iter().enumerate() {
+        let l = an(&mut k, kinder[i], leine);
+        assert_eq!(k.setze_zahl(l, ziel, z as f64), 0);
+    }
+    let p = an(&mut k, wurzel, probe);
+    assert_eq!(k.setze_liste(p, ziele, &[kinder[1] as u32, aussen as u32, wurzel as u32]), 0);
+    let neu = k.teil_kopie(wurzel);
+    let mut nk = [0u32; 3];
+    assert_eq!(k.teil_kinder(neu, &mut nk), 3);
+    let ziel_von = |k: &mut Kern, t: i32| {
+        let l = k.komp_von(t, leine);
+        k.hole_zahl(l, ziel) as i32
+    };
+    assert_eq!([0, 1, 2].map(|i| ziel_von(&mut k, nk[i] as i32)), [nk[2] as i32, aussen, neu]);
+    assert_eq!([0, 1, 2].map(|i| ziel_von(&mut k, kinder[i])), [kinder[2], aussen, wurzel], "Original bleibt");
+    let np = k.komp_von(neu, probe);
+    let mut l = [0u32; 3];
+    assert_eq!(k.hole_liste(np, ziele, &mut l), 3);
+    assert_eq!(l, [nk[1], aussen as u32, neu as u32]);
+}
+
+/// Beliebig tiefe Hierarchien: kopieren, bewegen, ruhen lassen und entfernen ohne Rekursion (der Testfaden hat nur 2 MiB Stapel).
+#[test]
+fn tiefe_hierarchie_ohne_rekursion() {
+    let mut k = welt();
+    let tiefe = 60_000;
+    let teile: Vec<i32> = (0..tiefe).map(|_| k.teil_neu(2)).collect();
+    // von unten nach oben gehängt: `haenge` sucht Zyklen über die Vorfahren
+    for i in (1..tiefe).rev() {
+        k.teil_setze(teile[i], tf::X, 1.0);
+        assert_eq!(k.teil_haenge(teile[i], teile[i - 1]), 0);
+    }
+    let tief = teile[tiefe - 1];
+    assert_eq!(k.teil_hole(tief, tf::WELT_X), (tiefe - 1) as f64);
+    k.teil_setze(teile[0], tf::X, 5.0);
+    assert_eq!(k.teil_hole(tief, tf::WELT_X), (tiefe + 4) as f64);
+    let kopie = k.teil_kopie(teile[0]);
+    assert_eq!(kopie, tief + 1);
+    assert_eq!(k.teil_hole(tief + tiefe as i32, tf::WELT_X), (tiefe + 4) as f64);
+    let ty = typ(&mut k, "Vorlage");
+    let v = k.komp_neu(ty);
+    assert_eq!(k.komp_haenge(v, teile[0]), 0);
+    assert_eq!((k.teil_hole(tief, tf::RUHT), k.teil_hole(tief + 1, tf::RUHT)), (1.0, 0.0));
+    k.takt();
+    assert!(k.bild(1) > 0);
+    assert_eq!(k.teil_entferne(teile[0]), 0);
+    assert_eq!((k.teil_hole(tief, tf::ENTFERNT), k.teil_hole(kopie, tf::ENTFERNT)), (1.0, 0.0));
+}
+
+/// Der Szenen-Hash zählt entfernte Teile weiter als je ein Null-Byte, geht sie aber nicht einzeln durch.
+#[test]
+fn hash_mit_luecken() {
+    let mut k = welt();
+    let kreis = typ(&mut k, "Kreis");
+    let teile: Vec<i32> = (0..40).map(|_| k.teil_neu(2)).collect();
+    let los: Vec<i32> = (0..3).map(|_| k.komp_neu(kreis)).collect();
+    for (i, &t) in teile.iter().enumerate() {
+        let c = k.komp_neu(kreis);
+        assert_eq!(k.komp_haenge(c, t), 0);
+        k.setze_zahl(c, 1, i as f64);
+    }
+    assert!(k.komp_haenge(los[1], teile[0]) < 0);
+    for i in [0, 3, 4, 5, 20, 38, 39] {
+        assert_eq!(k.teil_entferne(teile[i]), 0);
+    }
+    let voll = k.hash_szene();
+    // Wert der Fassung, die jede ID einzeln durchging
+    assert_eq!(voll, 0x3ea93e4ee6bbb2aa);
+}
+
 #[test]
 fn trifft_huellen() {
     let mut k = welt();
@@ -3392,6 +3480,89 @@ mod hk10 {
         assert_eq!(k.hole_zahl(w, am), 1.0);
     }
 
+    /// Fester Rechteck-Fühler ohne Wucht (Ecke links oben, Größe)
+    fn block(k: &mut Kern, x: f64, y: f64, b: f64, h: f64) {
+        let (t, w) = koerper(k, x + b * 0.5, y + h * 0.5, b, h, false);
+        assert_eq!(k.komp_loese(w), 0);
+        assert!(k.teil_hole(t, tf::X) > -1e9);
+    }
+
+    /// Bündige feste Rechtecke und Raster bilden eine glatte Fläche: kein Seitenkontakt an den Fugen, beim Gleiten, beim Fallen
+    /// an der Wand entlang und beim Landen auf einer Fuge.
+    #[test]
+    fn keine_innenkanten_zwischen_festen_teilen() {
+        // Boden (Oberkante y = 288) aus: Rechtecken; zwei Rastern; Rechteck + Raster
+        for art in 0..3 {
+            for schwerkraft in [600.0, 1200.0, 3000.0] {
+                let mut k = welt();
+                let n = nummern(&mut k);
+                let a = bildchen(&mut k, 2, 2, b'k');
+                let raster = |k: &mut Kern, x: f64| karte(k, &n, x, 288.0, 5.0, 1.0, 32.0, &[a], &[1.0; 5], &[1.0]);
+                for i in 0..4 {
+                    let x = i as f64 * 160.0;
+                    if art == 1 || (art == 2 && i % 2 == 1) {
+                        raster(&mut k, x);
+                    } else {
+                        block(&mut k, x, 288.0, 160.0, 32.0);
+                    }
+                }
+                let (_, _, _, g, tx, ty, am, _) = physik(&mut k);
+                let (t, w) = koerper(&mut k, 100.0, 278.0, 20.0, 20.0, false);
+                k.setze_zahl(w, g, schwerkraft);
+                for _ in 0..20 {
+                    k.takt();
+                }
+                let mut x0 = k.teil_hole(t, tf::X);
+                let mut i = 0;
+                while x0 < 560.0 {
+                    k.setze_zahl(w, tx, 200.0);
+                    k.takt();
+                    let x = k.teil_hole(t, tf::X);
+                    assert!(x > x0 + 2.0, "Boden {} Schwerkraft {}: hakt bei x = {}", art, schwerkraft, x);
+                    assert!(k.hole_zahl(w, ty).abs() < 1e-9 && k.hole_zahl(w, am) == 1.0, "Boden {}: bei x = {}", art, x);
+                    x0 = x;
+                    i += 1;
+                    assert!(i < 300);
+                }
+                // Landung genau auf einer Fuge
+                let (t, w) = koerper(&mut k, 158.0, 200.0, 20.0, 20.0, false);
+                k.setze_zahl(w, g, schwerkraft);
+                for _ in 0..90 {
+                    k.takt();
+                }
+                assert!((k.teil_hole(t, tf::X) - 158.0).abs() < 1e-9 && (k.teil_hole(t, tf::Y) - 278.0).abs() < 0.2, "Landung {}: {}", art, k.teil_hole(t, tf::X));
+            }
+        }
+        // Wand aus gestapelten Blöcken (rechte Seite x = 100): angedrückt fallen
+        let mut k = welt();
+        let _ = nummern(&mut k);
+        for i in 0..6 {
+            block(&mut k, 60.0, i as f64 * 40.0, 40.0, 40.0);
+        }
+        let (_, _, _, _, tx, ..) = physik(&mut k);
+        let (t, w) = koerper(&mut k, 110.0, 15.0, 20.0, 20.0, false);
+        let mut y0 = 15.0;
+        while y0 < 220.0 {
+            k.setze_zahl(w, tx, -10.0);
+            k.takt();
+            let y = k.teil_hole(t, tf::Y);
+            assert!(y > y0, "hakt an der Wand bei y = {}", y);
+            y0 = y;
+        }
+        assert!((k.teil_hole(t, tf::X) - 110.0).abs() < 0.2);
+        // eine echte Stufe hält weiter auf: der nächste Block steht 6 höher
+        let mut k = welt();
+        let _ = nummern(&mut k);
+        block(&mut k, 0.0, 288.0, 160.0, 32.0);
+        block(&mut k, 160.0, 282.0, 160.0, 38.0);
+        let (t, w) = koerper(&mut k, 100.0, 278.0, 20.0, 20.0, false);
+        for _ in 0..60 {
+            k.setze_zahl(w, tx, 200.0);
+            k.takt();
+        }
+        assert!((k.teil_hole(t, tf::X) - 150.0).abs() < 0.5, "Stufe: {}", k.teil_hole(t, tf::X));
+    }
+
     #[test]
     fn faellt_an_der_wand_entlang_und_stapel_ruht() {
         let mut k = welt();
@@ -4096,6 +4267,15 @@ mod hk12 {
         schritt(&mut k, 100.0, 100.0, 1);
         schritt(&mut k, 100.0, 100.0, 1);
         assert_eq!(zustand(&mut k, c), (true, true, false));
+        // der Klick schaltet die eigene Kulisse aus: im nächsten Takt gilt er nicht mehr
+        schritt(&mut k, 100.0, 100.0, 0);
+        assert_eq!(zustand(&mut k, c), (true, false, true));
+        let ku = an(&mut k, "Kulisse", t);
+        setze(&mut k, ku, "Kulisse", "aktiv", 0.0);
+        k.takt();
+        assert_eq!(zustand(&mut k, c), (false, false, false), "ruhend");
+        setze(&mut k, ku, "Kulisse", "aktiv", 1.0);
+        assert_eq!(zustand(&mut k, c), (false, false, false), "geweckt");
         // inaktiv: alles nein, kein Ziel; unsichtbar: kein Ziel
         setze(&mut k, c, "Taster", "aktiv", 0.0);
         schritt(&mut k, 100.0, 100.0, 0);
@@ -4210,6 +4390,24 @@ mod hk12 {
         assert_eq!(hole(&mut k, c, "Regler", "wert"), 0.0);
         schritt(&mut k, 200.0, 100.0, 1);
         assert_eq!(hole(&mut k, c, "Regler", "wert"), 0.5);
+        // am Anschlag genau `bis` und nie darüber hinaus, auch wenn von + (bis − von) anders rundet
+        for (von, bis) in [(0.3, 0.9), (-1.2, 1.0), (0.9, 0.3)] {
+            setze(&mut k, c, "Regler", "von", von);
+            setze(&mut k, c, "Regler", "bis", bis);
+            schritt(&mut k, 900.0, 100.0, 1);
+            assert_eq!(hole(&mut k, c, "Regler", "wert"), bis);
+            schritt(&mut k, -900.0, 100.0, 1);
+            assert_eq!(hole(&mut k, c, "Regler", "wert"), von);
+        }
+        // schaltet die Änderung die eigene Kulisse aus, bleibt `geaendert` nicht stehen
+        assert_eq!(hole(&mut k, c, "Regler", "geaendert"), 1.0);
+        let ku = an(&mut k, "Kulisse", t);
+        setze(&mut k, ku, "Kulisse", "aktiv", 0.0);
+        k.takt();
+        assert_eq!((hole(&mut k, c, "Regler", "geaendert"), hole(&mut k, c, "Regler", "wert")), (0.0, 0.9));
+        setze(&mut k, ku, "Kulisse", "aktiv", 1.0);
+        setze(&mut k, c, "Regler", "von", 1.0);
+        setze(&mut k, c, "Regler", "bis", 0.0);
         schritt(&mut k, 200.0, 100.0, 0);
         // Bild: Schiene + Knauf; vom Programm gesetzter Wert außerhalb → Knauf am Rand
         setze(&mut k, c, "Regler", "wert", 7.0);
@@ -5148,6 +5346,210 @@ mod hk17 {
         // Hüllen-Baum des Würfelnetzes gebaut (Cache nach ID, nicht im Hash)
         let w = k.welt.as_ref().unwrap();
         assert!(w.ressourcen.baeume.get(n.wuerfel as usize - 1).is_some_and(|b| b.as_ref().is_some_and(|b| b.dreiecke.len() == 12)));
+    }
+
+    /// Ein kinematischer Lift, den das Programm (oder `Gleiten`, ein Eltern-Teil) bewegt statt sein `tempo`, nimmt Kisten mit wie
+    /// mit `tempo`: auch schlafende, nach oben wie nach unten; nach einem Sprung fällt die Kiste.
+    #[test]
+    fn von_aussen_bewegter_lift_nimmt_kisten_mit() {
+        for unter_eltern in [false, true] {
+            for (weg, schlaeft) in [(4.0, true), (-4.0, true), (4.0, false)] {
+                let mut k = welt();
+                let n = nummern(&mut k);
+                let (lift, _) = kiste(&mut k, &n, [0.0, 4.0, 0.0], [3.0, 0.5, 3.0], "kasten");
+                let mut bewegt = lift;
+                if unter_eltern {
+                    bewegt = k.teil_neu(3);
+                    k.teil_lage(bewegt, 0.0, 4.0, 0.0);
+                    k.teil_lage(lift, 0.0, 0.0, 0.0);
+                    assert_eq!(k.teil_haenge(lift, bewegt), 0);
+                }
+                let sl = schwung(&mut k, &n, lift, 0.0);
+                k.setze_text(sl, n.art, b"kinematisch");
+                let (last, _) = kiste(&mut k, &n, [0.0, 4.75, 0.0], [1.0, 1.0, 1.0], "kasten");
+                let s = schwung(&mut k, &n, last, 9.81);
+                takte(&mut k, if schlaeft { 60 } else { 10 });
+                assert_eq!(k.hole_zahl(s, n.ruht), schlaeft as i32 as f64);
+                for i in 1..=60 {
+                    k.teil_setze(bewegt, tf::Y, 4.0 + weg * i as f64 / 60.0);
+                    k.takt();
+                    if weg > 0.0 {
+                        let y = k.teil_hole(last, tf::Y) - k.teil_hole(lift, tf::WELT_Y);
+                        assert!((y - 0.75).abs() < 0.03, "Takt {}: {} über dem Lift", i, y);
+                    }
+                }
+                assert_eq!(k.hole_zahl(sl, n.ty), 0.0, "das eigene Tempo bleibt");
+                takte(&mut k, 120);
+                assert_eq!(k.teil_hole(lift, tf::WELT_Y), 4.0 + weg);
+                assert!((k.teil_hole(last, tf::Y) - 4.75 - weg).abs() < 0.03, "Eltern {} weg {}: {}", unter_eltern, weg, k.teil_hole(last, tf::Y));
+                assert_eq!(k.hole_zahl(s, n.ruht), 1.0, "schläft wieder");
+                // weggesetzt: kein Schwung aus dem Sprung, die Kiste fällt frei
+                k.teil_setze(bewegt, tf::X, 50.0);
+                takte(&mut k, 30);
+                assert!(k.teil_hole(last, tf::X).abs() < 0.01, "{}", k.teil_hole(last, tf::X));
+                assert!(k.teil_hole(last, tf::Y) < 4.75 + weg - 1.0, "schwebt: {}", k.teil_hole(last, tf::Y));
+            }
+        }
+    }
+
+    /// Kinder drehen mit ihrem Eltern-Teil, auch mit Schwung; ein drehender Boden nimmt mit.
+    #[test]
+    fn schwung_unter_drehendem_eltern_teil() {
+        for art in ["kinematisch", "fest", "dynamisch"] {
+            let mut k = welt();
+            let n = nummern(&mut k);
+            let nabe = k.teil_neu(3);
+            let (gondel, _) = kiste(&mut k, &n, [3.0, 0.0, 0.0], [4.0, 0.2, 1.0], "kasten");
+            assert_eq!(k.teil_haenge(gondel, nabe), 0);
+            let s = schwung(&mut k, &n, gondel, 0.0);
+            k.setze_text(s, n.art, art.as_bytes());
+            let (last, _) = kiste(&mut k, &n, [3.0, 0.6, 0.0], [0.5, 1.0, 0.5], "kasten");
+            schwung(&mut k, &n, last, 9.81);
+            for i in 1..=120 {
+                k.teil_setze(nabe, tf::DREHUNG, i as f64 * 0.5);
+                k.takt();
+            }
+            let d = k.teil_hole(gondel, tf::DREHUNG);
+            if art == "dynamisch" {
+                continue; // unter der Last kippt sie frei – hier zählt nur, dass nichts springt
+            }
+            assert_eq!((d, k.teil_hole(gondel, tf::X)), (0.0, 3.0), "{}", art);
+            if art == "kinematisch" {
+                let (s, c) = (libm::sin(60.0 * crate::welt::GRAD), libm::cos(60.0 * crate::welt::GRAD));
+                let (x, z) = (k.teil_hole(last, tf::X), k.teil_hole(last, tf::Z));
+                // die Nabe dreht sofort mit vollem Tempo: beim Anfahren rutscht die Last v² / (2 · µ · g) ≈ 0.25
+                assert!((x - 3.0 * c).abs() < 0.3 && (z + 3.0 * s).abs() < 0.3, "Last fährt mit: {} {}", x, z);
+            }
+        }
+        // `haenge` an ein gedrehtes Teil: die eigenen Winkel bleiben
+        let mut k = welt();
+        let n = nummern(&mut k);
+        let nabe = k.teil_neu(3);
+        k.teil_setze(nabe, tf::DREHUNG, 90.0);
+        let mut teile = Vec::new();
+        for (i, art) in ["kinematisch", "dynamisch"].iter().enumerate() {
+            let (t, _) = kiste(&mut k, &n, [3.0 * i as f64, 0.0, 0.0], [1.0, 1.0, 1.0], "kasten");
+            k.teil_setze(t, tf::DREHUNG, 10.0);
+            let s = schwung(&mut k, &n, t, 0.0);
+            k.setze_text(s, n.art, art.as_bytes());
+            teile.push(t);
+        }
+        takte(&mut k, 5);
+        for &t in &teile {
+            assert_eq!(k.teil_haenge(t, nabe), 0);
+        }
+        takte(&mut k, 60);
+        for &t in &teile {
+            assert!((k.teil_hole(t, tf::DREHUNG) - 10.0).abs() < 1e-9, "{}", k.teil_hole(t, tf::DREHUNG));
+        }
+    }
+
+    /// Negative Größen (auch bei den Eltern) spiegeln, sie drehen den Körper nicht; er schläft auch ein.
+    #[test]
+    fn gespiegelte_teile_behalten_ihre_winkel() {
+        for art in ["kinematisch", "dynamisch"] {
+            for maske in 0..64 {
+                let v = |b: i32| if maske & (1 << b) != 0 { -1.0 } else { 1.0 };
+                let mut k = welt();
+                let n = nummern(&mut k);
+                let e = k.teil_neu(3);
+                k.teil_groesse(e, v(0) * 2.0, v(1) * 2.0, v(2) * 2.0);
+                k.teil_setze(e, tf::DREHUNG, 20.0);
+                k.teil_setze(e, tf::NEIGUNG, -35.0);
+                let (t, _) = kiste(&mut k, &n, [1.0, 2.0, 3.0], [v(3), v(4) * 0.5, v(5)], "kasten");
+                for (f, w) in [(tf::DREHUNG, 30.0), (tf::NEIGUNG, 10.0), (tf::ROLLEN, -50.0)] {
+                    k.teil_setze(t, f, w);
+                }
+                assert_eq!(k.teil_haenge(t, e), 0);
+                let s = schwung(&mut k, &n, t, 0.0);
+                k.setze_text(s, n.art, art.as_bytes());
+                takte(&mut k, 40);
+                for (f, w) in [(tf::DREHUNG, 30.0), (tf::NEIGUNG, 10.0), (tf::ROLLEN, -50.0), (tf::X, 1.0), (tf::Y, 2.0), (tf::Z, 3.0)] {
+                    assert!((k.teil_hole(t, f) - w).abs() < 1e-9, "{} {:06b}: Feld {} = {}", art, maske, f, k.teil_hole(t, f));
+                }
+                assert_eq!(k.hole_zahl(s, n.ruht), (art == "dynamisch") as i32 as f64);
+                // Drehtempo in Weltachsen: die lokale x-Achse dreht in Welt wie ohne Spiegelung um die Welt-Achse
+                let ort = |k: &Kern| {
+                    let w = k.welt.as_ref().unwrap();
+                    let m = w.teile.welt[w.zeile_opt(t as u32).unwrap()];
+                    [m[0], m[4], m[8]]
+                };
+                let vor = ort(&k);
+                k.setze_zahl(s, n.dz, 60.0);
+                k.takt();
+                k.teil_hole(t, tf::WELT_X);
+                let nach = ort(&k);
+                let w = 60.0 * crate::welt::GRAD * DT;
+                if art == "kinematisch" {
+                    assert!((nach[0] - (vor[0] - vor[1] * w)).abs() < 1e-3 && (nach[1] - (vor[1] + vor[0] * w)).abs() < 1e-3, "{:06b}: {:?} → {:?}", maske, vor, nach);
+                }
+            }
+        }
+    }
+
+    /// Schläfer wachen auf, wenn sich `schwerkraft` ändert, der Partner wegrückt oder verschwindet oder die Maske ihn ausschließt.
+    #[test]
+    fn schlaefer_wachen_auf() {
+        let mut k = welt();
+        let n = nummern(&mut k);
+        // wartet mit schwerkraft 0
+        let (t, _) = kiste(&mut k, &n, [20.0, 5.0, 0.0], [1.0, 1.0, 1.0], "kasten");
+        let s = schwung(&mut k, &n, t, 0.0);
+        takte(&mut k, 60);
+        assert_eq!(k.hole_zahl(s, n.ruht), 1.0);
+        k.setze_zahl(s, n.g, 0.0);
+        assert_eq!(k.hole_zahl(s, n.ruht), 1.0, "derselbe Wert weckt nicht");
+        k.setze_zahl(s, n.g, 9.81);
+        takte(&mut k, 30);
+        assert!(k.teil_hole(t, tf::Y) < 4.0, "fällt: {}", k.teil_hole(t, tf::Y));
+        // Stapel aus zwei Kisten auf eigenem Boden: 0 Boden entfernt, 1 Boden weggesetzt, 2 untere Kiste entfernt,
+        // 3 untere entfernt (jüngere Teil-ID), 4 Maske
+        for fall in 0..5 {
+            let mut k = welt();
+            let n = nummern(&mut k);
+            let b = boden(&mut k, &n, "kasten");
+            let hoehe = if fall == 3 { [1.5, 0.5] } else { [0.5, 1.5] };
+            let zwei = hoehe.map(|y| {
+                let (t, f) = kiste(&mut k, &n, [0.0, y, 0.0], [1.0, 1.0, 1.0], "kasten");
+                (t, f, schwung(&mut k, &n, t, 9.81))
+            });
+            let (unten, oben) = if fall == 3 { (zwei[1], zwei[0]) } else { (zwei[0], zwei[1]) };
+            takte(&mut k, 90);
+            assert_eq!((k.hole_zahl(unten.2, n.ruht), k.hole_zahl(oben.2, n.ruht)), (1.0, 1.0));
+            match fall {
+                0 => assert_eq!(k.teil_entferne(b), 0),
+                1 => assert_eq!(k.teil_setze(b, tf::X, 500.0), 0),
+                4 => {
+                    let m = feld(&mut k, n.f, "maske");
+                    assert_eq!(k.setze_zahl(oben.1, m, 0.0), 0)
+                }
+                _ => assert_eq!(k.teil_entferne(unten.0), 0),
+            };
+            takte(&mut k, 30);
+            assert!(k.teil_hole(oben.0, tf::Y) < 1.0, "Fall {}: schwebt bei {}", fall, k.teil_hole(oben.0, tf::Y));
+        }
+    }
+
+    /// Ein festes Kind-Teil stößt nicht an den Körper, der es trägt; ein Kind mit eigenem dynamischem Schwung schon.
+    #[test]
+    fn eigene_kind_teile_stossen_nicht() {
+        let mut k = welt();
+        let n = nummern(&mut k);
+        boden(&mut k, &n, "kasten");
+        let (auto, _) = kiste(&mut k, &n, [0.0, 0.5, 0.0], [1.0, 1.0, 1.0], "kasten");
+        let s = schwung(&mut k, &n, auto, 9.81);
+        let (dach, _) = kiste(&mut k, &n, [0.0, 0.7, 0.0], [0.5, 0.5, 0.5], "kasten");
+        let (griff, _) = kiste(&mut k, &n, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], "kasten");
+        assert_eq!((k.teil_haenge(griff, dach), k.teil_haenge(dach, auto)), (0, 0));
+        // Kiste am festen Podest: liegt auf ihm
+        let (podest, _) = kiste(&mut k, &n, [10.0, 1.0, 0.0], [2.0, 2.0, 2.0], "kasten");
+        let (last, _) = kiste(&mut k, &n, [0.0, 0.8, 0.0], [0.25, 0.25, 0.25], "kasten");
+        assert_eq!(k.teil_haenge(last, podest), 0);
+        schwung(&mut k, &n, last, 9.81);
+        takte(&mut k, 90);
+        assert!((k.teil_hole(auto, tf::Y) - 0.5).abs() < 0.01 && k.teil_hole(auto, tf::X).abs() < 1e-3, "{} {}", k.teil_hole(auto, tf::X), k.teil_hole(auto, tf::Y));
+        assert_eq!(k.hole_zahl(s, n.ruht), 1.0);
+        assert!((k.teil_hole(last, tf::WELT_Y) - 2.25).abs() < 0.01, "{}", k.teil_hole(last, tf::WELT_Y));
     }
 
     #[test]
@@ -6427,6 +6829,61 @@ mod hk20 {
         k.teil_lage(kugeln[1], 30.0, 5.0, 0.0);
         k.setze_zahl(s7, n.rz, 0.0);
         assert_eq!(k.hole_zahl(s7, n.getroffen), 0.0);
+    }
+
+    /// Was die Figur selbst trägt (fester Fühler an einem Kind-Teil), hält sie nicht auf und schiebt sie nicht.
+    #[test]
+    fn eigenes_schild_schiebt_die_figur_nicht() {
+        let mut k = welt();
+        let n = nummern(&mut k);
+        boden(&mut k, &n);
+        let (held, g) = figur(&mut k, &n, [0.0, 0.0, 0.0]);
+        let (schild, _) = block(&mut k, &n, [0.4, 0.0, 0.0], [0.5, 0.5, 0.5]);
+        assert_eq!(k.teil_haenge(schild, held), 0);
+        takte(&mut k, 60);
+        assert_eq!(k.teil_hole(held, tf::X), 0.0);
+        let lauf = feld(&mut k, n.g, "laufX");
+        k.setze_zahl(g, lauf, 2.0);
+        takte(&mut k, 60);
+        assert!((k.teil_hole(held, tf::X) - 2.0).abs() < 1e-6, "{}", k.teil_hole(held, tf::X));
+    }
+
+    /// Genau auf den Rasterlinien: `weite` ist nicht f32-genau oder das Gelände gedreht, auch am äußeren Rand und schräg.
+    #[test]
+    fn strahl_auf_den_rasterlinien() {
+        for (weite, drehung) in [(0.7, 0.0), (0.1, 0.0), (0.3, 0.0), (1.0, 0.0), (1.0, 45.0), (0.7, 30.0), (123.456, 7.0)] {
+            let mut k = welt();
+            let n = nummern(&mut k);
+            let gt = typ(&mut k, "Gelaende");
+            let gw = feld(&mut k, gt, "weite");
+            let sp = if drehung == 0.0 { 256 } else { 33 };
+            let (land, _) = gelaende(&mut k, &n, sp, 33, |x, z| (x + 2.0 * z) * 0.01);
+            let g = k.komp_von(land, gt);
+            k.setze_zahl(g, gw, weite);
+            k.teil_setze(land, tf::DREHUNG, drehung);
+            k.takt();
+            let (s, c) = (libm::sin(drehung * crate::welt::GRAD), libm::cos(drehung * crate::welt::GRAD));
+            let (lt, lot) = strahl(&mut k, &n, [0.0, 10.0, 0.0], [0.0, -1.0, 0.0]);
+            for schraeg in [0.0, 0.3] {
+                k.setze_zahl(lot, n.rx, schraeg);
+                k.setze_zahl(lot, n.rz, -schraeg);
+                for a in 0..sp * 2 - 1 {
+                    for b in 0..65 {
+                        // Ecken, Mitten der Kanten und der Diagonalen; der schräge Strahl zielt auf denselben Punkt der Fläche
+                        let (i, j) = (a as f64 * 0.5 - (sp - 1) as f64 * 0.5, b as f64 * 0.5 - 16.0);
+                        let h = (i + 2.0 * j) * 0.01;
+                        let (x, z) = (i * weite, j * weite);
+                        // am Rand fällt der gedrehte Punkt durch die Rundung mal außerhalb – dort zählt nur das ungedrehte Gelände
+                        if schraeg != 0.0 && (a == 0 || b == 0 || a == sp * 2 - 2 || b == 64) {
+                            continue;
+                        }
+                        k.teil_lage(lt, x * c + z * s - schraeg * (10.0 - h), 10.0, z * c - x * s + schraeg * (10.0 - h));
+                        assert_eq!(k.hole_zahl(lot, n.getroffen), land as f64, "weite {} drehung {} schräg {} bei ({}, {})", weite, drehung, schraeg, i, j);
+                        assert!((k.hole_zahl(lot, n.py) - h).abs() < 1e-6, "Höhe bei ({}, {})", i, j);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

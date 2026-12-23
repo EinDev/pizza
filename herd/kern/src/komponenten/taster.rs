@@ -4,7 +4,7 @@
 //! Lesefelder (Nachlauf, das Programm sieht sie im nächsten Takt): `drueber` (oberstes Element unter der Maus und keine andere
 //! Taste gefangen), `gedrueckt` (linke Taste auf diesem Taster gedrückt und noch gehalten – auch, wenn die Maus ihn verlässt),
 //! `geklickt` (über dem Taster losgelassen, auf dem gedrückt wurde; nur in diesem Takt). `aktiv: nein` → halb durchsichtig, alle
-//! Lesefelder `nein`, kein Ziel für die Maus. Der Nachlauf macht zuerst den gemeinsamen [`ui::durchgang`].
+//! Lesefelder `nein`, kein Ziel für die Maus; ein ruhendes Teil (`Vorlage`, `Kulisse`) ebenso. Der Nachlauf macht zuerst den gemeinsamen [`ui::durchgang`].
 
 use super::*;
 use crate::paket::flach_art;
@@ -60,10 +60,9 @@ fn nachlauf(w: &mut Welt, s: &mut Speicher) {
     let e = w.eingabe;
     for z in 0..s.len() {
         let teil = s.teil[z];
-        if ruht(w, teil) {
-            continue; // H-K8: ruhende Teile (Vorlage, ausgeschaltete Kulisse) behalten ihren Stand
-        }
-        let ak = teil != 0 && s.zahl(AKTIV)[z] != 0.0;
+        // Ruhende Teile (H-K8: Vorlage, ausgeschaltete Kulisse) lesen sich wie inaktive: ein Klick, der die eigene Kulisse
+        // ausschaltet, bliebe sonst in jedem weiteren Takt `geklickt`
+        let ak = teil != 0 && s.zahl(AKTIV)[z] != 0.0 && !ruht(w, teil);
         let drueber = ak && e.treffer == teil && (e.gefangen == 0 || e.gefangen == teil);
         let gedrueckt = ak && e.gefangen == teil;
         let geklickt = ak && e.los == teil && e.treffer == teil;
