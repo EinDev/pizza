@@ -37,6 +37,8 @@ probe(() -> s.setzeLautstaerke(-1));
 probe(() -> s.setzeTonhoehe(9));
 probe(() -> s.setzePanorama(-1.5));
 probe(() -> s.setzeLage(1));
+probe(() -> s.setzeLage(Mathe.potenz(10, 400), 0));
+probe(() -> s.setzeLage(0, 0, -Mathe.potenz(10, 400)));
 probe(() -> s.setzeReichweite(0.5));
 probe(() -> s.beimEnde(5));
 probe(() -> s.gibtsNicht());
@@ -51,4 +53,7 @@ probe(() -> b.brigade((x) -> k.dauer()));
 probe(() -> b.brigade((x) -> s.laeuft()));
 probe(() -> b.brigade((x) -> k));
 probe(() -> { für (salami i : [1 .. 6]) { Klang.stille(60); } });
+// 90 s × 995 Samples laufen über 32 Bit – trotzdem die Meldung, kein Absturz im Erzeuger; halbe Dauer auch bei ungerader Länge
+probe(() -> { Klang st = Klang.stille(45); st.dann(st).wiederhole(995); });
+probe(() -> { Klang un = Klang.ton(440, 0.1001); Bote.sage((un.nahtlos(un.dauer() / 2).dauer() < un.dauer())); });
 Bote.sage((k + " " + s));

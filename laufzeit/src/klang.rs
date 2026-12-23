@@ -21,6 +21,8 @@ pub const A_SPUR: u32 = 46;
 #[repr(C)] pub struct SObj {
     pub art: u32, pub nr: u32, pub klang: W, pub laut: f64, pub ton: f64, pub pan: f64, pub lage: [f64; 3], pub reichweite: f64,
     pub start: f64, pub ende: f64, pub ende_fn: W, pub hat_lage: u8, pub schleife: u8, pub gestoppt: u8, pub gemeldet: u8,
+    /// gestartet, bevor es den Herd gab – die Zeiten zählen von der Uhr des Programms an weiter
+    pub vor_herd: u8,
 }
 
 pub const T_KLANG: &str = "Den Klang gibt es nur in der Hauptküche.";
@@ -214,11 +216,27 @@ fn bereich(wo: &str, was: &str, w: f64, min: f64, max: f64) -> Option<f64> {
 }
 
 // ---------------------------------------------------------------- Zeit, Ereignisse
-/// simulierte Zeit (Sekunden): mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt())
-fn jetzt() -> f64 {
-    match crate::herd::bildzeit() { Some(b) => b / 60.0, None => (z().schritte + z().offset) / 1000.0 }
+/// simulierte Zeit (Sekunden) einer Spur: mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt()). Für
+/// Spuren von vor dem Herd läuft die Bildzeit ab dem Uhrstand bei „neu Herd“ weiter – kein Sprung der Zeit.
+fn jetzt(vor_herd: bool) -> f64 {
+    match crate::herd::bildzeit() {
+        Some((b, basis)) => if vor_herd { basis + b / 60.0 } else { b / 60.0 },
+        None => uhr(),
+    }
 }
-fn laeuft(s: &SObj) -> bool { s.gestoppt == 0 && jetzt() < s.ende }
+/// Uhr des Programms in Sekunden
+pub fn uhr() -> f64 { (z().schritte + z().offset) / 1000.0 }
+fn laeuft(s: &SObj) -> bool { s.gestoppt == 0 && jetzt(s.vor_herd != 0) < s.ende }
+/// Spur anhalten; Ereignis „stoppe“ nur, wenn sie lief
+fn stoppe(s: &mut SObj) {
+    let lief = laeuft(s);
+    s.gestoppt = 1;
+    if !lief { return; }
+    let mut b: Vec<u8> = Vec::from(&b"{\"art\":\"stoppe\",\"spur\":"[..]);
+    jz(s.nr as f64, &mut b);
+    b.push(b'}');
+    senden(b, 0);
+}
 
 fn senden(json: Vec<u8>, id: i32) {
     if crate::herd::fenster_offen() { unsafe { WARTE.push((json, id)); } return; }
@@ -437,10 +455,11 @@ fn spiele(o: W, pos: &[W], ben: &Ben) -> W {
 fn spur_neu(o: W, laut: f64, ton: f64, pan: f64, schleife: bool) -> W {
     let k = obj::<KObj>(o);
     let nr = unsafe { SPUR_NR += 1; SPUR_NR };
-    let start = jetzt();
+    let vor_herd = crate::herd::bildzeit().is_none();
+    let start = jetzt(vor_herd);
     let ende = if schleife { f64::INFINITY } else { start + k.dauer / ton };
     let s = neu_w(SObj { art: A_SPUR, nr, klang: o, laut, ton, pan, lage: [0.0; 3], reichweite: 30.0, start, ende, ende_fn: KARTON,
-        hat_lage: 0, schleife: schleife as u8, gestoppt: 0, gemeldet: 0 });
+        hat_lage: 0, schleife: schleife as u8, gestoppt: 0, gemeldet: 0, vor_herd: vor_herd as u8 });
     let mut b: Vec<u8> = Vec::from(&b"{\"art\":\"spiele\",\"spur\":"[..]);
     jz(nr as f64, &mut b);
     b.extend_from_slice(b",\"klang\":\"");
@@ -463,14 +482,7 @@ fn spur_methode(o: W, id: u32, pos: &[W], ben: &Ben) -> W {
     macro_rules! b { ($wo:expr, $was:expr, $w:expr, $min:expr, $max:expr) => { match bereich($wo, $was, $w, $min, $max) { Some(x) => x, None => return KARTON } }; }
     match SPUR_NAMEN[code(&tabs().s, id) - 1] {
         "stoppe" => {
-            let lief = laeuft(s);
-            s.gestoppt = 1;
-            if lief {
-                let mut b: Vec<u8> = Vec::from(&b"{\"art\":\"stoppe\",\"spur\":"[..]);
-                jz(s.nr as f64, &mut b);
-                b.push(b'}');
-                senden(b, 0);
-            }
+            stoppe(s);
             o
         }
         "laeuft" => bool_w(laeuft(s)),
@@ -480,7 +492,7 @@ fn spur_methode(o: W, id: u32, pos: &[W], ben: &Ben) -> W {
         "setzeTonhoehe" => {
             let t = z!(0, "t", "setzeTonhoehe");
             let t = b!("setzeTonhoehe", "eine Tonhöhe", t, 0.125, 8.0);
-            let j = jetzt();
+            let j = jetzt(s.vor_herd != 0);
             if s.schleife == 0 && s.gestoppt == 0 && j < s.ende { s.ende = j + (s.ende - j) * s.ton / t; }
             s.ton = t;
             setze_ereignis(s);
@@ -492,6 +504,13 @@ fn spur_methode(o: W, id: u32, pos: &[W], ben: &Ben) -> W {
             let x = z!(0, "x", "setzeLage");
             let y = z!(1, "y", "setzeLage");
             let zz = z!(2, "z", "setzeLage", 0.0);
+            for (n, w) in [("x", x), ("y", y), ("z", zz)] {
+                if w.is_finite() { continue; }
+                let mut t = Tb::neu();
+                t.s("setzeLage() braucht eine endliche Zahl für '").s(n).s("', nicht ").n(w).s(".");
+                wirf_tb(K_LAUFZEIT, &t);
+                return KARTON;
+            }
             s.lage = [x, y, zz];
             s.hat_lage = 1;
             setze_ereignis(s);
@@ -523,18 +542,19 @@ pub fn hat_enden() -> bool { unsafe { !ENDEN.is_empty() } }
 /// Spuren nach Nummer, die bis jetzt ausgelaufen sind (nicht gestoppt, ohne Schleife), je einmal; Schnappschuss zu Beginn.
 /// Ein schliesse() im Rückruf beendet die Phase (der Aufrufer prüft das wie bei den Kniffen).
 pub fn ende_phase(knoten: i32) {
-    let j = jetzt();
     let faellig: Vec<W> = unsafe {
         ENDEN.iter().copied().filter(|&w| {
             let s = obj::<SObj>(w);
-            s.ende_fn != KARTON && s.gemeldet == 0 && s.gestoppt == 0 && s.schleife == 0 && j >= s.ende
+            s.ende_fn != KARTON && s.gemeldet == 0 && s.gestoppt == 0 && s.schleife == 0 && jetzt(s.vor_herd != 0) >= s.ende
         }).collect()
     };
     if faellig.is_empty() { return; }
     for &w in faellig.iter() { obj::<SObj>(w).gemeldet = 1; }
     unsafe { ENDEN.retain(|&w| obj::<SObj>(w).gemeldet == 0); }
     for &w in faellig.iter() {
-        rufe(obj::<SObj>(w).ende_fn, &[], &[], knoten);
+        let fw = obj::<SObj>(w).ende_fn;
+        if fw == KARTON { continue; }   // beimEnde(karton) in einem früheren Rückruf dieser Phase
+        rufe(fw, &[], &[], knoten);
         if sig() || crate::herd::schliessen_angefordert() { return; }
     }
 }
@@ -546,6 +566,15 @@ pub fn geladen() -> bool { unsafe { ZUSTAND_K == 1 } }
 pub fn klang_id(v: W) -> Option<u32> { if art(v) == A_KLANG { Some(obj::<KObj>(v).id) } else { None } }
 /// Klang zur ID (Feldtyp `klang` lesen), KARTON = unbekannt
 pub fn klang_von_id(id: u32) -> W { unsafe { KLAENGE.get(id as usize).copied().unwrap_or(KARTON) } }
+/// Fenster zu: Schalle in Schleife stoppen (ohne Bild meldet der Kern keinen Stopp mehr); ein neues Fenster startet sie wieder
+/// (paket_voll). Klänge ohne Schleife klingen aus. Spiegel des Interpreters (klang/kern.js schallAus).
+pub fn schall_aus() {
+    let alle = unsafe { core::mem::take(&mut SCHALL) };
+    for (h, w) in alle {
+        let s = obj::<SObj>(w);
+        if s.schleife != 0 { stoppe(s); } else { unsafe { SCHALL.push((h, w)); } }
+    }
+}
 /// Klangbild des letzten Herd-Bilds (je Eintrag art 1 start · 2 raum · 3 stopp, Komponente, Klang-ID, Pegel, Panorama, Tonhöhe,
 /// Schleife) → eigene Spuren je Schall, Ereignisse spiele/raum/stoppe; raum nur, solange die Spur läuft. Spiegel des
 /// Interpreters (klang/kern.js schallBild).
@@ -568,7 +597,7 @@ pub fn schall_bild() {
         let o = unsafe { SCHALL[p].1 };
         let s = obj::<SObj>(o);
         if a == 2.0 {
-            let j = jetzt();
+            let j = jetzt(s.vor_herd != 0);
             if s.schleife == 0 && s.gestoppt == 0 && j < s.ende { s.ende = j + (s.ende - j) * s.ton / ton; }
             s.ton = ton;
             s.laut = laut;
@@ -587,14 +616,7 @@ pub fn schall_bild() {
             }
         } else if a == 3.0 {
             unsafe { SCHALL.remove(p); }
-            let lief = laeuft(s);
-            s.gestoppt = 1;
-            if lief {
-                let mut b: Vec<u8> = Vec::from(&b"{\"art\":\"stoppe\",\"spur\":"[..]);
-                jz(s.nr as f64, &mut b);
-                b.push(b'}');
-                senden(b, 0);
-            }
+            stoppe(s);
         }
     }
 }

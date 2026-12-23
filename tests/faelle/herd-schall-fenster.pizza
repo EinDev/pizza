@@ -1,0 +1,16 @@
+// Herd §18.8 / H-K22: Geht das Fenster zu (schliesse() oder vom Nutzer), stoppen Schalle in Schleife – ohne Bild käme kein Stopp
+// mehr. Ein neues Fenster startet sie neu, aber nur, wenn sie noch spielen; ein Schall ohne Schleife spielt nicht noch einmal.
+Herd herd = neu Herd("Fenster", breite: 160, hoehe: 90);
+Klang brumm = Klang.ton(110, 0.1);
+Klang ping = Klang.ton(880, 0.02);
+Teil t = herd.koerper(Form.kugel(), 0, 0, 0);
+Schall bleibt = t.mit(neu Schall(klang: brumm));
+Schall geht = herd.koerper(Form.kugel(), 1, 0, 0).mit(neu Schall(klang: brumm, tonhoehe: 2));
+Schall einmal = herd.koerper(Form.kugel(), 2, 0, 0).mit(neu Schall(klang: ping, schleife: nein));
+herd.backe(() -> { falls (herd.bildnummer() == 3) { herd.schliesse(); } });
+Bote.sage(("zu nach Takt " + herd.bildnummer()));
+geht.setzeSpielt(nein);
+herd.backe(() -> { });
+Bote.sage(("vom Nutzer geschlossen nach Takt " + herd.bildnummer()));
+t.entferne();
+herd.backe(() -> { falls (herd.bildnummer() == 7) { einmal.setzeSpielt(nein); } falls (herd.bildnummer() == 8) { einmal.setzeSpielt(ja); } });

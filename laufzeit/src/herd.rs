@@ -152,7 +152,7 @@ static mut NOETIG: i32 = 0;
 
 /// Welt-Zustand der Sprache (eine Welt je Programm)
 struct Welt {
-    w: W, titel: W, breite: f64, hoehe: f64, offen: bool, bildnummer: f64, schliessen: bool, im_rueckruf: bool,
+    w: W, titel: W, breite: f64, hoehe: f64, offen: bool, bildnummer: f64, uhr_basis: f64, schliessen: bool, im_rueckruf: bool,
     tasten: Vec<Vec<u8>>, vor_tasten: Vec<Vec<u8>>, maus_x: f64, maus_y: f64, knoepfe: u32, vor_knoepfe: u32, erster: bool,
     // Mausfang (SPEC §18.3): Wunsch des Programms, gemeldeter Zustand, Rohbewegung/Rad des letzten takt-Ereignisses
     fang_wunsch: bool, gefangen: bool, bewegung_x: f64, bewegung_y: f64, rad: f64,
@@ -536,7 +536,7 @@ fn neuer_herd(pos: &[W], ben: &Ben) -> W {
     if hi(unsafe { k_welt_neu(b, h, p, n) }).is_none() { return KARTON; }
     let w = neu_w(HWelt { art: A_HERD, _r: 0 });
     unsafe {
-        WELT = Some(Welt { w, titel, breite: b, hoehe: h, offen: false, bildnummer: 0.0, schliessen: false, im_rueckruf: false,
+        WELT = Some(Welt { w, titel, breite: b, hoehe: h, offen: false, bildnummer: 0.0, uhr_basis: crate::klang::uhr(), schliessen: false, im_rueckruf: false,
             tasten: Vec::new(), vor_tasten: Vec::new(), maus_x: 0.0, maus_y: 0.0, knoepfe: 0, vor_knoepfe: 0, erster: false,
             fang_wunsch: false, gefangen: false, bewegung_x: 0.0, bewegung_y: 0.0, rad: 0.0 });
     }
@@ -1218,11 +1218,15 @@ fn oeffne() {
     unsafe { k_paket_voll(); }   // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     sende_fenster();
 }
+/// Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153)
+fn fenster_zu() {
+    crate::klang::schall_aus();
+    welt().offen = false;
+    crate::klang::flush();
+}
 fn schliesse_fenster() {
-    let h = welt();
-    if !h.offen { return; }
-    h.offen = false;
-    crate::klang::flush();   // K-153: gesammelte Klang-Ereignisse vor dem Schließen
+    if !welt().offen { return; }
+    fenster_zu();
     sende(b"{\"art\":\"schliesse\"}", -1);
 }
 fn bild() -> bool {
@@ -1298,10 +1302,10 @@ fn backe(fw: W, knoten: i32) {
         return;
     }
     loop {
-        let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { welt().offen = false; return; } };
+        let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { fenster_zu(); return; } };
         let typ = match &ev { Json::O(_) => ev.text("typ"), _ => None };
-        if !matches!(ev, Json::O(_) | Json::A(_)) { welt().offen = false; return; }
-        if typ.as_deref() == Some("geschlossen") { welt().offen = false; return; }
+        if !matches!(ev, Json::O(_) | Json::A(_)) { fenster_zu(); return; }
+        if typ.as_deref() == Some("geschlossen") { fenster_zu(); return; }
         if typ.as_deref() != Some("takt") { continue; }
         eingabe(&ev);
         let n = match ev.feld("anzahl") { Some(Json::N(a)) if zl::ist_ganz(*a) && *a >= 1.0 => if *a > 4.0 { 4 } else { *a as u32 }, _ => 1 };
@@ -1340,8 +1344,8 @@ fn backe(fw: W, knoten: i32) {
 }
 /// Programmende (wie K-061): offenes Fenster schließen (nicht bei Panik – der Aufrufer prüft das)
 pub fn ende() { if unsafe { WELT.is_some() } { schliesse_fenster(); } }
-/// Klang (K-153): Bildnummer, wenn es einen Herd gibt (Zeitbasis der Spuren), sonst None
-pub fn bildzeit() -> Option<f64> { unsafe { WELT.as_ref().map(|w| w.bildnummer) } }
+/// Klang (K-153): Bildnummer und Uhrstand (Sekunden) bei „neu Herd“, wenn es einen Herd gibt (Zeitbasis der Spuren), sonst None
+pub fn bildzeit() -> Option<(f64, f64)> { unsafe { WELT.as_ref().map(|w| (w.bildnummer, w.uhr_basis)) } }
 /// Klang: ist das Herd-Fenster offen? (dann warten Klang-Ereignisse auf das nächste Bild)
 pub fn fenster_offen() -> bool { unsafe { WELT.as_ref().map(|w| w.offen).unwrap_or(false) } }
 /// Klang: hat ein Rückruf schliesse() verlangt?

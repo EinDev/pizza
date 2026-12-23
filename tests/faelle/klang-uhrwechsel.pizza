@@ -1,0 +1,18 @@
+// Klang (K-153): eine Spur von vor „neu Herd“ läuft über den Wechsel der Uhr (Uhr.jetzt() → Bildzeit) glatt weiter – ein
+// ausgelaufener Klang bleibt aus, der Rest eines laufenden zählt in Bildern, egal wie lange das Programm vorher gerechnet hat
+Klang kurz = Klang.ton(440, 0.1);
+Klang lang = Klang.ton(220, 1);
+Uhr.vorspulen(30s);
+Spur aus = kurz.spiele();
+Uhr.vorspulen(1s);
+Spur an = lang.spiele();
+Uhr.vorspulen(500ms);
+Bote.sage(("ohne Herd: " + aus.laeuft() + " " + an.laeuft()));
+Herd herd = neu Herd("Uhrwechsel", breite: 160, hoehe: 90);
+Bote.sage(("mit Herd: " + aus.laeuft() + " " + an.laeuft()));
+Spur neue = kurz.spiele();
+an.setzeTonhoehe(2);
+aus.beimEnde(() -> { Bote.sage(("kurz zu Ende in Takt " + herd.bildnummer())); });
+an.beimEnde(() -> { Bote.sage(("lang zu Ende in Takt " + herd.bildnummer() + ", läuft: " + an.laeuft())); });
+neue.beimEnde(() -> { Bote.sage(("neue zu Ende in Takt " + herd.bildnummer())); });
+herd.backe(() -> { falls (herd.bildnummer() == 20) { herd.schliesse(); } });

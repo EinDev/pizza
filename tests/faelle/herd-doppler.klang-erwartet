@@ -45,3 +45,5 @@
 {"art":"raum","spur":2,"lautstaerke":0.8671875,"tonhoehe":1,"panorama":0.8662109375}
 {"art":"raum","spur":1,"lautstaerke":0.8642578125,"tonhoehe":0.9697265625,"panorama":0.8701171875}
 {"art":"raum","spur":2,"lautstaerke":0.8642578125,"tonhoehe":1,"panorama":0.8701171875}
+{"art":"stoppe","spur":1}
+{"art":"stoppe","spur":2}

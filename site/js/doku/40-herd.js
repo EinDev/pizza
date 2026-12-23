@@ -1558,7 +1558,7 @@
           art: "details",
           titel: "Raumklang: Schall",
           inhalt: [
-            { art: "text", md: "Ein **`Schall`** hängt einen Klang an ein Teil und spielt ihn dort – das Teil darf sich bewegen, der Klang folgt von selbst (kein `setzeLage` je Bild). Gehört wird an der **aktiven Kamera** (in 2D: in der Mitte des aktiven Blicks bzw. des Spielfelds): bis `nah` voll, ab `weite` still, dazwischen leiser im Quadrat; das Panorama kommt aus der Richtung zur Quelle. `lautstaerke`, `tonhoehe` und `schleife` wirken wie bei `spiele`, `spielt` nein hält an, nein → ja spielt von vorn. `pegel` und `panorama` zeigen, was gerade ankommt." },
+            { art: "text", md: "Ein **`Schall`** hängt einen Klang an ein Teil und spielt ihn dort – das Teil darf sich bewegen, der Klang folgt von selbst (kein `setzeLage` je Bild). Gehört wird an der **aktiven Kamera** (in 2D: in der Mitte des aktiven Blicks bzw. des Spielfelds): bis `nah` voll, ab `weite` still, dazwischen leiser im Quadrat; das Panorama kommt aus der Richtung zur Quelle. `lautstaerke`, `tonhoehe` und `schleife` wirken wie bei `spiele`, `spielt` nein hält an, nein → ja spielt von vorn (dazwischen muss mindestens ein Takt liegen). `pegel` und `panorama` zeigen, was gerade ankommt." },
             {
               art: "code",
               ausfuehrbar: false,
@@ -1574,7 +1574,7 @@
                 "});"
               )
             },
-            { art: "text", md: "- Der Herd rechnet Pegel und Panorama selbst (auf 1/1024 gerastet) und meldet je Bild nur Änderungen – in allen Motoren gleich; als Ereignisse erscheinen `spiele`, `raum` und `stoppe` (SPEC §18.8).\n- Ein entferntes oder ruhendes Teil verstummt, ein anderer `klang` startet neu. In 2D zählen Pixel – wähle `weite` dort passend groß (z. B. 400).\n- **Doppler-Effekt:** `doppler: 1` lässt ein Teil höher klingen, wenn es auf die Kamera zukommt, und tiefer, wenn es sich entfernt – gerechnet aus der Bewegung beider, die Aufnahme bleibt eine gleichmäßige Schleife. 0 schaltet ihn aus (Standard), 2 übertreibt wie im Film; nur in 3D, gerechnet mit 343 Einheiten je Sekunde. Vorbeifahrende Autos damit gibt es in **Neon-Napoli**.\n- Kein Hall; für Klänge ohne Ort bleibt `spiele` (mit `panorama`).\n\nZum Ausprobieren: der **Brunnenplatz** unter *Beispiele → Herd*." }
+            { art: "text", md: "- Der Herd rechnet Pegel und Panorama selbst (auf 1/1024 gerastet) und meldet je Bild nur Änderungen – in allen Motoren gleich; als Ereignisse erscheinen `spiele`, `raum` und `stoppe` (SPEC §18.8).\n- Ein entferntes oder ruhendes Teil verstummt, ein anderer `klang` startet neu. Schließt das Fenster, verstummen Schleifen; öffnet `backe` es wieder, beginnen sie von vorn. In 2D zählen Pixel – wähle `weite` dort passend groß (z. B. 400).\n- **Doppler-Effekt:** `doppler: 1` lässt ein Teil höher klingen, wenn es auf die Kamera zukommt, und tiefer, wenn es sich entfernt – gerechnet aus der Bewegung beider, die Aufnahme bleibt eine gleichmäßige Schleife. 0 schaltet ihn aus (Standard), 2 übertreibt wie im Film; nur in 3D, gerechnet mit 343 Einheiten je Sekunde. Vorbeifahrende Autos damit gibt es in **Neon-Napoli**.\n- Kein Hall; für Klänge ohne Ort bleibt `spiele` (mit `panorama`).\n\nZum Ausprobieren: der **Brunnenplatz** unter *Beispiele → Herd*." }
           ]
         },
         {

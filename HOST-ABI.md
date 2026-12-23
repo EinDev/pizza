@@ -65,7 +65,7 @@ Ein `.pkarton` importiert **nur, was das Programm braucht**:
   `herd_lies`, `herd_warte`, `herd_senden` – nur wenn das Programm Herd-Klassen benutzt (`neu Herd/Form/Bildchen/<Komponente>`,
   `Form.…`, `Herd.…`, `Bildchen.…` – Letzteres für `Bildchen.laden`, K-145 –, `Modell.…` für `Modell.laden`, H-K16/K-161). Siehe unten „Herd“.
 - **Gruppe `klang` (SPEC §18.8, K-153, H-K14):** Modul `klang` (Exporte von `klang.wasm`) und `klang_kern`, `klang_schreibe`, `klang_lies`,
-  `klang_senden` – nur wenn das Programm `Klang.…` nennt (ohne eigene Klasse `Klang`). Siehe unten „Klang“.
+  `klang_senden` – nur wenn das Programm `Klang` nennt (`Klang.…` oder als Wert, ohne eigene Klasse `Klang`). Siehe unten „Klang“.
 - **Gruppe `kueche` (SPEC §17, K-100, K-104):** `kueche_auftrag`, `kueche_bericht` – nur wenn das Programm `brigade` aufruft
   (Methodenaufruf oder Methodenreferenz `….brigade`); dazu der Export `kueche_stueck` (§3). Siehe unten „Küchenbrigade“.
 - Künftige Gruppen und neue Importe in bestehenden Gruppen werden genauso ergänzt (additiv; sie ändern `abi_version` nicht). Die
@@ -205,7 +205,7 @@ Kopierweg unten. **Modul `pizza`**: fünf Hostfunktionen `herd_*`. Das Modul imp
 | `modell_text` | `(id i32, was i32, i i32, ptr i32, kap i32) -> i32` | Namen (1 Knoten, 2 Folgen, 3 Materialien) mit Retry (K-013) |
 | `teil_finde` | `(teil i32, ptr i32, len i32) -> i32` | `teil.finde(name)`: erstes Teil im Teilbaum mit diesem `Etikett`, sonst 0 |
 | `eingabe` | `(maus_x f64, maus_y f64, knoepfe i32) -> i32` | Eingabezustand an den Kern (H-K12, K-151): Maus in Spielfeld-Koordinaten, Knöpfe als Bitmaske (1 links, 2 rechts, 4 Mitte); je Takt **vor** dem Rückruf. Nicht endliche Maus bzw. Knöpfe außerhalb 0 … 7 bleiben stehen; nicht im Szenen-Hash, wirkt nur über Lesefelder (`Taster`, `Regler`, `Tafel`, `Blick.mausX`). Additiv in v2 |
-| `takt`, `paket_voll` | `() -> i32` | |
+| `takt`, `paket_voll` | `() -> i32` | `paket_voll` (neues Fenster): das nächste Bildpaket enthält wieder alle Ressourcen, das nächste Klangbild startet Schalle in Schleife neu |
 | `bild` | `(bildnummer i32) -> i32` | Länge des Bildpakets |
 | `klangbild` | `(ptr i32, kap i32) -> i32` | Klangbild des letzten `bild` (H-K22 `Schall`, K-164): je Eintrag 7 × f64 LE (Art 1 start · 2 raum · 3 stopp, Komponente, Klang-ID, Pegel, Panorama, Tonhöhe, Schleife), nach Komponenten-Handle; Rückgabe = Anzahl Zahlen, geschrieben nur bei `n ≤ kap` (Retry, kap in Zahlen). Liest nur (wiederholbar), nicht im Szenen-Hash. Die Laufzeit liest es nach `bild`/Hashes, wenn der Klang-Erzeuger geladen ist, und macht daraus Klang-Ereignisse. Additiv in v2 |
 | `hash_szene`, `hash_paket` | `(ptr i32) -> i32` | 16 Hex-Ziffern in den Kern-Puffer |

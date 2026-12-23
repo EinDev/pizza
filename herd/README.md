@@ -209,7 +209,7 @@ größer als `kap`, wird **nichts** geschrieben; erneut aufrufen mit größerem 
 | `bild` | `(bildnummer) → len` | baut das Bildpaket; Bytes ab `bild_zeiger()`, gültig bis zum nächsten `bild` |
 | `bild_zeiger` | `() → ptr` | |
 | `klangbild` | `(ptr, kap) → n` | H-K22: Klangbild des letzten `bild` – je `Schall`-Änderung 7 × f64 LE (Art 1 start · 2 raum · 3 stopp, Komponente, Klang-ID, Pegel, Panorama, Tonhöhe, Schleife), nach Handle; Retry (kap in Zahlen), nur lesend, nicht im Szenen-Hash |
-| `paket_voll` | `() → 0` | nächstes Paket enthält wieder alle Ressourcen (neue Glut, Fenster neu geöffnet) |
+| `paket_voll` | `() → 0` | nächstes Paket enthält wieder alle Ressourcen (neue Glut, Fenster neu geöffnet), das nächste Klangbild startet Schalle in Schleife neu |
 | `hash_szene` / `hash_paket` | `(ptr) → 16` | FNV-1a 64 als 16 Hex-Ziffern (Kleinbuchstaben) über den Szenenzustand bzw. das letzte Paket |
 | `schema_json` | `(ptr, kap) → len` | Schema (§5), Retry |
 

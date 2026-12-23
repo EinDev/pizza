@@ -245,6 +245,7 @@ const HERD_LAUFZEIT = {
       ho = ho === undefined || ho === null ? 360 : (typeof ho === 'number' ? ho : this.ganzzahl(ho, 'Herd(hoehe: …)'));
       this.herdI(e.welt_neu(b, ho, k.text(titel), k.len));
       this.herd = new HerdWelt(titel, b, ho);
+      this.herd.uhrBasis = (this.schritte + this.offset) / 1000;   // Zeitbasis der Spuren von vor dem Herd (klangJetzt)
       return this.herd;
     }
     if (tn === 'Form') return this.herdFormNeu(pos, ben);
@@ -445,10 +446,15 @@ const HERD_LAUFZEIT = {
     this.hk.e.paket_voll();     // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
   },
+  // Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153)
+  herdFensterZu(h) {
+    this.schallAus();
+    h.offen = false;
+    this.klangFlush();
+  },
   herdSchliesseFenster(h) {
     if (!h.offen) return;
-    h.offen = false;
-    this.klangFlush();   // K-153: gesammelte Klang-Ereignisse vor dem Schließen
+    this.herdFensterZu(h);
     this.herdSende('schliesse', {});
   },
   herdBild(h) {
@@ -512,7 +518,7 @@ const HERD_LAUFZEIT = {
     const e = this.hk.e;
     for (;;) {
       const ev = this.uiNaechstesEreignis();
-      if (ev.typ === 'geschlossen') { h.offen = false; return; }
+      if (ev.typ === 'geschlossen') { this.herdFensterZu(h); return; }
       if (ev.typ !== 'takt') continue;
       this.herdEingabe(h, ev);
       const a = ev.anzahl;
