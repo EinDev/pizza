@@ -243,7 +243,7 @@ impl Mischer {
             for f in 0..frames {
                 if s.pos >= n as f64 {
                     if s.schleife && n > 0 {
-                        s.pos -= n as f64;
+                        s.pos %= n as f64; // winziger Klang, hohe Tonhöhe: ein Schritt überspringt ihn auch mehrfach
                     } else {
                         break;
                     }
@@ -350,12 +350,19 @@ impl Wiedergabe {
             let faden = std::thread::Builder::new().name("klang".into()).spawn(move || {
                 if let Err(grund) = geraet::spiele(&w, &halt) {
                     eprintln!("Kein Ton: {} – das Programm läuft stumm weiter.", grund);
+                    w.verstumme();
                 }
             });
             if let Ok(f) = faden {
                 *self.faden.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
             }
         }
+    }
+
+    /// Kein Gerät (mehr): nichts mischt die Spuren – weitere Ereignisse entfallen, am Ende gibt es nichts auszuklingen.
+    fn verstumme(&self) {
+        self.laeuft.store(false, Ordering::Relaxed);
+        self.mischer().stimmen.clear();
     }
 
     /// Ein Herd-Bild wurde gesendet: Hörer aus dem Bildpaket; bei Datei-Ziel die Takte bis hierher mischen.
@@ -382,7 +389,9 @@ impl Wiedergabe {
         // als sein erster Ton
         if self.gestartet.load(Ordering::Relaxed) {
             let t0 = std::time::Instant::now();
-            while t0.elapsed() < std::time::Duration::from_secs(10) && self.mischer().stimmen.iter().any(|s| !s.schleife) {
+            // ist der Gerätefaden fertig (kein Gerät), mischt niemand mehr
+            let fertig = || self.faden.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(true, |f| f.is_finished());
+            while t0.elapsed() < std::time::Duration::from_secs(10) && !fertig() && self.mischer().stimmen.iter().any(|s| !s.schleife) {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         }
@@ -664,6 +673,41 @@ mod tests {
         m.ereignis("{\"art\":\"stoppe\",\"spur\":2}", None);
         m.mische(&mut puf);
         assert_eq!(m.anzahl(), 0);
+    }
+
+    /// Winzige Klänge in Schleife bei höchster Tonhöhe: ein Schritt überspringt den ganzen Klang – kein Griff daneben
+    #[test]
+    fn winzige_schleife() {
+        for p in [&[1000i16][..], &[1000, 2000, 3000, 2000, 1000]] {
+            let mut m = Mischer::default();
+            m.ereignis("{\"art\":\"spiele\",\"spur\":1,\"klang\":\"aa\",\"lautstaerke\":1,\"tonhoehe\":8,\"panorama\":0,\"schleife\":true}", Some((p, 96_000, 1)));
+            let mut puf = vec![0f32; 2 * 2400];
+            m.mische(&mut puf);
+            assert_eq!(m.anzahl(), 1);
+            assert!(puf.iter().any(|&x| x > 0.001), "es klingt");
+        }
+    }
+
+    /// Ohne Gerät mischt niemand: Spuren sammeln sich nicht an, und das Programmende wartet nicht auf sie
+    #[test]
+    fn ohne_geraet_kein_warten() {
+        let mut k = herd_klang::Klaenge::neu();
+        let p = ton(&mut k);
+        let spiele = "{\"art\":\"spiele\",\"spur\":1,\"klang\":\"aa\",\"lautstaerke\":1,\"tonhoehe\":1,\"panorama\":0,\"schleife\":false}";
+        let w = Wiedergabe::mit(Ziel::Geraet);
+        w.gestartet.store(true, Ordering::Relaxed); // kein echtes Gerät im Test
+        let g = w.clone();
+        *w.faden.lock().unwrap() = Some(std::thread::spawn(move || g.verstumme()));
+        while !w.faden.lock().unwrap().as_ref().unwrap().is_finished() {
+            std::thread::yield_now();
+        }
+        w.ereignis(spiele, Some((&p, 48_000, 1)));
+        assert_eq!(w.mischer().anzahl(), 0);
+        // Ereignis zwischen Prüfung und Verstummen: die Spur bleibt liegen, das Ende wartet trotzdem nicht
+        w.mischer().ereignis(spiele, Some((&p, 48_000, 1)));
+        let t0 = std::time::Instant::now();
+        w.ende();
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5));
     }
 
     /// H-K22 Schall: „raum“ setzt Pegel, Tonhöhe und Panorama (vom Kern am Hörer gerechnet), ohne Lage
