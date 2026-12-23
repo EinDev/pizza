@@ -7,7 +7,7 @@
 #   windows-x64  x86_64-pc-windows-msvc    xwin + rust-lld   mit Theke-Fenster (WebView2) und Herd (winit + wgpu/DX12), CRT statisch, keine Zusatz-DLL
 #   linux-x64    x86_64-unknown-linux-gnu  gcc + webkit2gtk  mit Theke-Fenster (glibc ≥ 2.34; WebKitGTK 4.1 nur für Theke-Programme) und Herd
 #                Zwei Schritte (src/starter.rs): pizza-host nur mit Theke (gegen WebKitGTK gelinkt) = „Theke-Teil“, dann der
-#                Starter (--no-default-features --features starter,herd, nur glibc), der den Theke-Teil einbettet. Ausgeliefert
+#                Starter (--no-default-features --features starter,herd,stammtisch, nur glibc), der den Theke-Teil einbettet. Ausgeliefert
 #                wird der Starter: läuft ohne WebKitGTK, Theke-Programme melden dann verständlich, was fehlt (Exit 2).
 #                Herd-Programme führt der Starter selbst aus (winit/wgpu laden X11/Wayland/Vulkan/GL per dlopen, K-130) –
 #                geprüft per readelf: keine neue NEEDED-Bibliothek.
@@ -96,11 +96,11 @@ baue() {
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static -Lnative=$x/crt/lib/x86_64 -Lnative=$x/sdk/lib/um/x86_64 -Lnative=$x/sdk/lib/ucrt/x86_64"         cargo "$@" ;;
     x86_64-unknown-linux-gnu)
       # 1) Theke-Teil (nur Theke, gegen WebKitGTK gelinkt) beiseitelegen, 2) Starter (mit Herd) mit eingebettetem Theke-Teil.
-      cargo "$@" --no-default-features --features theke || return 1
+      cargo "$@" --no-default-features --features theke,stammtisch || return 1
       teil="$ZIELDIR/$t/theke-teil/pizza-host"
       mkdir -p "$(dirname "$teil")"
       cp "$ZIELDIR/$t/release/pizza-host" "$teil"
-      PIZZA_THEKE_EXE="$teil" cargo "$@" --no-default-features --features starter,herd || return 1
+      PIZZA_THEKE_EXE="$teil" cargo "$@" --no-default-features --features starter,herd,stammtisch || return 1
       # Der Starter darf keine GTK-/WebKitGTK-Bibliothek direkt brauchen (sonst startet er ohne sie nicht), und Herd
       # (winit/wgpu) keine Fenster-/Grafikbibliothek (K-130: X11, Wayland, xkbcommon, Vulkan, GL/EGL nur per dlopen).
       if command -v readelf >/dev/null 2>&1; then
@@ -162,8 +162,8 @@ for z in $ZIELE; do
   cp "$quelle" "$AUS/$datei"
   chmod "$(case "$z" in android) echo 644 ;; *) echo 755 ;; esac)" "$AUS/$datei"
   groesse=$(wc -c < "$AUS/$datei" | tr -d ' ')
-  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang", "zwischenablage"], "voraussetzung": "%s" }' \
-    "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(case "$z" in android) printf '"art": "apk", ' ;; esac)" "$(voraussetzung "$z")")
+  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang", "zwischenablage"%s], "voraussetzung": "%s" }' \
+    "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(case "$z" in android) printf '"art": "apk", ' ;; esac)" "$(case "$z" in android) ;; *) printf ', "stammtisch"' ;; esac)" "$(voraussetzung "$z")")
   if [ -z "$eintraege" ]; then eintraege="$eintrag"; else eintraege="$eintraege,
 $eintrag"; fi
   gebaut=$((gebaut + 1))

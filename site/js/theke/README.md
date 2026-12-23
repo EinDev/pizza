@@ -279,7 +279,8 @@ Vorher eintreffende `ui`-Nachrichten puffert der Host und sendet sie nach `berei
 Zweite Ausnahme: **`{"typ":"oeffne","url":"https://…"}`** (Klick auf einen Verweis, K-184) – der Host prüft die Adresse noch einmal und öffnet den
 Browser des Systems. Kommt auch, während das Programm rechnet.
 
-Ohne Renderer dazwischen versteht `fenster.js` vom Host: `{"op":"warte"}`, `{"op":"geschlossen"}` (K-182) und `{"op":"zurueck"}` (Zurück-Taste, K-186).
+Ohne Renderer dazwischen versteht `fenster.js` vom Host: `{"op":"warte"}`, `{"op":"geschlossen"}` (K-182), `{"op":"zurueck"}` (Zurück-Taste, K-186) und
+`{"op":"wecke"}` (Stammtisch, SPEC §19: `{"typ":"stammtisch"}` hinter die wartenden Ereignisse).
 
 **Host → Seite:** `pizzaThekeEmpfange(<String>)` per `evaluate_script`. Das Argument ist ein **JS-String**, der das
 Protokoll-JSON enthält – also doppelt kodieren, nie roh einsetzen:

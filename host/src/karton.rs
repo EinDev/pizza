@@ -73,6 +73,35 @@ pub fn eingebettet() -> Option<Vec<u8>> {
     Some(daten)
 }
 
+/// Inhalt des ersten Wasm-Abschnitts (Custom Section) namens `name`; `None`, wenn es ihn nicht gibt oder die Bytes kein Wasm sind.
+pub fn abschnitt<'a>(pkarton: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    /// LEB128 (u32) am Anfang von `b` → (Wert, Rest)
+    fn leb(b: &[u8]) -> Option<(usize, &[u8])> {
+        let mut w = 0u64;
+        for (i, x) in b.iter().enumerate().take(5) {
+            w |= u64::from(x & 0x7f) << (7 * i);
+            if x & 0x80 == 0 {
+                return Some((usize::try_from(w).ok()?, &b[i + 1..]));
+            }
+        }
+        None
+    }
+    let mut b = pkarton.strip_prefix(b"\0asm")?.get(4..)?;
+    while let Some((&id, rest)) = b.split_first() {
+        let (n, rest) = leb(rest)?;
+        let (inhalt, danach) = rest.split_at_checked(n)?;
+        if id == 0 {
+            let (n, rest) = leb(inhalt)?;
+            let (dieser, daten) = rest.split_at_checked(n)?;
+            if dieser == name.as_bytes() {
+                return Some(daten);
+            }
+        }
+        b = danach;
+    }
+    None
+}
+
 /// PE-Subsystem „Windows-GUI“ (kein Terminal).
 pub const SUBSYSTEM_FENSTER: u16 = 2;
 /// PE-Subsystem „Konsole“ (Terminal).
@@ -161,6 +190,20 @@ fn ausfuehrbar(_datei: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn abschnitt_im_wasm() {
+        let modul = [&b"\0asm\x01\0\0\0"[..], &[1, 4, 1, 0x60, 0, 0], &[0, 4, 1, b'a', 7, 8], &[0, 3, 2, b'b', b'c']].concat();
+        assert_eq!(abschnitt(&modul, "a"), Some(&[7u8, 8][..]));
+        assert_eq!(abschnitt(&modul, "bc"), Some(&[][..]));
+        assert_eq!(abschnitt(&modul, "b"), None);
+        // abgeschnitten, zu lang, kein Wasm: nie eine Panik
+        for n in 0..modul.len() {
+            let _ = abschnitt(&modul[..n], "bc");
+        }
+        assert_eq!(abschnitt(b"\0asm\x01\0\0\0\0\xff\xff\xff\xff\x0f", "a"), None);
+        assert_eq!(abschnitt(b"MZ", "a"), None);
+    }
 
     #[test]
     fn anhaengen_und_finden() {

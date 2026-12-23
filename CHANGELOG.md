@@ -24,7 +24,7 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **`neu Stammtisch(bereich)`** bringt mehrere Geräte in einen Raum mit vierstelligem Code: gemeinsamer Zustand (`lege`, `legeAlle`, `legeWennFrei`, `entferne`, `hole`),
   Nachrichten (`sende`), Gästeliste mit Profilen und Zuschauern. Der Dienst ordnet alle Änderungen, eigene wirken sofort (SPEC §19).
 - **Verbindungsabbrüche** übersteht das Programm von selbst: gleicher Platz, inzwischen Geschriebenes wird nachgereicht, auch nach einem Neustart des Dienstes.
-- Geht im Playground, im App-Link und im heruntergeladenen Programm (Windows, Linux). Getter sind bindbar, am Herd laufen die Rückrufe vor jedem Takt.
+- Geht im Playground, im App-Link und im heruntergeladenen Programm (Windows, Linux; Android noch nicht). Getter sind bindbar, am Herd laufen die Rückrufe vor jedem Takt.
 - Beispiel „Einkaufsliste“. Betrieb: WebSocket `/api/stammtisch` am Dienst `durchreiche`, neue Variablen `STAMMTISCH_*` (README). Neue Importgruppe `stammtisch`,
   neue Warnung `W0105`.
 

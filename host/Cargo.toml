@@ -12,7 +12,7 @@ test = false
 
 [features]
 # Theke (THEKE.md §4): eigenes Fenster über die System-WebView (wry + tao). Ohne Feature: W0100-Verhalten.
-default = ["theke", "herd"]
+default = ["theke", "herd", "stammtisch"]
 theke = ["dep:wry", "dep:tao", "theke-takt"]
 # Gestaute Theke-Takte zusammenfassen (K-084) – ohne Fenster nutzbar (host/android: Theke in der System-WebView von Android).
 theke-takt = ["dep:serde_json"]
@@ -25,6 +25,10 @@ herd-teile = ["dep:serde_json"]
 # Linux-Starter (src/starter.rs): ohne wry/tao bauen (--no-default-features --features starter) und den Theke-Teil
 # (pizza-host mit Feature theke) aus PIZZA_THEKE_EXE einbetten – startet ohne WebKitGTK, meldet es bei Theke-Programmen.
 starter = []
+# Stammtisch (SPEC §19, src/stammtisch.rs): WebSocket zum Dienst. TLS unter Linux mit rustls (Wurzeln: Mozilla und die des Systems), sonst
+# das des Systems (Windows: Schannel) – so braucht der Cross-Build für Windows keinen C-Compiler. Ohne Feature (host/android) lehnt der
+# Host Programme mit der Gruppe `stammtisch` ab (HOST-ABI §2).
+stammtisch = ["dep:tungstenite", "dep:polling", "dep:rustls"]
 
 [dependencies]
 wry = { version = "0.58", optional = true }
@@ -36,6 +40,7 @@ herd-klang = { path = "../herd/klang" }
 herd-glut = { path = "../herd/glut", optional = true }
 png = { version = "0.18.1", optional = true }
 pollster = { version = "1", optional = true }
+polling = { version = "3", optional = true }
 wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
 
 # Zwischenablage (K-187), nur Text (ohne image-data). Wayland zusätzlich direkt (data-control): KWin reicht den X11-Inhalt eines
@@ -48,7 +53,11 @@ arboard = { version = "3.7.0", default-features = false, features = ["wayland-da
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30.13", optional = true, default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
 
+tungstenite = { version = "0.30", optional = true, default-features = false, features = ["handshake", "rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
+tungstenite = { version = "0.30", optional = true, default-features = false, features = ["handshake", "native-tls"] }
 winit = { version = "0.30.13", optional = true, default-features = false, features = ["rwh_06"] }
 
 [profile.release]

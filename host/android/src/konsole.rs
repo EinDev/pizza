@@ -233,7 +233,7 @@ impl Konsole {
             }
             Ereignis::Panik { text } => self.zeile(stueck::PANIK, text),
             // `ende` meldet der Lauf ([`Konsole::ende`]); alles andere geht an Fenster, Klang, Vorratskammer und Zwischenablage
-            Ereignis::Ende { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } | Ereignis::Zwischenablage { .. } => {}
+            Ereignis::Ende { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } | Ereignis::Stammtisch { .. } | Ereignis::Zwischenablage { .. } => {}
         }
     }
 

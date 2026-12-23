@@ -69,6 +69,13 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
   im Programm-Thread. `pizza-host`/EXE nehmen `zwischenablage::system()` (`arboard`: Windows, macOS, Linux mit X11 oder Wayland), geöffnet
   beim ersten `lege` und offen bis zum Ende – unter Linux liefert der Prozess den Inhalt selbst. Mit `--ereignisse-json`, `--ui-ereignisse`
   oder `--herd-bilder` bleibt die Zwischenablage unberührt (`nein`). Eine andere Hülle setzt `Ablage::neu(|text| …)`.
+- **Stammtisch (SPEC §19, `src/stammtisch.rs`, Feature `stammtisch`):** Importe `stammtisch_tu`/`stammtisch_lies` gehen an `Optionen.stammtisch`. Ein
+  eigener Faden hält den WebSocket zum Dienst (`tungstenite`; TLS unter Linux mit `rustls`, sonst die des Systems) und stellt ihn nach einem
+  Abbruch wieder her – Fristen und Grenzen wie `ui/src/stammtisch.js`. Adresse: `--stammtisch=<adresse>` vor `PIZZA_STAMMTISCH` vor dem
+  Wasm-Abschnitt `pizza-stammtisch`, den der Export im Playground schreibt; keine → W0105. Mit `--ereignisse-json`, `--ui-ereignisse`, `--herd-bilder`
+  oder `--abspielen` geht der Host nie ins Netz; `--stammtisch-ereignisse datei` gibt Ereignisse vor. Eine wartende Theke weckt die Brücken-Nachricht
+  `{"op":"wecke"}`. Am Programmende wartet der Host höchstens 2 s, bis das Letzte draußen ist. HTTP-Proxys kennt er nicht. Ohne Feature (Android) lehnt
+  er Programme mit der Gruppe `stammtisch` ab, der Export schon vorher (`gruppen` in `ziele.json`).
 - **Vorrat löschen (K-088/K-106), ohne Programmlauf:** `--vorrat-loeschen <kennung>` (auch `=<kennung>`, Kennung `name` oder
   `raum/name`) → `Vorrat '<kennung>' gelöscht.` bzw. `Vorrat '<kennung>' gibt es nicht.` (Exit 0), ungültige Kennung →
   `Ungültiger Kammername '<kennung>' (erlaubt: a–z, 0–9, '-', 1–40 Zeichen, mit Namensraum 'raum/name').` (Exit 2);
@@ -257,7 +264,7 @@ Tests: `ui/test/android.mjs`, `e2e/tests/24-android-dialog.test.mjs` (künstlich
   `dlopen("libwebkit2gtk-4.1.so.0")` und danach die Anzeige (K-096), schreibt den Theke-Teil (bei einer EXE samt `.pkarton`) in eine `memfd`-Datei
   und startet ihn per `exec` mit denselben Argumenten – Fenster, Ausgaben und Exit-Code wie bisher, nichts auf der
   Platte. Alles andere führt der Starter selbst aus. Gebaut von `baue-ziele.sh` in zwei Schritten (erst Theke-Teil,
-  dann `--no-default-features --features starter` mit `PIZZA_THEKE_EXE=<theke-teil>`); ohne `PIZZA_THEKE_EXE`
+  dann `--no-default-features --features starter,herd,stammtisch` mit `PIZZA_THEKE_EXE=<theke-teil>`); ohne `PIZZA_THEKE_EXE`
   meldet ein Starter bei Theke-Programmen „ohne Theke-Teil gebaut“. Test: `PIZZA_TEST_OHNE_WEBKIT=1` simuliert das Fehlen.
 - Tests ohne Fenster: `--ui-ereignisse datei` (JSON-Lines, erschöpft → `{"typ":"geschlossen"}`).
 - Smoke-Test mit (unsichtbarem) Fenster: `PIZZA_THEKE_SMOKE=1 cargo test --test theke -- --ignored fenster`
@@ -370,6 +377,7 @@ Docker-Bau (`baue-ziele.sh`): Windows-msvc **4 632 064 Bytes (4,42 MiB)**; Linux
 | `src/theke.rs` | Theke-Fenster (wry/tao), Custom-Protocol, Brücke |
 | `src/herd.rs` | Gruppe herd: Kern-Exporte als Hostfunktionen, Kern-Puffer, `herd_*`, Messung |
 | `src/herd_fenster.rs` | Herd-Fenster (winit + Glut), Takt-Planung, Eingabe, Vorprüfung, Offscreen-PNG |
+| `src/stammtisch.rs` | Stammtisch: WebSocket zum Dienst, Wiederkehr, Wecken der Theke, vorgegebene Ereignisse |
 | `src/starter.rs` | Linux-Starter: WebKitGTK-Probe, Meldung, Theke-Teil per memfd + `exec` |
 | `build.rs` | bettet `site/js/theke/` ein (Starter: zusätzlich den Theke-Teil aus `PIZZA_THEKE_EXE`) |
 | `tests/theke.rs` | `ui_senden`/`ui_warte`, `--ui-ereignisse`, Fenster-Smoke-Test |
@@ -377,6 +385,7 @@ Docker-Bau (`baue-ziele.sh`): Windows-msvc **4 632 064 Bytes (4,42 MiB)**; Linux
 | `tests/abi.rs` | ABI-Tests (WAT) |
 | `tests/kommandozeile.rs` | Optionswerte wie `bin/pizza.js`, Argumente ohne gültiges UTF-8, verlorene Ausgabe, `exe` nie über die Eingabe |
 | `test.js` | Differenztest gegen den Interpreter |
+| `smoke-stammtisch.mjs` | zwei Programme mit Theke-Fenster am echten Dienst (`xvfb-run -a node host/smoke-stammtisch.mjs`): Wecken, `wss://`, Neustart, Abschied |
 | `test-exe-js.js` | Test für `site/js/exe.js` (byte-gleich mit `pizza-host exe`, EXE läuft) |
 | `test-apk-js.js` | Test für `site/js/apk.js` mit den Android-Werkzeugen (überspringt sich ohne SDK) |
 | `baue-ziele.sh` | Cross-Builds + `ziele.json` für den Browser-Download |

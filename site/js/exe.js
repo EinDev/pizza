@@ -12,6 +12,8 @@
  *   PizzaExe.hinweis(ziel)                          → kurzer Text für die UI (SmartScreen / chmod +x)
  *
  * optionen: { basis = "bin/" (URL-Präfix von ziele.json und Binaries), fetch = globalThis.fetch, pruefen = true }
+ *   stammtisch: Adresse des Dienstes (wss://…/api/stammtisch) für Programme mit der Gruppe `stammtisch` (SPEC §19); steht danach als
+ *   Wasm-Abschnitt `pizza-stammtisch` im Programm. Einen vorhandenen Abschnitt lässt baue() stehen.
  * Ziele mit `art: "apk"` (Android): baue() lädt js/apk.js nach (PizzaApk: Manifest, ZIP, Signatur) und braucht zusätzlich
  *   { name, projektId (Pflicht: gleiches Projekt = gleiche App), schluessel? (sonst PizzaApk.schluessel.holeOderErzeuge()),
  *     symbol? (PNG-Bytes), paket? (fester Paketname statt projektId), versionCode?, versionName?, uebernahme? (K-190), fehlerbericht? (K-191) }.
@@ -106,8 +108,8 @@
     return [w, i];
   }
 
-  /** Importgruppen aus der Custom Section `pizzaiolo` (Byte-Ebene, ohne WebAssembly.compile – geht auch bei strenger CSP). */
-  function gruppen(pkarton) {
+  /** Inhalt der ersten Custom Section `gesucht` oder null (Byte-Ebene, ohne WebAssembly.compile – geht auch bei strenger CSP). */
+  function abschnitt(pkarton, gesucht) {
     var b = alsBytes(pkarton);
     if (!istWasm(b)) throw new Error('PizzaExe: kein gültiges .pkarton (WebAssembly-Magie fehlt).');
     var i = 8;
@@ -120,14 +122,33 @@
       if (id === 0) {
         var n = leb(b, i), nameEnde = n[1] + n[0];
         var name = new TextDecoder().decode(b.subarray(n[1], nameEnde));
-        if (name === 'pizzaiolo') {
-          var meta = JSON.parse(new TextDecoder().decode(b.subarray(nameEnde, ende)));
-          return Array.isArray(meta && meta.gruppen) ? meta.gruppen.map(String) : [];
-        }
+        if (name === gesucht) return b.subarray(nameEnde, ende);
       }
       i = ende;
     }
-    return [];
+    return null;
+  }
+
+  /** Importgruppen aus der Custom Section `pizzaiolo`. */
+  function gruppen(pkarton) {
+    var a = abschnitt(pkarton, 'pizzaiolo');
+    var meta = a && JSON.parse(new TextDecoder().decode(a));
+    return Array.isArray(meta && meta.gruppen) ? meta.gruppen.map(String) : [];
+  }
+
+  /** Programm mit der Adresse des Stammtischs (nur, wenn es einen braucht und noch keine hat). */
+  function mitStammtisch(p, adresse) {
+    if (!adresse || gruppen(p).indexOf('stammtisch') < 0 || abschnitt(p, 'pizza-stammtisch')) return p;
+    var name = new TextEncoder().encode('pizza-stammtisch'), text = new TextEncoder().encode(String(adresse));
+    var n = 1 + name.length + text.length, kopf = [0];
+    for (var x = n; ; x = Math.floor(x / 128)) { if (x < 128) { kopf.push(x); break; } kopf.push(x % 128 + 128); }
+    var aus = new Uint8Array(p.length + kopf.length + n);
+    aus.set(p);
+    aus.set(kopf, p.length);
+    aus[p.length + kopf.length] = name.length;
+    aus.set(name, p.length + kopf.length + 1);
+    aus.set(text, p.length + kopf.length + 1 + name.length);
+    return aus;
   }
 
   /** Gruppen des Programms, die der Host des Ziels nicht anbietet (`ziel.gruppen` aus ziele.json, sonst HOST_GRUPPEN). */
@@ -269,6 +290,7 @@
     var p;
     try { p = alsBytes(pkarton); } catch (e) { return Promise.reject(e); }
     if (!istWasm(p)) return Promise.reject(new Error('PizzaExe: kein gültiges .pkarton (WebAssembly-Magie fehlt).'));
+    try { p = mitStammtisch(p, optionen && optionen.stammtisch); } catch (e) { return Promise.reject(e); }
     // optionen werden auch für ziele() gebraucht (basis/fetch)
     var gruppenPruefung = findeZiel(ziel, optionen).then(function (z) {
       var fehlend = fehlendeGruppen(p, z);
