@@ -1,0 +1,353 @@
+// Der Brettbäcker: zufällige Bretter mit genau einer Lösung und passender Schwierigkeit.
+//
+// Er arbeitet in kleinen Häppchen (backe), damit die Oberfläche nie stockt: Lösung würfeln → Gebiete darum wachsen lassen, und
+// zwar so, dass keine zweite Lösung entsteht → wo das nicht ganz gelingt, Grenzen verschieben → mit dem Grübler durchspielen und bewerten.
+//   leicht   nur einzige Plätze, Sperren und Engstellen einer Linie
+//   mittel   dazu Engstellen aus zwei oder drei Linien und „nähme jemandem den letzten Platz“
+//   schwer   größere Engstellen oder ein paar Gedankenspiele
+//   Experte  viele Gedankenspiele (mindestens dreimal so viele, wie das Brett Zeilen hat)
+//
+// Im Wasm-Motor bleibt jedes angelegte Blech bis zum Programmende liegen. Darum benutzt der Bäcker seine Bleche immer wieder.
+
+bestellt "brett.pizza";
+bestellt "lage.pizza";
+bestellt "hinweise.pizza";
+
+klasse Brettbaecker {
+    salami n;
+    salami felder;
+    salami stufe = 2;                      // bestellte Stufe
+    Brett fertig = karton;                 // das Ergebnis, sobald es da ist
+
+    geheimrezept margherita phase = "neu";
+    geheimrezept funghi verbraucht = 0;    // Programmschritte für diese Bestellung
+    geheimrezept Brett bestes = karton;    // das bisher passendste Brett
+    geheimrezept salami versuch = 0;
+    geheimrezept salami runde = 0;
+    geheimrezept salami schwere = 1;
+    geheimrezept salami gedankenspiele = 0;
+
+    geheimrezept Lage lage;
+    geheimrezept Gruebler gruebler;
+    geheimrezept Brett probe;
+    geheimrezept Blech<salami> gebiet;
+    geheimrezept Blech<salami> loesung;
+    geheimrezept Blech<salami> leeresBrett;
+
+    // Arbeitsbleche
+    geheimrezept Blech<Blech<salami>> saum = [];   // je Gebiet die Felder, in die es noch wachsen könnte
+    geheimrezept Blech<funghi> gewicht = [];
+    geheimrezept Blech<salami> reihenfolge;        // Zeile z probiert ihre Spalten in dieser Folge
+    geheimrezept Blech<diavolo> spalteBelegt = [];
+    geheimrezept Blech<salami> gesehen;
+    geheimrezept Blech<salami> stapel;
+    geheimrezept salami marke = 0;
+    geheimrezept Blech<salami> verboten;           // (Gebiet, Feld) → Versuch, in dem dieses Paar eine zweite Lösung ergab
+    geheimrezept salami offen = 0;                 // Felder ohne Gebiet
+    geheimrezept Blech<salami> bisher;             // Zeile → Spalte der Lösung, die gerade entsteht
+    geheimrezept Blech<salami> andere;             // gefundene andere Lösungen, hintereinander
+    geheimrezept salami andereZahl = 0;
+
+    Brettbaecker(salami n) {
+        dies.n = n;
+        felder = n * n;
+        lage = neu Lage(n);
+        gruebler = neu Gruebler(n);
+        gebiet = voll(felder, 0);
+        loesung = voll(n, 0);
+        leeresBrett = voll(felder, LEER);
+        probe = neu Brett(n, gebiet, loesung, 1);
+        für (salami g = 1; g <= n; g++) { saum.hinzu([]); gewicht.hinzu(1); spalteBelegt.hinzu(nein); }
+        reihenfolge = voll(felder, 0);
+        gesehen = voll(felder, 0);
+        stapel = voll(felder, 0);
+        verboten = voll(n * felder, 0);
+        bisher = voll(n, 0);
+        andere = voll(16 * n, 0);
+    }
+
+    leer bestelle(salami stufe) {
+        dies.stufe = stufe;
+        fertig = karton;
+        bestes = karton;
+        verbraucht = 0;
+        phase = "neu";
+    }
+
+    // Backt weiter, bis das Brett fertig oder die Dauer (in Programmschritten) verbraucht ist.
+    leer backe(Dauer dauer) {
+        Dauer start = Uhr.jetzt();
+        Dauer bis = start + dauer;
+        solange (fertig == karton && Uhr.jetzt() < bis) {
+            falls (phase == "neu") { beginne(); }
+            sonst falls (phase == "wachsen") { wachse(); }
+            sonst falls (phase == "eindeutig") { macheEindeutig(); }
+            sonst { bewerte(bis); }
+        }
+        verbraucht += (Uhr.jetzt() - start).inMs();
+    }
+
+    // ----------------------------------------------------------------------------------------------- 1 Lösung und Gebiete
+
+    leer beginne() {
+        für (salami s = 1; s <= n; s++) { spalteBelegt.setze(s, nein); }
+        setzeZeile(1);
+        versuch++;
+        saee(schiefe());
+        phase = "wachsen";
+    }
+    // Ungleich große Gebiete machen ein Brett leichter, gleichmäßiges Wachstum (0) schwerer – große Bretter sind es von selbst.
+    salami schiefe() {
+        serviere (wähle (stufe) { fall 1 -> 3; fall 2 -> 5; fall 3 -> n >= 10 ? 2 : 0; standard -> 0; });
+    }
+
+    diavolo setzeZeile(salami z) {
+        falls (z > n) { serviere (ja); }
+        salami ab = (z - 1) * n;
+        für (salami s = 1; s <= n; s++) { reihenfolge.setze(ab + s, s); }
+        für (salami s = n; s >= 2; s--) {
+            salami t = Zufall.zahl(1, s);
+            salami merk = reihenfolge.stück(ab + s);
+            reihenfolge.setze(ab + s, reihenfolge.stück(ab + t));
+            reihenfolge.setze(ab + t, merk);
+        }
+        für (salami t = 1; t <= n; t++) {
+            salami s = reihenfolge.stück(ab + t);
+            falls (!spalteBelegt.stück(s) && (z == 1 || Mathe.abs(loesung.stück(z - 1) - s) >= 2)) {
+                loesung.setze(z, s);
+                spalteBelegt.setze(s, ja);
+                falls (setzeZeile(z + 1)) { serviere (ja); }
+                spalteBelegt.setze(s, nein);
+            }
+        }
+        serviere (nein);
+    }
+
+    // Auf jeder Lösungskatze beginnt ein Gebiet. Der Rest des Bretts ist noch Mauer – so gibt es nur unsere Lösung.
+    leer saee(salami schiefe) {
+        für (salami i = 1; i <= felder; i++) { gebiet.setze(i, 0); }
+        für (salami g = 1; g <= n; g++) { gebiet.setze((g - 1) * n + loesung.stück(g), g); }
+        für (salami g = 1; g <= n; g++) {
+            Blech<salami> f = saum.stück(g);
+            solange (!f.istLeer()) { f.entferne(f.länge()); }
+            saeume((g - 1) * n + loesung.stück(g), f);
+            gewicht.setze(g, schiefe == 0 ? 1 : Mathe.potenz(Zufall.kommazahl(), schiefe) + 0.02);
+        }
+        offen = felder - n;
+    }
+
+    // Ein zufälliges Gebiet bekommt ein Feld dazu, wenn dadurch keine zweite Lösung entsteht. Ein einmal verbotenes Paar bleibt
+    // verboten, denn mit jedem weiteren Feld werden die Möglichkeiten nur mehr.
+    leer wachse() {
+        funghi summe = 0;
+        für (salami g = 1; g <= n; g++) { falls (!saum.stück(g).istLeer()) { summe += gewicht.stück(g); } }
+        funghi wurf = Zufall.kommazahl() * summe;
+        salami dran = 0;
+        für (salami g = 1; g <= n && (dran == 0 || wurf > 0); g++) {
+            falls (!saum.stück(g).istLeer()) { dran = g; wurf -= gewicht.stück(g); }
+        }
+        falls (dran == 0) {
+            fuelleAuf();
+            runde = 0;
+            phase = "eindeutig";
+            serviere;
+        }
+        Blech<salami> f = saum.stück(dran);
+        salami t = Zufall.zahl(1, f.länge());
+        salami i = f.stück(t);
+        f.setze(t, f.letztes());
+        f.entferne(f.länge());
+        salami paar = (dran - 1) * felder + i;
+        falls (gebiet.stück(i) != 0 || verboten.stück(paar) == versuch) { serviere; }
+        gebiet.setze(i, dran);
+        falls (gibtZweiteMit(i)) {
+            gebiet.setze(i, 0);
+            verboten.setze(paar, versuch);
+        } sonst {
+            offen--;
+            saeume(i, f);
+        }
+    }
+    // Felder, die nirgends eindeutig unterkamen, gehen an irgendeinen Nachbarn; den Rest erledigt macheEindeutig().
+    leer fuelleAuf() {
+        solange (offen > 0) {
+            für (salami i = 1; i <= felder; i++) {
+                falls (gebiet.stück(i) == 0) {
+                    salami j = nachbar(i, Zufall.zahl(1, 4));
+                    falls (j > 0 && gebiet.stück(j) > 0) { gebiet.setze(i, gebiet.stück(j)); offen--; }
+                }
+            }
+        }
+    }
+    leer saeume(salami i, Blech<salami> f) {
+        für (salami r = 1; r <= 4; r++) {
+            salami j = nachbar(i, r);
+            falls (j > 0 && gebiet.stück(j) == 0) { f.hinzu(j); }
+        }
+    }
+    // Nachbarfeld in Richtung 1 oben, 2 unten, 3 links, 4 rechts; 0 = Rand
+    salami nachbar(salami i, salami richtung) {
+        falls (richtung == 1) { serviere (i > n ? i - n : 0); }
+        falls (richtung == 2) { serviere (i <= felder - n ? i + n : 0); }
+        falls (richtung == 3) { serviere (i % n != 1 ? i - 1 : 0); }
+        serviere (i % n != 0 ? i + 1 : 0);
+    }
+
+    // ----------------------------------------------------------------------------------------------- 2 Eindeutig machen
+
+    // Eine Runde: andere Lösungen suchen und jeder ein Feld wegnehmen, indem es an ein Nachbargebiet geht.
+    leer macheEindeutig() {
+        runde++;
+        falls (runde > 6) { phase = "neu"; serviere; }        // meist klappt es sofort oder gar nicht
+        sucheAndere(3);
+        falls (andereZahl == 0) {
+            gruebler.beginne(probe, leeresBrett);
+            schwere = 1;
+            gedankenspiele = 0;
+            phase = "bewertung";
+            serviere;
+        }
+        falls (zerstoereAndere()) { serviere; }
+        sucheAndere(16);                                 // festgefahren: ein größeres Netz auswerfen
+        falls (!zerstoereAndere()) { phase = "neu"; }
+    }
+
+    // Sammelt bis zu „grenze“ Lösungen, die nicht die unsere sind.
+    leer sucheAndere(salami grenze) {
+        andereZahl = 0;
+        lage.lies(gebiet);
+        verfolge(1, grenze);
+    }
+    // Gibt es eine Lösung mit einer Katze auf i? (Nur für Felder, auf denen in unserer Lösung keine sitzt.)
+    diavolo gibtZweiteMit(salami i) {
+        andereZahl = 0;
+        lage.lies(gebiet);
+        lage.setzeKatze(i);
+        bisher.setze(lage.zeileVon.stück(i), lage.spalteVon.stück(i));
+        verfolge(2, 1);
+        serviere (andereZahl > 0);
+    }
+    // Setzt die nächste Katze dort, wo am wenigsten Auswahl ist – so zeigt sich eine Sackgasse am frühesten.
+    leer verfolge(salami tiefe, salami grenze) {
+        falls (tiefe > n) {
+            diavolo gleich = ja;
+            für (salami z = 1; z <= n; z++) { falls (bisher.stück(z) != loesung.stück(z)) { gleich = nein; } }
+            falls (!gleich) {
+                für (salami z = 1; z <= n; z++) { andere.setze(andereZahl * n + z, bisher.stück(z)); }
+                andereZahl++;
+            }
+            serviere;
+        }
+        salami linie = 0;
+        salami wenig = n * n + 1;
+        für (salami l = 1; l <= 3 * n && wenig > 1; l++) {
+            falls (!lage.satt.stück(l) && lage.zahl.stück(l) < wenig) { wenig = lage.zahl.stück(l); linie = l; }
+        }
+        falls (wenig == 0) { serviere; }
+        salami laenge = lage.linienlaenge(linie);
+        für (salami t = 1; t <= laenge; t++) {
+            salami i = lage.feldAuf(linie, t);
+            falls (lage.frei.stück(i)) {
+                salami stand = lage.spurlaenge;
+                lage.setzeKatze(i);
+                bisher.setze(lage.zeileVon.stück(i), lage.spalteVon.stück(i));
+                verfolge(tiefe + 1, grenze);
+                lage.nimmKatze(i, stand);
+                falls (andereZahl >= grenze) { serviere; }
+            }
+        }
+    }
+
+    diavolo zerstoereAndere() {
+        diavolo etwas = nein;
+        für (salami a = 0; a < andereZahl; a++) {
+            für (salami z = 1; z <= n; z++) {
+                salami s = andere.stück(a * n + z);
+                falls (s != loesung.stück(z) && verschenke((z - 1) * n + s)) { etwas = ja; }
+            }
+        }
+        serviere (etwas);
+    }
+    // Gibt ein Feld an ein zufälliges Nachbargebiet, wenn sein altes Gebiet danach noch zusammenhängt.
+    diavolo verschenke(salami i) {
+        salami g = gebiet.stück(i);
+        salami empfaenger = 0;
+        salami auswahl = 0;
+        für (salami r = 1; r <= 4; r++) {
+            salami j = nachbar(i, r);
+            falls (j > 0 && gebiet.stück(j) != g && !schonDa(i, r)) {
+                auswahl++;
+                falls (Zufall.zahl(1, auswahl) == 1) { empfaenger = gebiet.stück(j); }
+            }
+        }
+        falls (empfaenger == 0) { serviere (nein); }
+        gebiet.setze(i, empfaenger);
+        falls (haengtZusammen(g)) { serviere (ja); }
+        gebiet.setze(i, g);
+        serviere (nein);
+    }
+    // Kam das Gebiet in dieser Richtung schon in einer früheren vor? (Jeder Empfänger hat ein Los.)
+    diavolo schonDa(salami i, salami richtung) {
+        salami h = gebiet.stück(nachbar(i, richtung));
+        für (salami r = 1; r < richtung; r++) {
+            salami j = nachbar(i, r);
+            falls (j > 0 && gebiet.stück(j) == h) { serviere (ja); }
+        }
+        serviere (nein);
+    }
+    diavolo haengtZusammen(salami g) {
+        marke++;
+        salami groesse = 0;
+        für (salami i = 1; i <= felder; i++) { falls (gebiet.stück(i) == g) { groesse++; } }
+        salami start = (g - 1) * n + loesung.stück(g);
+        gesehen.setze(start, marke);
+        stapel.setze(1, start);
+        salami hoch = 1;
+        salami erreicht = 0;
+        solange (hoch > 0) {
+            salami i = stapel.stück(hoch);
+            hoch--;
+            erreicht++;
+            für (salami r = 1; r <= 4; r++) {
+                salami j = nachbar(i, r);
+                falls (j > 0 && gebiet.stück(j) == g && gesehen.stück(j) != marke) {
+                    gesehen.setze(j, marke);
+                    hoch++;
+                    stapel.setze(hoch, j);
+                }
+            }
+        }
+        serviere (erreicht == groesse);
+    }
+
+    // ----------------------------------------------------------------------------------------------- 3 Bewerten
+
+    // Löst das Brett nur mit Hinweisen; die schwerste nötige Technik bestimmt die Stufe.
+    leer bewerte(Dauer bis) {
+        solange (gruebler.suche(bis)) {
+            schwere = Mathe.max(schwere, gruebler.schwere());
+            falls (gruebler.technik == "gedankenspiel") { gedankenspiele++; }
+            falls (gedankenspiele >= 3 * n) { nimm(4); serviere; }
+            falls (schwere > stufe && bestes != karton && schwere - stufe >= Mathe.abs(bestes.stufe - stufe)) {
+                phase = "neu";                           // schon zu schwer, und ein mindestens so passendes liegt bereit
+                falls (geduldAmEnde()) { fertig = bestes; }
+                serviere;
+            }
+            gruebler.uebernimm();
+            falls (gruebler.geloest()) { nimm(schwere); serviere; }
+            falls (Uhr.jetzt() > bis) { serviere; }
+        }
+    }
+    leer nimm(salami gefunden) {
+        falls (bestes == karton || Mathe.abs(gefunden - stufe) < Mathe.abs(bestes.stufe - stufe)) {
+            bestes = neu Brett(n, gebiet.kopie(), loesung.kopie(), gefunden);
+        }
+        falls (gefunden == stufe || geduldAmEnde()) { fertig = bestes; }
+        phase = "neu";
+    }
+    // Große Bretter dauern: Dort lohnt sich mehr Geduld, bevor das nächstbeste genügt.
+    diavolo geduldAmEnde() { serviere (verbraucht > (n >= 11 ? GEDULD_GROSS : GEDULD)); }
+}
+
+funghi GEDULD = 300000000;
+funghi GEDULD_GROSS = 1500000000;

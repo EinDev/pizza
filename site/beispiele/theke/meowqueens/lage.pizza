@@ -1,0 +1,326 @@
+// Die Lage: Welche Felder können noch eine Katze tragen, und welche Linie braucht noch eine?
+//
+// Alle Linien liegen hintereinander: 1 … n Gebiete, n+1 … 2n Zeilen, 2n+1 … 3n Spalten.
+// Der Generator prüft damit Millionen von Stellungen. Darum legt die Lage beim Rechnen keine neuen Bleche an, führt ihre
+// Zähler bei jedem gestrichenen Feld mit und nimmt über die Spur alles wieder zurück (merke dir spurlaenge, dann zurueck).
+
+bestellt "brett.pizza";
+
+klasse Lage {
+    salami n;
+    salami felder;
+    Blech<salami> zeileVon = [];           // Feld → Zeile
+    Blech<salami> spalteVon = [];          // Feld → Spalte
+    Blech<salami> gebiet;                  // Feld → Gebiet
+    Blech<salami> gebietsfelder;           // alle Felder, nach Gebiet sortiert …
+    Blech<salami> gebietAb;                // … und wo darin jedes Gebiet beginnt
+
+    Blech<diavolo> frei = [];              // Feld → darf dort noch eine Katze hin?
+    Blech<diavolo> satt = [];              // Linie → hat schon ihre Katze
+    Blech<salami> zahl;                    // Linie → freie Felder
+    Blech<salami> weiteGZ;                 // Gebiet → in wie vielen Zeilen liegen freie Felder?
+    Blech<salami> weiteGS;                 // Gebiet → Spalten
+    Blech<salami> weiteZ;                  // Zeile → Gebiete
+    Blech<salami> weiteS;                  // Spalte → Gebiete
+    Blech<salami> kreuzZ;                  // (Gebiet, Zeile) → freie Felder
+    Blech<salami> kreuzS;                  // (Gebiet, Spalte) → freie Felder
+
+    Blech<salami> spur;                    // gestrichene Felder, das jüngste zuletzt
+    salami spurlaenge = 0;
+
+    // Fund von enge(): die Linien „quellen“ passen nur noch in die Linien „ziele“.
+    salami engeZahl = 0;
+    salami engeVon = 1;                    // Art der Quellen: 1 Gebiet, 2 Zeile, 3 Spalte
+    salami engeNach = 2;                   // Art der Ziele
+    Blech<salami> quellen = [0, 0, 0, 0];
+    Blech<salami> ziele = [0, 0, 0, 0];
+
+    // Verlauf von wasWaere(): die angenommene Katze und alle, die sie erzwingt.
+    Blech<salami> kette;
+    salami kettenlaenge = 0;
+
+    Lage(salami n) {
+        dies.n = n;
+        felder = n * n;
+        für (salami z = 1; z <= n; z++) {
+            für (salami s = 1; s <= n; s++) { zeileVon.hinzu(z); spalteVon.hinzu(s); frei.hinzu(ja); }
+        }
+        für (salami l = 1; l <= 3 * n; l++) { satt.hinzu(nein); }
+        gebietsfelder = voll(felder, 0);
+        gebietAb = voll(n + 1, 0);
+        zahl = voll(3 * n, 0);
+        weiteGZ = voll(n, 0);
+        weiteGS = voll(n, 0);
+        weiteZ = voll(n, 0);
+        weiteS = voll(n, 0);
+        kreuzZ = voll(felder, 0);
+        kreuzS = voll(felder, 0);
+        spur = voll(felder, 0);
+        kette = voll(n + 1, 0);
+    }
+
+    // Alles auf Anfang: jedes Feld frei, keine Katze. Felder ohne Gebiet (0) sind Mauer: dort sitzt nie eine.
+    leer lies(Blech<salami> gebiet) {
+        dies.gebiet = gebiet;
+        spurlaenge = 0;
+        für (salami i = 1; i <= felder; i++) { frei.setze(i, ja); kreuzZ.setze(i, 0); kreuzS.setze(i, 0); }
+        für (salami l = 1; l <= 3 * n; l++) { satt.setze(l, nein); zahl.setze(l, n); }
+        für (salami k = 1; k <= n; k++) {
+            zahl.setze(k, 0);
+            weiteGZ.setze(k, 0); weiteGS.setze(k, 0); weiteZ.setze(k, 0); weiteS.setze(k, 0);
+        }
+        für (salami i = 1; i <= felder; i++) {
+            salami g = gebiet.stück(i);
+            falls (g > 0) {
+                zahl.setze(g, zahl.stück(g) + 1);
+                zaehleHinzu(i, g);
+            } sonst {
+                frei.setze(i, nein);
+                zahl.setze(n + zeileVon.stück(i), zahl.stück(n + zeileVon.stück(i)) - 1);
+                zahl.setze(2 * n + spalteVon.stück(i), zahl.stück(2 * n + spalteVon.stück(i)) - 1);
+            }
+        }
+        salami ab = 1;
+        für (salami g = 1; g <= n; g++) { gebietAb.setze(g, ab); ab += zahl.stück(g); }
+        für (salami i = 1; i <= felder; i++) {
+            salami g = gebiet.stück(i);
+            falls (g > 0) {
+                gebietsfelder.setze(gebietAb.stück(g), i);
+                gebietAb.setze(g, gebietAb.stück(g) + 1);
+            }
+        }
+        gebietAb.setze(n + 1, ab);
+        für (salami g = n; g >= 2; g--) { gebietAb.setze(g, gebietAb.stück(g - 1)); }
+        gebietAb.setze(1, 1);
+    }
+
+    leer zaehleHinzu(salami i, salami g) {
+        salami z = zeileVon.stück(i);
+        salami s = spalteVon.stück(i);
+        salami kz = (g - 1) * n + z;
+        salami ks = (g - 1) * n + s;
+        falls (kreuzZ.stück(kz) == 0) { weiteGZ.setze(g, weiteGZ.stück(g) + 1); weiteZ.setze(z, weiteZ.stück(z) + 1); }
+        falls (kreuzS.stück(ks) == 0) { weiteGS.setze(g, weiteGS.stück(g) + 1); weiteS.setze(s, weiteS.stück(s) + 1); }
+        kreuzZ.setze(kz, kreuzZ.stück(kz) + 1);
+        kreuzS.setze(ks, kreuzS.stück(ks) + 1);
+    }
+
+    leer streiche(salami i) {
+        salami g = gebiet.stück(i);
+        salami z = zeileVon.stück(i);
+        salami s = spalteVon.stück(i);
+        frei.setze(i, nein);
+        spurlaenge++;
+        spur.setze(spurlaenge, i);
+        zahl.setze(g, zahl.stück(g) - 1);
+        zahl.setze(n + z, zahl.stück(n + z) - 1);
+        zahl.setze(2 * n + s, zahl.stück(2 * n + s) - 1);
+        salami kz = (g - 1) * n + z;
+        salami ks = (g - 1) * n + s;
+        kreuzZ.setze(kz, kreuzZ.stück(kz) - 1);
+        kreuzS.setze(ks, kreuzS.stück(ks) - 1);
+        falls (kreuzZ.stück(kz) == 0) { weiteGZ.setze(g, weiteGZ.stück(g) - 1); weiteZ.setze(z, weiteZ.stück(z) - 1); }
+        falls (kreuzS.stück(ks) == 0) { weiteGS.setze(g, weiteGS.stück(g) - 1); weiteS.setze(s, weiteS.stück(s) - 1); }
+    }
+    leer streicheWennFrei(salami i) { falls (frei.stück(i)) { streiche(i); } }
+
+    // Setzt eine Katze: Ihre drei Linien sind satt, alles, was sie sieht, ist gestrichen.
+    leer setzeKatze(salami i) {
+        salami g = gebiet.stück(i);
+        salami z = zeileVon.stück(i);
+        salami s = spalteVon.stück(i);
+        satt.setze(g, ja);
+        satt.setze(n + z, ja);
+        satt.setze(2 * n + s, ja);
+        salami bis = z * n;
+        für (salami j = bis - n + 1; j <= bis; j++) { falls (frei.stück(j)) { streiche(j); } }
+        für (salami j = s; j <= felder; j += n) { falls (frei.stück(j)) { streiche(j); } }
+        bis = gebietAb.stück(g + 1);
+        für (salami t = gebietAb.stück(g); t < bis; t++) { streicheWennFrei(gebietsfelder.stück(t)); }
+        falls (z > 1) {
+            falls (s > 1) { streicheWennFrei(i - n - 1); }
+            falls (s < n) { streicheWennFrei(i - n + 1); }
+        }
+        falls (z < n) {
+            falls (s > 1) { streicheWennFrei(i + n - 1); }
+            falls (s < n) { streicheWennFrei(i + n + 1); }
+        }
+    }
+    // Nimmt die Katze auf i und alles seit „marke“ (spurlaenge vor dem Setzen) zurück.
+    leer nimmKatze(salami i, salami marke) {
+        satt.setze(gebiet.stück(i), nein);
+        satt.setze(n + zeileVon.stück(i), nein);
+        satt.setze(2 * n + spalteVon.stück(i), nein);
+        zurueck(marke);
+    }
+    leer zurueck(salami marke) {
+        solange (spurlaenge > marke) {
+            salami i = spur.stück(spurlaenge);
+            spurlaenge--;
+            salami g = gebiet.stück(i);
+            salami z = n + zeileVon.stück(i);
+            salami s = 2 * n + spalteVon.stück(i);
+            frei.setze(i, ja);
+            zahl.setze(g, zahl.stück(g) + 1);
+            zahl.setze(z, zahl.stück(z) + 1);
+            zahl.setze(s, zahl.stück(s) + 1);
+            zaehleHinzu(i, g);
+        }
+    }
+
+    // ----------------------------------------------------------------------------------------------- Linien
+
+    salami linienlaenge(salami l) { serviere (l <= n ? gebietAb.stück(l + 1) - gebietAb.stück(l) : n); }
+    // Das t-te Feld einer Linie
+    salami feldAuf(salami l, salami t) {
+        falls (l <= n) { serviere (gebietsfelder.stück(gebietAb.stück(l) + t - 1)); }
+        serviere (l <= 2 * n ? (l - n - 1) * n + t : (t - 1) * n + l - 2 * n);
+    }
+    // Nummer der Linie einer Art (1 Gebiet, 2 Zeile, 3 Spalte), auf der das Feld liegt
+    salami linieVon(salami i, salami art) {
+        serviere (art == 1 ? gebiet.stück(i) : (art == 2 ? n + zeileVon.stück(i) : 2 * n + spalteVon.stück(i)));
+    }
+    Blech<salami> alleAuf(salami l) {
+        Blech<salami> r = [];
+        für (salami t = 1; t <= linienlaenge(l); t++) { r.hinzu(feldAuf(l, t)); }
+        serviere (r);
+    }
+    Blech<salami> freieAuf(salami l) { serviere (alleAuf(l).filtere(i -> frei.stück(i))); }
+    salami erstesFreie(salami l) {
+        salami t = 1;
+        solange (!frei.stück(feldAuf(l, t))) { t++; }
+        serviere (feldAuf(l, t));
+    }
+
+    // Erste hungrige Linie mit höchstens einem freien Feld, sonst 0.
+    salami knappeLinie() {
+        für (salami l = 1; l <= 3 * n; l++) { falls (zahl.stück(l) <= 1 && !satt.stück(l)) { serviere (l); } }
+        serviere (0);
+    }
+
+    // ----------------------------------------------------------------------------------------------- Engstellen
+
+    // Sucht k Linien, die zusammen nur noch k Linien der anderen Art erreichen und dort jemandem Platz wegnehmen. Die Paare
+    // sind Gebiet→Zeile, Gebiet→Spalte, Zeile→Gebiet, Spalte→Gebiet. Felder mit „pfoten“ (karton: keine) zählen nicht mehr als Opfer.
+    diavolo enge(salami k, Blech<salami> pfoten) {
+        für (salami paar = 1; paar <= 4; paar++) { falls (engeImPaar(paar, k, pfoten)) { serviere (ja); } }
+        serviere (nein);
+    }
+    diavolo engeImPaar(salami paar, salami k, Blech<salami> pfoten) {
+        engeVon = paar <= 2 ? 1 : paar - 1;
+        engeNach = paar <= 2 ? paar + 1 : 1;
+        engeZahl = k;
+        salami hungrig = 0;
+        salami schmal = 0;
+        für (salami q = 1; q <= n; q++) {
+            falls (!satt.stück((engeVon - 1) * n + q)) {
+                hungrig++;
+                falls (weite(paar, q) <= k) { schmal++; }
+            }
+        }
+        serviere (hungrig > k && schmal >= k && kombiniere(paar, 1, 1, 0, pfoten));
+    }
+    salami weite(salami paar, salami q) {
+        falls (paar == 1) { serviere (weiteGZ.stück(q)); }
+        falls (paar == 2) { serviere (weiteGS.stück(q)); }
+        serviere (paar == 3 ? weiteZ.stück(q) : weiteS.stück(q));
+    }
+    // Erreicht Quelle q (Nummer innerhalb ihrer Art) das Ziel z?
+    diavolo erreicht(salami paar, salami q, salami z) {
+        falls (paar == 1) { serviere (kreuzZ.stück((q - 1) * n + z) > 0); }
+        falls (paar == 2) { serviere (kreuzS.stück((q - 1) * n + z) > 0); }
+        serviere (paar == 3 ? kreuzZ.stück((z - 1) * n + q) > 0 : kreuzS.stück((z - 1) * n + q) > 0);
+    }
+
+    // Wählt die Quelle Nummer „stelle“ ab „ab“; „erreichtZahl“ Ziele sind schon gesammelt.
+    diavolo kombiniere(salami paar, salami stelle, salami ab, salami erreichtZahl, Blech<salami> pfoten) {
+        falls (stelle > engeZahl) { serviere (erreichtZahl == engeZahl && hatOpfer(pfoten)); }
+        für (salami q = ab; q <= n; q++) {
+            falls (weite(paar, q) <= engeZahl && !satt.stück((engeVon - 1) * n + q)) {
+                salami mehr = erreichtZahl;
+                für (salami z = 1; z <= n && mehr <= engeZahl; z++) {
+                    falls (erreicht(paar, q, z) && !istZiel(z, mehr)) {
+                        mehr++;
+                        falls (mehr <= engeZahl) { ziele.setze(mehr, z); }
+                    }
+                }
+                falls (mehr <= engeZahl) {
+                    quellen.setze(stelle, q);
+                    falls (kombiniere(paar, stelle + 1, q + 1, mehr, pfoten)) { serviere (ja); }
+                }
+            }
+        }
+        serviere (nein);
+    }
+    diavolo istZiel(salami z, salami bis) {
+        für (salami t = 1; t <= bis; t++) { falls (ziele.stück(t) == z) { serviere (ja); } }
+        serviere (nein);
+    }
+    diavolo istQuelle(salami i) {
+        salami q = linieVon(i, engeVon) - (engeVon - 1) * n;
+        für (salami t = 1; t <= engeZahl; t++) { falls (quellen.stück(t) == q) { serviere (ja); } }
+        serviere (nein);
+    }
+    diavolo istOpfer(salami i, Blech<salami> pfoten) {
+        serviere (frei.stück(i) && !istQuelle(i) && (pfoten == karton || pfoten.stück(i) != PFOTE));
+    }
+    diavolo hatOpfer(Blech<salami> pfoten) {
+        für (salami t = 1; t <= engeZahl; t++) {
+            salami l = (engeNach - 1) * n + ziele.stück(t);
+            salami laenge = linienlaenge(l);
+            für (salami f = 1; f <= laenge; f++) { falls (istOpfer(feldAuf(l, f), pfoten)) { serviere (ja); } }
+        }
+        serviere (nein);
+    }
+    leer streicheOpfer() {
+        für (salami t = 1; t <= engeZahl; t++) {
+            salami l = (engeNach - 1) * n + ziele.stück(t);
+            salami laenge = linienlaenge(l);
+            für (salami f = 1; f <= laenge; f++) {
+                salami i = feldAuf(l, f);
+                falls (istOpfer(i, karton)) { streiche(i); }
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------------------------------------- Gedankenspiele
+
+    // Welche hungrige Linie verlöre durch eine Katze auf x sofort ihr letztes freies Feld? 0 = keine.
+    salami sofortLeer(salami x) {
+        salami marke = spurlaenge;
+        setzeKatze(x);
+        salami leere = 0;
+        für (salami l = 1; l <= 3 * n && leere == 0; l++) { falls (zahl.stück(l) == 0 && !satt.stück(l)) { leere = l; } }
+        nimmKatze(x, marke);
+        serviere (leere);
+    }
+
+    // Katze auf x, dann alle Zwänge verfolgen: einzige Plätze und Engstellen bis drei Linien. Liefert die Linie, die leer
+    // ausgeht, oder 0, wenn nichts Unmögliches herauskommt. Der Verlauf steht danach in „kette“.
+    salami wasWaere(salami x) {
+        salami marke = spurlaenge;
+        kettenlaenge = 0;
+        fuehreFort(x);
+        salami leere = 0;
+        diavolo weiterdenken = ja;
+        solange (weiterdenken) {
+            salami l = knappeLinie();
+            falls (l == 0) {
+                falls (enge(1, karton) || enge(2, karton) || enge(3, karton)) { streicheOpfer(); }
+                sonst { weiterdenken = nein; }
+            } sonst falls (zahl.stück(l) == 0) {
+                leere = l;
+                weiterdenken = nein;
+            } sonst {
+                fuehreFort(erstesFreie(l));
+            }
+        }
+        für (salami k = 1; k <= kettenlaenge; k++) { nimmKatze(kette.stück(k), marke); }
+        serviere (leere);
+    }
+    leer fuehreFort(salami i) {
+        kettenlaenge++;
+        kette.setze(kettenlaenge, i);
+        setzeKatze(i);
+    }
+}

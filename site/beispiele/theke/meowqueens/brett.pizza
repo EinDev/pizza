@@ -1,0 +1,100 @@
+// Das Brett: Größen, Stufen, Farben – und wer wen anfaucht.
+//
+// Felder zählen zeilenweise ab 1, ebenso Zeilen, Spalten und Gebiete.
+
+salami LEER = 0;
+salami PFOTE = 1;                          // „hier sitzt keine Katze“
+salami KATZE = 2;
+
+Blech<salami> GROESSEN = [6, 7, 8, 9, 10, 11, 12];
+Blech<margherita> GROESSENNAMEN = [
+    "Kätzchen (6×6)", "Tigerkatze (7×7)", "Königin (8×8)", "Maine Coon (9×9)", "Löwe (10×10)", "Panther (11×11)", "Tiger (12×12)",
+];
+Blech<margherita> STUFENNAMEN = ["Leicht 😸", "Mittel 😼", "Schwer 🙀", "Experte 😾"];
+
+Blech<margherita> GEBIETSFARBEN = [
+    "#f7b2b7", "#ffd6a5", "#fdffb6", "#caffbf", "#9bf6ff", "#a0c4ff", "#bdb2ff", "#ffc6ff", "#d4a373", "#b7e4c7", "#ffadad", "#cdb4db",
+];
+Blech<margherita> FARBNAMEN = [
+    "Rosa", "Orange", "Gelb", "Mint", "Himmelblau", "Blau", "Lavendel", "Orchidee", "Braun", "Salbei", "Lachs", "Malve",
+];
+
+Blech<salami> voll(salami anzahl, salami wert) {
+    Blech<salami> b = [];
+    für (salami i = 1; i <= anzahl; i++) { b.hinzu(wert); }
+    serviere (b);
+}
+
+klasse Brett {
+    salami n;
+    salami felder;
+    Blech<salami> gebiet;                  // Feld → Gebiet
+    Blech<salami> loesung;                 // Zeile → Spalte der Katze
+    salami stufe;                          // 1 leicht … 4 Experte
+
+    Brett(salami n, Blech<salami> gebiet, Blech<salami> loesung, salami stufe) {
+        dies.n = n;
+        dies.felder = n * n;
+        dies.gebiet = gebiet;
+        dies.loesung = loesung;
+        dies.stufe = stufe;
+    }
+
+    salami zeile(salami i) { serviere (((i - 1) / n).ganz() + 1); }
+    salami spalte(salami i) { serviere ((i - 1) % n + 1); }
+    salami feld(salami z, salami s) { serviere ((z - 1) * n + s); }
+    diavolo inLoesung(salami i) { serviere (loesung.stück(zeile(i)) == spalte(i)); }
+
+    diavolo beruehren(salami a, salami b) {
+        serviere (Mathe.abs(zeile(a) - zeile(b)) <= 1 && Mathe.abs(spalte(a) - spalte(b)) <= 1);
+    }
+    // Schließt eine Katze auf a eine auf b aus? Gleiche Zeile, Spalte, gleiches Gebiet oder Nachbarfeld.
+    diavolo sieht(salami a, salami b) {
+        serviere (gebiet.stück(a) == gebiet.stück(b) || zeile(a) == zeile(b) || spalte(a) == spalte(b) || beruehren(a, b));
+    }
+
+    Blech<salami> katzen(Blech<salami> zellen) {
+        Blech<salami> k = [];
+        für (salami i = 1; i <= felder; i++) { falls (zellen.stück(i) == KATZE) { k.hinzu(i); } }
+        serviere (k);
+    }
+
+    // Alle Katzen, die eine andere anfauchen. Wer sich berührt, steht hintereinander.
+    Blech<salami> streit(Blech<salami> zellen) {
+        Blech<salami> alle = katzen(zellen);
+        Blech<salami> s = [];
+        für (salami a : alle) {
+            für (salami b : alle) { falls (a != b && !s.enthält(a) && sieht(a, b)) { s.hinzu(a); } }
+            für (salami b : alle) { falls (a != b && !s.enthält(b) && beruehren(a, b)) { s.hinzu(b); } }
+        }
+        serviere (s);
+    }
+
+    // n Katzen ohne Streit belegen zwangsläufig jede Zeile, jede Spalte und jedes Gebiet.
+    diavolo geloest(Blech<salami> zellen) {
+        serviere (katzen(zellen).länge() == n && streit(zellen).istLeer());
+    }
+
+    // Für den Raum: ein Brett als Speisekarte und zurück.
+    Speisekarte<margherita, salami> alsKarte() {
+        Speisekarte<margherita, salami> k = neu Speisekarte();
+        k.lege("n", n).lege("gebiet", gebiet).lege("loesung", loesung).lege("stufe", stufe);
+        serviere (k);
+    }
+}
+
+// Liest ein Brett aus dem Raum. Was nicht passt, gibt karton – fremden Daten traut man nicht blind.
+Brett brettAus(Speisekarte<margherita, salami> k) {
+    probier {
+        salami n = k.hole("n");
+        salami stufe = k.hole("stufe");
+        Blech<salami> gebiet = k.hole("gebiet");
+        Blech<salami> loesung = k.hole("loesung");
+        falls (!GROESSEN.enthält(n) || stufe < 1 || stufe > 4 || gebiet.länge() != n * n || loesung.länge() != n) { serviere (karton); }
+        für (salami g : gebiet) { falls (g < 1 || g > n) { serviere (karton); } }
+        für (salami s : loesung) { falls (s < 1 || s > n) { serviere (karton); } }
+        serviere (neu Brett(n, gebiet, loesung, stufe));
+    } verbrannt (a) {
+        serviere (karton);
+    }
+}
