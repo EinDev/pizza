@@ -137,6 +137,14 @@ fn grenzen_und_formen() {
     let n = k.nahtlos(a, 0.1).unwrap();
     assert_eq!(k.pcm(n).unwrap().len(), RATE - RATE / 10);
     assert_eq!(k.dauer(n), Some(0.9));
+    // halbe Dauer bei ungerader Länge: das Runden trägt nicht darüber hinaus; ein einzelnes Sample hat keine Hälfte
+    let u = k.stille(4805.0 / RATE as f64).unwrap();
+    let halb = k.dauer(u).unwrap() / 2.0;
+    let n = k.nahtlos(u, halb).unwrap();
+    assert_eq!(k.pcm(n).unwrap().len(), 4805 - 2402);
+    assert!(k.nahtlos(u, halb + 0.001).is_err());
+    let eins = k.stille(1.0 / RATE as f64).unwrap();
+    assert!(k.nahtlos(eins, 0.5 / RATE as f64).is_err());
     // zusammen höchstens 5 Minuten
     let mut k = Klaenge::neu();
     for _ in 0..5 {
