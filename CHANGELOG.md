@@ -19,6 +19,15 @@ dorthin.
 Versionsstufe). Die Kennungen im Code (`--version`, `PizzaLang.version`, Crates, Logos) stehen noch auf 3.1.0 und werden bei der
 Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
+### Neu – Stammtisch: Räume für mehrere Gäste (K-200 … K-204)
+
+- **`neu Stammtisch(bereich)`** bringt mehrere Geräte in einen Raum mit vierstelligem Code: gemeinsamer Zustand (`lege`, `legeAlle`, `legeWennFrei`, `entferne`, `hole`),
+  Nachrichten (`sende`), Gästeliste mit Profilen und Zuschauern. Der Dienst ordnet alle Änderungen, eigene wirken sofort (SPEC §19).
+- **Verbindungsabbrüche** übersteht das Programm von selbst: gleicher Platz, inzwischen Geschriebenes wird nachgereicht, auch nach einem Neustart des Dienstes.
+- Geht im Playground, im App-Link und im heruntergeladenen Programm (Windows, Linux). Getter sind bindbar, am Herd laufen die Rückrufe vor jedem Takt.
+- Beispiel „Einkaufsliste“. Betrieb: WebSocket `/api/stammtisch` am Dienst `durchreiche`, neue Variablen `STAMMTISCH_*` (README). Neue Importgruppe `stammtisch`,
+  neue Warnung `W0105`.
+
 ### Neu – Android-Apps (K-189 … K-192)
 
 - **Android-App herunterladen:** „Als Programm herunterladen“ baut neben Windows und Linux jetzt auch eine Android-App (`.apk`, ab Android 8.0) – ganz im Browser, auf Android-Handys vorgewählt. Name und Symbol sind frei wählbar und bleiben am Projekt gespeichert. Ein neuer Download desselben Projekts aktualisiert die installierte App, ihre Vorratskammern bleiben – auch wenn die Uhr des Rechners inzwischen zurückgestellt wurde.

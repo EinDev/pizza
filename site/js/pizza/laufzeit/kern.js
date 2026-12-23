@@ -90,6 +90,13 @@ class Laufzeit {
     this.vorratOpt = opt.vorrat !== null && typeof opt.vorrat === 'object' ? opt.vorrat : null;
     this.onVorrat = typeof opt.onVorrat === 'function' ? opt.onVorrat : null;
     this.onZwischenablage = typeof opt.onZwischenablage === 'function' ? opt.onZwischenablage : null;   // K-187
+    // Stammtisch (SPEC §19): Befehle an den Host und nächstes Ereignis ohne Warten; Tests: vorgegebene Ereignisse (null = gerade nichts)
+    this.onStammtisch = typeof opt.onStammtisch === 'function' ? opt.onStammtisch : null;
+    this.onStammtischLies = typeof opt.onStammtischLies === 'function' ? opt.onStammtischLies : null;
+    this.stammtischListe = Array.isArray(opt.stammtischEreignisse) ? opt.stammtischEreignisse : null;
+    this.stammtischPos = 0;
+    this.tisch = null;
+    this.w0105 = false;
     this.kammern = new Map();
     this.w0101 = false;
     // Küchenbrigade: aktuelle Küche (null = Hauptküche); kuechenChaos (nur Tests) permutiert die Stück-Reihenfolge
@@ -225,6 +232,7 @@ class Laufzeit {
     if (v instanceof KlangObj || v instanceof KlangSpur) return klangKlasseVon(v);
     if (v instanceof ZufallGen) return 'Zufall';
     if (v instanceof Kammer) return 'Vorratskammer';
+    if (v instanceof Tisch) return 'Stammtisch';
     return 'Unbekanntes';
   }
 

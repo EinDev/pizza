@@ -1,0 +1,8 @@
+// Voller Raum: Status zurück auf "zu" mit Grund; danach darf man es woanders versuchen. Ungefangene Ananas im Rückruf beendet.
+Stammtisch tisch = neu Stammtisch("voll");
+Theke theke = neu Theke("t", 100, 100);
+tisch.beiStatus(s -> { Bote.sage((s + " " + tisch.grund() + " " + tisch.code())); falls (s == "zu") { tisch.betrete("EFGH", zuschauen: ja); } });
+tisch.beiGaesten(() -> { Bote.sage((tisch.gaeste())); falls (tisch.gaeste().länge() == 2) { wirf neu LaufzeitAnanas("genug"); } });
+theke.zeige(neu Schild("x"));
+tisch.betrete("ABCD");
+theke.bediene();

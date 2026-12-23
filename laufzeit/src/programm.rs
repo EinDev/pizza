@@ -204,6 +204,7 @@ fn neu_eingebaut(id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
         _ if klasse_eintrag(id).is_none() && crate::theke::neu_moeglich(id) => crate::theke::neu(id, pos, ben).unwrap_or(KARTON),
         N_G_ZUFALL if klasse_eintrag(id).is_none() => crate::vorrat::neu_zufall(pos, ben),
         N_G_VORRATSKAMMER if klasse_eintrag(id).is_none() => if crate::kueche::nur_hauptkueche(crate::kueche::T_KAMMER_NEU) { KARTON } else { crate::vorrat::neue_kammer(pos, ben, knoten) },
+        _ if klasse_eintrag(id).is_none() && crate::stammtisch::ist_klasse(id) => crate::stammtisch::neu(pos, ben),
         // Herd (SPEC §18): Herd, Form, Bildchen, Teil und die Komponenten aus dem Schema des Kerns
         // Klang (SPEC §18.8): nur über Klang.ton/… bzw. k.spiele() – neu → RohlingAnanas
         _ if klasse_eintrag(id).is_none() && crate::klang::neu_moeglich(id) => crate::klang::neu(id),

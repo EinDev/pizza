@@ -28,7 +28,7 @@ function doku() {
   const geh = (a, liste, pfad) => liste.forEach((item, i) => {
     if (!item || typeof item !== 'object') return;
     if (item.art === 'details' && Array.isArray(item.inhalt)) return geh(a, item.inhalt, pfad + i + '.');
-    if (item.art === 'code' && item.ausfuehrbar && !BSP.FREMDE_SPRACHEN.has(item.sprache)) r.push({ name: 'doku:' + a.id + '#' + pfad + i, quelle: BSP.dokuProgramm(item), text: BSP.dokuText(item), opt: Array.isArray(item.uiEreignisse) ? { uiEreignisse: item.uiEreignisse } : {} });
+    if (item.art === 'code' && item.ausfuehrbar && !BSP.FREMDE_SPRACHEN.has(item.sprache)) r.push({ name: 'doku:' + a.id + '#' + pfad + i, quelle: BSP.dokuProgramm(item), text: BSP.dokuText(item), opt: Object.assign({}, Array.isArray(item.uiEreignisse) && { uiEreignisse: item.uiEreignisse }, Array.isArray(item.stammtischEreignisse) && { stammtischEreignisse: item.stammtischEreignisse }) });
   });
   for (const a of sandbox.PIZZA_DOKU || []) geh(a, a.inhalt || [], '');
   return r;

@@ -217,6 +217,7 @@ class LaufzeitAuswertung {
         if (UI_KLASSEN[tn] !== undefined || tn === 'Theke') throw this.ananas('KüchenAnanas', 'Die Theke gibt es nur in der Hauptküche.');
         if (tn === 'Zettel') throw this.ananas('KüchenAnanas', 'Zettel gibt es nur in der Hauptküche.');
         if (tn === 'Vorratskammer') throw this.ananas('KüchenAnanas', 'Neue Vorratskammern gibt es nur in der Hauptküche.');
+        if (tn === 'Stammtisch') throw this.ananas('KüchenAnanas', 'Den Stammtisch gibt es nur in der Hauptküche.');
       }
       if (UI_KLASSEN[tn] !== undefined) return this.uiNeu(tn, pos, ben);
       if (tn === 'Zettel') {
@@ -231,6 +232,7 @@ class LaufzeitAuswertung {
         return new ZufallGen(this.ganzzahl(sa, 'Zufall'));
       }
       if (tn === 'Vorratskammer') return this.neueKammer(pos, ben, n);
+      if (tn === 'Stammtisch') return this.neuerTisch(pos, ben);
       if (tn === 'Theke') {
         if (this.uiTheke !== null) throw this.ananas('LaufzeitAnanas', 'Es gibt nur eine Theke pro Programm.');
         const titel = arg(pos, ben, 0, 'titel');

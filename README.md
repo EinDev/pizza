@@ -107,6 +107,32 @@ und nur kritische Fehler (IDs sind Zugriffsrechte); der Dienst protokolliert wed
 keine Cookies, keinen Referer und keinen User-Agent weiter; die Client-IP geht als `X-Real-IP` (von nginx gesetzt, nicht fälschbar)
 an den Dienst, `Authorization` nur bei `POST /api/teilen` und `POST`/`DELETE /api/teilen/<id>`.
 
+## Stammtisch (Mehrspieler-Räume)
+
+Programme mit `neu Stammtisch(…)` treffen sich über den WebSocket `/api/stammtisch` am Dienst `durchreiche` (SPEC §19). Es ist nichts einzurichten;
+der Dienst läuft auch, wenn Teilen aus ist, solange `TEILEN_URL` auf ihn zeigt.
+
+- **Nur im Arbeitsspeicher:** Räume stehen nie auf der Platte und verfallen 5 Minuten nach dem letzten Gast. Nach einem Neustart oder Redeploy
+  verbinden sich die Gäste von selbst neu, der erste stellt den Raum mit seinem Stand wieder her.
+- **Genau eine Instanz:** Räume werden nicht zwischen Instanzen geteilt. `durchreiche` nicht skalieren.
+- **Proxy davor:** Er muss WebSockets durchreichen (Traefik/Coolify tun das von selbst) und den `Host` der Seite unverändert lassen – der Dienst vergleicht ihn
+  mit dem `Origin` des Browsers. Ändert der Proxy ihn, die Adresse der Seite in `STAMMTISCH_HERKUNFT` eintragen. Verbindungen ohne `Origin` (heruntergeladene
+  Programme) sind erlaubt. Der Dienst schickt alle 20 s einen Puls, übliche Leerlauf-Fristen greifen nicht.
+- **Datenschutz:** Der Dienst protokolliert keine Codes, Profile, Inhalte oder IP-Adressen. Ein Raumcode ist kein Passwort.
+
+| Variable (`durchreiche`) | Standard | Bedeutung |
+|---|---|---|
+| `STAMMTISCH_MAX_VERBINDUNGEN`, `STAMMTISCH_JE_IP` | `1000`, `64` | gleichzeitige Verbindungen insgesamt · je IP |
+| `STAMMTISCH_MAX_RAEUME`, `STAMMTISCH_SPEICHER_MB` | `2000`, `64` | Räume · Zustand aller Räume zusammen (`mem_limit` in `compose.yaml` mitziehen) |
+| `STAMMTISCH_SPEICHER_JE_IP_MB` | `8` | Zustand der Räume, die eine IP angelegt hat |
+| `STAMMTISCH_NACHRICHTEN_JE_S` | `120` | Nachrichten je Verbindung und Sekunde, im Schub das Vierfache; darüber wird getrennt |
+| `STAMMTISCH_RATE_VERBINDEN`, `STAMMTISCH_RATE_BETRETEN`, `STAMMTISCH_RATE_RAEUME` | `120`, `120`, `30` | je Minute und IP: Verbindungen · Beitritte · neue Räume (`0` = aus) |
+| `STAMMTISCH_HERKUNFT` | leer | weitere erlaubte Seiten, z. B. `https://spiele.example.com`, durch Komma getrennt |
+
+Fest sind 32 Gäste je Raum, 16 KiB je Nachricht, 256 KiB und 2000 Schlüssel je Raum. nginx begrenzt zusätzlich fest auf 64 offene Verbindungen und 120 neue je Minute
+(im Schub 30) je IP – höhere Werte brauchen eine angepasste `nginx.conf`. Die letzten vier Zeilen stehen nicht in `compose.yaml`; wer sie ändern will,
+ergänzt sie dort beim Dienst `durchreiche`.
+
 ## Deployment in Coolify
 
 Eine Domain, z. B. `pizza.example.com` (die echte Domain steht nur in Coolify, nicht im Repo).
@@ -126,6 +152,7 @@ Eine Domain, z. B. `pizza.example.com` (die echte Domain steht nur in Coolify, n
    - beide Services *healthy*;
    - `https://pizza.example.com/healthz` → `ok`;
    - `https://pizza.example.com/api/konfig` → `{"teilen":true,"aufbewahrungTage":90,"aufbewahrungAb":"letzte-version",…}`;
+   - Beispiel „Einkaufsliste“ in zwei Fenstern öffnen, mit dem Code beitreten: Beide sehen dieselbe Liste (WebSocket kommt durch);
    - im Playground teilen → Links `https://pizza.example.com/#h=<id>` (Code) und `…/#app=<id>` (App im Vollbild) in einem anderen Browser öffnen.
 
 **Umzug von hastebin (einmalig):** Die Variablen `HASTEBIN_URL`, `HASTEBIN_ABLAUF_SEKUNDEN`, `HASTEBIN_RATE_LIMIT` und

@@ -1044,6 +1044,68 @@
       ]
     },
     {
+      id: "std-stammtisch",
+      gruppe: STD,
+      ordnung: 595,
+      titel: "Stammtisch – gemeinsam spielen",
+      tier: 2,
+      inhalt: [
+        { art: "kurz", md: "Am `Stammtisch` sitzen mehrere Gäste im selben Raum, jeder an seinem Gerät: Sie teilen einen gemeinsamen Zustand, schicken sich Nachrichten und sehen, wer da ist. Ein vierstelliger Code führt alle zusammen." },
+        {
+          art: "code",
+          ausfuehrbar: true,
+          tier: 2,
+          uiEreignisse: [{ typ: "stammtisch" }, { typ: "klick", id: "mehr" }, { typ: "stammtisch" }],
+          stammtischEreignisse: [
+            { typ: "verbunden", nr: 1 },
+            { typ: "dienst", nr: 1, n: { v: 1, typ: "raum", code: "AB2D", ich: "anna", marke: "0123456789012345678901", neu: false, bestaetigt: 0,
+              gaeste: [{ id: "bert", platz: 1, profil: "Bert", zuschauen: false }, { id: "anna", platz: 2, profil: "Anna", zuschauen: false }], stand: [["pizzen", 4]] } },
+            null, null,
+            { typ: "dienst", nr: 1, n: { v: 1, typ: "quittung", nr: 1, ok: true } },
+            { typ: "dienst", nr: 1, n: { v: 1, typ: "nachricht", von: "bert", wert: "Mehr Käse!" } }
+          ],
+          code: z(
+            "Stammtisch tisch = neu Stammtisch(\"pizzazaehler\");   // Bereich: dein Programm, a–z, 0–9 und -",
+            "Theke theke = neu Theke(\"Pizzazähler\", breite: 320, hoehe: 160);",
+            "Schild stand = neu Schild(\"\");",
+            "stand.binde(\"text\", () -> tisch.code() + \": \" + tisch.hole(\"pizzen\", 0) + \" Pizzen, \" + tisch.gaeste().länge() + \" Gäste\");",
+            "",
+            "tisch.beiStatus(s -> { Bote.sage((\"Status: \" + s)); });",
+            "tisch.beiAenderung((schlüssel, wert, von) -> { Bote.sage((schlüssel + \" = \" + wert + \" von \" + von)); });",
+            "tisch.beiNachricht((wert, von) -> { Bote.sage((von + \" sagt: \" + wert)); });",
+            "",
+            "theke.zeige(neu Stapel([stand,",
+            "    neu Knopf(\"Noch eine\", () -> { tisch.lege(\"pizzen\", tisch.hole(\"pizzen\", 0) + 1); }, id: \"mehr\")]));",
+            "tisch.betrete(\"AB2D\", \"Anna\");   // \"\" statt des Codes legt einen neuen Raum an",
+            "theke.bediene();"
+          )
+        },
+        { art: "ausgabe", text: "Status: verbindet\nStatus: offen\npizzen = 5 von anna\nbert sagt: Mehr Käse!" },
+        { art: "text", md: "**Rückrufe** kommen wie Klicks in `theke.bediene()` an, am Herd vor jedem Takt von `herd.backe`. Beim Status `offen` ist der ganze Raum schon da: `code()`, `gaeste()` und alle Schlüssel. Danach melden `beiGaesten`, `beiNachricht` und `beiAenderung` nur noch, was sich ändert." },
+        {
+          art: "tabelle",
+          kopf: ["Methode", "Wirkung"],
+          zeilen: [
+            ["`betrete(code, profil, zuschauen: nein)`", "Raum betreten; `\"\"` = neuer Raum mit frischem Code. `profil` ist ein beliebiger Wert (Name, Farbe …)"],
+            ["`verlasse()`", "Raum verlassen; am Programmende geschieht das von selbst"],
+            ["`status()`, `grund()`", "`zu`, `verbindet`, `offen` oder `getrennt` · nach einem Fehlschlag `voll`, `überlastet` oder `nicht erreichbar`"],
+            ["`code()`, `ich()`, `istNeu()`", "Raumcode · eigene Gast-ID · `ja`, wenn du den Raum gerade angelegt hast und ihn füllen sollst"],
+            ["`gaeste()`", "Blech aus Speisekarten `{id, platz, profil, zuschauen}` in Beitrittsreihenfolge"],
+            ["`setzeProfil(p)`, `setzeZuschauen(d)`", "eigenes Profil ändern · nur zuschauen: Nachrichten ja, Zustand ändern nein"],
+            ["`sende(wert)`", "Nachricht an alle anderen; wer nicht da ist, verpasst sie"],
+            ["`lege(schlüssel, wert)`, `entferne(schlüssel)`", "gemeinsamen Zustand ändern"],
+            ["`legeAlle(speisekarte, ersetze: nein)`", "mehrere Schlüssel in einem Schritt; `ersetze: ja` tauscht den ganzen Zustand aus"],
+            ["`legeWennFrei(schlüssel, wert)`", "nur, wenn es den Schlüssel noch nicht gibt – für „Wer zuerst kommt …“"],
+            ["`hole(schlüssel, ersatz)`, `schlüssel()`", "Zustand lesen"]
+          ]
+        },
+        { art: "text", md: "**Alle sehen dasselbe.** Der Dienst bringt die Änderungen aller Gäste in eine Reihenfolge, die letzte gewinnt. Deine eigenen gelten bei dir sofort. Bricht die Verbindung ab, steht der Status auf `getrennt`, und dein Programm kehrt von selbst zurück; was du inzwischen geschrieben hast, wird nachgereicht. Nachrichten gehen in dieser Zeit verloren – was bleiben soll, gehört in den Zustand." },
+        { art: "text", md: "**Grenzen:** 32 Gäste je Raum, Nachricht 16 KiB, Zustand 256 KiB und 2000 Schlüssel, Profil 1 KiB, sonst `LaufzeitAnanas`. Werte wie in der Vorratskammer: Zahlen, Texte, Wahrheitswerte, `karton`, Bleche und Speisekarten. Räume leben nur im Arbeitsspeicher; fünf Minuten nach dem letzten Gast sind sie weg." },
+        { art: "hinweis", ton: "warnung", md: "**Der Code ist kein Passwort.** Wer ihn kennt oder errät, ist im Raum und kann alles lesen und ändern. Leg nichts Vertrauliches hinein und vertrau fremden Werten nicht blind." },
+        { art: "hinweis", ton: "info", md: "Ohne Stammtisch (Kommandozeile, Dienst aus) bleibt der Status `zu`, und es gibt einmal `W0105`. Zum Ausprobieren: Beispiel „Einkaufsliste“ in zwei Fenstern öffnen." }
+      ]
+    },
+    {
       id: "std-theke",
       gruppe: STD,
       ordnung: 590,
@@ -1828,7 +1890,8 @@
             ["`W0101`", "`neu Vorratskammer(…)`, aber es gibt keinen Speicher (einmal pro Programm)", "„Keine Vorratskammer verfügbar – Zustand wird nicht gespeichert.“"],
             ["`W0102`", "`animiere`/`schwebe`, aber die Theke ist nicht offen oder die Zutat liegt nicht auf ihr (je Aufrufstelle)", "„Animation entfällt – die Theke ist nicht offen.“"],
             ["`W0103`", "`binde`/`bindeStil` bzw. `Zettel.aus`, dessen Ausdruck bei der ersten Auswertung weder einen Zettel noch einen Zutat-Getter liest (je Aufrufstelle) – die Bindung bzw. der abgeleitete Zettel rechnet nie wieder", "„Die Bindung 'text' von Schild(z1) liest weder Zettel noch Zutat – sie rechnet nur einmal.“ bzw. „Der abgeleitete Zettel liest weder Zettel noch Zutat – er rechnet nur einmal.“"],
-            ["`W0104`", "`herd.backe(…)`, wo es kein Fenster gibt, z. B. Kommandozeile ohne Grafik (je Aufrufstelle)", "„Kein Herd verfügbar – Fenster wird nicht angezeigt.“"]
+            ["`W0104`", "`herd.backe(…)`, wo es kein Fenster gibt, z. B. Kommandozeile ohne Grafik (je Aufrufstelle)", "„Kein Herd verfügbar – Fenster wird nicht angezeigt.“"],
+            ["`W0105`", "`tisch.betrete(…)`, wo es keinen Stammtisch gibt, z. B. Kommandozeile oder Dienst nicht erreichbar (einmal je Lauf)", "„Kein Stammtisch verfügbar – der Raum bleibt zu.“"]
           ]
         },
         { art: "text", md: "Zwei Warnungen in Aktion – das Programm läuft trotzdem bis zum Ende:" },

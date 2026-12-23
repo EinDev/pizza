@@ -1,0 +1,18 @@
+Bindung: LaufzeitAnanas: Eine Bindung rechnet nur – 'lege' ist darin nicht erlaubt.
+0 Status verbindet karton
+0 Status offen karton
+0 a = 5 von anna
+2 b = 6 von anna
+128 KiB: geht
+noch 128 KiB: LaufzeitAnanas: Der Zustand am Stammtisch ist voll (höchstens 256 KiB und 2000 Schlüssel).
+noch 128 KiB, wenn frei: LaufzeitAnanas: Der Zustand am Stammtisch ist voll (höchstens 256 KiB und 2000 Schlüssel).
+ersetzt: geht
+2001 Schlüssel: LaufzeitAnanas: Der Zustand am Stammtisch ist voll (höchstens 256 KiB und 2000 Schlüssel).
+2000 Schlüssel: geht
+wieder klein: geht
+3 a = karton von ich
+3 b = karton von ich
+3 klein = ä von ich
+4 Nachricht schluss
+zu []
+verbindet

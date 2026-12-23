@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Durchreiche – der Teilen-Dienst des pizza-Playgrounds (PROJEKTE.md §4, K-143).
+// Durchreiche – der Teilen-Dienst des pizza-Playgrounds (PROJEKTE.md §4, K-143) und der Stammtisch (Räume für mehrere Gäste
+// über WebSocket, SPEC §19, K-204; stammtisch.mjs).
 // Node ≥ 22, nur node:-Module. Nur im internen Netz erreichbar; nginx (pizza) reicht /api/… unverändert durch.
 //
 //   node durchreiche/server.mjs            Port aus PORT (8291), Daten in TEILEN_DATEN (/daten)
@@ -10,6 +11,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Lager, fehlerArt } from "./lager.mjs";
+import { lehneAb } from "./websocket.mjs";
+import { PFAD as TISCH_PFAD, Stammtisch } from "./stammtisch.mjs";
 import {
   HASH_MUSTER, ID_MUSTER, ablaufTag, konfigAntwort, leseKonfig, neueId, neuerSchluessel, pruefeInhalt, pruefeManifest,
   schluesselAus, schluesselHash, schluesselPasst, endung, TEXT_ENDUNGEN, ANFANG_BYTES,
@@ -87,6 +90,8 @@ export async function starte(o = {}) {
   const begrenze = (req, klasse, limit) => {
     if (!raten.zaehle(klasse + "|" + ip(req), limit)) raus(429, "Zu viele Anfragen – bitte kurz warten.", { "Retry-After": "60" });
   };
+  const tischRaten = { "tisch-verbinden": k.rateTischVerbinden, "tisch-betreten": k.rateTischBetreten, "tisch-raum": k.rateTischRaum };
+  const tisch = new Stammtisch(k, { jetzt, erlaubeAnfrage: (wo, art) => raten.zaehle(art + "|" + wo, tischRaten[art]) });
   const speicherVoll = () => raus(507, "Der Teilen-Speicher ist gerade voll – bitte später noch einmal versuchen.");
 
   // ───────────── Links ─────────────
@@ -315,6 +320,7 @@ export async function starte(o = {}) {
       if (req.method === "DELETE") return loescheLink(req, res, m[1]);
       return leseLink(req, res, m[1], null);
     }
+    if (pfad === TISCH_PFAD) raus(426, "Hier geht es nur mit WebSocket weiter.", { Upgrade: "websocket" });
     raus(404, "Unbekannter Endpunkt.");
   }
 
@@ -325,6 +331,10 @@ export async function starte(o = {}) {
       log("Fehler: " + fehlerArt(e));
       sende(res, 500, { fehler: "Interner Fehler im Teilen-Dienst." });
     });
+  });
+  server.on("upgrade", (req, socket, kopf) => {
+    if (String(req.url).split("?")[0] !== TISCH_PFAD) return lehneAb(socket, { status: 404, text: "Unbekannter Endpunkt." });
+    tisch.upgrade(req, socket, kopf, ip(req));
   });
   server.requestTimeout = 60_000;
   server.headersTimeout = 20_000;
@@ -350,8 +360,9 @@ export async function starte(o = {}) {
     port,
     konfig: k,
     lager,
+    tisch,
     aufraeumen,
-    schliesse: () => new Promise((ok) => { clearInterval(uhr); server.close(() => ok()); server.closeAllConnections(); }),
+    schliesse: () => new Promise((ok) => { clearInterval(uhr); tisch.schliesse(); server.close(() => ok()); server.closeAllConnections(); }),
   };
 }
 

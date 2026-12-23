@@ -86,6 +86,16 @@
       "tier": 1,
       "schlagworte": ["Theke", "Raster", "Dialog", "Stammtisch", "Link", "Klang", "Spiel", "Mehrspieler", "Vorratskammer"],
       "theke": true
+    },
+    {
+      "id": "einkaufsliste",
+      "titel": "Einkaufsliste",
+      "beschreibung": "Eine Liste für alle: Wer den Code kennt, hakt mit ab, streicht Eingekauftes und schreibt den anderen.",
+      "ordner": "theke/einkaufsliste",
+      "dateien": ["pizza.json", "hauptgang.pizza"],
+      "tier": 2,
+      "schlagworte": ["Theke", "Stammtisch", "Mehrspieler", "binde", "beiEnter", "Haken"],
+      "theke": true
     }
   ]
 }

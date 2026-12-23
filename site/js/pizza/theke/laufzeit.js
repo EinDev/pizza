@@ -16,6 +16,7 @@ class LaufzeitTheke {
         t.geschlossen = true;
         t.gezeigt = false;
       }
+      if (this.tisch !== null) this.tischSchicke(this.tisch, true);   // letzte Schreibvorgänge; den Raum verlässt der Host
       this.herdEnde();
       this.klangEnde();   // Klang (K-153): noch gesammelte Ereignisse hinaus
     }
@@ -775,7 +776,15 @@ class LaufzeitTheke {
     for (;;) {
       this.uiFlush();
       if (t.geschlossen) return;
+      if (this.tisch !== null) {
+        // Stammtisch (SPEC §19): erst alles vom Dienst, ein Flush je Abholung
+        let mehr = false;
+        try { mehr = this.tischAbholen(node, () => t.geschlossen); } finally { if (!t.geschlossen) this.uiFlush(); }
+        if (t.geschlossen) return;
+        if (mehr) continue;
+      }
       const ev = this.uiNaechstesEreignis();
+      if (ev.typ === 'stammtisch') continue;   // weckt nur
       if (ev.typ === 'geschlossen') {
         this.uiOffen.clear();
         this.uiAnim = []; this.uiZellAnim = 0;

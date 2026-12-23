@@ -52,7 +52,11 @@ function laufFelder(x) {
   if (x.vorrat && typeof x.vorrat === 'object') o.vorrat = x.vorrat;
   return o;
 }
-function uiAus(p) { return p && fs.existsSync(p) ? { uiEreignisse: jsonZeilen(lies(p)) } : {}; }
+/** … dazu <name>.stammtisch bzw. pruefung/stammtisch (Ereignisse des Stammtischs, SPEC §19) → { stammtischEreignisse }. */
+function uiAus(p) {
+  const s = p && p.replace(/ereignisse$/, 'stammtisch');
+  return Object.assign(p && fs.existsSync(p) ? { uiEreignisse: jsonZeilen(lies(p)) } : {}, s && fs.existsSync(s) ? { stammtischEreignisse: jsonZeilen(lies(s)) } : {});
+}
 
 // Beispiele über den gemeinsamen Leser (scripts/beispiele.js, PROJEKTE §7): Ordner = Projekt (Manifest-Dateiliste) mit
 // pruefung/{eingabe, ereignisse, vorrat.json, exitcode}.
@@ -143,6 +147,7 @@ function pruefstand(warn) {
       if (f.args) opt.args = f.args;
       if (f.schrittLimit != null) opt.schrittLimit = f.schrittLimit;
       if (Array.isArray(f.uiEreignisse)) opt.uiEreignisse = f.uiEreignisse;
+      if (Array.isArray(f.stammtischEreignisse)) opt.stammtischEreignisse = f.stammtischEreignisse;
       Object.assign(opt, laufFelder(f));
       if (f.eingabe != null) opt.eingabe = Array.isArray(f.eingabe) ? f.eingabe : zeilen(f.eingabe);
       // Prüfstand-Erwartungen stammen aus der SPEC, nicht vom Interpreter – hier nur Differenz, keine Exit-Prüfung.

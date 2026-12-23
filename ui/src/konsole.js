@@ -253,7 +253,7 @@ export function erstelleKonsole({ springe }) {
       if (!ev || !ev.typ) return;
       const leer = inhalt.querySelector(".konsole-leer");
       if (leer) leer.remove();
-      if (ev.typ === "ende" || ev.typ === "ui" || ev.typ === "ui-warte" || ev.typ === "vorrat" || ev.typ === "zwischenablage") return;
+      if (ev.typ === "ende" || ev.typ === "ui" || ev.typ === "ui-warte" || ev.typ === "vorrat" || ev.typ === "zwischenablage" || ev.typ === "stammtisch") return;
       ausgabePuffer.push(ev);
       planeZeichnen();
     },

@@ -4,6 +4,7 @@
 // (seine Kinder-Worker) – er bleibt dann für den nächsten Lauf liegen, damit die Köche warm bleiben. „Abbrechen“ und
 // Worker-Fehler beenden ihn (und damit alle Köche); der nächste Lauf legt einen neuen an.
 import { kopiere } from "./zwischenablage.js";
+import { erstelleStammtisch } from "./stammtisch.js";
 
 /** Einmaliger Auftrag an einen eigenen Worker (Kompilieren, Fähigkeiten prüfen). */
 export function workerAuftrag(nachricht, antwortTyp, zeitlimit = 15_000, transfer = []) {
@@ -55,12 +56,14 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
   let worker = null, laeuft = false, start = 0, laufId = 0;
   let uiWartet = false, uiSchlange = [];
   let grosseAntwort = null;   // passt nicht in den Puffer: liegt hier, bis der Worker einen größeren schickt
+  let tisch = null;           // Stammtisch (SPEC §19): Verbindung des Laufs, ab dem ersten Befehl
   let sab = null, wartet = false, wartezeit = 0, warteBeginn = 0;
   const kodierer = new TextEncoder();
 
   function aufraeumen(behalten = false) {
     if ((wartet || uiWartet) && sab) signal(3);
     grosseAntwort = null;
+    if (tisch) { tisch.ende(); tisch = null; }   // Ende des Laufs verlässt den Raum
     wartet = false; uiWartet = false; uiSchlange = [];
     laeuft = false;
     if (worker && behalten) {
@@ -133,6 +136,15 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
       if (puffer) kopiere(ev.text).then((ok) => { if (sab === puffer) signal(ok ? 1 : 2); });
       return;
     }
+    if (ev.typ === "stammtisch-tu") {
+      if (ev.puffer) {
+        if (tisch) tisch.ende();
+        tisch = erstelleStammtisch({ puffer: ev.puffer, wecke: () => { if (id === laufId) weckeTisch(); } });
+      }
+      if (tisch) tisch.befehl(ev.befehl);
+      return;
+    }
+    if (ev.typ === "stammtisch-platz") { if (tisch) tisch.platz(); return; }
     if (ev.typ === "ui-warte") {
       if (!sab) return;
       if (uiSchlange.length) { signal(1, kodierer.encode(JSON.stringify(uiSchlange.shift()))); return; }
@@ -150,18 +162,25 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
     beiEreignis(ev);
   }
 
+  /** UI-Ereignis an das Programm (wird gepuffert, falls es gerade nicht wartet). */
+  function uiEreignis(ereignis) {
+    if (!laeuft || !sab) return;
+    if (uiWartet) {
+      uiWartet = false;
+      wartezeit += performance.now() - warteBeginn;
+      signal(1, kodierer.encode(JSON.stringify(ereignis)));
+    } else reiheUiEreignisEin(uiSchlange, ereignis);
+  }
+  /** Im Ringpuffer liegt etwas vom Stammtisch: eine wartende Theke wecken (einmal genügt, das Programm holt dann alles ab). */
+  function weckeTisch() {
+    if (!uiSchlange.some((e) => e.typ === "stammtisch")) uiEreignis({ typ: "stammtisch" });
+  }
+
   return {
     get laeuft() { return laeuft; },
     get wartetAufEingabe() { return wartet; },
     /** UI-Ereignis aus der Theke an das Programm (wird gepuffert, falls es gerade nicht wartet). */
-    uiEreignis(ereignis) {
-      if (!laeuft || !sab) return;
-      if (uiWartet) {
-        uiWartet = false;
-        wartezeit += performance.now() - warteBeginn;
-        signal(1, kodierer.encode(JSON.stringify(ereignis)));
-      } else reiheUiEreignisEin(uiSchlange, ereignis);
-    },
+    uiEreignis,
     /** Theke-Ereignisse, die das Programm noch nicht abgeholt hat (der Renderer darf ihren Wert nachführen). */
     uiUnterwegs() { return uiSchlange; },
     /** Antwort auf eine Eingabe-Anfrage: Text oder null (= EOF). */

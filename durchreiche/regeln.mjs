@@ -47,6 +47,24 @@ export function leseKonfig(env = process.env) {
     rateBlobHoch: zahl(env, "TEILEN_RATE_BLOB", 360, 0),
     aufraeumenMinuten: zahl(env, "TEILEN_AUFRAEUMEN_MINUTEN", 60, 1),
     loseHaltbarMs: 60 * 60 * 1000,
+    // Stammtisch (SPEC §19, stammtisch.mjs): Räume nur im Speicher. Die Grenzen je Raum stehen fest im Vertrag.
+    stammtischVerbindungen: zahl(env, "STAMMTISCH_MAX_VERBINDUNGEN", 1000, 1),
+    stammtischJeIp: zahl(env, "STAMMTISCH_JE_IP", 64, 1),
+    stammtischRaeume: zahl(env, "STAMMTISCH_MAX_RAEUME", 2000, 1),
+    stammtischBytes: zahl(env, "STAMMTISCH_SPEICHER_MB", 64, 1) * MIB,
+    stammtischJeIpBytes: zahl(env, "STAMMTISCH_SPEICHER_JE_IP_MB", 8, 1) * MIB,
+    stammtischNachrichtenJeS: zahl(env, "STAMMTISCH_NACHRICHTEN_JE_S", 120, 1),
+    // je Minute und IP: neue Verbindungen, Beitritte (bremst auch das Durchprobieren von Codes) und neue Räume
+    rateTischVerbinden: zahl(env, "STAMMTISCH_RATE_VERBINDEN", 120, 0),
+    rateTischBetreten: zahl(env, "STAMMTISCH_RATE_BETRETEN", 120, 0),
+    rateTischRaum: zahl(env, "STAMMTISCH_RATE_RAEUME", 30, 0),
+    // weitere erlaubte Herkünfte (https://…, mit Komma getrennt); die eigene Seite ist es immer
+    stammtischHerkunft: String(env.STAMMTISCH_HERKUNFT || "").split(",").map((x) => x.trim()).filter((x) => /^https?:\/\/[^/\s]+$/.test(x)),
+    stammtischBytesJeS: 128 * 1024,
+    stammtischStauBytes: 1536 * 1024,   // so viel darf ungelesen bei einem Gast liegen, dann wird er getrennt
+    stammtischPulsMs: 20_000,
+    stammtischFristMs: 15_000,
+    stammtischLeerMs: 5 * 60_000,
   };
 }
 

@@ -17,7 +17,7 @@ const P = require(path.join(ROOT, 'site', 'js', 'pizza.js'));
 const argv = process.argv.slice(2);
 const ausfuehrlich = argv.includes('-v');
 const filter = argv.filter(a => a !== '-v')[0] || null;
-const GRUPPEN = ['faelle', 'api', 'beispiele', 'doku', 'cli', 'durchreiche'];
+const GRUPPEN = ['faelle', 'api', 'beispiele', 'doku', 'cli', 'durchreiche', 'stammtisch'];
 const nurGruppe = filter && GRUPPEN.includes(filter) ? filter : null;
 const namensFilter = filter && !nurGruppe ? filter : null;
 
@@ -184,6 +184,10 @@ function faelle() {
     const opt = optDatei ? JSON.parse(optDatei) : {};
     const ereignisDatei = lies('.ereignisse');
     if (ereignisDatei !== null) opt.uiEreignisse = jsonZeilen(ereignisDatei, basis + '.ereignisse');
+    // Stammtisch (SPEC §19): Ereignisse des Hosts als JSON-Lines (null = gerade nichts), erwartete Befehle ebenso
+    const tischDatei = lies('.stammtisch');
+    if (tischDatei !== null) opt.stammtischEreignisse = jsonZeilen(tischDatei, basis + '.stammtisch');
+    const tischErwartet = lies('.stammtisch-erwartet');
     const uiErwartet = lies('.ui-erwartet');
     const herdErwartet = lies('.herd-erwartet');
     const klangErwartet = lies('.klang-erwartet');
@@ -211,6 +215,11 @@ function faelle() {
       if (soll.map(kanonisch).join('\n') !== ist.map(kanonisch).join('\n')) {
         probleme.push('vorrat-Ereignisse weichen ab:\n' + diff(soll.map(x => JSON.stringify(x)).join('\n'), ist.map(x => JSON.stringify(x)).join('\n')));
       }
+    }
+    if (tischErwartet !== null) {
+      const soll = jsonZeilen(tischErwartet, basis + '.stammtisch-erwartet').map(x => JSON.stringify(x)).join('\n');
+      const ist = r.ereignisse.filter(e => e.typ === 'stammtisch').map(e => JSON.stringify(e.befehl)).join('\n');
+      if (soll !== ist) probleme.push('Befehle an den Stammtisch weichen ab:\n' + diff(soll, ist));
     }
     if (uiErwartet !== null) {
       const u = uiVergleich(jsonZeilen(uiErwartet, basis + '.ui-erwartet'), r.ereignisse);
@@ -745,6 +754,27 @@ function api() {
     gleich([zuGross.gerufen.length, zuGross.r.ereignisse[0].ok, zuGross.r.ereignisse[0].text.length, zuGross.r.ereignisse[1].text], [0, false, 131073, 'nein']);
   });
 
+  test('Stammtisch (K-200): onStammtisch/onStammtischLies – Befehle und Ereignisse, false/Wurf/fehlende Option = kein Stammtisch, Ende schickt Offenes – Wasm gleich', () => {
+    const Z = require(path.join(ROOT, 'site', 'js', 'pizzaiolo.js'));
+    const q = 'Stammtisch s = neu Stammtisch("api");\nTheke t = neu Theke("t", 9, 9);\ns.beiNachricht((w, von) -> { s.lege("k", w); wirf neu LaufzeitAnanas("genug"); });\ns.betrete("AB2D");\nt.zeige(neu Schild("x"));\nt.bediene();';
+    const beide = (opt) => [[P, {}], [Z, { motor: 'wasm' }]].map(([M, x]) => {
+      const befehle = [];
+      const r = M.run(q, Object.assign({}, x, opt(befehle)));
+      return { befehle, exit: r.exitCode, schritte: r.schritte, warnungen: r.ereignisse.filter(e => e.typ === 'warnung' && e.code !== 'W0100').map(e => e.code) };
+    });
+    const raum = { v: 1, typ: 'raum', code: 'AB2D', ich: 'i', marke: 'm', neu: true, bestaetigt: 0, gaeste: [], stand: [] };
+    const [a, b] = beide((befehle) => {
+      const liste = [{ typ: 'verbunden', nr: 1 }, { typ: 'dienst', nr: 1, n: raum }, { typ: 'dienst', nr: 1, n: { v: 1, typ: 'nachricht', von: 'x', wert: 'Grüße 🍕' } }];
+      return { onStammtisch: (t) => { befehle.push(JSON.parse(t)); return true; }, onStammtischLies: () => liste.shift() || null, onUiWarte: () => ({ typ: 'stammtisch' }) };
+    });
+    gleich(b, a, 'Wasm wie Interpreter');
+    gleich([a.exit, a.befehle.map(x => x.tu), a.befehle[2].n], [1, ['verbinde', 'sende', 'sende'], { v: 1, typ: 'lege', nr: 1, paare: [['k', 'Grüße 🍕']] }]);
+    for (const f of [() => false, () => { throw new Error('zu'); }]) {
+      for (const r of beide((befehle) => ({ onStammtisch: (t) => { befehle.push(1); return f(t); }, onStammtischLies: () => null }))) gleich([r.exit, r.warnungen, r.befehle.length], [0, ['W0105'], 1]);
+    }
+    for (const r of beide(() => ({}))) gleich([r.exit, r.warnungen], [0, ['W0105']]);
+  });
+
   test('Vorratskammer: onVorrat erhält die vollständige Kammer (Kopie), Fehlschlag → LaufzeitAnanas, kein W0101', () => {
     const aufrufe = [];
     const q = 'Vorratskammer v = neu Vorratskammer("s");\nv.lege("a", [1, 2]);\nv.lege("b", ja);\nv.entferne("a");\nv.leeren();';
@@ -1066,6 +1096,7 @@ function doku() {
         const opt = {};
         if (Array.isArray(item.eingabe)) opt.eingabe = item.eingabe;
         if (Array.isArray(item.uiEreignisse)) opt.uiEreignisse = item.uiEreignisse;
+        if (Array.isArray(item.stammtischEreignisse)) opt.stammtischEreignisse = item.stammtischEreignisse;
         Object.assign(opt, laufFelder(item));
         const r = P.run(programm, opt);
         const soll = typeof item.exitCode === 'number' ? item.exitCode : 0;
@@ -1509,6 +1540,7 @@ if (!nurGruppe || nurGruppe === 'beispiele') beispiele();
 if (!nurGruppe || nurGruppe === 'doku') doku();
 if (!nurGruppe || nurGruppe === 'cli') cli();
 if (!nurGruppe || nurGruppe === 'durchreiche') durchreiche();
+if (!nurGruppe || nurGruppe === 'stammtisch') stammtischWuerfel();
 
 console.log(fett('\n═══ Zusammenfassung ═══'));
 for (const [g, s] of Object.entries(stat)) {
@@ -1522,6 +1554,16 @@ else console.log(gruen(fett('\n✓ Alles gegessen.')));
 
 // ---------------------------------------------------------------------
 // Teilen-Dienst Durchreiche (PROJEKTE.md §4.9): `node --test durchreiche/test/*.test.mjs` als eigene Gruppe.
+// Stammtisch-Würfeltest (SPEC §19): pizza-Programme am echten Dienst, mit Abbrüchen und Neustarts (tests/stammtisch/run.mjs).
+function stammtischWuerfel() {
+  const g = 'stammtisch';
+  gruppe(g);
+  if (namensFilter) return;
+  const { spawnSync } = require('child_process');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'tests', 'stammtisch', 'run.mjs'), '150'], { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 300000 });
+  ergebnis(g, 'gewürfelte Runden', r.status === 0 ? null : String(r.stdout || '').slice(0, 4000) + String(r.stderr || '').slice(-2000));
+}
+
 function durchreiche() {
   const g = 'durchreiche';
   gruppe(g);

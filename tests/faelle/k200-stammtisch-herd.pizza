@@ -1,0 +1,33 @@
+// Stammtisch am Herd: Rückrufe kommen vor fn eines Takts, was fn schreibt, geht nach dem Bild hinaus; Grenzen und Ablehnung
+Stammtisch tisch = neu Stammtisch("herd");
+Herd herd = neu Herd("Raum", breite: 100, hoehe: 100);
+oregano versuch = (was, f) -> {
+  probier { f(); Bote.sage((was + ": geht")); } verbrannt (Ananas a) { Bote.sage((was + ": " + a.typ() + ": " + a.nachricht())); }
+};
+versuch("Bindung", () -> neu Schild("").binde("text", () -> tisch.lege("a", 1).status()));
+tisch.beiStatus(s -> { Bote.sage((herd.bildnummer() + " Status " + s + " " + tisch.grund())); });
+tisch.beiAenderung((k, w, von) -> { Bote.sage((herd.bildnummer() + " " + k + " = " + w + " von " + von)); });
+tisch.beiNachricht((w, von) -> {
+  Bote.sage((herd.bildnummer() + " Nachricht " + w));
+  falls (w == "schluss") { tisch.lege("letzter", ja); herd.schliesse(); tisch.verlasse(); }
+});
+tisch.betrete("", karton, zuschauen: nein);
+herd.backe(() -> {
+  falls (herd.bildnummer() == 3) {
+    tisch.lege("x", 1).entferne("x").lege("x", herd.bildnummer());
+    margherita lang = "0123456789abcdef";
+    für (salami i : [1 .. 13]) { lang = lang + lang; }
+    versuch("128 KiB", () -> tisch.lege("gross", lang));
+    versuch("noch 128 KiB", () -> tisch.lege("gross2", lang));
+    versuch("noch 128 KiB, wenn frei", () -> tisch.legeWennFrei("gross2", lang));
+    versuch("ersetzt", () -> tisch.legeAlle(neu Speisekarte<margherita, margherita>().lege("klein", "ä"), ersetze: ja));
+    oregano viele = neu Speisekarte<margherita, salami>();
+    für (salami i : [1 .. 2000]) { viele.lege("k" + i, i); }
+    versuch("2001 Schlüssel", () -> tisch.legeAlle(viele));
+    versuch("2000 Schlüssel", () -> tisch.legeAlle(viele, ersetze: ja));
+    versuch("wieder klein", () -> tisch.legeAlle(neu Speisekarte<margherita, margherita>().lege("klein", "ä"), ersetze: ja));
+  }
+});
+Bote.sage((tisch.status() + " " + tisch.schlüssel()));
+tisch.betrete("ZZZZ");
+Bote.sage((tisch.status()));

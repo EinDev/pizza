@@ -3064,6 +3064,40 @@ WebView. Wie kommen sie ins Programm?
 
 **Belege:** `host/android` (`cargo test`), `ui/test/apk.mjs`, `ui/test/android.mjs`, `host/test-apk-js.js`, auf dem Emulator `host/android/test-geraet.js` (CI, mit KVM).
 
+### K-200 `Stammtisch`: ein Raum je Programm, Code ist kein Schloss (SPEC §19)
+- **Frage:** Wer darf hinein, was passiert mit unbekannten Codes?
+- **Entscheidung:** Ein vierstelliger Code je Bereich, aus 32 Zeichen ohne I, O, 0, 1. Ein unbekannter Code wird angelegt statt abgelehnt: Einladungen
+  funktionieren auch, wenn der Raum inzwischen verfallen ist. `istNeu()` sagt, wer ihn füllen soll. Zugangsschutz gibt es nicht; Durchprobieren
+  bremst die Rate je IP. Zusätzlich zum Vertrag gibt es `grund()`, damit ein Programm „voll“ von „Dienst aus“ unterscheiden kann.
+- Falscher Bereich oder Code sind Programm- bzw. Eingabefehler → `LaufzeitAnanas`, fangbar.
+
+### K-201 Gemeinsamer Zustand: der Dienst ordnet, eigene Änderungen gelten sofort
+- **Entscheidung:** Sicht = bestätigter Stand + eigene unquittierte Schreibvorgänge, in dieser Reihenfolge. Kein CRDT, keine Zusammenführung von Werten: Der
+  letzte Schreiber gewinnt je Schlüssel. Wer feiner teilen will, nimmt mehr Schlüssel.
+- `lege(k, karton)` entfernt (ein Schlüssel mit Wert `karton` wäre von „fehlt“ nicht zu unterscheiden).
+- Schreibvorgänge eines Rückrufs gehen gebündelt hinaus, höchstens 8 unterwegs; darüber wird zusammengefasst. So überholt ein schnelles Ziehen
+  das Ratenlimit nicht, und der letzte Wert kommt immer an.
+- Zuschauer: lokal wirkungslos **und** vom Dienst abgewiesen – der Dienst traut keinem Programm.
+
+### K-202 Zustellung: Zustand als Unterschied, Nachrichten vollzählig
+- **Entscheidung:** `beiAenderung` meldet den aktuellen Wert, nur wenn er vom zuletzt gemeldeten abweicht (hin und zurück = keine Meldung, passend zu K-117).
+  Nachrichten werden nie zusammengefasst. Beim ersten Betreten kommt kein Schwall von Einzelmeldungen; `beiStatus("offen")` genügt.
+- Rückrufe laufen nur in `bediene()`/`backe`. Ein Programm ohne beides bekommt keine.
+
+### K-203 Abbruch, Rückkehr, Neustart des Dienstes
+- **Entscheidung:** Rückkehr mit geheimer `marke`: gleiche ID, gleicher Platz. `bestaetigt` verhindert doppelte Ausführung. Nach einem Neustart
+  legt der erste Rückkehrer seinen Stand wieder hinein; das darf auch ein Zuschauer, denn der Dienst weiß nach dem Neustart nicht
+  mehr, wer einer war. Schreibvorgänge, die nur ein anderer Gast schon gesehen hatte, können dabei verloren gehen.
+- Ohne Dienst wird nach vier vergeblichen Versuchen aufgegeben, nach der ersten geglückten Verbindung nie mehr.
+
+### K-204 Host-Schnittstelle und Tests
+- **Entscheidung:** Der Host ist nur ein Rohr (drei Befehle, vier Ereignisse); die Raumlogik liegt einmal im Interpreter und einmal in der Laufzeit und wird mit
+  Zufallsabläufen am echten Dienst verglichen (`tests/stammtisch/run.mjs`).
+- **EXE:** Der Export aus dem Playground hängt die Adresse seines Dienstes als Wasm-Abschnitt `pizza-stammtisch` an das Programm; `--stammtisch=<adresse>` und
+  `PIZZA_STAMMTISCH` überschreiben sie. Ohne Adresse gibt es keinen Stammtisch (W0105).
+- **Betroffen:** SPEC §17.3/§19, HOST-ABI §2, Interpreter, Compiler, Laufzeit, `durchreiche/`, `site/js/worker.js`, `ui/src/stammtisch.js`, `site/js/exe.js`,
+  `host/src/stammtisch.rs`, `nginx.conf`; Fälle `k200-*`, `e2e/tests/25-stammtisch`. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |
