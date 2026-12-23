@@ -53,7 +53,7 @@ export function leseKonfig(env = process.env) {
     stammtischRaeume: zahl(env, "STAMMTISCH_MAX_RAEUME", 2000, 1),
     stammtischBytes: zahl(env, "STAMMTISCH_SPEICHER_MB", 64, 1) * MIB,
     stammtischJeIpBytes: zahl(env, "STAMMTISCH_SPEICHER_JE_IP_MB", 8, 1) * MIB,
-    stammtischNachrichtenJeS: zahl(env, "STAMMTISCH_NACHRICHTEN_JE_S", 60, 1),
+    stammtischNachrichtenJeS: zahl(env, "STAMMTISCH_NACHRICHTEN_JE_S", 120, 1),
     // je Minute und IP: neue Verbindungen, Beitritte (bremst auch das Durchprobieren von Codes) und neue Räume
     rateTischVerbinden: zahl(env, "STAMMTISCH_RATE_VERBINDEN", 120, 0),
     rateTischBetreten: zahl(env, "STAMMTISCH_RATE_BETRETEN", 120, 0),

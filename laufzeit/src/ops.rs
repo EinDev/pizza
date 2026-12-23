@@ -83,6 +83,7 @@ pub fn typ_name(v: W, tb: &mut Tb) {
         crate::klang::A_KLANG | crate::klang::A_SPUR => crate::klang::typ_name(v, tb),
         crate::vorrat::A_ZUFALL => { tb.s("Zufall"); }
         crate::vorrat::A_KAMMER => { tb.s("Vorratskammer"); }
+        crate::stammtisch::A_TISCH => { tb.s("Stammtisch"); }
         _ => { tb.s("Unbekanntes"); }
     }
 }
@@ -124,6 +125,7 @@ pub fn text_in(v: W, tb: &mut Tb) {
         crate::herd::A_HERD..=crate::herd::A_BILDCHEN | crate::herd::A_MODELL => crate::herd::text_in(v, tb),
         crate::klang::A_KLANG | crate::klang::A_SPUR => crate::klang::text_in(v, tb),
         crate::vorrat::A_ZUFALL | crate::vorrat::A_KAMMER => crate::vorrat::text_in(v, tb),
+        crate::stammtisch::A_TISCH => crate::stammtisch::text_in(v, tb),
         _ => { tb.s("?"); }
     }
 }

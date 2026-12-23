@@ -150,7 +150,7 @@ fn feld_in(feld: u32, tb: &mut Tb) {
     if feld >= F_STIL { tb.s("Stil '").s(STIL_NAMEN[(feld - F_STIL) as usize]).s("'"); } else { tb.s("'").s(FELD_NAMEN[feld as usize]).s("'"); }
 }
 /// Ein Getter wurde gelesen: Quelle (Objekt, Feld) der gerade rechnenden Bindung (außerhalb einer Bindung nichts)
-fn quelle(o: W, feld: u32) {
+pub fn quelle(o: W, feld: u32) {
     unsafe {
         if AKTIV < 0 { return; }
         let b = &mut BINDUNGEN[AKTIV as usize];
@@ -189,7 +189,7 @@ fn leser_gilt((nr, stand): (u32, u32)) -> Option<usize> {
     unsafe { BINDUNGEN.binary_search_by_key(&nr, |b| b.nr).ok().filter(|&i| BINDUNGEN[i].stand == stand) }
 }
 /// (Objekt, Feld) hat sich wirklich geändert: alle lesenden Bindungen werden schmutzig
-fn schmutzig(o: W, feld: u32) {
+pub fn schmutzig(o: W, feld: u32) {
     let i = match unsafe { karte_hole(QUELLEN, o, feld) } { Some(i) => i as usize, None => return };
     unsafe {
         LESER[i].b.retain(|&e| match leser_gilt(e) {
@@ -534,6 +534,10 @@ fn setter(o: W, feld: u32, w: W) -> W {
     o
 }
 
+/// Stammtisch: rechnet gerade eine Bindung? Ist die Theke geschlossen?
+pub fn bindung_laeuft() -> bool { unsafe { AKTIV >= 0 } }
+pub fn ist_geschlossen(t: W) -> bool { obj::<UiTheke>(t).geschlossen != 0 }
+
 /// Nach einem Rückruf wird immer gesendet (K-057, auch bei Ananas) – wie `try/finally` im Interpreter: wirft die Auswertung
 /// einer Bindung selbst, ersetzt ihr Signal das des Rückrufs; sonst bleibt das ursprüngliche Signal samt Wurfobjekt.
 fn flush_nach_rueckruf() {
@@ -832,7 +836,7 @@ fn jliste(v: &[W]) -> String { let mut o = String::from("["); for (i, &w) in v.i
 fn jzeilen(v: &[Vec<W>]) -> String { let mut o = String::from("["); for (i, z) in v.iter().enumerate() { if i > 0 { o.push(','); } o.push_str(&jliste(z)); } o.push(']'); o }
 fn jbool(b: bool) -> String { String::from(if b { "true" } else { "false" }) }
 
-fn ui_funktion(f: W, wo: &str) -> Option<W> {
+pub fn ui_funktion(f: W, wo: &str) -> Option<W> {
     if f == KARTON || f == UNDEF { return Some(KARTON); }
     if ist_funktion(f) { return Some(f); }
     let mut t = Tb::neu();
@@ -1425,6 +1429,13 @@ fn bediene(t: W, knoten: i32) {
         crate::speicher_pruefen();
         if sig() { return; }
         if obj::<UiTheke>(t).geschlossen != 0 { return; }
+        if crate::stammtisch::da() {
+            // Stammtisch (SPEC §19): erst alles vom Dienst, ein Flush je Abholung
+            let mehr = crate::stammtisch::abholen(t, knoten);
+            if obj::<UiTheke>(t).geschlossen == 0 { flush_nach_rueckruf(); }
+            if sig() || obj::<UiTheke>(t).geschlossen != 0 { return; }
+            if mehr { continue; }
+        }
         let ev = naechstes();
         let ev = match ev { Some(e) => e, None => b"{\"typ\":\"geschlossen\"}".to_vec() };
         let felder = json_objekt(&ev);
@@ -1435,6 +1446,7 @@ fn bediene(t: W, knoten: i32) {
             th.geschlossen = 1; th.gezeigt = 0;
             return;
         }
+        if typ.as_deref() == Some("stammtisch") { continue; }   // weckt nur
         verteile(&felder, knoten);
         if obj::<UiTheke>(t).geschlossen == 0 { flush_nach_rueckruf(); }
         if sig() { return; }

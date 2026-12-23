@@ -1,0 +1,7 @@
+{"tu":"verbinde","nr":1}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"betrete","bereich":"voll","code":"ABCD","profil":null,"zuschauen":false}}
+{"tu":"trenne","nr":1}
+{"tu":"verbinde","nr":2}
+{"tu":"sende","nr":2,"n":{"v":1,"typ":"betrete","bereich":"voll","code":"EFGH","profil":null,"zuschauen":true}}
+{"tu":"sende","nr":2,"n":{"v":1,"typ":"betrete","bereich":"voll","code":"EFGH","profil":null,"zuschauen":true,"marke":"0123456789012345678901","platz":3}}
+{"tu":"sende","nr":2,"n":{"v":1,"typ":"betrete","bereich":"voll","code":"EFGH","profil":null,"zuschauen":true,"marke":"0123456789012345678901","platz":3,"stand":[["a",1]]}}

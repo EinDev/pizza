@@ -1,0 +1,8 @@
+verbindet karton karton
+zu voll karton
+verbindet karton karton
+offen karton EFGH
+[{id: ich, platz: 3, profil: karton, zuschauen: ja}]
+getrennt karton EFGH
+offen karton EFGH
+[{id: ich, platz: 3, profil: karton, zuschauen: ja}, {id: anna, platz: 1, profil: karton, zuschauen: nein}]

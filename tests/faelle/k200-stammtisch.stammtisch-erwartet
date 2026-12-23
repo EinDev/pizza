@@ -1,0 +1,15 @@
+{"tu":"verbinde","nr":1}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"betrete","bereich":"test","code":"AB2D","profil":{"speisekarte":[["name","Ich"]]},"zuschauen":false}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":1,"paare":[["antwort",[1,2.5,{"speisekarte":[["k",null]]}]]]}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"sende","wert":"gern"}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":2,"paare":[["a",2]],"weg":["b"]}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":3,"paare":[["z",1],["ä",2],["🍕",3]],"ersetze":true}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"frei","nr":4,"schluessel":"platz","wert":"meiner"}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"frei","nr":5,"schluessel":"platz","wert":"meiner"}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":6,"paare":[["a",2]]}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"betrete","bereich":"test","code":"AB2D","profil":{"speisekarte":[["name","Ich"]]},"zuschauen":false,"marke":"0123456789012345678901","platz":2}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"betrete","bereich":"test","code":"AB2D","profil":{"speisekarte":[["name","Ich"]]},"zuschauen":false,"marke":"0123456789012345678901","platz":2,"stand":[["a",0],["platz","meiner"]]}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":6,"paare":[["a",2]]}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"profil","profil":"Neu"}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"zuschauen","zuschauen":true}}
+{"tu":"trenne","nr":1}

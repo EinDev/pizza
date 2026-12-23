@@ -1,0 +1,32 @@
+// Stammtisch (SPEC §19): ein ganzer Abend mit vorgegebenen Ereignissen des Dienstes
+Stammtisch tisch = neu Stammtisch("test");
+Theke theke = neu Theke("Stammtisch", 300, 200);
+Schild schild = neu Schild("");
+schild.binde("text", () -> tisch.status() + " " + tisch.gaeste().länge() + " " + tisch.schlüssel() + " " + tisch.hole("a", "–"));
+
+Bote.sage(([tisch, tisch.status(), tisch.code(), tisch.ich(), tisch.istNeu(), tisch.gaeste(), tisch.schlüssel(), tisch.hole("x", 7), tisch.grund()]));
+tisch.lege("vorher", 1).sende("ungehört");
+Bote.sage((tisch.schlüssel()));
+
+tisch.beiStatus(s -> { Bote.sage(("Status: " + s + ", Code " + tisch.code() + ", neu " + tisch.istNeu())); });
+tisch.beiGaesten(() -> { Bote.sage(("Gäste: " + tisch.gaeste())); });
+tisch.beiNachricht((wert, von) -> {
+  Bote.sage(("Nachricht von " + von + ": " + wert));
+  falls (wert == "antworte") {
+    tisch.lege("antwort", [1, 2.5, neu Speisekarte<margherita, salami>().lege("k", karton)]).sende("gern");
+    Bote.sage(("sofort: " + tisch.hole("antwort")));
+  }
+  falls (wert == "doppelt") { tisch.lege("a", 1); tisch.lege("a", 2); tisch.entferne("b"); tisch.lege("a", 2); }
+  falls (wert == "alles neu") { tisch.legeAlle(neu Speisekarte<margherita, salami>().lege("z", 1).lege("ä", 2).lege("🍕", 3).lege("weg", karton), ersetze: ja); }
+  falls (wert == "frei") { tisch.legeWennFrei("platz", "meiner"); tisch.legeWennFrei("platz", "nochmal"); tisch.legeWennFrei("a", 9); Bote.sage(("platz: " + tisch.hole("platz"))); }
+  falls (wert == "schau zu") { tisch.setzeZuschauen(ja).lege("a", "nein").entferne("z"); }
+  falls (wert == "profil") { tisch.setzeProfil("Neu").setzeProfil("Neu"); }
+  falls (wert == "geh") { tisch.verlasse(); }
+});
+tisch.beiAenderung((schlüssel, wert, von) -> { Bote.sage(("Änderung " + schlüssel + " = " + wert + " von " + von)); });
+
+theke.zeige(neu Stapel([schild]));
+tisch.betrete(" ab2d ", neu Speisekarte<margherita, margherita>().lege("name", "Ich"));
+Bote.sage((tisch.status() + " " + tisch.code()));
+theke.bediene();
+Bote.sage(("Ende: " + tisch.status() + " " + tisch.schlüssel()));

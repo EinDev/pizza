@@ -133,6 +133,8 @@
     const eingabe = Array.isArray(optionen.eingabe) ? optionen.eingabe.map(x => x == null ? null : String(x)) : null;
     let eingabePos = 0;
     let eof = false;
+    const tischListe = Array.isArray(optionen.stammtischEreignisse) ? optionen.stammtischEreignisse : null;
+    let tischPos = 0, tischAusstehend = null;
     let ausstehend = null, uiAusstehend = null, uiPos = 0, vorratAusstehend = null;
     let inst = null;
     // Köche: nur ein Pool-Objekt (Pizzaiolo.kuechenPool) bringt Köche; Zahlen/"auto" erzeugen keinen Pool (THREADS §4.6)
@@ -317,6 +319,28 @@
         if (n <= ABLAGE_MAX && typeof optionen.onZwischenablage === 'function') { try { ok = optionen.onZwischenablage(text) === true; } catch (x) { ok = false; } }
         emit({ typ: 'zwischenablage', text, ok });
         return ok ? 1 : 0;
+      },
+      // Gruppe stammtisch (HOST-ABI §2, SPEC §19): Befehl als JSON (0 = kein Stammtisch da); nächstes Ereignis ohne Warten.
+      // Tests geben optionen.stammtischEreignisse vor (null = gerade nichts); nur dann stehen die Befehle in den Ereignissen.
+      stammtisch_tu: (p, n) => {
+        const befehl = t(p, n);
+        if (tischListe !== null) { emit({ typ: 'stammtisch', befehl: JSON.parse(befehl) }); return 1; }
+        if (typeof optionen.onStammtisch !== 'function') return 0;
+        try { return optionen.onStammtisch(befehl) !== false ? 1 : 0; } catch (x) { return 0; }
+      },
+      stammtisch_lies: (bp, kap) => {
+        if (tischAusstehend === null) {
+          let ev = null;
+          if (tischListe !== null) ev = tischPos < tischListe.length ? tischListe[tischPos++] : null;
+          else if (typeof optionen.onStammtischLies === 'function') { try { ev = optionen.onStammtischLies(); } catch (x) { ev = {}; } }
+          if (ev === null || ev === undefined) return 0;
+          tischAusstehend = enk.encode(typeof ev === 'string' ? ev : JSON.stringify(ev));
+        }
+        const b = tischAusstehend;
+        if (b.length > kap) return b.length;   // Retry (K-013)
+        mem().set(b, bp);
+        tischAusstehend = null;
+        return b.length;
       },
     };
     const klangImporte = klang !== null ? klang : klangPlatzhalter(laufzeitModul);

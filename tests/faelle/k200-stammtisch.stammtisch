@@ -1,0 +1,34 @@
+{"typ":"verbunden","nr":1}
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"raum","code":"AB2D","ich":"ich","marke":"0123456789012345678901","neu":false,"bestaetigt":0,"gaeste":[{"id":"anna","platz":1,"profil":{"speisekarte":[["name","Anna"]]},"zuschauen":false},{"id":"ich","platz":2,"profil":{"speisekarte":[["name","Ich"]]},"zuschauen":false}],"stand":[["b",true],["a","alt"]]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"anna","paare":[["a",5],["c",[1]]],"weg":["b"]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"anna","paare":[["b",1]]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"anna","wert":"antworte"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":1,"ok":true}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"gast","gast":{"id":"bert","platz":3,"profil":null,"zuschauen":true}}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"ging","id":"anna"}}
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"doppelt"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"bert","paare":[["a","verdeckt"]]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":2,"ok":false}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"alles neu"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":3,"ok":true}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"bert","paare":[["a",0]],"ersetze":true}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"frei"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"bert","paare":[["platz","berts"]]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":4,"ok":false}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"bert","paare":[],"weg":["platz"]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"frei"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":5,"ok":true}}
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"doppelt"}}
+{"typ":"getrennt","nr":1}
+{"typ":"verbunden","nr":1}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"unbekannt"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"raum","code":"AB2D","ich":"ich","marke":"0123456789012345678901","neu":false,"bestaetigt":0,"gaeste":[{"id":"ich","platz":2,"profil":{"speisekarte":[["name","Ich"]]},"zuschauen":false}],"stand":[["a",0],["platz","meiner"],["fremd",1]]}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":6,"ok":true}}
+{"typ":"dienst","nr":7,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"veraltet"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"profil"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"schau zu"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"geh"}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"zu spät"}}

@@ -23,8 +23,9 @@ export const GRENZEN = Object.freeze({
 });
 /** Geschachteltes JSON je Wert: 100 pizza-Ebenen, eine Speisekarte sind drei JSON-Ebenen. */
 const EBENEN = 302;
-/** Größte Nachricht auf der Leitung: vor dem Betreten, als Zuschauer, als Mitspieler (ganzer Zustand samt Klammern und Profil). */
-const DRAHT_VORHER = 2048, DRAHT_ZUSCHAUER = 17 * 1024, DRAHT_VOLL = GRENZEN.zustandBytes + 16 * 1024;
+/** Größte Nachricht auf der Leitung: vor dem Betreten, als Zuschauer, als Mitspieler (neuer Zustand, entfernte
+ * Schlüssel des alten, Klammern und Profil). */
+const DRAHT_VORHER = 2048, DRAHT_ZUSCHAUER = 17 * 1024, DRAHT_VOLL = 2 * GRENZEN.zustandBytes + 16 * 1024;
 
 const bytes = (t) => Buffer.byteLength(t, "utf8");
 const istObjekt = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -124,9 +125,14 @@ export class Stammtisch {
       nachrichtenJeS: this.k.stammtischNachrichtenJeS, nachrichtenSchub: 4 * this.k.stammtischNachrichtenJeS,
       bytesJeS: this.k.stammtischBytesJeS, bytesSchub: 1024 * 1024,
     });
+    this.nimm(v, wo);
+  }
+
+  /** Angenommene Verbindung (websocket.mjs) übernehmen. */
+  nimm(v, wo) {
     v.wo = wo; v.gast = null; v.wiederholt = false;
     this.verbindungen.add(v);
-    this.jeAdresse.set(wo, n + 1);
+    this.jeAdresse.set(wo, (this.jeAdresse.get(wo) || 0) + 1);
     // wer nicht gleich einen Raum betritt, belegt keinen Platz
     v.frist = setTimeout(() => v.schliesse(1008, "Kein Raum betreten"), this.k.stammtischFristMs);
     v.frist.unref();
@@ -317,8 +323,15 @@ export class Stammtisch {
     if (n.nr <= g.nr) return quittung(true);   // schon verarbeitet (nach einem Abbruch noch einmal geschickt)
     let paare = new Map(), weg = [];
     const ersetze = n.typ === "lege" && n.ersetze === true;
-    if (n.typ === "lege") paare = eintraege(n.paare);
-    else {
+    if (n.typ === "lege") {
+      // ein Schritt: legen und entfernen zusammen (was das Programm in einem Rückruf schreibt, kommt so auch bei allen an)
+      paare = eintraege(n.paare);
+      if (n.weg !== undefined) {
+        pruefe(Array.isArray(n.weg) && n.weg.length <= GRENZEN.schluessel && n.weg.every((s) => typeof s === "string"));
+        weg = [...new Set(n.weg.map(wohl))];
+        pruefe(!weg.some((s) => paare.has(s)));
+      }
+    } else {
       pruefe(typeof n.schluessel === "string");
       const s = wohl(n.schluessel);
       if (n.typ === "entferne") weg = [s]; else paare.set(s, wertText(n.wert));
@@ -326,7 +339,8 @@ export class Stammtisch {
     g.nr = n.nr;
     if (g.zuschauen) return quittung(false);
     if (n.typ === "frei" && r.stand.has(paare.keys().next().value)) return quittung(false);
-    if (n.typ === "entferne" && !r.stand.has(weg[0])) return quittung(true);
+    weg = ersetze ? [] : weg.filter((s) => r.stand.has(s));
+    if (!ersetze && paare.size + weg.length === 0) return quittung(true);
     let b = ersetze ? 0 : r.bytes, anzahl = ersetze ? 0 : r.stand.size;
     for (const [k, t] of paare) {
       const alt = ersetze ? undefined : r.stand.get(k);

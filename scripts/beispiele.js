@@ -41,6 +41,7 @@ const PRUEF_ARTEN = [
   { art: 'erwartet', feld: 'erwartet', endung: '.erwartet' },
   { art: 'eingabe', feld: 'eingabe', endung: '.eingabe' },
   { art: 'ereignisse', feld: 'ereignisse', endung: '.ereignisse' },
+  { art: 'stammtisch', feld: null, endung: '.stammtisch' },   // Ereignisse des Stammtischs (SPEC §19)
   { art: 'ui-erwartet', feld: 'uiErwartet', endung: '.ui-erwartet' },
   { art: 'herd-erwartet', feld: 'herdErwartet', endung: '.herd-erwartet' },
   { art: 'klang-erwartet', feld: 'klangErwartet', endung: '.klang-erwartet' },
@@ -197,6 +198,7 @@ function beispiel(teil, kategorie, b, basis = BSP) {
     get erwartet() { return pruefText('erwartet'); },
     get eingabe() { return nurWenn(pruefText('eingabe'), eingabeZeilen); },
     get ereignisse() { return nurWenn(pruefText('ereignisse'), jsonZeilen); },
+    get stammtisch() { return nurWenn(pruefText('stammtisch'), jsonZeilen); },
     get uiErwartet() { return nurWenn(pruefText('ui-erwartet'), jsonZeilen); },
     get herdErwartet() { return nurWenn(pruefText('herd-erwartet'), jsonZeilen); },
     get klangErwartet() { return nurWenn(pruefText('klang-erwartet'), jsonZeilen); },
@@ -206,6 +208,7 @@ function beispiel(teil, kategorie, b, basis = BSP) {
       const o = Object.assign({ args: [] }, optionen);
       const e = B.eingabe; if (e) o.eingabe = e;
       const ev = B.ereignisse; if (ev) o.uiEreignisse = ev;
+      const st = B.stammtisch; if (st) o.stammtischEreignisse = st;
       const v = B.vorrat; if (v) o.vorrat = v;
       return o;
     },

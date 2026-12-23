@@ -101,6 +101,7 @@ class LaufzeitKueche {
     if (v instanceof Reste) return 'Reste';
     if (v instanceof ZufallGen) return 'Ein Zufall';
     if (v instanceof Kammer) return 'Eine Vorratskammer';
+    if (v instanceof Tisch) return 'Ein Stammtisch';
     if (v instanceof UiTheke || v instanceof UiZutat) return 'Eine Theke-Zutat';
     if (v instanceof Zettel) return 'Ein Zettel';
     if (v instanceof HerdWelt) return 'Ein Herd';

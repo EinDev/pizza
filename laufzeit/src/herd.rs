@@ -1322,6 +1322,12 @@ fn backe(fw: W, knoten: i32) {
         eingabe(&ev);
         let n = match ev.feld("anzahl") { Some(Json::N(a)) if zl::ist_ganz(*a) && *a >= 1.0 => if *a > 4.0 { 4 } else { *a as u32 }, _ => 1 };
         for i in 0..n {
+            // Stammtisch (SPEC §19): Rückrufe vor fn dieses Takts
+            if crate::stammtisch::da() {
+                welt().im_rueckruf = true;
+                crate::stammtisch::abholen(KARTON, knoten);
+                if !nach_rueckruf() { return; }
+            }
             let h = welt();
             h.bildnummer += 1.0;
             h.erster = i == 0;
@@ -1352,6 +1358,7 @@ fn backe(fw: W, knoten: i32) {
             welt().erster = false;
         }
         if !bild() { return; }
+        crate::stammtisch::nach_bild();
         // K-089: auch ein Spiel ohne eigene Prüfstellen bekommt die fangbare Kühlschrank-Ananas statt eines Traps
         crate::speicher_pruefen();
         if sig() { return; }

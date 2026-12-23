@@ -22,6 +22,11 @@ class LaufzeitTypen {
         if (v === null || v instanceof Kammer) return;
         was = 'keine Vorratskammer';
         break;
+      case 'Stammtisch':
+        if (this.klassen.has(typ.name)) { const k = this.klassen.get(typ.name); if (v === null || this.instanzVon(v, k)) return; was = 'kein(e) ' + k.name; break; }
+        if (v === null || v instanceof Tisch) return;
+        was = 'kein(e) Stammtisch';
+        break;
       case 'Zufall':
         if (v === null || v instanceof ZufallGen || this.klassen.has('Zufall')) return;
         was = 'kein Zufall';
@@ -133,6 +138,7 @@ class LaufzeitTypen {
     if (v instanceof UiTheke) return 'Theke(' + v.titel + ')';
     if (v instanceof ZufallGen) return 'Zufall(' + v.saat + ')';
     if (v instanceof Kammer) return 'Vorratskammer(' + v.kennung + ')';
+    if (v instanceof Tisch) return 'Stammtisch(' + v.bereich + ')';
     if (v instanceof UiZutat) return UI_ART_NAME[v.art] + '(' + v.id + ')';
     if (v instanceof HerdTeil) return 'Teil(' + v.id + ')';
     if (v instanceof HerdKomp) {

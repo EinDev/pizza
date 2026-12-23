@@ -52,7 +52,11 @@ function laufFelder(x) {
   if (x.vorrat && typeof x.vorrat === 'object') o.vorrat = x.vorrat;
   return o;
 }
-function uiAus(p) { return p && fs.existsSync(p) ? { uiEreignisse: jsonZeilen(lies(p)) } : {}; }
+/** … dazu <name>.stammtisch bzw. pruefung/stammtisch (Ereignisse des Stammtischs, SPEC §19) → { stammtischEreignisse }. */
+function uiAus(p) {
+  const s = p && p.replace(/ereignisse$/, 'stammtisch');
+  return Object.assign(p && fs.existsSync(p) ? { uiEreignisse: jsonZeilen(lies(p)) } : {}, s && fs.existsSync(s) ? { stammtischEreignisse: jsonZeilen(lies(s)) } : {});
+}
 
 // Beispiele über den gemeinsamen Leser (scripts/beispiele.js, PROJEKTE §7): Ordner = Projekt (Manifest-Dateiliste) mit
 // pruefung/{eingabe, ereignisse, vorrat.json, exitcode}.

@@ -1,0 +1,6 @@
+{"tu":"verbinde","nr":1}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"betrete","bereich":"herd","code":"","profil":null,"zuschauen":false}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":1,"paare":[["klein","ä"]],"ersetze":true}}
+{"tu":"sende","nr":1,"n":{"v":1,"typ":"lege","nr":2,"paare":[["letzter",true]]}}
+{"tu":"trenne","nr":1}
+{"tu":"verbinde","nr":2}

@@ -194,7 +194,7 @@ test("Teile, Pings dazwischen und einzelne Bytes ergeben eine Nachricht", async 
 });
 
 test("Rate: der Schub geht sofort durch, danach bremst der Dienst – ohne etwas zu verlieren", async (t) => {
-  const d = await dienst(t);
+  const d = await dienst(t, { stammtischNachrichtenJeS: 60 });
   const a = await gast(t, d), b = await gast(t, d);
   const { code } = await a.betrete();
   await b.betrete({ code }); await a.n("gast");
@@ -284,12 +284,15 @@ test("Zustand: lege, entferne, ersetze und „wenn frei“ (genau einer gewinnt)
   b.sende({ typ: "entferne", nr: 1, schluessel: "a" });
   assert.deepEqual(await a.n(), { v: 1, typ: "zustand", von: rb.ich, paare: [], weg: ["a"] });
   await b.n("quittung");
+  b.sende({ typ: "lege", nr: 2, paare: [["d", 1]], weg: ["b", "gibt es nicht"] });
+  assert.deepEqual(await a.n(), { v: 1, typ: "zustand", von: rb.ich, paare: [["d", 1]], weg: ["b"] });
+  await b.n("quittung");
   a.sende({ typ: "lege", nr: 2, paare: [["c", 3]], ersetze: true });
   assert.deepEqual(await b.n(), { v: 1, typ: "zustand", von: ra.ich, paare: [["c", 3]], ersetze: true });
   await a.n("quittung");
   a.sende({ typ: "frei", nr: 3, schluessel: "platz", wert: "a" });
   assert.equal((await a.n("quittung")).ok, true); await b.n("zustand");
-  b.sende({ typ: "frei", nr: 2, schluessel: "platz", wert: "b" });
+  b.sende({ typ: "frei", nr: 3, schluessel: "platz", wert: "b" });
   assert.equal((await b.n("quittung")).ok, false);
   await a.still();
   const c = await gast(t, d);
@@ -334,7 +337,7 @@ test("Unsinn fliegt heraus, der Dienst läuft weiter", async (t) => {
   for (const n of vor) { const g = await gast(t, d); g.sende(n); assert.equal(await g.schluss(), 1008, JSON.stringify(n).slice(0, 90)); }
   const nach = [
     { typ: "betrete", bereich: "test", code: "", profil: null, zuschauen: false }, { typ: "quatsch" }, { typ: "sende" }, { typ: "sende", wert: { a: 1 } }, { typ: "sende", wert: "x".repeat(17000) },
-    { typ: "lege", nr: 0, paare: [] }, { typ: "lege", nr: 1, paare: {} }, { typ: "lege", nr: 1, paare: [["a"]] }, { typ: "lege", nr: 1.5, paare: [] }, { typ: "entferne", nr: 1 },
+    { typ: "lege", nr: 0, paare: [] }, { typ: "lege", nr: 1, paare: {} }, { typ: "lege", nr: 1, paare: [["a"]] }, { typ: "lege", nr: 1.5, paare: [] }, { typ: "lege", nr: 1, paare: [["a", 1]], weg: ["a"] }, { typ: "lege", nr: 1, paare: [], weg: [1] }, { typ: "entferne", nr: 1 },
     { typ: "frei", nr: 1, schluessel: 5, wert: 1 }, { typ: "zuschauen", zuschauen: "ja" }, { typ: "profil", profil: "x".repeat(2000) },
     { typ: "lege", nr: 1, paare: Array.from({ length: 2001 }, (_, i) => ["k" + i, 1]) },
   ];

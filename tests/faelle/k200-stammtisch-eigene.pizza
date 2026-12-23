@@ -1,0 +1,4 @@
+// Eine eigene Klasse Stammtisch geht vor
+klasse Stammtisch { margherita name; Stammtisch(margherita n) { dies.name = n; } margherita status() { serviere ("eigener " + dies.name); } }
+Stammtisch t = neu Stammtisch("Ecke");
+Bote.sage((t.status()));

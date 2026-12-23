@@ -312,7 +312,7 @@ pub extern "C" fn rt_lauf(vorbereiten: i32, oben: i32) -> i32 {
             if sig() { break 'lauf; }
         }
         crate::pf::lieferungen_nach_ende();
-        if !sig() { crate::theke::ui_ende(); crate::herd::ende(); crate::klang::ende(); }
+        if !sig() { crate::theke::ui_ende(); crate::stammtisch::ende(); crate::herd::ende(); crate::klang::ende(); }
     }
     ende()
 }
@@ -324,7 +324,7 @@ fn ende() -> i32 {
         match s {
             SIG_PANIK => { crate::host_panik(BANNER.as_bytes()); 39 }
             // K-116: ui_ende wertet Bindungen aus und kann selbst werfen – der ursprüngliche Fehler (Signal + Wurfobjekt) bleibt
-            _ if { let (s0, o0, p0) = (z().sig, WURF_OBJ, WURF_POS); z().sig = 0; crate::theke::ui_ende(); crate::herd::ende(); crate::klang::ende(); z().sig = s0; WURF_OBJ = o0; WURF_POS = p0; false } => 0,
+            _ if { let (s0, o0, p0) = (z().sig, WURF_OBJ, WURF_POS); z().sig = 0; crate::theke::ui_ende(); crate::stammtisch::ende(); crate::herd::ende(); crate::klang::ende(); z().sig = s0; WURF_OBJ = o0; WURF_POS = p0; false } => 0,
             SIG_LIMIT => {
                 let (a, b, d) = pos_zsd(z().pos);
                 crate::host_fehler(3, b"P0002", "PizzaFehler P0002: Die Pizza ist noch im Ofen. (Schrittlimit erreicht – Endlosschleife?)".as_bytes(), d, a, b);

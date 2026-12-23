@@ -27,7 +27,7 @@ function fuehreMitKlonen(modul, optionen = {}, strategie = 'vor') {
   const klonImporte = () => {
     const verboten = (name) => () => { throw new Error('Klon rief pizza.' + name); };
     const pizza = {};
-    for (const n of ['ausgabe', 'schreibe', 'fehlerausgabe', 'leeren', 'warnung', 'fehler', 'panik', 'ui_senden', 'vorrat_lesen', 'vorrat_schreiben', 'kueche_bericht', 'zwischenablage_lege']) pizza[n] = verboten(n);
+    for (const n of ['ausgabe', 'schreibe', 'fehlerausgabe', 'leeren', 'warnung', 'fehler', 'panik', 'ui_senden', 'vorrat_lesen', 'vorrat_schreiben', 'kueche_bericht', 'zwischenablage_lege', 'stammtisch_tu', 'stammtisch_lies']) pizza[n] = verboten(n);
     pizza.eingabe = () => -1;
     pizza.ui_warte = (p, kap) => (kap < 0 ? 0 : -1);
     pizza.echtzeit_ms = () => echtzeit;
@@ -89,6 +89,7 @@ function fuehreMitKlonen(modul, optionen = {}, strategie = 'vor') {
     ui_warte: (p, kap) => (kap < 0 ? 0 : -1),
     vorrat_lesen: (np, nn, bp, kap) => (kap < 0 ? 0 : -1),
     vorrat_schreiben: (np, nn, jp, jn, ep, en) => { const ev = JSON.parse(t(ep, en)); emit({ typ: 'vorrat', name: t(np, nn), schluessel: ev.schluessel, wert: ev.wert }); return 0; },
+    stammtisch_tu: () => 0, stammtisch_lies: () => 0,
     zwischenablage_lege: (p, n) => { emit({ typ: 'zwischenablage', text: t(p, n), ok: false }); return 0; },
     echtzeit_ms: () => echtzeit,
     zone_ms: () => zone,

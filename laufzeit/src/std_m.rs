@@ -93,6 +93,7 @@ pub fn tabelle_hat(o: W, id: u32) -> bool {
         crate::klang::A_KLANG | crate::klang::A_SPUR => crate::klang::tabelle_hat(o, id),
         crate::vorrat::A_ZUFALL => crate::vorrat::hat_methode(id),
         crate::vorrat::A_KAMMER => crate::vorrat::tabelle_hat(id),
+        crate::stammtisch::A_TISCH => crate::stammtisch::tabelle_hat(id),
         _ => false,
     }
 }
@@ -420,6 +421,7 @@ pub fn tabellen_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32, _sc: b
         crate::klang::A_KLANG | crate::klang::A_SPUR => crate::klang::methode(o, id, pos, ben, knoten),
         crate::vorrat::A_ZUFALL => crate::vorrat::objekt_methode(o, id, pos),
         crate::vorrat::A_KAMMER => crate::vorrat::kammer_methode(o, id, pos, ben),
+        crate::stammtisch::A_TISCH => crate::stammtisch::methode(o, id, pos, ben, knoten),
         A_FUNKTION | A_GEBUNDEN | A_NATIV => match id {
             N_MIKROWELLE | N_FRISCH => {
                 let modus = if id == N_MIKROWELLE { 1 } else { 2 };
