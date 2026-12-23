@@ -1632,6 +1632,15 @@
             ["`P0010`", "Eine Klasse `erbt`/`erfüllt` etwas, das es nicht gibt, oder erbt im Kreis („ein Teigknoten“).", "2"],
             ["`P0011`", "Eine `gebacken`e (finale) Klasse soll mit `erbt` erweitert werden.", "2"],
             ["`P0012`", "`abbrechen` oder `weiter` steht außerhalb einer Schleife – zum Beispiel direkt in einer Methode.", "2"],
+            ["`P0013`", "`Theke` und `Herd` in einem Programm – das gibt es noch nicht ([Der Herd](#herd)).", "2"],
+            ["`P0014`", "Kreisbestellung: Dateien bestellen sich im Kreis ([Projekte](#projekte)).", "2"],
+            ["`P0015`", "Datei gibt es im Projekt nicht, ungültiger Dateipfad, kein UTF-8-Text oder ungültige `pizza.json`.", "2"],
+            ["`P0016`", "Ein Name (Klasse, Funktion, Variable) steht in zwei Dateien des Projekts.", "2"],
+            ["`P0017`", "Eine Nebendatei enthält Anweisungen oder `hauptgang` – dort dürfen nur Rezepte stehen.", "2"],
+            ["`P0018`", "Zugriff auf ein `geheimrezept` einer anderen Datei.", "2"],
+            ["`P0019`", "Ein Name aus einer Datei, die du nicht bestellt hast.", "2"],
+            ["`P0020`", "Zu groß für den Ofen: das Projekt (Dateien, Größe) oder seine Bilder und Modelle vorgebacken.", "2"],
+            ["`P0021`", "Die Klänge sind vorgebacken zusammen größer als 64 MB.", "2"],
             ["`K0001`", "„Klammerpflicht!“ – `serviere x;` statt `serviere (x);`.", "2"],
             ["`R0001`", "Eine Klasse `erfüllt` eine Rezeptur, aber eine Methode fehlt.", "2"],
             ["`Q0004`", "`quattrostagioni` hat nicht genau 4 Werte.", "2"],
@@ -1644,6 +1653,7 @@
           kopf: ["Code", "Auslöser", "Meldung (gekürzt)"],
           zeilen: [
             ["`W0003`", "Erster Aufruf einer `@PizzaVeraltet`-Methode (einmal pro Methode)", "Grund aus der Annotation"],
+            ["`W0004`", "Eine Datei bestellt dieselbe Datei zweimal", "„\"rezepte/teig.pizza\" ist schon bestellt.“"],
             ["`W0013`", "`aufklappen()` auf einer Calzone", "„Garantie erloschen. Das ist jetzt eine ganz normale Pizza.“"],
             ["`W0032`", "Zwei Namen im selben Scope unterscheiden sich nur in Groß-/Kleinschreibung", "„Selbst der Pizzaiolo verwechselt die beiden.“"],
             ["`W0666`", "Typ `hawaii` im Quelltext (genau einmal pro Programm)", "„Der Pizzaiolo sagt nichts. Er schaut nur.“"],
@@ -1651,7 +1661,8 @@
             ["`W0100`", "`theke.bediene()`, wo es nie ein Fenster gibt (Tests, Doku, `node bin/pizza.js`, `PIZZA_THEKE=0`) – ein heruntergeladenes Programm ohne möglichen Bildschirm bricht dagegen mit Exit 2 ab", "„Keine Theke verfügbar – Fenster wird nicht angezeigt.“"],
             ["`W0101`", "`neu Vorratskammer(…)`, aber es gibt keinen Speicher (einmal pro Programm)", "„Keine Vorratskammer verfügbar – Zustand wird nicht gespeichert.“"],
             ["`W0102`", "`animiere`/`schwebe`, aber die Theke ist nicht offen oder die Zutat liegt nicht auf ihr (je Aufrufstelle)", "„Animation entfällt – die Theke ist nicht offen.“"],
-            ["`W0103`", "`binde`/`bindeStil` bzw. `Zettel.aus`, dessen Ausdruck bei der ersten Auswertung weder einen Zettel noch einen Zutat-Getter liest (je Aufrufstelle) – die Bindung bzw. der abgeleitete Zettel rechnet nie wieder", "„Die Bindung 'text' von Schild(z1) liest weder Zettel noch Zutat – sie rechnet nur einmal.“ bzw. „Der abgeleitete Zettel liest weder Zettel noch Zutat – er rechnet nur einmal.“"]
+            ["`W0103`", "`binde`/`bindeStil` bzw. `Zettel.aus`, dessen Ausdruck bei der ersten Auswertung weder einen Zettel noch einen Zutat-Getter liest (je Aufrufstelle) – die Bindung bzw. der abgeleitete Zettel rechnet nie wieder", "„Die Bindung 'text' von Schild(z1) liest weder Zettel noch Zutat – sie rechnet nur einmal.“ bzw. „Der abgeleitete Zettel liest weder Zettel noch Zutat – er rechnet nur einmal.“"],
+            ["`W0104`", "`herd.backe(…)`, wo es kein Fenster gibt, z. B. Kommandozeile ohne Grafik (je Aufrufstelle)", "„Kein Herd verfügbar – Fenster wird nicht angezeigt.“"]
           ]
         },
         { art: "text", md: "Zwei Warnungen in Aktion – das Programm läuft trotzdem bis zum Ende:" },
@@ -1813,14 +1824,14 @@
       tier: 1,
       inhalt: [
         { art: "kurz", md: "pizza kann auf zwei Motoren laufen: dem **Interpreter** (liest dein Rezept Zeile für Zeile) und **WebAssembly** (backt es vorher fertig – schneller). Mit WebAssembly lässt sich dein Programm auch als eigenständiges Programm für Windows oder Linux herunterladen." },
-        { art: "hinweis", ton: "warnung", md: "**Beta:** Der WebAssembly-Motor ist neu. Standard bleibt der **Interpreter**; Wasm wählst du in der Werkzeugleiste mit **„Wasm (Beta)“** oder **„Auto (Beta)“**. Kann dein Browser kein Wasm, steht dort „Wasm (bald)“ bzw. der Grund – und alles läuft weiter im Interpreter." },
+        { art: "hinweis", ton: "info", md: "Standard ist **„Auto (Wasm)“**; in der Werkzeugleiste kannst du auch fest **„Wasm“** oder **„Interpreter“** wählen. Kann dein Browser kein Wasm, steht dort „Wasm (bald)“ bzw. der Grund – und alles läuft im Interpreter." },
         {
           art: "tabelle",
           kopf: ["Motor", "Was er macht", "Wann"],
           zeilen: [
-            ["Interpreter", "führt den Quelltext direkt aus; kann die ganze Sprache", "Standard, immer verfügbar"],
-            ["Wasm (Beta)", "der Compiler `pizzaiolo` backt dein Programm zu WebAssembly, der Browser führt es aus", "auf Wunsch"],
-            ["Auto (Beta)", "nimmt Wasm, wenn möglich, sonst den Interpreter (der Grund steht am Motor-Abzeichen in der Konsole)", "auf Wunsch"]
+            ["Auto (Wasm)", "nimmt Wasm, wenn möglich, sonst den Interpreter (der Grund steht am Motor-Abzeichen in der Konsole)", "Standard"],
+            ["Wasm", "der Compiler `pizzaiolo` backt dein Programm zu WebAssembly, der Browser führt es aus", "auf Wunsch"],
+            ["Interpreter", "führt den Quelltext direkt aus; kann die ganze Sprache", "auf Wunsch, immer verfügbar"]
           ]
         },
         { art: "text", md: "Beide Motoren liefern **dieselbe Ausgabe**, dieselben Fehler und denselben Exit-Code – inklusive Schrittzählung und simulierter Uhr. Wählst du ausdrücklich „Wasm“ und dein Programm nutzt etwas, das der Compiler noch nicht kann, sagt die Konsole das, statt heimlich umzuschalten." },
@@ -1837,7 +1848,7 @@
                 ["Linux", "Erst ausführbar machen, dann starten: `chmod +x programm && ./programm`"]
               ]
             },
-            { art: "text", md: "Das Programm läuft im **Terminal**. `Bote.sage` schreibt dorthin, Fehler und – falls es so weit kommt – der Hawaii-Banner landen auf der Fehlerausgabe (*stderr*). Eingaben für die `Bestellannahme` tippst du direkt ein; **Strg+D** beendet die Eingabe (Windows: **Strg+Z**, dann Enter). Der Exit-Code des Programms ist derselbe wie im Playground. Der **Spielstand** (Vorratskammer) liegt in `%APPDATA%\pizza\vorrat` bzw. `$XDG_DATA_HOME/pizza/vorrat` (sonst `~/.local/share/pizza/vorrat`; Kammern mit Namensraum im Unterordner `<raum>/`) – derselbe Ordner wie bei `node bin/pizza.js`, Programm und Kommandozeile teilen sich also den Stand." },
+            { art: "text", md: "Das Programm läuft im **Terminal**. `Bote.sage` schreibt dorthin, Fehler und – falls es so weit kommt – der Hawaii-Banner landen auf der Fehlerausgabe (*stderr*). Eingaben für die `Bestellannahme` tippst du direkt ein; **Strg+D** beendet die Eingabe (Windows: **Strg+Z**, dann Enter). Der Exit-Code des Programms ist derselbe wie im Playground. Der **Spielstand** (Vorratskammer) liegt in `%APPDATA%\\pizza\\vorrat` bzw. `$XDG_DATA_HOME/pizza/vorrat` (sonst `~/.local/share/pizza/vorrat`; Kammern mit Namensraum im Unterordner `<raum>/`) – derselbe Ordner wie bei `node bin/pizza.js`, Programm und Kommandozeile teilen sich also den Stand." },
             {
               art: "code",
               sprache: "shell",

@@ -588,7 +588,7 @@
               )
             },
             { art: "ausgabe", text: z("[31375, 93875, 156375, 218875]", "500500") },
-            { art: "hinweis", ton: "info", md: "Die Küchenbrigade läuft im Interpreter; der Wasm-Motor (Beta) kann sie noch nicht – mit „Auto (Beta)“ übernimmt dann der Interpreter. Er lässt die Köche nacheinander kochen: Ergebnis und Pizza-Uhr sind genau dieselben." },
+            { art: "hinweis", ton: "info", md: "Die Küchenbrigade läuft auf beiden Motoren. Der Interpreter lässt die Köche nacheinander kochen; Wasm und ein heruntergeladenes Programm können echte Köche nebeneinander einsetzen – im Playground stellst du sie unter **Lauf → Köche** ein, beim Programm mit `--koeche=N`. Ergebnis und Pizza-Uhr sind immer genau dieselben." },
             { art: "hinweis", ton: "pizza", md: "Ein ganzes Fest mit 24 Pizzen, vier Köchen und einem Koch, der heimlich mitzählen will, zeigt das Beispiel **Küchenbrigade** unter *Pizza-Funktionen*." }
           ]
         }

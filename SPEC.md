@@ -114,8 +114,8 @@ Projekte (ein Modul, HOST-ABI v2) – Interpreter, Wasm und nativer Host bitglei
 - **Pfade** (eine Regel überall, `PizzaLang.projekt.pruefePfad`): relativ zur Projektwurzel, Trenner `/`, Segmente
   `[a-z0-9_-][a-z0-9_.-]*` (nicht mit `.` beginnend), keine leeren Segmente, kein `.`/`..`, höchstens 120 Zeichen und 8 Ebenen.
   Der Ordner `pruefung/` an der Wurzel gehört **nicht** zum Programm (Testdateien, ARCHITEKTUR §6). Dateiarten: `.pizza`, `.png`,
-  `.jpg`/`.jpeg`, Modelle `.glb`/`.gltf` mit Puffern `.bin` (H-K16; Binärdateien wie Bilder, auch `.gltf`), Text (`.txt`, `.json`,
-  `.csv`, `.md`). Ein ungültiger Pfad in der Sammlung →
+  `.jpg`/`.jpeg`, Modelle `.glb`/`.gltf` mit Puffern `.bin` (H-K16; Binärdateien wie Bilder, auch `.gltf`), Klänge `.wav`, `.flac`,
+  `.ogg` (H-K19a/b, §18.8; Binärdateien wie Bilder), Text (`.txt`, `.json`, `.csv`, `.md`). Ein ungültiger Pfad in der Sammlung →
   `PizzaFehler P0015: "<pfad>" ist kein gültiger Dateipfad (nur a–z, 0–9, -, _, . und /).`
 - **Textdateien** sind UTF-8; der Lader ersetzt `\r\n` durch `\n` (einzelnes `\r` und ein BOM bleiben) – in jedem Motor, damit
   `Kiste`, Hashes und Teilen unter Windows dieselben Bytes sehen wie im Browser. Kommt eine Textdatei (nach Endung) als Bytes, wird
