@@ -47,9 +47,10 @@
   --theke-schatten: 0 1px 2px rgb(0 0 0 / .35);
   --theke-schatten-knopf: 0 1px 2px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .12);
 
-  --theke-tomate: #e9563f;        --theke-tomate-hover: #f46c56;   --theke-tomate-text: #ffffff;
+  /* Weiße Schrift braucht auf Tomate und Basilikum mindestens 4,5:1, auch beim Zeigen und Drücken – darum wird „hover“ dunkler. */
+  --theke-tomate: #d73c24;        --theke-tomate-hover: #c73721;   --theke-tomate-text: #ffffff;
   --theke-tomate-schrift: #ff8a73; --theke-tomate-flaeche: #2f201d; --theke-tomate-rand: #5a2e26;
-  --theke-basilikum: #4f9d55;     --theke-basilikum-hover: #5fb065; --theke-basilikum-text: #ffffff;
+  --theke-basilikum: #47824b;     --theke-basilikum-hover: #417845; --theke-basilikum-text: #ffffff;
   --theke-basilikum-schrift: #8fd480; --theke-basilikum-flaeche: #1d2a1e; --theke-basilikum-rand: #31502f;
   --theke-kruste: #c47c3c;        --theke-kruste-hover: #d48d4c;   --theke-kruste-text: #1d140c;
   --theke-kruste-schrift: #e6b07c; --theke-kruste-flaeche: #2c241c; --theke-kruste-rand: #523d29;
@@ -75,9 +76,9 @@
     --theke-schatten: 0 1px 2px rgb(0 0 0 / .35);
     --theke-schatten-knopf: 0 1px 2px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .12);
 
-    --theke-tomate: #e9563f;        --theke-tomate-hover: #f46c56;   --theke-tomate-text: #ffffff;
+    --theke-tomate: #d73c24;        --theke-tomate-hover: #c73721;   --theke-tomate-text: #ffffff;
     --theke-tomate-schrift: #ff8a73; --theke-tomate-flaeche: #2f201d; --theke-tomate-rand: #5a2e26;
-    --theke-basilikum: #4f9d55;     --theke-basilikum-hover: #5fb065; --theke-basilikum-text: #ffffff;
+    --theke-basilikum: #47824b;     --theke-basilikum-hover: #417845; --theke-basilikum-text: #ffffff;
     --theke-basilikum-schrift: #8fd480; --theke-basilikum-flaeche: #1d2a1e; --theke-basilikum-rand: #31502f;
     --theke-kruste: #c47c3c;        --theke-kruste-hover: #d48d4c;   --theke-kruste-text: #1d140c;
     --theke-kruste-schrift: #e6b07c; --theke-kruste-flaeche: #2c241c; --theke-kruste-rand: #523d29;

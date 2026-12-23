@@ -54,9 +54,27 @@ const imperium = (davor, ereignisse, ende) => spiele(IMPERIUM, {
 
 const PROBEN = {
   'theke: Neueröffnung aus Nonnas Urlaub behält Rezeptbuch und Lehrlinge': () => {
-    const { letzte } = imperium('spiel.talente = ["sparstrumpf", "gedächtnis"]; spiel.seite = 8; spiel.modus = "urlaub"; spiel.setzeRundeZurück();',
+    const { letzte } = imperium('spiel.talente = ["sparstrumpf", "gedächtnis"]; spiel.seite = 8; spiel.modus = "urlaub"; spiel.setzeRundeZurück("");',
       [], 'Bote.sage((spiel.modus + "|" + spiel.seite + "|" + spiel.finde("lehrling").anzahl));');
     soll(/^\|8\|10$/.test(letzte), 'Runde nach dem Urlaub: ' + letzte);
+  },
+  'theke: Nonna im Urlaub, schon beim Start wirkt kein Geheimrezept': () => {
+    // Stand: Modus|Rezeptbuch|Lehrling|Steinofen|Roller|Wuppertal
+    const stand = `Bote.sage((spiel.modus + "|" + spiel.seite + "|" + ["lehrling", "steinofen", "roller", "wuppertal"].belege((k) -> (spiel.finde(k).anzahl)).verbinde("|")));`;
+    const alle = 'spiel.talente = ["sparstrumpf", "erbstück", "gedächtnis"]; spiel.filialen = 1; spiel.sterne = 3; spiel.sterneAllzeit = 3; spiel.sterneVergeben = 3; spiel.seite = 8;\n';
+    const nach = (weiter) => imperium(alle + weiter, [], stand).letzte;
+    const start = (h) => `spiel.geschafft = spiel.HERAUSFORDERUNGEN.filtere((h) -> (h.schlüssel != "${h}")).belege((h) -> (h.schlüssel)); spiel.starte(spiel.herausforderung("${h}"));\n`;
+    const urlaub = start('urlaub');
+    soll(nach(urlaub) === 'urlaub|0|0|0|0|0', 'Start im Urlaub: ' + nach(urlaub));
+    soll(nach(start('inflation')) === 'inflation|8|10|5|10|1', 'andere Herausforderung: ' + nach(start('inflation')));
+    // Aufgeben: Die Runde geht weiter, wie sie ist; ab der nächsten wirkt wieder alles
+    const danach = nach(urlaub + 'spiel.gibAuf(); spiel.seite = 8; spiel.umsatzKette = 1_000_000_000; spiel.neueröffnung();');
+    soll(danach === '|8|10|5|10|1', 'Neueröffnung nach dem Aufgeben: ' + danach);
+    const mittendrin = nach(urlaub + 'spiel.seite = 8; spiel.umsatzKette = 1_000_000_000; spiel.neueröffnung();');
+    soll(mittendrin === '|8|10|5|10|1', 'Neueröffnung aus dem Urlaub: ' + mittendrin);
+    // Ein alter Stand mitten im Urlaub (mit den Startgebäuden von früher) lädt unverändert
+    const alt = nach('spiel.modus = "urlaub"; spiel.finde("lehrling").setzeAnzahl(10); spiel.ladeAus(spiel.alsSpeisekarte());');
+    soll(alt === 'urlaub|8|10|0|0|0', 'alter Spielstand: ' + alt);
   },
   'theke: Neu anfangen beendet ein laufendes Minispiel': () => {
     const { letzte } = imperium('', [reiter(3), klick('mini-teig'), tick(1), reiter(5), klick('neu-anfangen'), klick('neu-anfangen'), reiter(3), ...Array(90).fill(tick(1))],
