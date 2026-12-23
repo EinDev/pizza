@@ -17,6 +17,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pizzahost::ereignis::Senke;
+use pizzahost::herd::{HerdAnbindung, WARTE};
 use pizzahost::herd_fenster::{anbindung, AnFenster};
 use pizzahost::laufen::{self, Gruppen, Optionen, Ui};
 use pizzahost::wiedergabe::Wiedergabe;
@@ -126,13 +127,21 @@ impl Lauf {
             let (tx, von) = mpsc::channel();
             opt.ui = Some(Ui::Fenster { an: Box::new(|_| {}), von });
             let l = self.clone();
-            opt.herd = Some(anbindung(move |n| {
+            let l2 = self.clone();
+            let mut ereignis = anbindung(move |n| {
                 // schon hier und nicht erst im Herd-Faden: ein kurzes Programm ist sonst vorher zu Ende (`fertig`)
                 if matches!(n, AnFenster::Fenster { .. }) {
                     sperre(&l.zustand).fenster = true;
                 }
                 l.an_herd(AnHerd::Programm(n));
-            }));
+            });
+            opt.herd = Some(HerdAnbindung(Box::new(move |art, json, paket| {
+                if art == WARTE {
+                    l2.an_herd(AnHerd::Wartet);
+                } else {
+                    (ereignis.0)(art, json, paket);
+                }
+            })));
             if let Some(rx) = sperre(&self.herd_von).take() {
                 self.faden("pizza-herd", 8 * 1024 * 1024, move |l| {
                     Zeichner::neu(l.clone(), tx, grafik()).mit_sprung(braucht_sprung(pkarton)).schleife(rx)

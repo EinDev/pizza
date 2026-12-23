@@ -504,6 +504,11 @@ pub(crate) struct Zustand {
 
 impl Zustand {
     /// `herd_senden(fenster)` öffnet die Ereignisquelle nach einem `geschlossen` wieder (wie `ui_senden` mit `baum`/`fenster`).
+    /// Liefert das nächste Warten kein neues Ereignis – liegt noch eines da, das nicht in den Puffer passte (K-013), oder ist zu?
+    pub(crate) fn theke_nachlesen(&self) -> bool {
+        self.theke.wartend.is_some() || self.theke.zu
+    }
+
     pub(crate) fn theke_wieder_offen(&mut self) {
         self.theke.zu = false;
     }

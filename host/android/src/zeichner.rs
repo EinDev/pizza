@@ -53,6 +53,8 @@ pub enum Tun {
 /// Nachrichten an den Herd-Faden.
 pub enum AnHerd {
     Programm(AnFenster),
+    /// Das Programm holt sein nächstes Ereignis (`pizzahost::herd::WARTE`)
+    Wartet,
     /// neue Fläche mit Größe in Gerätepixeln (ersetzt eine vorhandene)
     Flaeche(Arc<dyn FensterHandle>, (u32, u32)),
     Groesse(u32, u32),
@@ -193,6 +195,9 @@ pub struct Zeichner<G: Grafik> {
     pakete: VecDeque<Vec<u8>>,
     /// Takt angefordert, Bild noch nicht da
     ausstehend: bool,
+    /// Ereignisse ans Programm und wie oft es eines holen wollte
+    gesendet: u64,
+    geholt: u64,
     gezeigt: bool,
     /// Lief es zuletzt? (Übergänge: loslassen bzw. ohne Nachholen weiter)
     lief: bool,
@@ -221,6 +226,8 @@ impl<G: Grafik> Zeichner<G> {
             zeiger: None,
             pakete: VecDeque::new(),
             ausstehend: false,
+            gesendet: 0,
+            geholt: 0,
             gezeigt: false,
             lief: false,
             regler: Regler::default(),
@@ -316,6 +323,13 @@ impl<G: Grafik> Zeichner<G> {
                 self.fang = an;
                 self.melde_fang();
             }
+            AnHerd::Wartet => {
+                self.geholt += 1;
+                // Alles Geschickte ist abgeholt und es kam kein Bild: Eine Ananas hat `backe` verlassen, und das Programm backt weiter
+                if self.geholt > self.gesendet {
+                    self.ausstehend = false;
+                }
+            }
             AnHerd::Verbinde => {
                 if self.offen {
                     self.melde_fenster();
@@ -360,7 +374,7 @@ impl<G: Grafik> Zeichner<G> {
             AnHerd::Schliessen => {
                 if self.offen {
                     self.schliesse();
-                    let _ = self.von.send(GESCHLOSSEN.to_string());
+                    self.sende(GESCHLOSSEN.to_string());
                 }
             }
         }
@@ -419,14 +433,20 @@ impl<G: Grafik> Zeichner<G> {
         }
         self.lauf.konsole.fehlermeldung(&format!("Der Herd konnte nicht zeichnen: {}", fehler));
         self.schliesse();
-        let _ = self.von.send(GESCHLOSSEN.to_string());
+        self.sende(GESCHLOSSEN.to_string());
+    }
+
+    /// Ereignis ans Programm; `false`: es hört nicht mehr zu
+    fn sende(&mut self, e: String) -> bool {
+        self.gesendet += 1;
+        self.von.send(e).is_ok()
     }
 
     fn keine_grafik(&mut self, detail: &str) {
         eprintln!("detail: {}", detail);
         self.schliesse();
         self.lauf.abbruch(KEINE_GRAFIK);
-        let _ = self.von.send(GESCHLOSSEN.to_string());
+        self.sende(GESCHLOSSEN.to_string());
     }
 
     fn zeichne(&mut self) {
@@ -470,7 +490,8 @@ impl<G: Grafik> Zeichner<G> {
             return;
         }
         if let Some(n) = self.takt.anfordern(jetzt) {
-            self.ausstehend = self.von.send(self.eingabe.takt_json(n)).is_ok();
+            let takt = self.eingabe.takt_json(n);
+            self.ausstehend = self.sende(takt);
         }
     }
 
@@ -614,6 +635,26 @@ mod tests {
         assert!(p.von.try_recv().is_err(), "erst das Bild, dann der nächste Takt");
         p.bild(7);
         assert_eq!(p.taten(), "schliesse,oeffne 1280x720,bild 7");
+    }
+
+    #[test]
+    fn takt_ohne_bild_ist_erledigt_wenn_das_programm_wieder_wartet() {
+        let mut p = Probe::offen(false);
+        p.von.try_recv().unwrap();
+        p.an(AnHerd::Wartet); // dafür war der erste Takt
+        p.jetzt += Duration::from_secs(1);
+        p.an(AnHerd::Groesse(1280, 720));
+        assert!(p.von.try_recv().is_err(), "das Programm rechnet noch");
+        p.an(AnHerd::Wartet); // Ananas gefangen, wieder backe()
+        assert!(p.von.try_recv().unwrap().contains("\"anzahl\":"));
+        // Ein Bild hat den nächsten Takt schon angefordert, bevor das Warten ankommt: kein zweiter
+        p.bild(1);
+        p.jetzt = Instant::now() + Duration::from_secs(1);
+        p.an(AnHerd::Groesse(1280, 720));
+        assert!(p.von.try_recv().is_ok());
+        p.jetzt += Duration::from_secs(1);
+        p.an(AnHerd::Wartet);
+        assert!(p.von.try_recv().is_err());
     }
 
     #[test]

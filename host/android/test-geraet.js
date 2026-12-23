@@ -117,8 +117,8 @@ function starte(paket) {
   if (!/Status: (ok|timeout)/.test(r)) throw new Error('Start: ' + r);
 }
 
-/** Mitschrift der Konsole: alles außer Eingabezeile und Knöpfen, ohne die Zeile mit der zufälligen Saat. */
-const mitschrift = (knoten) => knoten.filter((k) => k.klasse === 'android.widget.TextView').map((k) => k.text).join('\n').replace(/^Saat: \d+\n/, '');
+/** Mitschrift der Konsole: alles außer Eingabezeile, Knöpfen und der Zustandsmarke (nur sie hat eine Beschreibung), ohne die Zeile mit der zufälligen Saat. */
+const mitschrift = (knoten) => knoten.filter((k) => k.klasse === 'android.widget.TextView' && !k.beschreibung).map((k) => k.text).join('\n').replace(/^Saat: \d+\n/, '');
 const eingabefeld = (knoten) => knoten.find((k) => k.klasse === 'android.widget.EditText');
 const BEENDET = /— Programm beendet \(Exit-Code \d+\)$/;
 
@@ -129,7 +129,7 @@ function erwartet(quelle, optionen) {
   const zeile = (s) => { t += (t && !t.endsWith('\n') ? '\n' : '') + s + '\n'; };
   for (const e of r.ereignisse) {
     if (e.typ === 'ausgabe') t += e.text + (e.umbruch === false ? '' : '\n');
-    else if (e.typ === 'eingabe' && e.text !== null) t += e.text + '\n';
+    else if (e.typ === 'eingabe') t += (e.text === null ? '⏎ Eingabe beendet (EOF)' : e.text) + '\n';
     else if (['fehlerausgabe', 'warnung', 'panik'].includes(e.typ)) zeile(e.text);
     else if (e.typ === 'fehler') zeile(e.text.replace(/ \(Zeile \d+\)$/, '') + ' (Zeile ' + e.zeile + ', Spalte ' + e.spalte + ')');
   }
@@ -235,6 +235,12 @@ async function herd() {
   const takte = Array(20).fill({ typ: 'takt', anzahl: 1 });
   vergleiche(await warteAufEnde(p2, 60), erwartet(quelle, { uiEreignisse: takte }), 'Mitschrift nach dem Spiel = Interpreter');
   foto('herd-ananas');
+
+  // Ananas aus einem Kniff gefangen und weitergebacken: Der Takt ohne Bild darf das Spiel nicht anhalten
+  const kniff = fall('herd-kniff-ananas');
+  const p3 = await installiere('kniff', kniff);
+  starte(p3);
+  vergleiche(await warteAufEnde(p3, 60), erwartet(kniff, { uiEreignisse: takte }), 'nach gefangener Ananas geht das Spiel weiter');
 }
 
 async function theke() {

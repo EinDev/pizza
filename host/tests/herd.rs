@@ -114,6 +114,29 @@ fn importe_auf_dem_nativen_kern() {
 }
 
 #[test]
+fn anbindung_erfaehrt_dass_das_programm_ein_ereignis_holt() {
+    // Drei Takte und das Schließen. Der zweite Takt passt erst beim zweiten Anlauf in den Puffer (K-013) und zählt einmal.
+    let src = r#"(module
+      (import "pizza" "herd_warte" (func $warte (param i32 i32) (result i32)))
+      (memory (export "memory") 1)
+      (func (export "start") (result i32)
+        (drop (call $warte (i32.const 0) (i32.const -1)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 1)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (drop (call $warte (i32.const 0) (i32.const 200)))
+        (i32.const 0)))"#;
+    let arten = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let a2 = arten.clone();
+    let herd = HerdAnbindung(Box::new(move |art, _, _| a2.lock().unwrap().push(art.to_string())));
+    let mut s = Senke::Sammeln(vec![]);
+    assert_eq!(fuehre_aus(&wat::parse_str(src).unwrap(), &[], Optionen { ui: Some(takte(3)), herd: Some(herd), ..Default::default() }, &mut s), 0);
+    assert_eq!(*arten.lock().unwrap(), [pizzahost::herd::WARTE; 4]);
+}
+
+#[test]
 fn ohne_renderer_abfrage_null() {
     // herd_warte(_, -1) ohne Ereignisquelle → 0 (das Modul warnt dann W0104); mit Quelle → 1.
     let src = r#"(module
