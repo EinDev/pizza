@@ -1641,7 +1641,10 @@ vorgespulte Zeit + Brigade-Ersparnis, §14.1), Limitbasis und Limit (K-087), akt
   Brigade nie (auch nicht über Objekte der Hauptküche – der Cache ist kein Feld, S3 greift nicht).
 - **D13 – Speicher (Wasm/nativ).** Jede Küche darf höchstens `min(Restspeicher beim Anschnitt, 256 MiB)` neu belegen
   (Restspeicher = Speicherlimit − belegter Heap). Überschreitung → `LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit
-  erreicht).` in der Küche (fangbar, sonst Abbruch nach D3; K-089). Der Interpreter hat weiterhin keine feste Grenze (K-089).
+  erreicht).` in der Küche (fangbar, sonst Abbruch nach D3; K-089). Das gilt auch, wenn der gepackte Karton eines Stücks (§17.5)
+  größer ist als dieser Betrag. Passen die Kartons aller Stücke bzw. die Ergebnisse nicht in den Restspeicher der Hauptküche,
+  entsteht dieselbe Ananas in der Hauptküche **am `brigade`-Aufruf** – mit jeder Anzahl Köche gleich. Der Interpreter hat
+  weiterhin keine feste Grenze (K-089).
 - **D14 – Hawaii.** Panik in Stück i ist ein Abbruch nach D3: nur wenn kein früheres Stück abgebrochen ist, erscheint der Banner
   (nach den Ausgaben der Stücke 1 … i), Exit 39. W0666 ist statisch und ändert sich nicht.
 - **D15 – Was die Hauptküche nach der Brigade sieht.** Unverändert: alle eigenen Variablen, Objekte, Caches, Theke, Kammern,

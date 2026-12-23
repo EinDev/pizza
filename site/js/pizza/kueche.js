@@ -114,47 +114,67 @@ class LaufzeitKueche {
     return null;
   }
   // Tiefe Kopie in den Karton (Teilung/Zyklen über memo); wirft KartonFehler. Ruft nie alsText(), 0 Schritte.
-  kartoniere(v, memo) {
-    if (v === null || v === undefined) return null;
-    if (typeof v !== 'object') return v;
-    if (v instanceof Dauer || v instanceof EnumWert || v instanceof Klasse || v instanceof EnumTyp ||
-        v instanceof Rezeptur || v instanceof Modul || v === AUTO) return v;
-    const da = memo.get(v);
-    if (da !== undefined) return da;
-    if (Array.isArray(v)) {
-      const r = new Array(v.length);
-      memo.set(v, r);
-      for (let i = 0; i < v.length; i++) r[i] = this.kartoniere(v[i], memo);
-      return r;
-    }
-    if (v instanceof Map) {
-      const r = new Map();
-      memo.set(v, r);
-      for (const [k, w] of v) r.set(this.kartoniere(k, memo), this.kartoniere(w, memo));
-      return r;
-    }
-    if (v instanceof Obj) {
-      const r = new Obj(v.klasse, v.nr);
-      memo.set(v, r);
-      r.zugeklappt = v.zugeklappt;
-      r.nachricht = v.nachricht;
-      for (const [name, x] of v.felder) {
-        const y = new Var(null, x.t, x.g);
-        y.weg = x.weg; y.mod = x.mod; y.klasse = x.klasse; y.unbelegt = x.unbelegt;
-        y.besitzer = x.besitzer === v ? r : x.besitzer;
-        r.felder.set(name, y);
-        y.w = this.kartoniere(x.w, memo);
+  // Mit eigenem Stapel statt Rekursion: die Tiefe eines Werts (verkettete Liste, geschachtelte Bleche) ist nicht begrenzt
+  // (§17.5), der Wirt-Stapel darf nie vor T = 1500 überlaufen (§14.4). Reihenfolge = Tiefensuche in Kartonreihenfolge.
+  kartoniere(wurzel, memo) {
+    const stapel = [];   // offene Behälter: { v, r, i, it, k, wert } – der oberste wird weitergepackt
+    // Blatt → Wert; Behälter → neue (noch leere) Kopie, ihr Inhalt kommt über den Stapel als Nächstes dran
+    const packe = (v) => {
+      if (v === null || v === undefined) return null;
+      if (typeof v !== 'object') return v;
+      if (v instanceof Dauer || v instanceof EnumWert || v instanceof Klasse || v instanceof EnumTyp ||
+          v instanceof Rezeptur || v instanceof Modul || v === AUTO) return v;
+      const da = memo.get(v);
+      if (da !== undefined) return da;
+      let r, it = null;
+      if (Array.isArray(v)) r = new Array(v.length);
+      else if (v instanceof Map) { r = new Map(); it = v.entries(); }
+      else if (v instanceof Obj) {
+        r = new Obj(v.klasse, v.nr);
+        r.zugeklappt = v.zugeklappt;
+        r.nachricht = v.nachricht;
+        it = v.felder.entries();
+      } else if (v instanceof OfenRoh) r = new OfenRoh(null, v.zeit);
+      else {
+        const art = this.kartonArt(v);
+        throw new KartonFehler(art !== null ? art : this.typName(v));
       }
-      return r;
-    }
-    if (v instanceof OfenRoh) {
-      const r = new OfenRoh(null, v.zeit);
       memo.set(v, r);
-      r.teil = this.kartoniere(v.teil, memo);
+      stapel.push({ v, r, i: 0, it, k: null, wert: null });
       return r;
+    };
+    const kopie = packe(wurzel);
+    while (stapel.length > 0) {
+      const tiefe = stapel.length, o = stapel[tiefe - 1], v = o.v, r = o.r;
+      let fertig = false;
+      // weiter, bis der Behälter fertig ist oder ein innerer Behälter zuerst gepackt werden muss
+      while (!fertig && stapel.length === tiefe) {
+        if (Array.isArray(v)) {
+          if (o.i < v.length) { r[o.i] = packe(v[o.i]); o.i++; } else fertig = true;
+        } else if (v instanceof Map) {
+          if (o.i === 1) { o.i = 0; r.set(o.k, packe(o.wert)); }   // Schlüssel ist gepackt, jetzt der Wert
+          else {
+            const e = o.it.next();
+            if (e.done) fertig = true;
+            else { o.wert = e.value[1]; o.i = 1; o.k = packe(e.value[0]); }
+          }
+        } else if (v instanceof Obj) {
+          const e = o.it.next();
+          if (e.done) fertig = true;
+          else {
+            const x = e.value[1];
+            const y = new Var(null, x.t, x.g);
+            y.weg = x.weg; y.mod = x.mod; y.klasse = x.klasse; y.unbelegt = x.unbelegt;
+            y.besitzer = x.besitzer === v ? r : x.besitzer;
+            r.felder.set(e.value[0], y);
+            y.w = packe(x.w);
+          }
+        } else if (o.i === 0) { o.i = 1; r.teil = packe(v.teil); }   // OfenRoh
+        else fertig = true;
+      }
+      if (fertig) stapel.pop();
     }
-    const art = this.kartonArt(v);
-    throw new KartonFehler(art !== null ? art : this.typName(v));
+    return kopie;
   }
 
   // blech.brigade(fn): Anschnitt → Stücke (je eigene Küche) → Zusammenführen in Stückreihenfolge (D1–D15)
@@ -280,7 +300,7 @@ class LaufzeitKueche {
         }
       }
     } catch (x) {
-      // unerwarteter Fehler (Kopie zu tief o. Ä.) → Abbruch dieses Stücks wie im Programm
+      // unerwarteter Fehler (Speicher der JS-Engine o. Ä.) → Abbruch dieses Stücks wie im Programm
       const e = this.normalisiere(x);
       bericht.status = 'abbruch';
       bericht.sig = e;
