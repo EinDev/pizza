@@ -129,6 +129,12 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Kühlschrank bei Speicherdruck:** Gibt der Rechner für einen großen Text keinen Speicher mehr her, wirft die Wasm-Laufzeit die
   fangbare `LaufzeitAnanas` „Der Kühlschrank ist voll“ statt „Interner Fehler im Ofen“ (K-014, Abnahme PZ).
 
+### Neu – Formulare, JSON und Zwischenablage (2026-12-23)
+- **`Json.lies(text)`** macht aus JSON Speisekarten, Bleche, Texte, Zahlen, `ja`/`nein` und `karton`. Ungültiger Text →
+  `LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen n).` (K-188)
+- **`Json.schreibe(wert, einzug: 0)`** macht daraus wieder JSON, mit `einzug` 1 bis 8 lesbar eingerückt. Was JSON nicht kennt, wird
+  mit Ort abgelehnt, z. B. `(bei faelle[2].datum)`. Beides gleich in Browser, Kommandozeile und nativem Programm.
+
 ### Geändert – Regeln und Kleinigkeiten nach der Fehlersuche (2026-12-23)
 
 - **Doppelte Namen sind ein klarer Fehler (P0016, K-177):** Zwei Klassen, Rezepturen oder `quattrostagioni` gleichen Namens in
