@@ -73,6 +73,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   der Glut bleiben (`Glut::flaeche_loesen`/`flaeche_setzen`); Bildpakete, die dann noch kommen, werden mit der neuen Fläche gezeichnet.
   Länger als 4 s hält das den UI-Faden nicht auf; was der Herd-Faden danach auf der alten Fläche nicht mehr zeichnen kann, ist kein Fehler
   (`Zeichner::flaeche_fort`) – sonst wäre die App zu Ende, wenn man sie beim Übersetzen einer großen Szene verlässt.
+- **Fenster zu** (`schliesse`, Zurück): Die Konsole erscheint erst nach 200 ms (`Huelle.zurKonsole`) – meist ist das Programm da schon zu Ende.
 - **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; reagiert das Programm nicht, verlässt ein zweites Zurück
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit
@@ -148,7 +149,27 @@ sperrfreien Stapel zum Mischer (`host/src/wiedergabe/zulauf.rs`), der im Rückru
 - **Fenster:** Eingaben als `zeichner::Tun` (Tasten, Zeiger, Knöpfe, Rohbewegung, Rad, Mausfang) – `Fenster.java` hat dafür native Methoden;
   `Nachricht.MAUSFANG` sagt, ob das Programm die Maus fangen will. Zeichnen hinter dem Trait `Grafik` (`GlutGrafik`, in Tests eine Attrappe).
 - **Konsole:** Stücke in `konsole::stueck` (gleiche Namen und Zahlen in `Textblock.java`/`Konsole.java`), Farben in `Textblock.dazu`; eigene Anzeige/Eingabe des Hosts über `ereignis::Anzeige` und `laufen::Zeilenquelle`.
-- **Theke:** Nachrichten in `theke.rs`, Seite unverändert aus `site/js/theke` (`assets/theke/`, ausgeliefert über `shouldInterceptRequest`).
+- **Theke:** neue Zutaten und Nachrichten brauchen hier nichts; Fenster-Befehle erkennt `theke::operation`.
+
+## Theke
+
+Die Seite `site/js/theke/` läuft unverändert in der WebView des Systems (in ihrem eigenen Prozess); alles andere ist Rust und Java.
+
+- **Start:** Das Programm beginnt erst, wenn die WebView angelegt ist (`Theke::warte_auf_seite`). Gibt es keine, läuft kein Befehl: Meldung,
+  Exit 2 (K-096). Stürzt ihr Prozess später ab oder beendet Android ihn, steht das ebenso in der Konsole; der Stand der Seite ist verloren,
+  das Programm bekommt `geschlossen` und läuft aus. War da kein Fenster offen, kommt die Meldung erst, wenn das Programm wieder eines zeigt.
+- **Programm → Seite:** höchstens ein Stück JavaScript (rund 128 KB) zugleich, das nächste erst nach der Quittung von
+  `evaluateJavascript`; lange Nachrichten in Teilen. Ein neuer `baum` ersetzt, was noch wartet. Ab 4 MB wartet `ui_senden` auf die Seite.
+- **Seite → Programm:** `window.ipc.postMessage`; ist das Fenster zu, zählt nichts mehr. Die geschlossene Seite räumt erst auf (Takte), wenn
+  man sie nicht mehr sieht.
+- **Zurück:** Meldet der Host `{"op":"warte"}`, bleiben die Ereignisse in der Seite, bis das Programm wartet (K-182, wie in `host/src/theke.rs`).
+  Dann reiht die Seite auch `geschlossen` hinter ihnen ein, und bis das Programm es abgeholt hat, zählt keine seiner Nachrichten. Antwortet
+  die Seite dem wartenden Programm 2 s nicht, geht `geschlossen` direkt hin. Meldet der Host nichts, geht es immer sofort direkt.
+- **Abgeschottet:** nur die Dateien aus `assets/theke` (`shouldInterceptRequest`, sonst 404), jede Navigation wird abgewiesen, dazu die CSP der
+  Seite; kein Netz, keine Dateien, kein Ausfüllen durch Passwortdienste, keine Nutzungsstatistik und keine Adressprüfung (Manifest).
+- **Aussehen:** hell/dunkel und Schriftgröße setzt die Ansicht bei jeder neuen Activity ausdrücklich (`data-theme`, `textZoom`); mit zwei Fingern
+  vergrößert man wie im Browser. Ränder und Tastatur hält `Huelle` frei, die WebView erfährt davon nichts; ein Feld mit Eingabe rückt ins Bild.
+- **Alte WebView** (Geräte ohne Aktualisierungen, vor Chrome 87): bedienbar, aber Abstände (`gap`) fehlen und Beschriftungen auf Fortschrittsbalken sitzen falsch (`inset`).
 
 ## Was der Packer ersetzt
 

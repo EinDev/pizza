@@ -15,4 +15,6 @@
     <color name="fehler_weich">#3a201d</color>
     <color name="erfolg_weich">#1f2e1f</color>
     <color name="info_weich">#1d2a36</color>
+    <!-- Grundfarbe aus site/js/theke/theke.css -->
+    <color name="theke">#16171a</color>
 </resources>

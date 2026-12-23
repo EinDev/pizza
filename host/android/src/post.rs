@@ -31,7 +31,7 @@ pub mod art {
     /// Seitenverhältnis des Spielfelds (Breite / Höhe) als Text; kommt vor [`TITEL`]
     pub const FELD: i32 = 202;
 
-    /// JavaScript-Aufruf für die Theke-Seite (`evaluateJavascript`)
+    /// Nachrichten für die Theke-Seite (`Theke.hole`)
     pub const THEKE: i32 = 300;
 
     /// Tonfokus: `zahl` 1 = das Programm spielt Klänge, 0 = nicht mehr (`Klang.java`, keine Ansicht)

@@ -24,6 +24,10 @@
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="false">
 
+        <!-- WebView der Theke: keine Nutzungsstatistik, keine Adressprüfung -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+
         <!-- Drehen, Fenstergröße und Tastatur ändern nur die Größe der Ansicht; hell/dunkel, Sprache und Schriftgröße bauen die
              Activity neu, das Programm läuft dabei weiter (host/android/README.md). -->
         <activity

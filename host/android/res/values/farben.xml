@@ -16,4 +16,6 @@
     <color name="erfolg_weich">#e2f0df</color>
     <color name="info_weich">#e3eef7</color>
     <color name="icon_grund">#fbf1dc</color>
+    <!-- Grundfarbe aus site/js/theke/theke.css -->
+    <color name="theke">#fbf7f0</color>
 </resources>
