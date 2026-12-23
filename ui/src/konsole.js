@@ -10,21 +10,24 @@ const EXIT = {
   39: { text: "Exit", klasse: "fehler", titel: "Exit-Code 39 – Hawaii (Ananas auf der Pizza)" },
 };
 
-const MAX_EINTRAEGE = 5000;
+// Die Konsole behält die letzten MAX_ZEILEN Ausgabezeilen (und höchstens MAX_TEILE Textstücke – Bote.schreibe ohne Umbruch);
+// ältere fallen vorn heraus. Meldungen (Fehler, Warnungen, System) bleiben immer stehen.
+const MAX_ZEILEN = 5000, MAX_TEILE = 50_000;
+const umbrueche = (t) => { let n = 0; for (let i = t.indexOf("\n"); i >= 0; i = t.indexOf("\n", i + 1)) n++; return n; };
 
 export function erstelleKonsole({ springe }) {
   const inhalt = document.getElementById("konsole-inhalt");
   const badge = document.getElementById("exit-badge");
   const info = document.getElementById("lauf-info");
   const motorBadge = document.getElementById("motor-badge");
-  let anzahl = 0, gekappt = false;
+  let zeilen = 0, teile = 0, gekappt = null; // Umfang der gezeigten Ausgabe; gekappt = Hinweiszeile, sobald etwas fehlt
   let letzteAusgabe = null; // fortlaufende Ausgabezeilen zusammenfassen
   let ausgabePuffer = [];
   let rafGeplant = false;
 
   function leeren(hinweis = true) {
     inhalt.textContent = "";
-    anzahl = 0; gekappt = false; letzteAusgabe = null; ausgabePuffer = [];
+    zeilen = 0; teile = 0; gekappt = null; letzteAusgabe = null; ausgabePuffer = [];
     if (hinweis) {
       const p = document.createElement("p");
       p.className = "konsole-leer";
@@ -52,27 +55,65 @@ export function erstelleKonsole({ springe }) {
     return letzteAusgabe;
   }
 
+  const istAusgabe = (ev) => ev.typ === "ausgabe" || ev.typ === "fehlerausgabe";
+  const ausgabeText = (ev) => (ev.text == null ? "" : String(ev.text)) + (ev.umbruch === false ? "" : "\n");
+
+  /** Erstes Ereignis im Puffer, dessen Ausgabe nach dem Kappen noch zu sehen ist – Älteres wird gar nicht erst gezeichnet. */
+  function ersteSichtbare() {
+    let z = 0, t = 0;
+    for (let i = ausgabePuffer.length - 1; i >= 0; i--) {
+      const ev = ausgabePuffer[i];
+      if (ev.typ === "leeren") return i;
+      if (z > MAX_ZEILEN || t >= MAX_TEILE) return i + 1;
+      if (istAusgabe(ev)) { z += umbrueche(ausgabeText(ev)); t++; }
+    }
+    return 0;
+  }
+
+  /** Älteste Ausgabe entfernen, bis die Grenzen wieder passen. */
+  function kappe(uebersprungen) {
+    if (!uebersprungen && zeilen <= MAX_ZEILEN && teile <= MAX_TEILE) return;
+    if (!gekappt) {
+      gekappt = zeile("system", `… ältere Ausgaben wurden ausgeblendet (mehr als ${MAX_ZEILEN} Zeilen). Tipp: Bote.leeren() zeichnet Spielfelder neu.`);
+      inhalt.insertBefore(gekappt, inhalt.querySelector(".k-zeile:not(.k-saat)"));
+    }
+    for (const block of inhalt.querySelectorAll('.k-zeile[data-typ="ausgabe"], .k-zeile[data-typ="fehlerausgabe"]')) {
+      let k;
+      while ((k = block.firstChild)) {
+        const zuViel = zeilen - MAX_ZEILEN;
+        if (zuViel <= 0 && teile <= MAX_TEILE) return;
+        const n = umbrueche(k.textContent);
+        if (zuViel > 0 && n > zuViel) {
+          // ein Text mit vielen Zeilen: nur seinen Anfang abschneiden
+          let i = 0;
+          for (let j = 0; j < zuViel; j++) i = k.data.indexOf("\n", i) + 1;
+          k.data = k.data.slice(i);
+          zeilen = MAX_ZEILEN;
+          continue;
+        }
+        zeilen -= n; teile--;
+        k.remove();
+      }
+      if (block === letzteAusgabe) letzteAusgabe = null;
+      block.remove();
+    }
+  }
+
   function zeichneAusgaben() {
     if (!ausgabePuffer.length) return;
     let unten = inhalt.scrollHeight - inhalt.scrollTop - inhalt.clientHeight < 40;
     let frag = document.createDocumentFragment();
-    for (const ev of ausgabePuffer) {
+    const ab = ersteSichtbare();
+    let uebersprungen = false;
+    for (const [i, ev] of ausgabePuffer.entries()) {
+      if (i < ab && (istAusgabe(ev) || ev.typ === "eingabe")) { uebersprungen = true; continue; }
       if (ev.typ === "leeren") {
         // Bote.leeren(): alles bisher Gezeichnete verwerfen
         frag = document.createDocumentFragment();
         inhalt.textContent = "";
-        anzahl = 0; gekappt = false; letzteAusgabe = null; unten = true;
+        zeilen = 0; teile = 0; gekappt = null; uebersprungen = false; letzteAusgabe = null; unten = true;
         continue;
       }
-      if (anzahl >= MAX_EINTRAEGE) {
-        if (!gekappt) {
-          gekappt = true;
-          letzteAusgabe = null;
-          frag.appendChild(zeile("system", `… weitere Ausgaben werden ausgeblendet (mehr als ${MAX_EINTRAEGE} Zeilen). Tipp: Bote.leeren() zeichnet Spielfelder neu.`));
-        }
-        continue;
-      }
-      anzahl++;
       if (ev.typ === "panik") {
         // Hawaii: ganz normale Fehlerausgabe (stderr-Stil, mehrzeilig)
         letzteAusgabe = null;
@@ -82,9 +123,10 @@ export function erstelleKonsole({ springe }) {
         frag.appendChild(block);
         continue;
       }
-      if (ev.typ === "ausgabe" || ev.typ === "fehlerausgabe") {
-        const block = blockFuer(ev.typ, frag);
-        block.appendChild(document.createTextNode((ev.text == null ? "" : String(ev.text)) + (ev.umbruch === false ? "" : "\n")));
+      if (istAusgabe(ev)) {
+        const text = ausgabeText(ev);
+        blockFuer(ev.typ, frag).appendChild(document.createTextNode(text));
+        zeilen += umbrueche(text); teile++;
       } else if (ev.typ === "eingabe") {
         // Echo der gelesenen Zeile – direkt hinter einer offenen Eingabeaufforderung
         const block = blockFuer("ausgabe", frag);
@@ -94,6 +136,7 @@ export function erstelleKonsole({ springe }) {
         echo.textContent = ev.text == null ? "⏎ Eingabe beendet (EOF)" : String(ev.text);
         block.appendChild(echo);
         block.appendChild(document.createTextNode("\n"));
+        zeilen++; teile += 2;
       } else {
         letzteAusgabe = null;
         frag.appendChild(meldung(ev));
@@ -101,6 +144,7 @@ export function erstelleKonsole({ springe }) {
     }
     ausgabePuffer = [];
     inhalt.appendChild(frag);
+    kappe(uebersprungen);
     if (unten) zumEnde();
   }
 
