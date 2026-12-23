@@ -80,6 +80,13 @@ Bote.sage((spiel.getränkeBonus() + "|" + spiel.gartenHöchstens()));`);
     soll(knopf(2000).aktiv === false, 'nach 2 s: ' + JSON.stringify(knopf(2000)));
     soll(knopf(300000).aktiv !== false, 'nach 5 min: ' + JSON.stringify(knopf(300000)));
   },
+  'theke: Kettengründung, Einzahl bei einer neuen Filiale': () => {
+    for (const [filialen, text] of [[5, '1 neue Filiale – jetzt 6'], [4, '2 neue Filialen – jetzt 6']]) {
+      const { letzte } = imperium(`spiel.sterne = 100; spiel.sterneVergeben = 100; spiel.sterneAllzeit = 100; spiel.filialen = ${filialen};
+spiel.franchise(); margherita kunde = spiel.nachricht;`, [], 'Bote.sage((kunde));');
+      soll(letzte.includes('gegründet! ' + text + ','), letzte);
+    }
+  },
   'theke: Hallo Theke, von vorn ist nicht mehr rot': () => {
     const { r } = spiele('theke/hallo-theke', { ereignisse: [...Array(10).fill(klick('backen')), klick('zurueck')] });
     soll(theke(r).get('gruss').stil.farbe === 'normal', JSON.stringify(theke(r).get('gruss')));
