@@ -216,3 +216,45 @@ e2e("Android: Fehler ohne Verbindung und ohne WebCrypto sind verständlich, der 
   assert.equal(await sichtbar(page, "#exe-fehler"), false);
   assert.equal(await page.$eval("#exe-los", (b) => b.disabled), false);
 });
+
+e2e("Android: Projekt während des Bauens gewechselt – jede App bleibt bei ihrem Projekt", { timeout: 60_000, vorLaden: downloadsHalten }, async ({ page, oeffne }) => {
+  await binAbfangen(page);
+  await oeffne();
+  await neuesProjekt(page);
+  await dialogOeffnen(page);
+  await waehle(page, "android");
+  await page.type("#android-name", "Erste");
+  // Den Backauftrag an den Worker anhalten, bis das Projekt gewechselt ist
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (m, ...rest) {
+      if (!m || m.typ !== "kompiliere") return post.call(this, m, ...rest);
+      Worker.prototype.postMessage = post;
+      window.__weiter = () => post.call(this, m, ...rest);
+    };
+  });
+  await page.click("#exe-los");
+  await page.waitForFunction(() => !!window.__weiter, { timeout: 15_000, polling: 50 });
+  await page.click("#exe-abbrechen");
+  // Wieder geöffnet zeigt der Dialog, dass noch gebaut wird
+  await page.click("#knopf-exe");
+  await page.waitForSelector("#dialog-exe[open]", { timeout: 10_000 });
+  assert.equal(await page.$eval("#exe-los", (b) => b.disabled), true);
+  await page.click("#exe-abbrechen");
+  const vorher = await text(page, "#knopf-projekt");
+  await page.click("#knopf-projekt");
+  await page.waitForSelector('[data-testid="projekt-neu"]', { timeout: 10_000 });
+  await page.click('[data-testid="projekt-neu"]');
+  await page.waitForFunction((n) => document.getElementById("knopf-projekt").textContent !== n, { timeout: 10_000, polling: 50 }, vorher);
+  await page.evaluate(() => window.__weiter());
+  await page.waitForFunction(() => window.__downloads.length === 1 && !document.getElementById("exe-los").disabled, { timeout: 30_000, polling: 50 });
+  const erste = await letzterDownload(page);
+  assert.equal(erste.name, "Erste.apk");
+  assert.ok(manifestTexte(erste.daten).hat("Erste"));
+
+  await neuesProjekt(page);
+  await dialogOeffnen(page);
+  assert.equal(await page.$eval("#android-name", (f) => f.value), "", "das neue Projekt hat noch keine App");
+  assert.equal((await baue(page)).fehler, null);
+  assert.notEqual(manifestTexte((await letzterDownload(page)).daten).paket, manifestTexte(erste.daten).paket, "andere App");
+});

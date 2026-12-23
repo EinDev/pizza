@@ -44,6 +44,10 @@ const app = (kennung, name, schluessel = "F1", gesichert = false) => ({ kennung,
   assert.deepEqual(w.wahl.map((x) => [x.kennung, x.neu]), [["p1", true], ["p7", false], ["p8", false]], "fremder Schlüssel fehlt");
   assert.equal(w.vorwahl, "p7", "verwaiste App gleichen Namens");
   assert.deepEqual(appWahl({ ...grund, apps, belegt: new Set(["p7", "p8"]) }).wahl.map((x) => x.kennung), ["p1"], "Apps anderer Projekte werden nicht angeboten");
+  const namenlos = appWahl({ ...grund, name: "unbenannt-1", apps: [app("p7", "unbenannt-1")] });
+  assert.equal(namenlos.vorwahl, "p1", "ein neues Projekt mit Vorgabenamen überschreibt nicht die App eines gelöschten");
+  assert.equal(namenlos.wahl.length, 2, "wählbar bleibt sie");
+  assert.equal(appWahl({ ...grund, name: "willkommen", apps: [app("p7", "willkommen")] }).vorwahl, "p1");
   const eigen = appWahl({ ...grund, apps: [app("p1", "Ofen"), ...apps] });
   assert.equal(eigen.vorwahl, "p1", "schon gebautes Projekt bleibt bei seiner App");
   assert.equal(eigen.wahl[0].neu, false);

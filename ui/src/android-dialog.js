@@ -47,6 +47,8 @@ export function appsAusSicherung(text, fingerabdruck) {
 /**
  * Welche App kann das Projekt werden? Die eigene (neu oder schon gebaut) und gemerkte Apps, zu denen es hier kein Projekt mehr
  * gibt. Vorgewählt: die zuletzt gebaute, sonst eine verwaiste gleichen Namens, sonst die eigene.
+ * Die Vorgabenamen „willkommen“ und „unbenannt-1“ zählen nicht als gleich: So heißen auch ganz andere Projekte, und sie
+ * überschrieben die installierte App.
  * @returns {{ wahl: [{ kennung, name, neu }], vorwahl: string }}
  */
 export function appWahl({ projektId, kennung, name, apps, fingerabdruck, belegt }) {
@@ -56,7 +58,7 @@ export function appWahl({ projektId, kennung, name, apps, fingerabdruck, belegt 
   for (const a of passend) if (a.kennung !== projektId && (a.kennung === kennung || !belegt.has(a.kennung))) wahl.push({ kennung: a.kennung, name: a.name, neu: false });
   const klein = (s) => String(s).trim().toLowerCase();
   const da = (k) => wahl.some((w) => w.kennung === k);
-  const gleich = !eigene && wahl.find((w) => !w.neu && klein(w.name) === klein(name));
+  const gleich = !eigene && !/^(willkommen|unbenannt(-\d+)?)$/.test(klein(name)) && wahl.find((w) => !w.neu && klein(w.name) === klein(name));
   return { wahl, vorwahl: kennung && da(kennung) ? kennung : gleich ? gleich.kennung : projektId };
 }
 
@@ -123,6 +125,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   const bereich = $("android-schluessel");
   let packer = null;       // PizzaApk, sobald geladen
   let symbol = null;       // PNG-Bytes oder null (Symbol der Vorlage)
+  let gewaehlt = null;     // von Hand gewählte Kennung, solange der Dialog dasselbe Projekt zeigt
   let fluechtig = null;    // Stand eines Schlüssels, den der Browser nicht dauerhaft behält
 
   // ---------- Schlüssel ----------
@@ -206,7 +209,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
       o.textContent = w.neu ? "Neue App" : "„" + w.name + "“ aktualisieren";
       return o;
     }));
-    wahlFeld.value = vorwahl;
+    wahlFeld.value = wahl.some((w) => w.kennung === gewaehlt) ? gewaehlt : vorwahl;
     $("android-kennung-zeile").hidden = wahl.length < 2;
   }
   async function zeigeSymbol() {
@@ -226,6 +229,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
   }
   function symbolMeldung(text) { $("android-symbol-fehler").hidden = !text; $("android-symbol-fehler").textContent = text || ""; }
 
+  wahlFeld.addEventListener("change", () => { gewaehlt = wahlFeld.value; });
   nameFeld.addEventListener("change", () => { projekt.setzeApp({ name: nameFeld.value.trim() }, projekt.aktiv().id); zeigeWahl(); });
   $("android-symbol-waehlen").addEventListener("click", () => dateiFeld.click());
   dateiFeld.addEventListener("change", async () => {
@@ -234,8 +238,11 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     if (!f) return;
     symbolMeldung(null);
     const id = projekt.aktiv().id;
-    try { symbol = await symbolAus(f); } catch (e) { symbolMeldung("„" + f.name + "“ ist kein Bild, das der Browser lesen kann (PNG, JPEG oder WebP)."); return; }
-    projekt.setzeApp({ symbol }, id);
+    let neu;
+    try { neu = await symbolAus(f); } catch (e) { symbolMeldung("„" + f.name + "“ ist kein Bild, das der Browser lesen kann (PNG, JPEG oder WebP)."); return; }
+    projekt.setzeApp({ symbol: neu }, id);
+    if (projekt.aktiv().id !== id) return; // Dialog inzwischen geschlossen und Projekt gewechselt
+    symbol = neu;
     zeigeSymbol();
   });
   $("android-symbol-standard").addEventListener("click", () => { symbol = null; symbolMeldung(null); projekt.setzeApp({ symbol: null }, projekt.aktiv().id); zeigeSymbol(); $("android-symbol-waehlen").focus(); });
@@ -258,6 +265,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
       nameFeld.value = app.name || "";
       nameFeld.placeholder = p.name;
       symbol = app.symbol instanceof Uint8Array ? app.symbol : null;
+      gewaehlt = null;
       bereich.open = false;
       symbolMeldung(null);
       meldung(null);
@@ -273,13 +281,14 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
       return null;
     },
     sperre(an) { feld.disabled = an; },
-    name,
+    /** Was gebaut wird, beim Klick festgehalten: Der Dialog lässt sich schließen und das Projekt wechseln, während gebaut wird. */
+    plan: () => ({ id: projekt.aktiv().id, name: name(), kennung: wahlFeld.value || projekt.aktiv().id, symbol }),
     /** Schlüssel holen und Optionen für PizzaExe.baue; null = der Nutzer hat abgebrochen. `melde(anteil 0…1)`: Vorlage laden. */
-    async vorbereiten(ziel, melde) {
-      const PA = await holePacker(), p = projekt.aktiv();
+    async vorbereiten(plan, ziel, melde) {
+      const PA = await holePacker(), { kennung } = plan;
       PA.pruefeUmgebung();
       const schluessel = await PA.schluessel.holeOderErzeuge();
-      const kennung = wahlFeld.value || p.id, alt = leseApps(speicher).find((a) => a.kennung === kennung);
+      const alt = leseApps(speicher).find((a) => a.kennung === kennung);
       merkeStand(schluessel);
       if (alt && alt.schluessel !== schluessel.fingerabdruck) {
         const ja = await frage("Anderer Schlüssel", "„" + alt.name + "“ wurde zuletzt mit einem anderen Schlüssel gebaut. Android nimmt die neue Datei nicht als Update an: " +
@@ -287,8 +296,8 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
         if (!ja) { bereich.open = true; zeigeStand(); return null; }
       }
       return {
-        app: { kennung, name: name(), schluessel: schluessel.fingerabdruck, gesichert: !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck) }, projekt: p.id,
-        optionen: { name: name(), projektId: kennung, schluessel, symbol: symbol || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
+        app: { kennung, name: plan.name, schluessel: schluessel.fingerabdruck, gesichert: !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck) }, projekt: plan.id,
+        optionen: { name: plan.name, projektId: kennung, schluessel, symbol: plan.symbol || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
       };
     },
     /** Nach dem Download: App merken, bei Bedarf an die Sicherung erinnern. */

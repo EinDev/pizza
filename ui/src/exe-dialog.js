@@ -159,8 +159,9 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     const grund = await android.zeige(apk);
     if (grund && gewaehltesZiel() === z && !exeBeschaeftigt) { exeFehler(grund); $("exe-los").disabled = true; }
   }
+  function zeigeDialog() { if (typeof exeDlg.showModal === "function") exeDlg.showModal(); else exeDlg.setAttribute("open", ""); }
   async function oeffnen() {
-    if (exeBeschaeftigt) return;
+    if (exeBeschaeftigt) { if (!exeDlg.open) zeigeDialog(); return; } // geschlossen, aber es wird noch gebaut: Fortschritt zeigen
     let grund = wendeAn();
     if (grund && motor.faehigkeiten) { grund = await pruefe(); } // vielleicht inzwischen verfügbar
     if (grund) { toast("Als Programm herunterladen geht noch nicht: " + grund, "fehler"); return; }
@@ -198,7 +199,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     android.fuelle();
     zielZeigen(vorwahl);
     $("exe-hinweise").open = false;
-    if (typeof exeDlg.showModal === "function") exeDlg.showModal(); else exeDlg.setAttribute("open", "");
+    zeigeDialog();
     $("exe-los").focus();
   }
   /** Meldet das Laden der Vorlage; den Text nur in Zehnerschritten (role=status liest jede Änderung vor). */
@@ -215,9 +216,9 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
   }
   async function bauen() {
     if (exeBeschaeftigt) return;
-    const ziel = gewaehltesZiel(), apk = istApk(ziel);
+    const ziel = gewaehltesZiel(), apk = istApk(ziel), plan = apk ? android.plan() : null;
     speicher.setze("pizza.exeZiel", zielId(ziel));
-    const PEvorab = window.PizzaExe, dateiName = (apk ? android.name() : anzeigeName()) || "programm";
+    const PEvorab = window.PizzaExe, dateiName = (apk ? plan.name : anzeigeName()) || "programm";
     const dateiname = PEvorab && typeof PEvorab.dateiname === "function" ? PEvorab.dateiname(dateiName, ziel) : dateibasis() + zielEndung(ziel);
     exeBeschaeftigt = true;
     $("exe-los").disabled = true;
@@ -241,7 +242,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
       let blob, vorbereitet = null;
       if (apk) {
         try {
-          vorbereitet = await android.vorbereiten(ziel, vorlageFortschritt(ziel));
+          vorbereitet = await android.vorbereiten(plan, ziel, vorlageFortschritt(ziel));
           if (!vorbereitet) { exeStatus(null); return; }
           blob = await PE.baue(r.daten, ziel, vorbereitet.optionen);
         } catch (e) { throw new Error(androidFehlertext(e)); }
@@ -257,6 +258,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     } catch (e) {
       exeStatus(null);
       exeFehler(e && e.message ? e.message : String(e));
+      if (!exeDlg.open) toast($("exe-fehler").textContent, "fehler");
     } finally {
       exeBeschaeftigt = false;
       $("exe-los").disabled = false;
