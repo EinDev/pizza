@@ -32,7 +32,7 @@ Entwicklung am Emulator: `PIZZA_ANDROID_ABIS=x86_64 PIZZA_ANDROID_PROFIL=schnell
 | `konsole.rs` | `Konsole` | Mitschrift, Eingabezeile |
 | `zeichner.rs`, `fenster.rs` | `Fenster` | Herd-Faden, Fläche, Eingaben |
 | `theke.rs` | `Theke` | Brücke zur Theke-Seite |
-| `klang.rs` | – | Wiedergabe anlegen; Ausgabegerät in `host/src/wiedergabe.rs` |
+| `klang.rs` | `Klang` | Wiedergabe anlegen, Tonfokus; Mischer und AAudio in `host/src/wiedergabe.rs`, `wiedergabe/` |
 | `system.rs` | – | NDK: `ANativeWindow`, `AAssetManager`, Protokoll |
 
 Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über die Schnittstelle `Ansicht`.
@@ -44,7 +44,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 - **Activity neu** (hell/dunkel, Sprache): `Kern.verbinde` → `Lauf::verbinde` nennt die aktuelle Ansicht; die Ansicht holt beim Anlegen mit
   ihrem `verbinde()` den vollen Stand. Deshalb sind Nachrichten nie die einzige Quelle eines Zustands.
 - **Verdeckt** (`onStop`): `Lauf::sichtbar(false)`. Der Herd fordert keine Takte mehr an, das Programm wartet in `herd_warte`; der Klang
-  hält an. Beim Zurückkommen geht es ohne Nachholen weiter (`Taktgeber::weiter`). Konsole und Theke laufen weiter.
+  blendet aus, gibt das Ausgabegerät frei und den Tonfokus ab. Beim Zurückkommen geht es ohne Nachholen weiter (`Taktgeber::weiter`).
+  Konsole und Theke laufen weiter.
 - **Fläche weg** (verdeckt, andere Ansicht vorn): `surfaceDestroyed` wartet, bis der Herd-Faden sie losgelassen hat. Gerät und Ressourcen
   der Glut bleiben (`Glut::flaeche_loesen`/`flaeche_setzen`); Bildpakete, die dann noch kommen, werden mit der neuen Fläche gezeichnet.
 - **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; reagiert das Programm nicht, verlässt ein zweites Zurück
@@ -64,7 +65,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 | UI-Faden | Java, alle `Java_…`-Eingänge (Ausnahme: `Theke.vonSeite`) | nie auf das Programm warten; einzige Ausnahme `flaecheWeg` (höchstens 4 s) |
 | `pizza-programm` | `laufen::fuehre_aus`, 16 MiB Stapel | in `Konsole::frage` und `herd_warte`/`ui_warte` blockieren |
 | `pizza-herd` | `Zeichner`: Glut, Takte, Eingabezustand | besitzt all das allein; andere schicken `AnHerd` |
-| `klang` | Ausgabegerät | nur `Wiedergabe::block` |
+| `klang` | AAudio-Strom öffnen und schließen, schläft sonst | darf warten; mischt nur, solange kein Gerät da ist |
+| Echtzeit-Faden von AAudio | `Wiedergabe::block_echtzeit` | **nie** warten, sperren, Speicher anfordern oder freigeben, protokollieren |
 | `pizza-protokoll` | stdout/stderr → logcat | – |
 
 - **Rust → Java** geht nur über das Postfach: `post.sende(art, zahl, text)` aus jedem Faden; beim ersten Eintrag ruft Rust `Kern.wecke()`, der
@@ -79,13 +81,26 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   bekommt Vortritt). Die Ansicht setzt je Bild nur so viel Text, wie das Gerät schafft; kommt sie nicht nach, beginnt sie mit den letzten
   256 KB neu. `Kern.leere` gibt den UI-Faden nach 8 ms wieder frei.
 
+## Klang
+
+Das Programm rechnet nichts im Echtzeit-Faden: Es liest Ereignisse, legt PCM ab und besorgt Platz; fertige Aufträge gehen über einen
+sperrfreien Stapel zum Mischer (`host/src/wiedergabe/zulauf.rs`), der im Rückruf von AAudio direkt in dessen Puffer mischt (`aaudio.rs`).
+
+- **Rate** des Geräts, der Mischer rechnet um. **Puffer:** zwei Stöße, nach jedem Aussetzer einer mehr.
+- **Blenden:** Stopp, Pause, Tonfokus und neues Ausgabegerät in 30 ms; Pegel und Tonhöhe (Doppler) gleiten in 20 ms, unabhängig von der
+  Blocklänge. Nur der allererste Klang setzt ohne Blende ein.
+- **Verdeckt:** Der Strom ist geschlossen, die Spuren stehen. Einzelne Klänge, die ein Konsolen- oder Theke-Programm dann startet, entfallen
+  (wie im Browser), Schleifen setzen beim Zurückkommen ein.
+- **Kopfhörer oder Bluetooth weg:** sofort neuer Strom auf dem nächsten Gerät. **Gar kein Gerät:** einmal „Kein Ton: …“ im Protokoll, die Spuren
+  laufen still nach der Uhr weiter, neuer Versuch alle 0,25 bis 4 s.
+- **Tonfokus** (`Klang.java`) vom ersten Klang bis zum Programmende, solange die App zu sehen ist. Verloren: still, bei „leiser“ ein Fünftel; das
+  Programm läuft weiter. Dauerhaft verloren (der Nutzer hat andere Musik gestartet): zurück erst, wenn die App wieder nach vorn kommt.
+
 ## Erweiterungsstellen
 
 - **Fenster:** Eingaben als `zeichner::Tun` (Tasten, Zeiger, Knöpfe, Rohbewegung, Rad, Mausfang) – `Fenster.java` hat dafür native Methoden, auch
   `bewegung` und `gefangen` für die Handy-Steuerung; `Nachricht.MAUSFANG` sagt, ob das Programm sie will. Zeichnen hinter dem Trait `Grafik`
   (`GlutGrafik`, in Tests eine Attrappe).
-- **Klang:** `mod geraet` in `host/src/wiedergabe.rs` für `target_os = "android"`; bis dahin meldet der Host „Kein Ton“ ins Protokoll und das Programm läuft
-  stumm. `Wiedergabe::pausiere` hält die Spuren an, das Gerät bekommt so lange Stille.
 - **Konsole:** Stücke in `konsole::stueck`; eigene Anzeige/Eingabe des Hosts über `ereignis::Anzeige` und `laufen::Zeilenquelle`.
 - **Theke:** Nachrichten in `theke.rs`, Seite unverändert aus `site/js/theke` (`assets/theke/`, ausgeliefert über `shouldInterceptRequest`).
 

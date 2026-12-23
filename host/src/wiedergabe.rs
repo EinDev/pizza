@@ -2,19 +2,30 @@
 //! Hörer = Kamera des Herds) und Ziel – das Gerät oder eine WAV-Datei (`--klang-datei`). Nicht Teil der Bitgleichheit.
 //!
 //! - **Gerät:** Windows `waveOut` (winmm.dll, zur Laufzeit geladen), Linux ALSA (`libasound.so.2` per `dlopen`, kein
-//!   Link-Zwang, K-130). Geöffnet erst beim ersten Klang-Ereignis; geht es nicht, eine Meldung auf stderr und das Programm
-//!   läuft stumm weiter. Tests, JSON-Modus, `--ui-ereignisse`, `--herd-bilder` und `PIZZA_KLANG=0` öffnen nie ein Gerät.
+//!   Link-Zwang, K-130), Android AAudio (`wiedergabe/aaudio.rs`). Geöffnet erst beim ersten Klang-Ereignis; geht es nicht,
+//!   eine Meldung auf stderr und das Programm läuft stumm weiter. Tests, JSON-Modus, `--ui-ereignisse`, `--herd-bilder` und
+//!   `PIZZA_KLANG=0` öffnen nie ein Gerät.
 //! - **Datei:** `--klang-datei=x.wav` mischt im Programm-Thread mit, getaktet von den Herd-Bildern (je Takt 800 Frames bei
 //!   48 kHz) – so lässt sich ein Spiel offline (`--herd-bilder`) anhören. Ohne Herd beginnt alles bei 0 und läuft aus.
+//! - **Zwei Wege zum Mischer:** Windows, Linux und die Datei mischen unter einer Sperre in Blöcken zu 20 ms. Unter Android mischt
+//!   der Echtzeit-Faden des Geräts selbst, wenige Millisekunden je Block: Aufträge kommen sperrfrei (`wiedergabe/zulauf.rs`),
+//!   Pegel und Tonhöhe gleiten unabhängig von der Blocklänge ([`Mischer::fein`]).
 //! - **Hörer:** aus dem SZENE-Block jedes Bildpakets (`kamera` und die Rechts-Achse der Ansicht), Formel `herd_klang::raum`
 //!   – dieselbe wie im Browser (`site/js/klang/spieler.js`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use herd_klang::{raum, Hoerer, RATE};
+
+#[cfg(any(target_os = "android", test))]
+mod aaudio;
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+mod zulauf;
+
+use zulauf::Zulauf;
 
 /// Frames je Takt (48 kHz / 60).
 pub const FRAMES_JE_TAKT: usize = RATE / 60;
@@ -84,13 +95,45 @@ struct KlangDaten {
 /// PCM-Übergabe an die Wiedergabe: Samples, Abtastrate (Hz), Kanäle.
 pub type Pcm<'a> = (&'a [i16], u32, u8);
 
+/// Gleitender Wert: in `rest` Schritten geradewegs zum Ziel.
+#[derive(Clone, Copy, Default)]
+struct Gleiter {
+    ist: f32,
+    ziel: f32,
+    je: f32,
+    rest: usize,
+}
+
+impl Gleiter {
+    fn bei(wert: f32) -> Gleiter {
+        Gleiter { ist: wert, ziel: wert, ..Default::default() }
+    }
+    /// Neues Ziel in `frames` Schritten; unterwegs zum selben Ziel bleibt alles, wie es ist.
+    fn auf(&mut self, ziel: f32, frames: usize) {
+        if self.rest == 0 || ziel != self.ziel {
+            *self = Gleiter { ist: self.ist, ziel, je: (ziel - self.ist) / frames as f32, rest: frames };
+        }
+    }
+    fn weiter(&mut self) -> f32 {
+        if self.rest > 0 {
+            self.rest -= 1;
+            self.ist += self.je;
+            // Rundungsrest: Stille soll wirklich 0 sein
+            if self.rest == 0 && self.ziel == 0.0 {
+                self.ist = 0.0;
+            }
+        }
+        self.ist
+    }
+}
+
 struct Stimme {
     spur: u32,
     pcm: Arc<[i16]>,
     /// Kanäle der PCM (1 oder 2)
     kanaele: usize,
-    /// Quell-Frames je Geräte-Frame bei Tonhöhe 1 (Quellrate / 48 000) – das Umrechnen auf die Geräterate
-    schritt: f64,
+    /// Abtastrate der Quelle
+    rate: f64,
     /// Lage in Quell-Frames
     pos: f64,
     laut: f64,
@@ -99,10 +142,12 @@ struct Stimme {
     lage: Option<(f64, f64, f64)>,
     reichweite: f64,
     schleife: bool,
-    /// gestoppt: in einem Block auf 0 ausblenden, dann weg
+    /// gestoppt: auf 0 ausblenden (in einem Block, fein: 30 ms), dann weg
     aus: bool,
-    gl: f32,
-    gr: f32,
+    gl: Gleiter,
+    gr: Gleiter,
+    /// nur fein: gleitende Tonhöhe (Doppler)
+    gt: Gleiter,
     tief: f32,
     tief_r: f32,
     neu: bool,
@@ -118,42 +163,45 @@ impl Stimme {
     }
 }
 
-/// Mischt alle laufenden Spuren zu Stereo (f32, verschränkt).
-pub struct Mischer {
-    klaenge: HashMap<String, KlangDaten>,
-    stimmen: Vec<Stimme>,
-    hoerer: Hoerer,
-    /// Gesamtlautstärke (0 … 1)
-    pub laut: f32,
+/// PCM der gespielten Klänge nach Hash (das Modul schickt sie nur einmal).
+#[derive(Default)]
+struct Klangspeicher(HashMap<String, KlangDaten>);
+
+/// Ein Ereignis des Moduls, gelesen und mit allem versehen, was der Mischer braucht.
+enum Auftrag {
+    Spiele(Stimme),
+    Stoppe(u32),
+    /// fehlende Werte bleiben; `lage` gibt es nur bei `setze`, bei `raum` (H-K22) bleibt sie unberührt
+    Setze { spur: u32, laut: Option<f64>, ton: Option<f64>, pan: Option<f64>, lage: Option<Option<(f64, f64, f64)>>, reichweite: Option<f64> },
+    Hoerer(Hoerer),
+    /// leere Liste mit mehr Platz für die Spuren (zulauf.rs)
+    Platz(Vec<Stimme>),
+    /// schon ausgeführt
+    Nichts,
 }
 
-impl Default for Mischer {
-    fn default() -> Mischer {
-        Mischer { klaenge: HashMap::new(), stimmen: Vec::new(), hoerer: Hoerer::default(), laut: 0.8 }
-    }
-}
-
-impl Mischer {
-    /// Ein Ereignis des Moduls (`spiele` mit PCM, `stoppe`, `setze`).
-    pub fn ereignis(&mut self, json: &str, pcm: Option<Pcm<'_>>) {
+impl Klangspeicher {
+    /// Ein Ereignis des Moduls (`spiele` mit PCM, `stoppe`, `setze`, `raum`); `None` = nichts zu tun.
+    /// Nach dem Abarbeiten hält der Speicher die PCM weiter, deshalb gibt der Mischer nie welche frei.
+    fn auftrag(&mut self, json: &str, pcm: Option<Pcm<'_>>) -> Option<Auftrag> {
         let art = text(json, "art").unwrap_or("");
         let spur = zahl(json, "spur").unwrap_or(0.0) as u32;
-        match art {
+        Some(match art {
             "spiele" => {
                 let hash = text(json, "klang").unwrap_or("").to_string();
                 if let Some((p, rate, kanaele)) = pcm {
                     let kanaele = (kanaele as usize).clamp(1, 2);
                     let rate = if rate == 0 { RATE as u32 } else { rate };
                     if p.len() >= kanaele {
-                        self.klaenge.entry(hash.clone()).or_insert_with(|| KlangDaten { pcm: Arc::from(p), rate, kanaele });
+                        self.0.entry(hash.clone()).or_insert_with(|| KlangDaten { pcm: Arc::from(p), rate, kanaele });
                     }
                 }
-                let Some(k) = self.klaenge.get(&hash).cloned() else { return };
-                self.stimmen.push(Stimme {
+                let k = self.0.get(&hash).cloned()?;
+                Auftrag::Spiele(Stimme {
                     spur,
                     pcm: k.pcm,
                     kanaele: k.kanaele,
-                    schritt: k.rate as f64 / RATE as f64,
+                    rate: k.rate as f64,
                     pos: 0.0,
                     laut: zahl(json, "lautstaerke").unwrap_or(1.0),
                     ton: zahl(json, "tonhoehe").unwrap_or(1.0),
@@ -162,36 +210,108 @@ impl Mischer {
                     reichweite: 30.0,
                     schleife: feld(json, "schleife") == Some("true"),
                     aus: false,
-                    gl: 0.0,
-                    gr: 0.0,
+                    gl: Gleiter::default(),
+                    gr: Gleiter::default(),
+                    gt: Gleiter::default(),
                     tief: 0.0,
                     tief_r: 0.0,
                     neu: true,
-                });
+                })
             }
-            "stoppe" => {
-                for s in self.stimmen.iter_mut().filter(|s| s.spur == spur) {
+            "stoppe" => Auftrag::Stoppe(spur),
+            // H-K22 Schall („raum“): Pegel und Panorama hat der Kern schon am Hörer gerechnet – keine Lage, kein Raum hier
+            "setze" | "raum" => Auftrag::Setze {
+                spur,
+                laut: zahl(json, "lautstaerke"),
+                ton: zahl(json, "tonhoehe"),
+                pan: zahl(json, "panorama"),
+                lage: (art == "setze").then(|| lage(json)),
+                reichweite: zahl(json, "reichweite").filter(|_| art == "setze"),
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// Mischt alle laufenden Spuren zu Stereo (f32, verschränkt).
+pub struct Mischer {
+    klaenge: Klangspeicher,
+    stimmen: Vec<Stimme>,
+    hoerer: Hoerer,
+    /// Gesamtlautstärke (0 … 1)
+    pub laut: f32,
+    /// Abtastrate der Ausgabe
+    rate: f64,
+    /// kurze Blöcke: Pegel und Tonhöhe gleiten über feste Zeiten statt über einen Block
+    fein: bool,
+    /// nur fein: Pause und Tonfokus
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    blende: Gleiter,
+    /// seit dem letzten Verbuchen beendete Spuren, davon ohne Schleife (zulauf.rs)
+    beendet: (usize, usize),
+}
+
+impl Default for Mischer {
+    fn default() -> Mischer {
+        Mischer {
+            klaenge: Klangspeicher::default(),
+            stimmen: Vec::new(),
+            hoerer: Hoerer::default(),
+            laut: 0.8,
+            rate: RATE as f64,
+            fein: false,
+            blende: Gleiter::bei(1.0),
+            beendet: (0, 0),
+        }
+    }
+}
+
+/// Fein: gestoppte Spuren, Pause und Tonfokus blenden so lange (s) – wie im Browser.
+const BLENDE: f64 = 0.03;
+/// Fein: geänderte Pegel und Tonhöhen gleiten so lange (s) – so lang ist der Block der anderen Geräte.
+const GLEITEN: f64 = 0.02;
+
+impl Mischer {
+    /// Für Geräte, die viele kurze Blöcke beliebiger Länge abholen.
+    pub fn fein() -> Mischer {
+        Mischer { fein: true, ..Default::default() }
+    }
+
+    /// Ein Ereignis des Moduls (`spiele` mit PCM, `stoppe`, `setze`, `raum`).
+    pub fn ereignis(&mut self, json: &str, pcm: Option<Pcm<'_>>) {
+        if let Some(mut a) = self.klaenge.auftrag(json, pcm) {
+            self.tue(&mut a);
+        }
+    }
+
+    /// Führt einen Auftrag aus. Verbrauchtes bleibt in `a` liegen, freigegeben wird hier nichts.
+    fn tue(&mut self, a: &mut Auftrag) {
+        match a {
+            Auftrag::Spiele(_) => {
+                if let Auftrag::Spiele(s) = std::mem::replace(a, Auftrag::Nichts) {
+                    self.stimmen.push(s);
+                }
+            }
+            Auftrag::Stoppe(spur) => {
+                for s in self.stimmen.iter_mut().filter(|s| s.spur == *spur) {
                     s.aus = true;
                 }
             }
-            "setze" => {
-                for s in self.stimmen.iter_mut().filter(|s| s.spur == spur) {
-                    s.laut = zahl(json, "lautstaerke").unwrap_or(s.laut);
-                    s.ton = zahl(json, "tonhoehe").unwrap_or(s.ton);
-                    s.pan = zahl(json, "panorama").unwrap_or(s.pan);
-                    s.lage = lage(json);
-                    s.reichweite = zahl(json, "reichweite").unwrap_or(s.reichweite);
+            Auftrag::Setze { spur, laut, ton, pan, lage, reichweite } => {
+                for s in self.stimmen.iter_mut().filter(|s| s.spur == *spur) {
+                    s.laut = laut.unwrap_or(s.laut);
+                    s.ton = ton.unwrap_or(s.ton);
+                    s.pan = pan.unwrap_or(s.pan);
+                    s.lage = lage.unwrap_or(s.lage);
+                    s.reichweite = reichweite.unwrap_or(s.reichweite);
                 }
             }
-            // H-K22 Schall: Pegel und Panorama hat der Kern schon am Hörer gerechnet – keine Lage, kein Raum hier
-            "raum" => {
-                for s in self.stimmen.iter_mut().filter(|s| s.spur == spur) {
-                    s.laut = zahl(json, "lautstaerke").unwrap_or(s.laut);
-                    s.ton = zahl(json, "tonhoehe").unwrap_or(s.ton);
-                    s.pan = zahl(json, "panorama").unwrap_or(s.pan);
-                }
+            Auftrag::Hoerer(h) => self.hoerer = *h,
+            Auftrag::Platz(v) => {
+                v.append(&mut self.stimmen);
+                std::mem::swap(v, &mut self.stimmen);
             }
-            _ => {}
+            Auftrag::Nichts => {}
         }
     }
 
@@ -202,6 +322,35 @@ impl Mischer {
     /// Laufende Spuren (für Tests).
     pub fn anzahl(&self) -> usize {
         self.stimmen.len()
+    }
+
+    fn frames(&self, sekunden: f64) -> usize {
+        (sekunden * self.rate) as usize
+    }
+
+    /// Entfernt, was `weg` nennt, und zählt es (gibt nichts frei: die PCM hält auch der Klangspeicher).
+    fn entferne(&mut self, weg: impl Fn(&Stimme) -> bool) {
+        let b = &mut self.beendet;
+        self.stimmen.retain(|s| {
+            let w = weg(s);
+            b.0 += w as usize;
+            b.1 += (w && !s.schleife) as usize;
+            !w
+        });
+    }
+
+    /// Neuer Geräte-Strom (der alte ist zu): seine Abtastrate; nach einer Unterbrechung sanft einsetzen, inzwischen Gestopptes
+    /// nicht mehr anspielen.
+    #[cfg(any(target_os = "android", test))]
+    fn neuer_strom(&mut self, rate: f64, unterbrochen: bool) {
+        self.rate = rate;
+        if unterbrochen {
+            self.blende = Gleiter::default();
+            self.entferne(|s| s.aus);
+        }
+        for s in &mut self.stimmen {
+            s.neu = true;
+        }
     }
 
     /// `aus.len() / 2` Frames mischen (überschreibt `aus`).
@@ -215,6 +364,8 @@ impl Mischer {
         }
         let h = self.hoerer;
         let gesamt = self.laut;
+        let (rate, fein) = (self.rate, self.fein);
+        let (gleiten, ausblenden) = if fein { (self.frames(GLEITEN), self.frames(BLENDE)) } else { (frames, frames) };
         for s in self.stimmen.iter_mut() {
             // Ziel-Werte dieses Blocks
             let (mut g, mut pan, mut fc) = (s.laut, s.pan, 20_000.0);
@@ -230,16 +381,22 @@ impl Mischer {
             let w = (pan + 1.0) * std::f64::consts::FRAC_PI_4;
             let (zl, zr) = ((g * w.cos()) as f32 * gesamt, (g * w.sin()) as f32 * gesamt);
             if s.neu {
-                s.gl = zl;
-                s.gr = zr;
+                s.gl = Gleiter::bei(zl);
+                s.gr = Gleiter::bei(zr);
+                s.gt = Gleiter::bei(s.ton as f32);
                 s.neu = false;
             }
-            let a = if fc >= 19_000.0 { 1.0 } else { (1.0 - (-2.0 * std::f64::consts::PI * fc / RATE as f64).exp()) as f32 };
-            let (dl, dr) = ((zl - s.gl) / frames as f32, (zr - s.gr) / frames as f32);
+            let dauer = if s.aus { ausblenden } else { gleiten };
+            s.gl.auf(zl, dauer);
+            s.gr.auf(zr, dauer);
+            s.gt.auf(s.ton as f32, gleiten);
+            let a = if fc >= 19_000.0 { 1.0 } else { (1.0 - (-2.0 * std::f64::consts::PI * fc / rate).exp()) as f32 };
             let n = s.frames();
             // Stereo-Klänge ohne Lage behalten links/rechts (Panorama als Balance, Mitte = volle Stärke); mit Lage mono gemischt
             let stereo = s.kanaele == 2 && s.lage.is_none();
-            let schritt = s.ton * s.schritt;
+            // Quell-Frames je Geräte-Frame bei Tonhöhe 1
+            let je = s.rate / rate;
+            let schritt = s.ton * je;
             for f in 0..frames {
                 if s.pos >= n as f64 {
                     if s.schleife && n > 0 {
@@ -257,23 +414,22 @@ impl Mischer {
                     a0 + (a1 - a0) * t
                 };
                 let (xl, xr) = if s.kanaele == 2 { (lies(0), lies(1)) } else { let x = lies(0); (x, x) };
-                s.gl += dl;
-                s.gr += dr;
+                let (gl, gr) = (s.gl.weiter(), s.gr.weiter());
                 if stereo {
                     s.tief += a * (xl - s.tief);
                     s.tief_r += a * (xr - s.tief_r);
-                    aus[2 * f] += s.tief * s.gl * std::f32::consts::SQRT_2;
-                    aus[2 * f + 1] += s.tief_r * s.gr * std::f32::consts::SQRT_2;
+                    aus[2 * f] += s.tief * gl * std::f32::consts::SQRT_2;
+                    aus[2 * f + 1] += s.tief_r * gr * std::f32::consts::SQRT_2;
                 } else {
                     let x = if s.kanaele == 2 { (xl + xr) * 0.5 } else { xl };
                     s.tief += a * (x - s.tief);
-                    aus[2 * f] += s.tief * s.gl;
-                    aus[2 * f + 1] += s.tief * s.gr;
+                    aus[2 * f] += s.tief * gl;
+                    aus[2 * f + 1] += s.tief * gr;
                 }
-                s.pos += schritt;
+                s.pos += if fein { s.gt.weiter() as f64 * je } else { schritt };
             }
         }
-        self.stimmen.retain(|s| !s.aus && (s.schleife || s.pos < s.frames() as f64));
+        self.entferne(|s| s.aus && s.gl.rest == 0 && s.gr.rest == 0 || !s.schleife && s.pos >= s.frames() as f64);
         for x in aus.iter_mut() {
             *x = x.clamp(-1.0, 1.0);
         }
@@ -301,6 +457,11 @@ pub struct Wiedergabe {
     pausiert: AtomicBool,
     gestartet: AtomicBool,
     halt: Arc<AtomicBool>,
+    /// Aufträge für einen Mischer im Echtzeit-Faden; `None`: Mischer unter der Sperre
+    zulauf: Option<Zulauf>,
+    /// Faden des Geräts, wenn er auf Pause und Ende wartet
+    wecker: OnceLock<std::thread::Thread>,
+    bei_start: OnceLock<Box<dyn Fn() + Send + Sync>>,
     faden: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -313,7 +474,7 @@ impl std::fmt::Debug for Wiedergabe {
 impl Wiedergabe {
     /// Wiedergabe über das Gerät (geöffnet beim ersten Ereignis).
     pub fn geraet() -> Arc<Wiedergabe> {
-        let w = Wiedergabe::mit(Ziel::Geraet);
+        let w = Wiedergabe::mit(Ziel::Geraet, cfg!(target_os = "android"));
         // Prüfhilfe `PIZZA_KLANG_STILL=1`: das Gerät läuft, gespielt wird Stille (Gerätepfad testen, ohne etwas zu hören)
         if std::env::var("PIZZA_KLANG_STILL").map(|v| v == "1").unwrap_or(false) {
             w.mischer().laut = 0.0;
@@ -322,16 +483,19 @@ impl Wiedergabe {
     }
     /// Wiedergabe in eine WAV-Datei (48 kHz, 16 Bit, stereo), geschrieben bei [`Wiedergabe::ende`].
     pub fn datei(pfad: PathBuf) -> Arc<Wiedergabe> {
-        Wiedergabe::mit(Ziel::Datei { pfad, daten: Vec::new(), bild: 0 })
+        Wiedergabe::mit(Ziel::Datei { pfad, daten: Vec::new(), bild: 0 }, false)
     }
-    fn mit(ziel: Ziel) -> Arc<Wiedergabe> {
+    fn mit(ziel: Ziel, echtzeit: bool) -> Arc<Wiedergabe> {
         Arc::new(Wiedergabe {
-            mischer: Mutex::new(Mischer::default()),
+            mischer: Mutex::new(if echtzeit { Mischer::fein() } else { Mischer::default() }),
             ziel: Mutex::new(ziel),
             laeuft: AtomicBool::new(true),
             pausiert: AtomicBool::new(false),
             gestartet: AtomicBool::new(false),
             halt: Arc::new(AtomicBool::new(false)),
+            zulauf: echtzeit.then(Zulauf::default),
+            wecker: OnceLock::new(),
+            bei_start: OnceLock::new(),
             faden: Mutex::new(None),
         })
     }
@@ -345,9 +509,15 @@ impl Wiedergabe {
         if !self.laeuft.load(Ordering::Relaxed) {
             return;
         }
-        self.mischer().ereignis(json, pcm);
+        match &self.zulauf {
+            Some(z) => z.ereignis(json, pcm, self.pausiert.load(Ordering::Relaxed)),
+            None => self.mischer().ereignis(json, pcm),
+        }
         let geraet = matches!(*self.ziel.lock().unwrap_or_else(|e| e.into_inner()), Ziel::Geraet);
         if geraet && !self.gestartet.swap(true, Ordering::Relaxed) {
+            if let Some(f) = self.bei_start.get() {
+                f();
+            }
             let w = self.clone();
             let halt = self.halt.clone();
             let faden = std::thread::Builder::new().name("klang".into()).spawn(move || {
@@ -361,10 +531,49 @@ impl Wiedergabe {
         }
     }
 
+    /// `was` läuft einmal, sobald zum ersten Mal ein Gerät gebraucht wird (Programm-Thread; Android: Tonfokus anfordern).
+    pub fn bei_start(&self, was: impl Fn() + Send + Sync + 'static) {
+        let _ = self.bei_start.set(Box::new(was));
+    }
+
+    /// Tonfokus (Android): 1 = voll, 0 = eine andere App hat das Wort. Die Spuren laufen weiter, das Programm auch.
+    pub fn fokus(&self, pegel: f32) {
+        if let Some(z) = &self.zulauf {
+            z.setze_fokus(pegel);
+        }
+    }
+
+    /// Klingt noch etwas aus? Angehaltenes nicht: es rückt nicht vor.
+    fn klingt_aus(&self) -> bool {
+        match &self.zulauf {
+            Some(z) => z.klingt() && !self.pausiert.load(Ordering::Relaxed),
+            None => self.mischer().stimmen.iter().any(|s| !s.schleife),
+        }
+    }
+
+    /// Der Geräte-Faden hört auf: alles freigeben und nichts mehr annehmen.
+    #[cfg(any(target_os = "android", test))]
+    fn verstumme(&self) {
+        self.laeuft.store(false, Ordering::Relaxed);
+        self.mischer().stimmen = Vec::new();
+        if let Some(z) = &self.zulauf {
+            z.vergiss();
+        }
+    }
+
+    fn wecke_geraet(&self) {
+        if let Some(f) = self.wecker.get() {
+            f.unpark();
+        }
+    }
+
     /// Ein Herd-Bild wurde gesendet: Hörer aus dem Bildpaket; bei Datei-Ziel die Takte bis hierher mischen.
     pub fn bild(&self, bildnummer: u64, paket: Option<&[u8]>) {
         if let Some(h) = paket.and_then(hoerer_aus_paket) {
-            self.mischer().setze_hoerer(h);
+            match &self.zulauf {
+                Some(z) => z.hoerer(h),
+                None => self.mischer().setze_hoerer(h),
+            }
         }
         let mut z = self.ziel.lock().unwrap_or_else(|e| e.into_inner());
         if let Ziel::Datei { daten, bild, .. } = &mut *z {
@@ -385,11 +594,12 @@ impl Wiedergabe {
         // als sein erster Ton
         if self.gestartet.load(Ordering::Relaxed) {
             let t0 = std::time::Instant::now();
-            while t0.elapsed() < std::time::Duration::from_secs(10) && self.mischer().stimmen.iter().any(|s| !s.schleife) {
+            while t0.elapsed() < std::time::Duration::from_secs(10) && self.klingt_aus() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
         }
         self.halt.store(true, Ordering::Relaxed);
+        self.wecke_geraet();
         if let Some(f) = self.faden.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = f.join();
         }
@@ -414,11 +624,44 @@ impl Wiedergabe {
     }
 
     /// Anhalten bzw. weiterspielen (App verdeckt oder wieder da): so lange liefert das Gerät Stille, die Spuren rücken nicht vor.
+    /// Unter Android blendet der Ton dabei aus und ein, und das Gerät ist so lange zu. Blockiert nicht.
     pub fn pausiere(&self, an: bool) {
         self.pausiert.store(an, Ordering::Relaxed);
+        self.wecke_geraet();
+    }
+
+    /// Mischt einen Block im Echtzeit-Faden: wartet nie, fordert keinen Speicher an und gibt keinen frei. Den Mischer hat dieser
+    /// Faden für sich; nur solange kein Strom offen ist, nimmt ihn der Geräte-Faden.
+    #[cfg(any(target_os = "android", test))]
+    fn block_echtzeit(&self, puf: &mut [f32]) {
+        use std::sync::TryLockError;
+        let mut m = match (self.mischer.try_lock(), &self.zulauf) {
+            (Ok(m), Some(_)) => m,
+            (Err(TryLockError::Poisoned(e)), Some(_)) => e.into_inner(),
+            _ => return puf.fill(0.0),
+        };
+        let Some(z) = &self.zulauf else { return };
+        z.leere_in(&mut m);
+        let halt = self.pausiert.load(Ordering::Relaxed) || self.halt.load(Ordering::Relaxed);
+        let still = |m: &Mischer| halt && m.blende.ist == 0.0;
+        if still(&m) {
+            puf.fill(0.0);
+        } else {
+            m.mische(puf);
+            let dauer = m.frames(BLENDE);
+            m.blende.auf(if halt { 0.0 } else { z.fokus() }, dauer);
+            for f in puf.chunks_exact_mut(2) {
+                let g = m.blende.weiter();
+                f[0] *= g;
+                f[1] *= g;
+            }
+            z.verbuche(&mut m);
+        }
+        z.still.store(still(&m), Ordering::Release);
     }
 
     /// Mischt einen Block (Gerät).
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     fn block(&self, puf: &mut [f32]) {
         if self.pausiert.load(Ordering::Relaxed) {
             puf.fill(0.0);
@@ -453,6 +696,7 @@ pub fn wav(daten: &[i16]) -> Vec<u8> {
 // ---------------------------------------------------------------- Geräte
 
 /// Frames je Geräte-Puffer (20 ms).
+#[cfg(any(windows, target_os = "linux"))]
 const BLOCK: usize = 960;
 
 #[cfg(windows)]
@@ -631,12 +875,46 @@ mod geraet {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "android")]
+use aaudio as geraet;
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 mod geraet {
     use super::Wiedergabe;
     use std::sync::atomic::AtomicBool;
     pub fn spiele(_w: &Wiedergabe, _halt: &AtomicBool) -> Result<(), String> {
         Err("auf diesem System gibt es noch keine Tonausgabe".into())
+    }
+}
+
+/// Zählt je Faden, wie oft Speicher angefordert oder freigegeben wurde (der Echtzeit-Weg darf beides nicht).
+#[cfg(test)]
+mod pruef {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Zaehler;
+    thread_local! {
+        static ZAHL: Cell<usize> = const { Cell::new(0) };
+    }
+    fn zaehle() {
+        let _ = ZAHL.try_with(|z| z.set(z.get() + 1));
+    }
+    unsafe impl GlobalAlloc for Zaehler {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            zaehle();
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            zaehle();
+            unsafe { System.dealloc(p, l) }
+        }
+    }
+    #[global_allocator]
+    static SPEICHER: Zaehler = Zaehler;
+
+    pub fn speicher() -> usize {
+        ZAHL.with(|z| z.get())
     }
 }
 
@@ -729,7 +1007,7 @@ mod tests {
     fn pause_haelt_die_spuren_an() {
         let mut k = herd_klang::Klaenge::neu();
         let p = ton(&mut k);
-        let w = Wiedergabe::mit(Ziel::Geraet);
+        let w = Wiedergabe::mit(Ziel::Geraet, false);
         w.mischer().ereignis("{\"art\":\"spiele\",\"spur\":1,\"klang\":\"aa\",\"lautstaerke\":1,\"tonhoehe\":1,\"panorama\":0,\"schleife\":false}", Some((&p, 48_000, 1)));
         let mut puf = vec![1f32; 2 * 4800];
         w.pausiere(true);
@@ -740,6 +1018,75 @@ mod tests {
         w.pausiere(false);
         w.block(&mut puf);
         assert!(puf.iter().any(|&x| x.abs() > 0.05), "der ganze Ton kommt erst nach der Pause");
+    }
+
+    const LOOP: &str = "{\"art\":\"spiele\",\"spur\":1,\"klang\":\"aa\",\"lautstaerke\":1,\"tonhoehe\":1,\"panorama\":0,\"schleife\":true}";
+
+    /// Fein: dieselbe Ausgabe, egal wie lang die Blöcke des Geräts sind; ein Stopp blendet 30 ms aus statt einen Block
+    #[test]
+    fn fein_haengt_nicht_an_der_blocklaenge() {
+        let laut = vec![20_000i16; 4800];
+        let lauf = |block: usize| -> Vec<f32> {
+            let mut m = Mischer::fein();
+            m.ereignis(LOOP, Some((&laut, 48_000, 1)));
+            let mut aus = vec![];
+            let mut puf = vec![0f32; 2 * block];
+            while aus.len() < 2 * 9600 {
+                match aus.len() / 2 {
+                    960 => m.ereignis("{\"art\":\"raum\",\"spur\":1,\"lautstaerke\":0.5,\"tonhoehe\":2,\"panorama\":0}", None),
+                    4800 => m.ereignis("{\"art\":\"stoppe\",\"spur\":1}", None),
+                    _ => {}
+                }
+                m.mische(&mut puf);
+                aus.extend(&puf);
+            }
+            assert_eq!(m.anzahl(), 0);
+            aus
+        };
+        let (kurz, lang) = (lauf(96), lauf(960));
+        assert!(kurz.iter().zip(&lang).all(|(a, b)| (a - b).abs() < 1e-3), "96 und 960 Frames klingen gleich");
+        assert!(kurz.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).all(|w| (w[0] - w[1]).abs() < 0.001), "kein Sprung, kein Knacken");
+        assert!(kurz[2 * (4800 + 1400)] > 0.0 && kurz[2 * (4800 + 1440)..].iter().all(|&x| x == 0.0), "nach 30 ms still");
+        assert!((kurz[2 * 4700] / kurz[0] - 0.5).abs() < 0.01, "halber Pegel");
+    }
+
+    /// Doppler (K-170): die Tonhöhe gleitet in 20 ms zum neuen Wert, statt zu springen
+    #[test]
+    fn fein_gleitet_die_tonhoehe() {
+        let mut m = Mischer::fein();
+        m.ereignis(LOOP, Some((&vec![1000i16; 48_000], 48_000, 1)));
+        let mut puf = [0f32; 2 * 96];
+        m.mische(&mut puf);
+        m.ereignis("{\"art\":\"raum\",\"spur\":1,\"lautstaerke\":1,\"tonhoehe\":2,\"panorama\":0}", None);
+        let mut wege = vec![];
+        for _ in 0..12 {
+            let vorher = m.stimmen[0].pos;
+            m.mische(&mut puf);
+            wege.push((m.stimmen[0].pos - vorher) / 96.0);
+        }
+        assert!(wege[0] > 1.0 && wege[0] < 1.1, "{wege:?}");
+        assert!(wege.windows(2).all(|w| w[1] >= w[0] - 1e-6 && w[1] - w[0] < 0.11), "{wege:?}");
+        assert!((wege[10] - 2.0).abs() < 1e-4, "{wege:?}");
+    }
+
+    /// Geräte mit anderer Rate: gleiche Tonhöhe und Dauer
+    #[test]
+    fn ausgabe_mit_der_rate_des_geraets() {
+        let mut k = herd_klang::Klaenge::neu();
+        let p = ton(&mut k);
+        let nulldurchgaenge = |rate: f64| {
+            let mut m = Mischer::fein();
+            m.neuer_strom(rate, false);
+            m.ereignis("{\"art\":\"spiele\",\"spur\":1,\"klang\":\"aa\",\"lautstaerke\":1,\"tonhoehe\":1,\"panorama\":0,\"schleife\":false}", Some((&p, 48_000, 1)));
+            let mut puf = vec![0f32; 2 * (rate * 0.1) as usize + 4];
+            m.mische(&mut puf);
+            assert_eq!(m.anzahl(), 0, "0,1 s bei {rate} Hz");
+            let l: Vec<f32> = puf.chunks_exact(2).map(|f| f[0]).collect();
+            l.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+        };
+        assert_eq!(nulldurchgaenge(48_000.0), 44);
+        assert_eq!(nulldurchgaenge(44_100.0), 44);
+        assert_eq!(nulldurchgaenge(16_000.0), 44);
     }
 
     #[test]

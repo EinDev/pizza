@@ -31,6 +31,9 @@ pub mod art {
 
     /// JavaScript-Aufruf für die Theke-Seite (`evaluateJavascript`)
     pub const THEKE: i32 = 300;
+
+    /// Tonfokus: `zahl` 1 = das Programm spielt Klänge, 0 = nicht mehr (`Klang.java`, keine Ansicht)
+    pub const TON: i32 = 400;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

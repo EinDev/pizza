@@ -11,7 +11,7 @@
 //! | `zeichner.rs` | Herd: Ablauf des Herd-Fadens (Takte, Fläche, Pause) – ohne Android testbar |
 //! | `fenster.rs` | Herd: `ANativeWindow`, Glut, Eingaben aus Java |
 //! | `theke.rs` | Theke: Brücke zur WebView |
-//! | `klang.rs` | Wiedergabe anlegen und anhalten |
+//! | `klang.rs` | Wiedergabe anlegen, Tonfokus |
 //! | `kern.rs`, `jni.rs`, `system.rs` | allgemeine JNI-Eingänge, JNI-Hilfen, NDK-Funktionen |
 //!
 //! Fäden und Regeln: `README.md` in diesem Ordner.

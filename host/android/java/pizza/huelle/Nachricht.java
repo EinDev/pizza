@@ -15,4 +15,6 @@ final class Nachricht {
     static final int MAUSFANG = 201;
 
     static final int THEKE = 300;
+
+    static final int TON = 400;
 }
