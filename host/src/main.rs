@@ -255,11 +255,11 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
                     Err(_) => return fehler(&format!("Ungültiges Schrittlimit: {}", s)),
                 },
                 "--hilfe" | "--help" => {
-                    println!("{}", hilfe(eingebettet));
+                    drucke(&hilfe(eingebettet));
                     return Err(ExitCode::SUCCESS);
                 }
                 "--version" => {
-                    println!("{}", version(eingebettet));
+                    drucke(&version(eingebettet));
                     return Err(ExitCode::SUCCESS);
                 }
                 _ => return fehler(&format!("Unbekannte Option: {}\n\n{}", x, hilfe(eingebettet))),
@@ -275,15 +275,34 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
     Ok(a)
 }
 
-/// Löscht in `ordner` alle `<name>.json` mit gültigem Kammernamen (K-088); Fehler werden ignoriert.
-fn vorrat_kammern_loeschen(ordner: &Path) {
-    let Ok(eintraege) = std::fs::read_dir(ordner) else { return };
-    for e in eintraege.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if let Some(k) = name.strip_suffix(".json") {
-            if laufen::vorrat_teil_gueltig(k) {
-                let _ = std::fs::remove_file(e.path());
+/// Zeile auf stdout; eine geschlossene Ausgabe (`| head`) ist kein Fehler (println! bräche ab).
+fn drucke(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{}", text);
+}
+
+/// Einträge eines Vorratsordners, sortiert; ein fehlender Ordner ist leer, ein unlesbarer kommt nach `fehler`.
+fn vorrat_eintraege(ordner: &Path, fehler: &mut Vec<String>) -> Vec<(String, std::fs::DirEntry)> {
+    let mut v: Vec<_> = match std::fs::read_dir(ordner) {
+        Ok(e) => e.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), e)).collect(),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                fehler.push(format!("Vorratsordner '{}' ist nicht lesbar.", ordner.display()));
             }
+            Vec::new()
+        }
+    };
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+/// Löscht in `ordner` alle `<name>.json` mit gültigem Kammernamen (K-088), samt beiseitegelegter `<name>.json.kaputt`;
+/// nicht Löschbares kommt als Meldung nach `fehler`.
+fn vorrat_kammern_loeschen(ordner: &Path, raum: &str, fehler: &mut Vec<String>) {
+    for (name, e) in vorrat_eintraege(ordner, fehler) {
+        let Some(k) = name.strip_suffix(".kaputt").unwrap_or(&name).strip_suffix(".json") else { continue };
+        if laufen::vorrat_teil_gueltig(k) && std::fs::remove_file(e.path()).is_err() {
+            fehler.push(format!("Vorrat '{raum}{k}' konnte nicht gelöscht werden."));
         }
     }
 }
@@ -295,20 +314,21 @@ fn vorrat_loeschen(ordner: Option<PathBuf>, was: Loeschen) -> ExitCode {
     let ordner = ordner.unwrap_or_default();
     match was {
         Loeschen::Alle => {
-            vorrat_kammern_loeschen(&ordner);
-            if let Ok(eintraege) = std::fs::read_dir(&ordner) {
-                for e in eintraege.flatten() {
-                    let raum = e.file_name().to_string_lossy().into_owned();
-                    // Nur echte Ordner (keine Verknüpfungen) mit gültigem Raumnamen, nur eine Ebene tief.
-                    if laufen::vorrat_teil_gueltig(&raum) && e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                        let raum_ordner = ordner.join(&raum);
-                        vorrat_kammern_loeschen(&raum_ordner);
-                        // Nur leer gewordene Raum-Ordner verschwinden (remove_dir scheitert sonst – ignoriert).
-                        let _ = std::fs::remove_dir(&raum_ordner);
-                    }
+            let mut fehler = Vec::new();
+            vorrat_kammern_loeschen(&ordner, "", &mut fehler);
+            for (raum, e) in vorrat_eintraege(&ordner, &mut Vec::new()) {
+                // Nur echte Ordner (keine Verknüpfungen) mit gültigem Raumnamen, nur eine Ebene tief.
+                if laufen::vorrat_teil_gueltig(&raum) && e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    vorrat_kammern_loeschen(&e.path(), &format!("{raum}/"), &mut fehler);
+                    // Nur leer gewordene Raum-Ordner verschwinden (remove_dir scheitert sonst – ignoriert).
+                    let _ = std::fs::remove_dir(e.path());
                 }
             }
-            println!("Alle Vorräte gelöscht.");
+            if !fehler.is_empty() {
+                eprintln!("{}", fehler.join("\n"));
+                return beende(1);
+            }
+            drucke("Alle Vorräte gelöscht.");
             ExitCode::SUCCESS
         }
         Loeschen::Eine(n) => {
@@ -317,14 +337,15 @@ fn vorrat_loeschen(ordner: Option<PathBuf>, was: Loeschen) -> ExitCode {
                 return beende(2);
             };
             if !datei.exists() {
-                println!("Vorrat '{}' gibt es nicht.", n);
+                drucke(&format!("Vorrat '{}' gibt es nicht.", n));
                 return ExitCode::SUCCESS;
             }
             if std::fs::remove_file(&datei).is_err() {
                 eprintln!("Vorrat '{}' konnte nicht gelöscht werden.", n);
                 return beende(1);
             }
-            println!("Vorrat '{}' gelöscht.", n);
+            let _ = std::fs::remove_file(laufen::vorrat_pfad_kaputt(&datei));
+            drucke(&format!("Vorrat '{}' gelöscht.", n));
             ExitCode::SUCCESS
         }
     }

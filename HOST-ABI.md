@@ -121,13 +121,20 @@ Warten kostet keine Schritte. Die Laufzeit importiert beide Funktionen; Hosts m�
   den geprüften Teilen (`<ordner>/<raum>/<name>.json`); ungültige Kennung → `vorrat_lesen` `-1`, `vorrat_schreiben` `-1`
   (kein Pfad-Traversal, auch bei manipuliertem Modul). JS-Host: Schlüssel von `optionen.vorrat`/`onVorrat` = Kennung.
 - `vorrat_lesen(name, puffer, -1)` ist eine **Abfrage**: `1` = Speicherung verfügbar (JS-Host: `optionen.vorrat` oder
-  `optionen.onVorrat` gesetzt; nativ: Speicherort beschreibbar), `0` = nicht verfügbar → das Modul warnt beim ersten
+  `optionen.onVorrat` gesetzt; nativ: Speicherort beschreibbar – einmal je Lauf mit einer Probedatei geprüft, der
+  Ordner entsteht dabei), `0` = nicht verfügbar → das Modul warnt beim ersten
   `neu Vorratskammer` einmal `W0101` und arbeitet nur im Speicher.
 - `vorrat_lesen(name, puffer, kap)`: liefert die gespeicherten **Einträge** der Kammer `name` als UTF-8-JSON-Array
   `[["schlüssel", wert], …]` (Format K-080; ein gespeichertes Objekt `{"v":1,"name":…,"eintraege":[…]}` gibt der Host als
   dessen `eintraege` weiter) und gibt die Länge zurück; `-1` = keine Kammer gespeichert; Länge `> kap` → nichts
   geschrieben, erneuter Aufruf mit größerem Puffer (wie K-013). Aufgerufen beim ersten `neu Vorratskammer(name)`.
   JS-Host: `JSON.stringify(optionen.vorrat[name])`.
+- **Gespeicherte Kammer lesen** (gleich in pizza-host, `bin/pizza.js` und Playground; Testdateien `tests/vorrat/`): ein führendes BOM
+  fällt weg, der Rest ist gültiges UTF-8 und ein vollständiger JSON-Wert – ein Objekt mit dem Array `eintraege` (`v` fehlt oder ist
+  `1`; doppelte Felder: das letzte gilt) oder nur das Array. Alles andere ist **unlesbar**, nicht „nicht vorhanden“: Die Hülle meldet
+  es einmal je Lauf (nativ beim Öffnen, im Browser beim ersten Speichern), die Kammer gilt als leer, und vor dem ersten Speichern wird der alte Inhalt beiseitegelegt (nativ
+  `<name>.json.kaputt`, im Browser `pizza.vorrat-kaputt.<kennung>` bzw. `pizza.vorrat-beispiel-kaputt.<name>`). „Vorrat löschen“
+  entfernt ihn mit.
 - `vorrat_schreiben(name, json, ereignis)` wird nach **jeder** Änderung aufgerufen (`lege`, `entferne`, `leeren`):
   `json` = vollständige Serialisierung `{"v":1,"name":"x","eintraege":[…]}` (K-080), `ereignis` = `{"schluessel":…,"wert":…}`.
   Der Host emittiert zuerst `{ typ: "vorrat", name, schluessel, wert }` (Werte aus `ereignis`), speichert dann die Kammer

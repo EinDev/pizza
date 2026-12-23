@@ -122,102 +122,146 @@ pub fn pruefe_importe(module: &Module) -> Result<(), String> {
     Ok(())
 }
 
-/// Ende eines JSON-Strings; `i` zeigt auf das öffnende `"`, Ergebnis hinter das schließende.
+/// Überspringt JSON-Leerraum ab `i`.
+fn json_leer(b: &[u8], mut i: usize) -> usize {
+    while matches!(b.get(i), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        i += 1;
+    }
+    i
+}
+
+/// Ende eines JSON-Strings (streng wie `JSON.parse`); `i` zeigt auf das öffnende `"`, Ergebnis hinter das schließende.
 fn json_string_ende(b: &[u8], mut i: usize) -> Option<usize> {
+    if *b.get(i)? != b'"' {
+        return None;
+    }
     i += 1;
-    while i < b.len() {
-        match b[i] {
-            b'\\' => i += 2,
+    loop {
+        match *b.get(i)? {
             b'"' => return Some(i + 1),
+            b'\\' => match *b.get(i + 1)? {
+                b'u' if b.get(i + 2..i + 6)?.iter().all(|c| c.is_ascii_hexdigit()) => i += 6,
+                b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => i += 2,
+                _ => return None,
+            },
+            0..=0x1f => return None,
             _ => i += 1,
         }
     }
-    None
 }
 
-/// Ende eines JSON-Werts ab `i` (Strings, Arrays/Objekte balanciert, sonst bis zum nächsten Trenner).
-fn json_wert_ende(b: &[u8], i: usize) -> Option<usize> {
-    match *b.get(i)? {
-        b'"' => json_string_ende(b, i),
-        b'[' | b'{' => {
-            let mut tiefe = 0usize;
-            let mut j = i;
-            while j < b.len() {
-                match b[j] {
-                    b'"' => {
-                        j = json_string_ende(b, j)?;
-                        continue;
-                    }
-                    b'[' | b'{' => tiefe += 1,
-                    b']' | b'}' => {
-                        tiefe = tiefe.checked_sub(1)?;
-                        if tiefe == 0 {
-                            return Some(j + 1);
-                        }
-                    }
-                    _ => {}
-                }
-                j += 1;
-            }
-            None
+/// Ende einer JSON-Zahl oder von `true`/`false`/`null` ab `i`.
+fn json_einfach_ende(b: &[u8], i: usize) -> Option<usize> {
+    for w in [&b"true"[..], b"false", b"null"] {
+        if b[i..].starts_with(w) {
+            return Some(i + w.len());
         }
-        _ => {
-            let mut j = i;
-            while j < b.len() && !matches!(b[j], b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r') {
-                j += 1;
+    }
+    let ziffern = |mut j: usize| {
+        let von = j;
+        while b.get(j).is_some_and(|c| c.is_ascii_digit()) {
+            j += 1;
+        }
+        (j > von).then_some(j)
+    };
+    let von = if b.get(i) == Some(&b'-') { i + 1 } else { i };
+    let mut j = ziffern(von)?;
+    if b[von] == b'0' && j > von + 1 {
+        return None;
+    }
+    if b.get(j) == Some(&b'.') {
+        j = ziffern(j + 1)?;
+    }
+    if matches!(b.get(j), Some(b'e' | b'E')) {
+        j += if matches!(b.get(j + 1), Some(b'+' | b'-')) { 2 } else { 1 };
+        j = ziffern(j)?;
+    }
+    Some(j)
+}
+
+/// Schlüssel und `:` in einem JSON-Objekt; liefert (Ende des Schlüssels, Beginn des Werts).
+fn json_schluessel(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    let e = json_string_ende(b, i)?;
+    let j = json_leer(b, e);
+    (*b.get(j)? == b':').then(|| (e, json_leer(b, j + 1)))
+}
+
+/// Ende eines vollständigen, gültigen JSON-Werts ab `i` (ohne Rekursion – beliebig tief wie `JSON.parse`).
+fn json_wert_ende(b: &[u8], mut i: usize) -> Option<usize> {
+    let mut offen: Vec<u8> = Vec::new();
+    loop {
+        match *b.get(i)? {
+            auf @ (b'[' | b'{') => {
+                i = json_leer(b, i + 1);
+                if *b.get(i)? == auf + 2 {
+                    i += 1; // leer: `]` = `[` + 2, `}` = `{` + 2
+                } else {
+                    offen.push(auf);
+                    if auf == b'{' {
+                        i = json_schluessel(b, i)?.1;
+                    }
+                    continue;
+                }
             }
-            (j > i).then_some(j)
+            b'"' => i = json_string_ende(b, i)?,
+            _ => i = json_einfach_ende(b, i)?,
+        }
+        loop {
+            let Some(&auf) = offen.last() else { return Some(i) };
+            i = json_leer(b, i);
+            let c = *b.get(i)?;
+            if c == b',' {
+                i = json_leer(b, i + 1);
+                if auf == b'{' {
+                    i = json_schluessel(b, i)?.1;
+                }
+                break;
+            }
+            if c != auf + 2 {
+                return None;
+            }
+            offen.pop();
+            i += 1;
         }
     }
 }
 
 /// Liefert aus einer gespeicherten Kammer `{"v":1,"name":…,"eintraege":[…]}` (K-080) den Wert von `eintraege`
-/// roh (unverändert), wenn er ein Array ist; ein reines Array wird selbst geliefert. Sonst `None` (= keine Kammer).
+/// roh (unverändert); ein reines Array wird selbst geliefert. Leseregel wie bin/pizza.js und Playground (HOST-ABI):
+/// führendes BOM erlaubt, vollständiges gültiges JSON, `v` fehlt oder ist 1, doppelte Felder: das letzte gilt.
+/// Sonst `None` (= unlesbar).
 pub fn eintraege_roh(json: &str) -> Option<&str> {
+    let json = json.strip_prefix('\u{feff}').unwrap_or(json);
     let b = json.as_bytes();
-    let ws = |i: &mut usize| {
-        while *i < b.len() && matches!(b[*i], b' ' | b'\t' | b'\n' | b'\r') {
-            *i += 1;
-        }
-    };
-    let mut i = 0;
-    if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        i = 3;
-    }
-    ws(&mut i);
-    if b.get(i) == Some(&b'[') {
-        let e = json_wert_ende(b, i)?;
-        return Some(&json[i..e]);
-    }
-    if b.get(i) != Some(&b'{') {
+    let mut i = json_leer(b, 0);
+    let ende = json_wert_ende(b, i)?;
+    if json_leer(b, ende) != b.len() {
         return None;
     }
-    i += 1;
-    loop {
-        ws(&mut i);
-        if b.get(i)? != &b'"' {
-            return None;
-        }
-        let ke = json_string_ende(b, i)?;
-        let schluessel = &json[i + 1..ke - 1];
-        i = ke;
-        ws(&mut i);
-        if b.get(i)? != &b':' {
-            return None;
-        }
-        i += 1;
-        ws(&mut i);
-        let we = json_wert_ende(b, i)?;
-        if schluessel == "eintraege" {
-            return if b[i] == b'[' { Some(&json[i..we]) } else { None };
-        }
-        i = we;
-        ws(&mut i);
-        if b.get(i)? != &b',' {
-            return None;
-        }
-        i += 1;
+    if b[i] == b'[' {
+        return Some(&json[i..ende]);
     }
+    if b[i] != b'{' {
+        return None;
+    }
+    // Ab hier ist das Objekt geprüft: Feld für Feld bis zur schließenden Klammer.
+    let (mut fassung, mut eintraege) = (None, None);
+    i = json_leer(b, i + 1);
+    while b[i] != b'}' {
+        let (ke, von) = json_schluessel(b, i)?;
+        let bis = json_wert_ende(b, von)?;
+        match &json[i..ke] {
+            "\"v\"" => fassung = Some(&json[von..bis]),
+            "\"eintraege\"" => eintraege = Some(&json[von..bis]),
+            _ => {}
+        }
+        i = json_leer(b, bis);
+        if b[i] == b',' {
+            i = json_leer(b, i + 1);
+        }
+    }
+    let v1 = fassung.is_none_or(|v| v.parse::<f64>() == Ok(1.0));
+    eintraege.filter(|e| v1 && e.starts_with('['))
 }
 
 /// Ein Teil einer Kennung (Raum- oder Kammername, K-088/K-106): `[a-z0-9-]{1,40}`.
@@ -247,15 +291,34 @@ pub fn vorrat_pfad(ordner: &Path, kennung: &str) -> Option<PathBuf> {
 }
 
 /// Liest die gespeicherten Einträge der Kammer mit der Kennung `name` (K-080/K-081/K-106); ungültige Kennung oder
-/// keine Datei → `None`.
-pub fn vorrat_datei_lesen(ordner: &Path, name: &str) -> Option<Vec<u8>> {
-    let t = std::fs::read_to_string(vorrat_pfad(ordner, name)?).ok()?;
-    eintraege_roh(&t).map(|s| s.as_bytes().to_vec())
+/// keine Datei → `Ok(None)`, vorhanden, aber unlesbar → `Err`.
+pub fn vorrat_datei_lesen(ordner: &Path, name: &str) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::ErrorKind;
+    let Some(pfad) = vorrat_pfad(ordner, name) else { return Ok(None) };
+    match std::fs::read_to_string(pfad) {
+        Ok(t) => match eintraege_roh(&t) {
+            Some(s) => Ok(Some(s.as_bytes().to_vec())),
+            None => Err(ErrorKind::InvalidData.into()),
+        },
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Wohin eine unlesbare Kammerdatei vor dem ersten Speichern kommt: `<name>.json.kaputt` (HOST-ABI).
+pub fn vorrat_pfad_kaputt(pfad: &Path) -> PathBuf {
+    pfad.with_extension("json.kaputt")
+}
+
+/// Speicherort beschreibbar (HOST-ABI, Abfrage)? Legt den Ordner an und probiert es mit einer Datei aus.
+fn vorrat_beschreibbar(ordner: &Path) -> bool {
+    let probe = ordner.join(format!(".probe.{}.tmp", std::process::id()));
+    std::fs::create_dir_all(ordner).and_then(|()| std::fs::write(&probe, "")).and_then(|()| std::fs::remove_file(&probe)).is_ok()
 }
 
 /// Speichert eine Kammer atomar (Temp-Datei im Zielordner + Umbenennen, K-081) unter ihrer Kennung (K-106);
-/// ungültige Kennung → `InvalidInput`.
-pub fn vorrat_datei_schreiben(ordner: &Path, name: &str, json: &[u8]) -> std::io::Result<()> {
+/// ungültige Kennung → `InvalidInput`. `sichern`: die alte, unlesbare Datei vorher nach `<name>.json.kaputt` umbenennen.
+pub fn vorrat_datei_schreiben(ordner: &Path, name: &str, json: &[u8], sichern: bool) -> std::io::Result<()> {
     let Some(ziel) = vorrat_pfad(ordner, name) else {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("Ungültige Kennung '{}'", name)));
     };
@@ -263,7 +326,8 @@ pub fn vorrat_datei_schreiben(ordner: &Path, name: &str, json: &[u8]) -> std::io
     std::fs::create_dir_all(zielordner)?;
     let tmp = ziel.with_extension(format!("json.{}.tmp", std::process::id()));
     std::fs::write(&tmp, json)?;
-    if let Err(e) = std::fs::rename(&tmp, &ziel) {
+    let beiseite = if sichern { std::fs::rename(&ziel, vorrat_pfad_kaputt(&ziel)) } else { Ok(()) };
+    if let Err(e) = beiseite.and_then(|()| std::fs::rename(&tmp, &ziel)) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
@@ -470,6 +534,10 @@ pub(crate) struct Zustand {
     panik: bool,
     /// Ordner der Vorratskammern (`None` = keine Speicherung).
     vorrat: Option<PathBuf>,
+    /// Speicherort schon mit einer Probedatei geprüft (einmal je Lauf)?
+    vorrat_geprueft: bool,
+    /// Vorhandene, aber unlesbare Kammern – beim ersten Speichern wird die alte Datei beiseitegelegt.
+    vorrat_kaputt: Vec<String>,
     /// Gelesene Kammer, die nicht in den Puffer passte (Retry wie K-013).
     vorrat_wartend: Option<Vec<u8>>,
     /// Feste Werte für `echtzeit_ms`/`zone_ms` (K-087, K-154).
@@ -657,7 +725,7 @@ pub fn fuehre_aus(pkarton: &[u8], args: &[String], mut opt: Optionen, senke: &mu
     let kueche = crate::kueche::Kueche::neu(module.clone(), koeche, opt.kuechen_chaos, uhr);
     let herd = crate::herd::HerdZustand::neu(opt.herd.take(), opt.herd_messung.clone());
     let klang = crate::klang::KlangZustand::neu(opt.klang.clone());
-    let zustand = Zustand { senke: std::mem::replace(senke, Senke::Sammeln(Vec::new())), quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, panik: false, vorrat: opt.vorrat.take(), vorrat_wartend: None, uhr, kueche, herd, klang };
+    let zustand = Zustand { senke: std::mem::replace(senke, Senke::Sammeln(Vec::new())), quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang };
     let mut store = Store::new(&engine, zustand);
     let code = lauf(&mut store, &module, args, &opt);
     *senke = std::mem::replace(&mut store.data_mut().senke, Senke::Sammeln(Vec::new()));
@@ -742,14 +810,18 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
         linker.func_wrap("pizza", "echtzeit_ms", |c: Caller<'_, Zustand>| -> f64 { c.data().uhr.echtzeit_ms() })?;
         // Ortszeit-Versatz für `Uhr.zone()` (K-154): `--zone=N` fest; mit `--echtzeit=N` ohne `--zone` 0; sonst Systemzeitzone.
         linker.func_wrap("pizza", "zone_ms", |c: Caller<'_, Zustand>| -> f64 { c.data().uhr.zone_ms() })?;
-        // Vorratskammer (K-079–K-081): kap -1 = Abfrage; sonst Einträge als JSON-Array, -1 = keine Kammer,
+        // Vorratskammer (K-079–K-081): kap -1 = Abfrage (nicht beschreibbar → 0, Rest des Laufs ohne Speicherung); sonst Einträge als JSON-Array, -1 = keine Kammer,
         // Länge > kap → nichts schreiben, Daten behalten, erneuter Aufruf mit größerem Puffer (wie K-013).
         linker.func_wrap(
             "pizza",
             "vorrat_lesen",
             |mut c: Caller<'_, Zustand>, np: i32, nn: i32, puffer: i32, kap: i32| -> Result<i32, wasmi::Error> {
                 if kap < 0 {
-                    return Ok(c.data().vorrat.is_some() as i32);
+                    let d = c.data_mut();
+                    if !std::mem::replace(&mut d.vorrat_geprueft, true) {
+                        d.vorrat = d.vorrat.take().filter(|o| vorrat_beschreibbar(o));
+                    }
+                    return Ok(d.vorrat.is_some() as i32);
                 }
                 let daten = match c.data_mut().vorrat_wartend.take() {
                     Some(d) => d,
@@ -759,8 +831,16 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
                             return Ok(-1);
                         };
                         match vorrat_datei_lesen(&ordner, &name) {
-                            Some(d) => d,
-                            None => return Ok(-1),
+                            Ok(Some(d)) => d,
+                            Ok(None) => return Ok(-1),
+                            Err(_) => {
+                                let datei = name.rsplit('/').next().unwrap_or(&name);
+                                let t = format!("Hinweis: Vorratskammer '{name}' ist nicht lesbar und gilt als leer (beim Speichern bleibt die alte Datei als {datei}.json.kaputt erhalten).");
+                                let d = c.data_mut();
+                                d.senke.hinweis(&t);
+                                d.vorrat_kaputt.push(name);
+                                return Ok(-1);
+                            }
                         }
                     }
                 };
@@ -786,9 +866,15 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
                 let aenderung = text(&c, ep, en);
                 let d = c.data_mut();
                 d.senke.sende(Ereignis::Vorrat { name: name.clone(), aenderung });
+                let kaputt = d.vorrat_kaputt.iter().position(|k| *k == name);
                 match &d.vorrat {
-                    Some(ordner) => match vorrat_datei_schreiben(ordner, &name, json.as_bytes()) {
-                        Ok(()) => 0,
+                    Some(ordner) => match vorrat_datei_schreiben(ordner, &name, json.as_bytes(), kaputt.is_some()) {
+                        Ok(()) => {
+                            if let Some(i) = kaputt {
+                                d.vorrat_kaputt.swap_remove(i);
+                            }
+                            0
+                        }
                         Err(_) => -1,
                     },
                     None => 0,
