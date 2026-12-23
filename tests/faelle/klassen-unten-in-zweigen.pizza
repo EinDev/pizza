@@ -21,3 +21,16 @@ neu B(3, -1);
 neu B(3, 0);
 neu B(6, 2, 0);
 neu B(6, 0, 9);
+// ein Weg, der wirft, braucht kein unten(…); einer, der vorher endet, schon (dann bleibt der Basiskonstruktor ohne Argumente)
+klasse C { C() { Bote.sage("C()"); } C(salami x) { Bote.sage("C(" + x + ")"); } }
+klasse D erbt C {
+  salami f = 7;
+  D(salami n) { falls (n > 0) { unten(n); } sonst { wirf neu Ananas("zu klein"); } }
+  D(salami n, salami m) { probier { unten(n / m); } verbrannt (RechenAnanas x) { wirf neu Ananas("geteilt"); } rand { Bote.sage("rand"); } }
+  D(salami n, salami m, salami o) { wähle (n) { fall 1 -> { falls (m > 0) { abbrechen; } unten(1); } standard -> unten(2); } }
+}
+Bote.sage(neu D(1).f);
+probier { neu D(0); } verbrannt (Ananas x) { Bote.sage(x.nachricht()); }
+Bote.sage(neu D(4, 2).f);
+probier { neu D(4, 0); } verbrannt (Ananas x) { Bote.sage(x.nachricht()); }
+Bote.sage(neu D(1, 1, 0).f);

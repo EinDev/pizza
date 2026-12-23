@@ -147,7 +147,7 @@ zusätzlich ein Pool-Objekt aus `Pizzaiolo.kuechenPool(k)` als `koeche`). `BUILT
 PizzaLang.intern.analysiere(ast)   // → [{ code, text, zeile, spalte }] – Warnungen vor dem Start (W0666, W0032), sortiert wie im Lauf
 PizzaLang.intern.pruefe(ast)       // → null | { code, text, zeile, spalte, d } – Startprüfung (Q0004, P0010, P0011, R0001, A0001, P0013), Text wie fehler-Ereignis
 PizzaLang.intern.startpruefung(ast) // → { fehler: wie pruefe, herdNoetig, klangNoetig } – vom Wasm-Compiler genutzt (gleiche Prüfung, Herd-Erkennung K-128, Klang K-153)
-PizzaLang.intern.untenSicher(body)  // → true/false: ruft jeder Weg durch den Konstruktorrumpf unten(…)? (SPEC §14.9) – vom Wasm-Compiler genutzt
+PizzaLang.intern.untenSicher(body)  // → true/false: ruft jeder Weg durch den Konstruktorrumpf unten(…) oder wirft? (SPEC §14.9) – vom Wasm-Compiler genutzt
 PizzaLang.intern.ANANAS_BAUM       // [[name, basisName|null], …] – eingebaute Ananas-Hierarchie (SPEC §8)
 PizzaLang.intern.MAX_STAPEL        // 1500 – Stapeltiefe (SPEC §14.4)
 PizzaLang.intern.STANDARD_LIMIT    // 5_000_000 – Standard-Schrittlimit

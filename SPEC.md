@@ -801,7 +801,7 @@ regelt `EINGABE.md`.
 - Nicht-`tiefkühl` `hauptgang`: Es wird ein Objekt der Klasse (ohne Argumente) erzeugt und die Methode darauf aufgerufen.
 - Konstruktion: ohne `unten(…)` → Basis-Konstruktor ohne Argumente, dann eigene Feld-Initialisierer, dann Rumpf. Mit
   `unten(…)` im Rumpf laufen Basis-Konstruktion und eigene Feld-Initialisierer an dieser Stelle; das gilt auch in Zweigen, wenn
-  **jeder** Weg `unten(…)` ruft (`falls`/`sonst`, `wähle` mit `standard`, Blöcke, `probier` samt allen Fängen). Eine Klasse ohne
+  **jeder** Weg `unten(…)` ruft oder wirft (`falls`/`sonst`, `wähle` mit `standard`, Blöcke, `probier` samt allen Fängen). Eine Klasse ohne
   Konstruktor reicht Argumente an die Basis weiter; gibt es nirgends einen Konstruktor, sind Argumente ein Fehler.
 - Arität: `LaufzeitAnanas: Methode 'm' erwartet N Argument(e), bekam M.`; unbekannter benannter Parameter:
   `… hat keinen Parameter 'x'.` (wird zuerst geprüft). Lambdas sind tolerant: fehlende Argumente → `karton`,
