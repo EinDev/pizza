@@ -1,14 +1,17 @@
 //! Herd-Fenster: JNI-Eingänge von `Fenster.java` (alle im UI-Faden). Der Ablauf steht in `zeichner.rs`.
 
+use std::cell::RefCell;
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jni_sys::{jboolean, jclass, jfloat, jint, jobject, jstring, JNIEnv};
+use jni_sys::{jboolean, jclass, jfloat, jfloatArray, jint, jintArray, jlong, jobject, jstring, JNIEnv};
 use pizzahost::herd_fenster::w3c_tastenname;
 
 use crate::jni::{grenze, rust_text};
+use crate::lage::spielfeld;
 use crate::lauf::lauf;
+use crate::steuerung::{Finger, Steuerung};
 use crate::system::NativesFenster;
 use crate::zeichner::{AnHerd, Tun};
 
@@ -25,10 +28,99 @@ fn tun(t: Tun) {
     an_herd(AnHerd::Tun(t));
 }
 
-/// `static native void verbinde()`: neue Ansicht; Titel und Mausfang kommen noch einmal
+/// Handy-Steuerung und Mausfang der Ansicht, die gerade da ist (alles im UI-Faden).
+#[derive(Default)]
+struct Bedienung {
+    steuerung: Option<Steuerung>,
+    /// Die Maus ist gefangen (`requestPointerCapture`)
+    maus: bool,
+}
+thread_local! {
+    static BEDIENUNG: RefCell<Bedienung> = RefCell::default();
+}
+
+/// Ändert die Bedienung und meldet dem Programm, wenn dadurch der Mausfang beginnt oder endet: gefangen ist er durch die Maus
+/// oder seit der ersten Berührung der Handy-Steuerung.
+fn bediene<T>(was: impl FnOnce(&mut Bedienung) -> (T, Vec<Tun>)) -> T {
+    BEDIENUNG.with_borrow_mut(|b| {
+        let gefangen = |b: &Bedienung| b.maus || b.steuerung.as_ref().is_some_and(|s| s.gefangen());
+        let vorher = gefangen(b);
+        let (t, eingaben) = was(b);
+        eingaben.into_iter().filter(|e| !matches!(e, Tun::Gefangen(_))).for_each(tun);
+        if gefangen(b) != vorher {
+            tun(Tun::Gefangen(!vorher));
+        }
+        t
+    })
+}
+
+/// `static native void lage(int breite, int hoehe, int links, int oben, int rechts, int unten, float seiten, float dichte, int[] aus)`:
+/// Lage der Fläche in der Ansicht und Größe ihres Bildpuffers → `aus` = x, y, Breite, Höhe, Pufferbreite, Pufferhöhe (Pixel).
+/// Die Steuerung erfährt dabei ihre Größe.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_pizza_huelle_Fenster_lage(env: *mut JNIEnv, _k: jclass, b: jint, h: jint, links: jint, oben: jint, rechts: jint, unten: jint, seiten: jfloat, dichte: jfloat, aus: jintArray) {
+    grenze(|| {
+        let rand = [links, oben, rechts, unten];
+        let l = spielfeld((b, h), rand, seiten as f64, dichte as f64);
+        let z = [l.x, l.y, l.breite, l.hoehe, l.puffer.0, l.puffer.1];
+        unsafe { ((**env).v1_6.SetIntArrayRegion)(env, aus, 0, z.len() as jint, z.as_ptr()) };
+        BEDIENUNG.with_borrow_mut(|bed| {
+            if let Some(s) = &mut bed.steuerung {
+                let d = dichte.max(0.1) as f64;
+                s.lege((b as f64 / d, h as f64 / d), rand.map(|x| x as f64 / d));
+            }
+        });
+    })
+}
+
+/// `static native void steuerung(boolean an, boolean springen)`: Handy-Steuerung neu beginnen bzw. entfernen
+#[no_mangle]
+pub extern "system" fn Java_pizza_huelle_Fenster_steuerung(_env: *mut JNIEnv, _k: jclass, an: jboolean, springen: jboolean) {
+    grenze(|| {
+        bediene(|b| {
+            let los = b.steuerung.take().map(|mut s| s.los()).unwrap_or_default();
+            b.steuerung = an.then(|| Steuerung::neu(springen));
+            ((), los)
+        })
+    })
+}
+
+/// `static native void finger(int was, int id, float x, float y, long zeit)`: ein Finger auf der Handy-Steuerung (logische Pixel,
+/// Millisekunden); `was` wie [`Finger`]
+#[no_mangle]
+pub extern "system" fn Java_pizza_huelle_Fenster_finger(_env: *mut JNIEnv, _k: jclass, was: jint, id: jint, x: jfloat, y: jfloat, zeit: jlong) {
+    grenze(|| {
+        let was = match was {
+            0 => Finger::Unten,
+            1 => Finger::Bewegt,
+            2 => Finger::Hoch,
+            _ => Finger::Abbruch,
+        };
+        bediene(|b| ((), b.steuerung.as_mut().map(|s| s.finger(was, id, x as f64, y as f64, zeit)).unwrap_or_default()))
+    })
+}
+
+/// `static native void steuerungsbild(float[] aus)`: was `Steuerung.java` zeichnet (logische Pixel) → Knüppel x, y, Knauf-Versatz x, y,
+/// Sprint, Sprungknopf x, y (−1 = keiner), Sprungknopf gedrückt
+#[no_mangle]
+pub extern "system" fn Java_pizza_huelle_Fenster_steuerungsbild(env: *mut JNIEnv, _k: jclass, aus: jfloatArray) {
+    grenze(|| {
+        let b = BEDIENUNG.with_borrow(|b| b.steuerung.as_ref().map(|s| s.bild()).unwrap_or_default());
+        let s = b.sprung.unwrap_or((-1.0, -1.0));
+        let ja = |x: bool| if x { 1.0 } else { 0.0 };
+        let z = [b.knueppel.0, b.knueppel.1, b.knauf.0, b.knauf.1, ja(b.sprint), s.0, s.1, ja(b.sprung_unten)].map(|x| x as jfloat);
+        unsafe { ((**env).v1_6.SetFloatArrayRegion)(env, aus, 0, z.len() as jint, z.as_ptr()) };
+    })
+}
+
+/// `static native void verbinde()`: neue Ansicht; Spielfeld, Titel und Mausfang kommen noch einmal
 #[no_mangle]
 pub extern "system" fn Java_pizza_huelle_Fenster_verbinde(_env: *mut JNIEnv, _k: jclass) {
     grenze(|| {
+        // Finger und gefangene Maus der alten Ansicht gibt es nicht mehr
+        bediene(|b| (*b = Bedienung::default(), Vec::new()));
+        tun(Tun::Loslassen);
         an_herd(AnHerd::Verbinde);
     })
 }
@@ -94,16 +186,19 @@ pub extern "system" fn Java_pizza_huelle_Fenster_rad(_env: *mut JNIEnv, _k: jcla
     grenze(|| tun(Tun::Rad(r as f64)))
 }
 
-/// `static native void gefangen(boolean an)`
+/// `static native void gefangen(boolean an)`: die Maus (nicht die Handy-Steuerung) ist gefangen bzw. frei
 #[no_mangle]
 pub extern "system" fn Java_pizza_huelle_Fenster_gefangen(_env: *mut JNIEnv, _k: jclass, an: jboolean) {
-    grenze(|| tun(Tun::Gefangen(an)))
+    grenze(|| bediene(|b| (b.maus = an, Vec::new())))
 }
 
-/// `static native void loslassen()`
+/// `static native void loslassen()`: alle Tasten, Knöpfe und Finger
 #[no_mangle]
 pub extern "system" fn Java_pizza_huelle_Fenster_loslassen(_env: *mut JNIEnv, _k: jclass) {
-    grenze(|| tun(Tun::Loslassen))
+    grenze(|| {
+        bediene(|b| ((), b.steuerung.as_mut().map(|s| s.los()).unwrap_or_default()));
+        tun(Tun::Loslassen)
+    })
 }
 
 /// `static native void taste(String name, boolean unten)`: `name` wie `KeyboardEvent.key` im Browser (`a`, `ArrowLeft`)

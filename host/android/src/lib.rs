@@ -9,7 +9,10 @@
 //! | `post.rs` | Nachrichten Rust → Java (Postfach, das der UI-Faden leert) |
 //! | `konsole.rs` | Mitschrift der Ausgaben, Eingabezeile |
 //! | `zeichner.rs` | Herd: Ablauf des Herd-Fadens (Takte, Fläche, Pause) – ohne Android testbar |
-//! | `fenster.rs` | Herd: `ANativeWindow`, Glut, Eingaben aus Java |
+//! | `regler.rs` | Herd: Auflösung der 3D-Szene nach der Bildrate |
+//! | `lage.rs` | Herd: wo das Spielfeld auf dem Schirm liegt |
+//! | `steuerung.rs` | Herd: Handy-Steuerung (Laufknüppel, Umsehen, Sprungknopf) |
+//! | `fenster.rs` | Herd: `ANativeWindow`, Eingaben aus Java |
 //! | `theke.rs` | Theke: Brücke zur WebView |
 //! | `klang.rs` | Wiedergabe anlegen und anhalten |
 //! | `kern.rs`, `jni.rs`, `system.rs` | allgemeine JNI-Eingänge, JNI-Hilfen, NDK-Funktionen |
@@ -18,8 +21,11 @@
 
 pub mod klang;
 pub mod konsole;
+pub mod lage;
 pub mod lauf;
 pub mod post;
+pub mod regler;
+pub mod steuerung;
 pub mod theke;
 pub mod zeichner;
 

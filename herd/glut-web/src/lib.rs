@@ -35,7 +35,7 @@ impl GlutWeb {
     /// Legt die Glut für ein `OffscreenCanvas` (Render-Worker) oder ein `HTMLCanvasElement` (Hauptthread) an.
     /// `breite`/`hoehe` in Gerätepixeln, `msaa` 1 oder 4, `sparsam` = Sparstufe für Handys. Fehler: Text (z. B. kein WebGPU/WebGL2).
     pub async fn erzeuge(canvas: JsValue, breite: u32, hoehe: u32, msaa: u32, sparsam: Option<bool>) -> Result<GlutWeb, JsValue> {
-        let opt = Optionen { adapter: Adapter::Gpu, msaa: if msaa >= 4 { 4 } else { 1 }, instancing: true, vsync: true, sparsam: sparsam.unwrap_or(false) };
+        let opt = Optionen { adapter: Adapter::Gpu, msaa: if msaa >= 4 { 4 } else { 1 }, instancing: true, vsync: true, sparsam: sparsam.unwrap_or(false), schnittstellen: None };
         let ziel = match canvas.dyn_into::<web_sys::OffscreenCanvas>() {
             Ok(c) => Ziel::OffscreenCanvas { canvas: c, breite, hoehe },
             Err(v) => match v.dyn_into::<web_sys::HtmlCanvasElement>() {

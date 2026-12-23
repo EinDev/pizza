@@ -3,20 +3,32 @@
 //! Ein Takt wird nur angefordert, solange Fenster, Fläche und App sichtbar sind; sonst wartet das Programm in `herd_warte`, bis es
 //! weitergeht ([`Taktgeber::weiter`], ohne Nachholen). Bildpakete sind Deltas: keines geht verloren, auch ohne Fläche nicht.
 //! Geht nur die Fläche weg (App verdeckt, gedreht), behält die Glut Gerät und Ressourcen und bekommt später eine neue.
+//!
+//! **Tempo auf Handys:** Die Glut läuft in der Sparstufe, [`Regler`] stellt die Auflösung der 3D-Szene nach der Bildrate ein. Ist
+//! beim Eintreffen eines Bildes schon der nächste Takt fällig, geht er **vor** dem Zeichnen hinaus: Programm und Zeichner
+//! rechnen dann nebeneinander. Bremst dagegen die Grafik, bleibt es bei der Reihenfolge der EXE (sonst hinkte das Bild nach).
 
 use std::collections::VecDeque;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use herd_glut::{Adapter, FensterHandle, Glut, Optionen as GlutOptionen, Ziel};
+use herd_glut::wgpu::{Backends, DeviceType};
+use herd_glut::{adapter_arten, Adapter, FensterHandle, Glut, Optionen as GlutOptionen, Ziel};
 use pizzahost::herd_fenster::{spielfeld_punkt, AnFenster, Eingabe, Taktgeber, GESCHLOSSEN};
 
-use crate::lauf::{Ansicht, Lauf};
+use crate::lauf::{panik_text, Ansicht, Lauf};
 use crate::post::art;
+use crate::regler::Regler;
 
 /// Meldung ohne nutzbaren Grafiktreiber (Android-Fassung von `anzeige::HERD_KEINE_GRAFIK`).
 pub const KEINE_GRAFIK: &str = "Dieses Programm braucht für sein Herd-Fenster Vulkan oder OpenGL ES 3. Das Gerät bietet beides nicht in der nötigen Form an.";
+
+/// Wartete das letzte Bild länger auf Grafik oder Bildschirm, bremst nicht der Prozessor.
+const GRAFIK_BREMST: Duration = Duration::from_millis(3);
+/// Längere Lücken (Laden) sagen nichts über die Bildrate.
+const MESSLUECKE: Duration = Duration::from_secs(3);
 
 /// Eingabe des Nutzers; Punkte in Gerätepixeln der Fläche.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,7 +58,7 @@ pub enum AnHerd {
     /// Die Fläche geht gleich weg; geantwortet wird, wenn niemand mehr darauf zeichnet
     FlaecheWeg(Sender<()>),
     Sichtbar(bool),
-    /// Neue Ansicht: Titel und Mausfang noch einmal melden
+    /// Neue Ansicht: Spielfeld, Titel und Mausfang noch einmal melden
     Verbinde,
     Tun(Tun),
     /// Der Nutzer schließt das Fenster (Zurück)
@@ -62,44 +74,88 @@ pub trait Grafik {
     fn flaeche_weg(&mut self);
     fn groesse(&mut self, breite: u32, hoehe: u32);
     fn bild(&mut self, paket: &[u8]) -> Result<(), String>;
+    /// So lange stand das letzte Bild vor der Fläche an (Grafik oder Bildschirm kam nicht nach).
+    fn gewartet(&self) -> Duration;
+    /// Auflösung der 3D-Szene in Pixeln ([`Regler`]).
+    fn pixel3d(&mut self, pixel: f64);
     fn schliesse(&mut self);
+}
+
+/// Vulkan zuerst, außer dahinter steckt nur der Prozessor und OpenGL ES hat eine echte Grafik.
+fn reihenfolge(vulkan: &[DeviceType], gl: impl FnOnce() -> Vec<DeviceType>) -> [Backends; 2] {
+    let echt = |a: &[DeviceType]| a.iter().any(|t| *t != DeviceType::Cpu);
+    if echt(vulkan) || !echt(&gl()) {
+        [Backends::VULKAN, Backends::GL]
+    } else {
+        [Backends::GL, Backends::VULKAN]
+    }
 }
 
 /// Die Glut (wgpu: Vulkan, sonst OpenGL ES) mit den Sparregeln der Handy-Ansicht des Playgrounds.
 #[derive(Default)]
-pub struct GlutGrafik(Option<Glut>);
+pub struct GlutGrafik {
+    glut: Option<Glut>,
+    pixel3d: f64,
+}
+
+impl GlutGrafik {
+    fn skaliere(&mut self) {
+        if let Some(g) = &mut self.glut {
+            let (b, h) = g.ziel_groesse();
+            g.setze_skala3d((self.pixel3d / (b as f64 * h as f64)).sqrt() as f32);
+        }
+    }
+}
 
 impl Grafik for GlutGrafik {
     fn oeffne(&mut self, fenster: Arc<dyn FensterHandle>, (breite, hoehe): (u32, u32)) -> Result<(), String> {
-        self.0 = None;
-        let mut opt = GlutOptionen { adapter: Adapter::Gpu, msaa: 1, vsync: true, sparsam: true, ..Default::default() };
-        let g = Glut::neu(Ziel::Fenster { fenster: fenster.clone(), breite, hoehe }, &opt).or_else(|e1| {
-            opt.adapter = Adapter::Software;
-            Glut::neu(Ziel::Fenster { fenster, breite, hoehe }, &opt).map_err(|e2| format!("{}; {}", e1, e2))
-        })?;
-        let i = g.adapter_info();
-        println!("Herd: {} ({:?})", i.name, i.backend);
-        self.0 = Some(g);
-        Ok(())
+        self.glut = None;
+        let mut fehler = Vec::new();
+        for s in reihenfolge(&adapter_arten(Backends::VULKAN), || adapter_arten(Backends::GL)) {
+            let opt = GlutOptionen { adapter: Adapter::Gpu, msaa: 1, vsync: true, sparsam: true, schnittstellen: Some(s), ..Default::default() };
+            let ziel = Ziel::Fenster { fenster: fenster.clone(), breite, hoehe };
+            // manche Treiber scheitern so, dass wgpu mit einer Panik aussteigt – die andere Schnittstelle kann trotzdem gehen
+            match catch_unwind(AssertUnwindSafe(|| Glut::neu(ziel, &opt).map_err(|e| e.to_string()))).unwrap_or_else(|e| Err(panik_text(&*e))) {
+                Ok(g) => {
+                    let i = g.adapter_info();
+                    println!("Herd: {} ({:?}), {} × {}", i.name, i.backend, breite, hoehe);
+                    self.glut = Some(g);
+                    self.skaliere();
+                    return Ok(());
+                }
+                Err(e) => fehler.push(format!("{:?}: {}", s, e)),
+            }
+        }
+        Err(fehler.join("; "))
     }
     fn flaeche(&mut self, f: Arc<dyn FensterHandle>, (b, h): (u32, u32)) -> Result<(), String> {
-        self.0.as_mut().map_or(Ok(()), |g| g.flaeche_setzen(f, b, h).map_err(|e| e.to_string()))
+        self.glut.as_mut().map_or(Ok(()), |g| g.flaeche_setzen(f, b, h).map_err(|e| e.to_string()))?;
+        self.skaliere();
+        Ok(())
     }
     fn flaeche_weg(&mut self) {
-        if let Some(g) = &mut self.0 {
+        if let Some(g) = &mut self.glut {
             g.flaeche_loesen();
         }
     }
     fn groesse(&mut self, breite: u32, hoehe: u32) {
-        if let Some(g) = &mut self.0 {
+        if let Some(g) = &mut self.glut {
             g.groesse(breite, hoehe);
         }
+        self.skaliere();
     }
     fn bild(&mut self, paket: &[u8]) -> Result<(), String> {
-        self.0.as_mut().map_or(Ok(()), |g| g.bild(paket).map(|_| ()).map_err(|e| e.to_string()))
+        self.glut.as_mut().map_or(Ok(()), |g| g.bild(paket).map(|_| ()).map_err(|e| e.to_string()))
+    }
+    fn gewartet(&self) -> Duration {
+        self.glut.as_ref().map_or(Duration::ZERO, |g| g.gewartet())
+    }
+    fn pixel3d(&mut self, pixel: f64) {
+        self.pixel3d = pixel;
+        self.skaliere();
     }
     fn schliesse(&mut self) {
-        self.0 = None;
+        self.glut = None;
     }
 }
 
@@ -118,6 +174,8 @@ pub struct Zeichner<G: Grafik> {
     titel: String,
     /// `herd.mausFangen`: Wunsch des Programms
     fang: bool,
+    /// Die Handy-Steuerung bekommt einen Sprungknopf
+    springen: bool,
     takt: Taktgeber,
     eingabe: Eingabe,
     zeiger: Option<(f64, f64)>,
@@ -127,6 +185,9 @@ pub struct Zeichner<G: Grafik> {
     gezeigt: bool,
     /// Lief es zuletzt? (Übergänge: loslassen bzw. ohne Nachholen weiter)
     lief: bool,
+    regler: Regler,
+    /// Beginn der laufenden Messsekunde und Bilder seither
+    messung: (Instant, u32),
 }
 
 impl<G: Grafik> Zeichner<G> {
@@ -142,6 +203,7 @@ impl<G: Grafik> Zeichner<G> {
             feld: (640.0, 360.0),
             titel: String::new(),
             fang: false,
+            springen: false,
             takt: Taktgeber::default(),
             eingabe: Eingabe::default(),
             zeiger: None,
@@ -149,7 +211,14 @@ impl<G: Grafik> Zeichner<G> {
             ausstehend: false,
             gezeigt: false,
             lief: false,
+            regler: Regler::default(),
+            messung: (Instant::now(), 0),
         }
+    }
+
+    pub fn mit_sprung(mut self, springen: bool) -> Self {
+        self.springen = springen;
+        self
     }
 
     /// Läuft bis zum Prozessende.
@@ -162,10 +231,10 @@ impl<G: Grafik> Zeichner<G> {
             };
             match n {
                 Ok(n) => {
-                    self.nachricht(n);
+                    self.nachricht(n, Instant::now());
                     // alles Wartende zuerst: der nächste Takt soll die neueste Eingabe tragen
                     while let Ok(n) = rx.try_recv() {
-                        self.nachricht(n);
+                        self.nachricht(n, Instant::now());
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -179,7 +248,16 @@ impl<G: Grafik> Zeichner<G> {
         self.offen && self.bereit && self.sichtbar && self.flaeche.is_some()
     }
 
-    fn nachricht(&mut self, n: AnHerd) {
+    fn melde_fenster(&self) {
+        self.lauf.post.sende_stand(art::FELD, 0, (self.feld.0 / self.feld.1).to_string());
+        self.lauf.post.sende_stand(art::TITEL, 0, self.titel.clone());
+    }
+
+    fn melde_fang(&self) {
+        self.lauf.post.sende_stand(art::MAUSFANG, if self.fang { 1 + self.springen as i64 } else { 0 }, "");
+    }
+
+    fn nachricht(&mut self, n: AnHerd, jetzt: Instant) {
         match n {
             AnHerd::Programm(AnFenster::Fenster { titel, breite, hoehe }) => {
                 self.schliesse();
@@ -188,8 +266,10 @@ impl<G: Grafik> Zeichner<G> {
                 self.takt.zuruecksetzen();
                 self.eingabe = Eingabe::default();
                 (self.ausstehend, self.gezeigt, self.lief) = (false, false, false);
+                self.regler = Regler::default();
+                self.grafik.pixel3d(self.regler.pixel());
                 self.titel = titel;
-                self.lauf.post.sende_stand(art::TITEL, 0, self.titel.clone());
+                self.melde_fenster();
                 self.lauf.fenster(Ansicht::Herd, true);
                 self.oeffne();
             }
@@ -197,6 +277,10 @@ impl<G: Grafik> Zeichner<G> {
                 self.ausstehend = false;
                 if self.offen {
                     self.pakete.push_back(p);
+                    // spät dran: Das Programm rechnet schon weiter, während wir zeichnen (erst nach dem Anlauf der Uhr)
+                    if self.gezeigt && self.grafik.gewartet() < GRAFIK_BREMST {
+                        self.weiter(jetzt);
+                    }
                     self.zeichne();
                 }
             }
@@ -211,13 +295,13 @@ impl<G: Grafik> Zeichner<G> {
                     self.eingabe.gefangen = false;
                 }
                 self.fang = an;
-                self.lauf.post.sende_stand(art::MAUSFANG, an as i64, "");
+                self.melde_fang();
             }
             AnHerd::Verbinde => {
                 if self.offen {
-                    self.lauf.post.sende_stand(art::TITEL, 0, self.titel.clone());
+                    self.melde_fenster();
                 }
-                self.lauf.post.sende_stand(art::MAUSFANG, self.fang as i64, "");
+                self.melde_fang();
             }
             // das Ende meldet der Programm-Faden selbst (`Lauf::fertig`)
             AnHerd::Programm(AnFenster::Fertig(_)) => {}
@@ -311,6 +395,7 @@ impl<G: Grafik> Zeichner<G> {
                 let _ = self.von.send(GESCHLOSSEN.to_string());
                 return;
             }
+            self.messung.1 += 1;
             if !std::mem::replace(&mut self.gezeigt, true) {
                 self.takt.erstes_bild(Instant::now());
             }
@@ -328,17 +413,36 @@ impl<G: Grafik> Zeichner<G> {
         let laeuft = self.laeuft();
         if laeuft != self.lief {
             self.lief = laeuft;
+            self.messung = (jetzt, 0);
             if laeuft {
                 self.takt.weiter(jetzt);
             } else {
                 self.eingabe.loslassen();
             }
         }
+        if laeuft {
+            self.regle(jetzt);
+        }
         if !laeuft || self.ausstehend {
             return;
         }
         if let Some(n) = self.takt.anfordern(jetzt) {
             self.ausstehend = self.von.send(self.eingabe.takt_json(n)).is_ok();
+        }
+    }
+
+    /// Einmal je Sekunde: passt die Auflösung der 3D-Szene zur Bildrate?
+    fn regle(&mut self, jetzt: Instant) {
+        let (seit, bilder) = self.messung;
+        let dauer = jetzt.saturating_duration_since(seit);
+        if dauer < Duration::from_secs(1) {
+            return;
+        }
+        self.messung = (jetzt, 0);
+        let fps = (bilder as f64 / dauer.as_secs_f64()).round();
+        if dauer < MESSLUECKE && self.regler.sekunde(fps) {
+            println!("Herd: {} Bilder/s, 3D-Szene jetzt mit {:.0} Pixeln", fps, self.regler.pixel());
+            self.grafik.pixel3d(self.regler.pixel());
         }
     }
 }
@@ -353,6 +457,10 @@ pub mod pruef {
     pub struct Attrappe {
         pub tat: Arc<Mutex<Vec<String>>>,
         pub kaputt: bool,
+        /// Antwort auf `gewartet`
+        pub wartet: Arc<Mutex<Duration>>,
+        /// zuletzt eingestellte 3D-Auflösung
+        pub pixel: Arc<Mutex<f64>>,
     }
     impl Attrappe {
         pub fn neu() -> Attrappe {
@@ -381,6 +489,12 @@ pub mod pruef {
             self.t(format!("bild {}", p[0]));
             Ok(())
         }
+        fn gewartet(&self) -> Duration {
+            *self.wartet.lock().unwrap()
+        }
+        fn pixel3d(&mut self, pixel: f64) {
+            *self.pixel.lock().unwrap() = pixel;
+        }
         fn schliesse(&mut self) {
             self.t("schliesse".into());
         }
@@ -405,8 +519,8 @@ mod tests {
     use super::pruef::{Attrappe, Blech};
     use super::*;
     use crate::post::Post;
+    use pizzahost::herd_fenster::SCHRITT;
     use std::sync::mpsc;
-    use std::time::Duration;
 
     struct Probe {
         z: Zeichner<Attrappe>,
@@ -421,7 +535,7 @@ mod tests {
             Probe { z: Zeichner::neu(Lauf::neu(Post::neu(Box::new(|| {}))), tx, a.clone()), von, a, jetzt: Instant::now() }
         }
         fn an(&mut self, n: AnHerd) {
-            self.z.nachricht(n);
+            self.z.nachricht(n, self.jetzt);
             self.z.weiter(self.jetzt);
         }
         fn offen(kaputt: bool) -> Probe {
@@ -462,7 +576,7 @@ mod tests {
         let mut p = Probe::offen(false);
         p.von.try_recv().unwrap();
         p.taten();
-        p.z.nachricht(AnHerd::Tun(Tun::Taste("Links".into(), true)));
+        p.z.nachricht(AnHerd::Tun(Tun::Taste("Links".into(), true)), p.jetzt);
         p.weg();
         // das Bild zum letzten Takt kommt erst jetzt: liegen lassen
         p.bild(1);
@@ -499,6 +613,78 @@ mod tests {
         assert_eq!(p.z.eingabe.maus, (320.0, 180.0));
         p.an(AnHerd::Groesse(640, 360));
         assert_eq!(p.z.eingabe.maus, (640.0, 360.0));
+    }
+
+    #[test]
+    fn spaetes_bild_laesst_das_programm_schon_weiterrechnen() {
+        let mut p = Probe::offen(false);
+        p.von.try_recv().unwrap();
+        // Anlauf: erst das erste Bild zeigen, dann den zweiten Takt
+        p.jetzt += Duration::from_millis(300);
+        p.z.nachricht(AnHerd::Programm(AnFenster::Bild(vec![1])), p.jetzt);
+        assert!(p.von.try_recv().is_err());
+        p.jetzt = Instant::now() + SCHRITT;
+        p.an(AnHerd::Groesse(1280, 720));
+        p.von.try_recv().unwrap();
+        // Bild 2 kommt 20 ms später: Takt 3 ist fällig und wartet nicht aufs Zeichnen
+        p.jetzt += Duration::from_millis(20);
+        p.z.nachricht(AnHerd::Programm(AnFenster::Bild(vec![2])), p.jetzt);
+        assert!(p.von.try_recv().unwrap().contains("\"anzahl\":1"));
+        // bremst die Grafik, erst zeichnen
+        *p.a.wartet.lock().unwrap() = Duration::from_millis(9);
+        p.jetzt += Duration::from_millis(20);
+        p.z.nachricht(AnHerd::Programm(AnFenster::Bild(vec![3])), p.jetzt);
+        assert!(p.von.try_recv().is_err());
+        p.z.weiter(p.jetzt);
+        assert!(p.von.try_recv().is_ok());
+        assert!(p.taten().ends_with("bild 1,bild 2,bild 3"));
+    }
+
+    #[test]
+    fn ruckelt_es_wird_die_3d_szene_groeber() {
+        let mut p = Probe::offen(false);
+        assert_eq!(*p.a.pixel.lock().unwrap(), crate::regler::START);
+        for i in 0..90 {
+            p.jetzt += Duration::from_millis(33);
+            p.bild(i);
+        }
+        assert!(*p.a.pixel.lock().unwrap() < crate::regler::START, "30 Bilder je Sekunde sind zu wenig");
+        // eine Pause ist kein Ruckeln
+        let vorher = *p.a.pixel.lock().unwrap();
+        p.an(AnHerd::Sichtbar(false));
+        p.jetzt += Duration::from_secs(2);
+        p.an(AnHerd::Sichtbar(true));
+        p.jetzt += Duration::from_millis(20);
+        p.bild(0);
+        assert_eq!(*p.a.pixel.lock().unwrap(), vorher);
+    }
+
+    #[test]
+    fn die_ansicht_erfaehrt_spielfeld_titel_und_mausfang() {
+        let mut p = Probe::neu(false);
+        p.z.springen = true;
+        p.an(AnHerd::Programm(AnFenster::Mausfang(true)));
+        p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 1280.0, hoehe: 640.0 }));
+        let stand = |p: &Probe| -> Vec<(i32, i64, String)> {
+            std::iter::from_fn(|| p.z.lauf.post.nimm()).filter(|n| n.art >= 200).map(|n| (n.art, n.zahl, n.text)).collect()
+        };
+        assert_eq!(stand(&p), [(art::MAUSFANG, 2, "".into()), (art::FELD, 0, "2".into()), (art::TITEL, 0, "T".into())]);
+        // neue Activity
+        p.an(AnHerd::Verbinde);
+        assert_eq!(stand(&p), [(art::FELD, 0, "2".into()), (art::TITEL, 0, "T".into()), (art::MAUSFANG, 2, "".into())]);
+        p.an(AnHerd::Programm(AnFenster::Mausfang(false)));
+        assert_eq!(stand(&p), [(art::MAUSFANG, 0, "".into())]);
+    }
+
+    #[test]
+    fn vulkan_vor_opengl_ausser_es_waere_nur_der_prozessor() {
+        use DeviceType::{Cpu, IntegratedGpu, Other};
+        const V: [Backends; 2] = [Backends::VULKAN, Backends::GL];
+        const G: [Backends; 2] = [Backends::GL, Backends::VULKAN];
+        for (vulkan, gl, soll) in [(vec![IntegratedGpu], vec![Other], V), (vec![Cpu], vec![Other], G), (vec![Cpu], vec![Cpu], V), (vec![], vec![Other], G)] {
+            assert_eq!(reihenfolge(&vulkan, || gl.clone()), soll, "{:?} {:?}", vulkan, gl);
+        }
+        assert_eq!(reihenfolge(&[IntegratedGpu], || panic!("OpenGL ES gar nicht erst laden")), V);
     }
 
     #[test]

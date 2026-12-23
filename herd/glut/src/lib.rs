@@ -20,6 +20,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub use herd_kern;
 pub use wgpu;
@@ -100,11 +101,14 @@ pub struct Optionen {
     /// Sparstufe für Handys: ohne Bildschirmraum (Verdeckung, Bildspiegel), Spiegelbild immer „einfach“ (halbe Größe). Die
     /// Auflösung der 3D-Szene regelt `Glut::setze_skala3d`, die Kantenglättung `msaa`.
     pub sparsam: bool,
+    /// Nur diese Schnittstellen versuchen (`None` = alle des Systems). Android geht damit von Vulkan auf OpenGL ES zurück, wenn
+    /// der Vulkan-Treiber zwar da ist, aber kein Gerät zustande bringt. `WGPU_BACKEND` geht vor.
+    pub schnittstellen: Option<wgpu::Backends>,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Optionen { adapter: Adapter::Software, msaa: MSAA_STANDARD, instancing: true, vsync: true, sparsam: false }
+        Optionen { adapter: Adapter::Software, msaa: MSAA_STANDARD, instancing: true, vsync: true, sparsam: false, schnittstellen: None }
     }
 }
 
@@ -422,6 +426,7 @@ pub struct Glut {
     hdr_msaa: u32,
     /// Auflösung der 3D-Szene im HDR-Weg im Verhältnis zum Ziel (`setze_skala3d`)
     skala3d: f32,
+    gewartet: Duration,
     lay_nach: wgpu::BindGroupLayout,
     pl_nach: wgpu::PipelineLayout,
     mod_nach: wgpu::ShaderModule,
@@ -528,6 +533,14 @@ fn software_erzwungen() -> bool {
     std::env::var("HERD_SOFTWARE").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
 }
 
+/// Uhr für [`Glut::gewartet`]; im Browser gibt es `Instant` nicht.
+fn stoppuhr() -> Option<std::time::Instant> {
+    (!cfg!(target_arch = "wasm32")).then(std::time::Instant::now)
+}
+fn seit(uhr: Option<std::time::Instant>) -> Duration {
+    uhr.map_or(Duration::ZERO, |t| t.elapsed())
+}
+
 fn standard_backends() -> wgpu::Backends {
     if cfg!(target_arch = "wasm32") {
         wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL
@@ -538,6 +551,14 @@ fn standard_backends() -> wgpu::Backends {
     } else {
         wgpu::Backends::PRIMARY
     }
+}
+
+/// Arten der vorhandenen Adapter dieser Schnittstellen, ohne ein Gerät anzulegen (leer = kein Treiber).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn adapter_arten(schnittstellen: wgpu::Backends) -> Vec<wgpu::DeviceType> {
+    let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
+    d.backends = schnittstellen;
+    pollster::block_on(wgpu::Instance::new(d).enumerate_adapters(schnittstellen)).iter().map(|a| a.get_info().device_type).collect()
 }
 
 /// Adapterwahl. Software: `force_fallback_adapter` + Prüfung `DeviceType::Cpu`, sonst Fehler (kein Rückfall auf die GPU).
@@ -847,7 +868,7 @@ impl Glut {
     /// Neue Glut für ein Ziel, ohne zu blockieren (im Browser der einzige Weg; nativ gleichwertig zu `neu`).
     pub async fn neu_async(ziel: Ziel, opt: &Optionen) -> Result<Glut, Fehler> {
         let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
-        d.backends = wgpu::Backends::from_env().unwrap_or(standard_backends());
+        d.backends = wgpu::Backends::from_env().or(opt.schnittstellen).unwrap_or(standard_backends());
         match ziel {
             Ziel::Offscreen { breite, hoehe } => {
                 let instance = wgpu::Instance::new(d);
@@ -917,8 +938,9 @@ impl Glut {
     }
 
     async fn geraet(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), Fehler> {
-        // WebGL2 kann weniger als „downlevel“ (z. B. keine Storage-Puffer) – die Glut braucht davon nichts
-        let webgl = cfg!(target_arch = "wasm32") && adapter.get_info().backend == wgpu::Backend::Gl;
+        // WebGL2 und OpenGL ES 3.0 (ältere Handys) können weniger als „downlevel“ (z. B. keine Storage-Puffer) – die Glut
+        // braucht davon nichts
+        let webgl = cfg!(any(target_arch = "wasm32", target_os = "android")) && adapter.get_info().backend == wgpu::Backend::Gl;
         let grund = if webgl { wgpu::Limits::downlevel_webgl2_defaults() } else { wgpu::Limits::downlevel_defaults() };
         adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -1155,6 +1177,7 @@ impl Glut {
             hdr_format,
             hdr_msaa,
             skala3d: 1.0,
+            gewartet: Duration::ZERO,
             lay_nach,
             pl_nach,
             mod_nach,
@@ -1647,6 +1670,11 @@ impl Glut {
     /// Zahlen des letzten Bildes.
     pub fn statistik(&self) -> Statistik {
         self.stat
+    }
+    /// So lange stand das letzte Bild vor der Fläche an: Vulkan wartet beim Holen, OpenGL ES beim Zeigen, wenn Grafik oder
+    /// Bildschirm nicht nachkommen. Im Browser immer 0.
+    pub fn gewartet(&self) -> Duration {
+        self.gewartet
     }
     /// Tatsächliche Mehrfachabtastung (1 oder 4).
     pub fn msaa(&self) -> u32 {
@@ -2702,7 +2730,10 @@ impl Glut {
             ZielArt::Offscreen { ansicht, .. } => (wgpu::TextureFormat::Rgba8Unorm, ansicht.clone()),
             ZielArt::Fenster { flaeche: None, .. } => return Ok(stat),
             ZielArt::Fenster { flaeche: Some(flaeche), einrichtung, ansicht_format } => {
-                let tex = match flaeche.get_current_texture() {
+                let uhr = stoppuhr();
+                let tex = flaeche.get_current_texture();
+                self.gewartet = seit(uhr);
+                let tex = match tex {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(stat),
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -3179,7 +3210,9 @@ impl Glut {
         }
         self.queue.submit([enc.finish()]);
         if let Some(t) = fenster_textur {
+            let uhr = stoppuhr();
             self.queue.present(t);
+            self.gewartet += seit(uhr);
         }
         self.stat = stat;
         Ok(stat)

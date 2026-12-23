@@ -36,10 +36,16 @@ pub extern "system" fn Java_pizza_huelle_Kern_starte(env: *mut JNIEnv, _k: jclas
         // Verweis bleibt bis zum Prozessende: die eingeblendete Datei gehört dem AssetManager
         let anlagen = unsafe { ((**env).v1_6.NewGlobalRef)(env, anlagen) };
         match system::anlage(env, anlagen, c"programm.pkarton") {
-            Some(p) => l.starte(p, Some(PathBuf::from(rust_text(env, ordner)).join("vorrat")), GlutGrafik::default),
+            Some(p) => l.starte(p, Some(PathBuf::from(rust_text(env, ordner)).join("vorrat")), grafik),
             None => l.abbruch(KEIN_PROGRAMM),
         }
     })
+}
+
+/// Läuft im Herd-Faden: Dort geht die Zeit bis zum nächsten Bild vor Hintergrundarbeit.
+fn grafik() -> GlutGrafik {
+    system::vorrang();
+    GlutGrafik::default()
 }
 
 /// `static native void sichtbar(boolean an)`

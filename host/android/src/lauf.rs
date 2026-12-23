@@ -22,6 +22,7 @@ use pizzahost::wiedergabe::Wiedergabe;
 
 use crate::konsole::{Konsole, KonsolenAnzeige, KonsolenQuelle};
 use crate::post::{art, Post};
+use crate::steuerung::braucht_sprung;
 use crate::theke::Theke;
 use crate::zeichner::{AnHerd, Grafik, Zeichner};
 use crate::{klang, sperre};
@@ -99,7 +100,7 @@ impl Lauf {
         }
     }
 
-    fn programm<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &[u8], vorrat: Option<PathBuf>, grafik: fn() -> G) {
+    fn programm<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &'static [u8], vorrat: Option<PathBuf>, grafik: fn() -> G) {
         // ungültiges Karton-Modul: `fuehre_aus` meldet es selbst (Konsole)
         let gruppen = laufen::gruppen(pkarton).unwrap_or(Gruppen::default());
         let mut opt = Optionen {
@@ -122,7 +123,9 @@ impl Lauf {
                 l.an_herd(AnHerd::Programm(n));
             }));
             if let Some(rx) = sperre(&self.herd_von).take() {
-                self.faden("pizza-herd", 8 * 1024 * 1024, move |l| Zeichner::neu(l.clone(), tx, grafik()).schleife(rx));
+                self.faden("pizza-herd", 8 * 1024 * 1024, move |l| {
+                    Zeichner::neu(l.clone(), tx, grafik()).mit_sprung(braucht_sprung(pkarton)).schleife(rx)
+                });
             }
         } else if gruppen.theke {
             self.haupt(Ansicht::Theke);

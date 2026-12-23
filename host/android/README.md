@@ -31,6 +31,8 @@ Entwicklung am Emulator: `PIZZA_ANDROID_ABIS=x86_64 PIZZA_ANDROID_PROFIL=schnell
 | `post.rs`, `kern.rs`, `jni.rs` | `Kern`, `Nachricht` | Postfach, Laden, JNI-Hilfen |
 | `konsole.rs` | `Konsole` | Mitschrift, Eingabezeile |
 | `zeichner.rs`, `fenster.rs` | `Fenster` | Herd-Faden, Fläche, Eingaben |
+| `regler.rs`, `lage.rs` | – | Auflösung der 3D-Szene nach der Bildrate; Lage und Größe der Fläche |
+| `steuerung.rs` | `Steuerung` | Handy-Steuerung: Verhalten in Rust, Bild in Java |
 | `theke.rs` | `Theke` | Brücke zur Theke-Seite |
 | `klang.rs` | – | Wiedergabe anlegen; Ausgabegerät in `host/src/wiedergabe.rs` |
 | `system.rs` | – | NDK: `ANativeWindow`, `AAssetManager`, Protokoll |
@@ -57,6 +59,25 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 - Nimmt Android der verdeckten App den Prozess weg, ist der Lauf verloren – wie bei einem Neustart des Rechners. Vorratskammern sind da längst
   geschrieben (atomar, `files/vorrat`).
 
+## Herd-Fenster
+
+- **Fläche:** so groß wie das seitentreu eingepasste Spielfeld, mitten im schwarzen Bildschirm; sie weicht dem Kamera-Ausschnitt nur aus,
+  wenn sie ihn sonst berührte. Der Bildpuffer hat höchstens 2 Pixel je dp, vergrößert wird beim Zusammensetzen (wie der Playground).
+- **Grafik:** Vulkan, sonst OpenGL ES 3 (auch wenn der Vulkan-Treiber beim Anlegen aussteigt oder nur der Prozessor dahintersteckt), sonst die
+  Meldung `zeichner::KEINE_GRAFIK`. Zum Probieren: `adb shell setprop wrap.pizza.probe WGPU_BACKEND=gl` (Test-App aus
+  `probe.sh`). Der GLES-Übersetzer des Emulators kann kein Feld in einer Funktion mit veränderlichem Index lesen – deshalb hat kein Shader eins
+  (`keine_felder_in_funktionen` in `herd/glut/src/waechter.rs`); große 3D-Szenen übersetzt er minutenlang.
+- **Tempo:** Takte plant der `Taktgeber` des Hosts. Bildschirme mit mehr als 60 Hz bekommen über `Surface.setFrameRate` 60 gemeldet. Sparstufe
+  der Glut; `Regler` (dieselben Zahlen wie `erstelleRegler` in `zeichner.js`) stellt je Sekunde die Auflösung der 3D-Szene ein, 2D und Text
+  bleiben scharf. Kommt ein Bild so spät, dass der nächste Takt schon fällig ist, geht der vor dem Zeichnen hinaus – Programm und Glut
+  rechnen dann auf zwei Kernen. Ändert der Regler etwas, steht es im Protokoll (`adb logcat -s pizza`).
+- **Finger:** ohne Mausfang ist der erste Finger die linke Maustaste. Will das Programm die Maus fangen und gibt es einen Touchscreen, erscheint
+  die Handy-Steuerung des Playgrounds; der Sprungknopf, wenn `Leertaste` in den Daten des Programms steht (der Playground sieht im Quelltext
+  nach). Solange sie da ist, gehört auch der Bildschirmrand dem Spiel: „Zurück“ erst wischen, wenn die Systemleisten zu sehen sind.
+- **Maus:** Der Klick ins Bild fängt sie (`requestPointerCapture`, Rohbewegung), Esc oder Fokusverlust gibt sie frei; dabei verschwindet die
+  Handy-Steuerung, eine Berührung holt sie zurück. **Tastatur** wie im Fenster der EXE. **Gamepads** kennt der Herd nirgends: Steuerkreuz und
+  Knüppel kommen vom System als Pfeiltasten an, die Knöpfe werden geschluckt (B wäre sonst „Zurück“).
+
 ## Fäden
 
 | Faden | macht | darf |
@@ -81,9 +102,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 
 ## Erweiterungsstellen
 
-- **Fenster:** Eingaben als `zeichner::Tun` (Tasten, Zeiger, Knöpfe, Rohbewegung, Rad, Mausfang) – `Fenster.java` hat dafür native Methoden, auch
-  `bewegung` und `gefangen` für die Handy-Steuerung; `Nachricht.MAUSFANG` sagt, ob das Programm sie will. Zeichnen hinter dem Trait `Grafik`
-  (`GlutGrafik`, in Tests eine Attrappe).
+- **Fenster:** Eingaben als `zeichner::Tun` (Tasten, Zeiger, Knöpfe, Rohbewegung, Rad, Mausfang) – `Fenster.java` hat dafür native Methoden;
+  `Nachricht.MAUSFANG` sagt, ob das Programm die Maus fangen will. Zeichnen hinter dem Trait `Grafik` (`GlutGrafik`, in Tests eine Attrappe).
 - **Klang:** `mod geraet` in `host/src/wiedergabe.rs` für `target_os = "android"`; bis dahin meldet der Host „Kein Ton“ ins Protokoll und das Programm läuft
   stumm. `Wiedergabe::pausiere` hält die Spuren an, das Gerät bekommt so lange Stille.
 - **Konsole:** Stücke in `konsole::stueck`; eigene Anzeige/Eingabe des Hosts über `ereignis::Anzeige` und `laufen::Zeilenquelle`.
