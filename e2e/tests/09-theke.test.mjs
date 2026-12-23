@@ -616,3 +616,106 @@ e2e("Verweis öffnet eine eigene Seite, das Programm bleibt, wo es war; zeigeDic
   }, { timeout: 8000 });
   await schliesseUndWarte(page);
 });
+
+// ---------------------------------------------------------------- v8: Raster, Dialog, Fenster (K-193 … K-198)
+const BRETT = [
+  'Theke t = neu Theke("Brett", breite: 420, hoehe: 640);',
+  'Raster r = neu Raster(12, 12, name: "Feld", id: "r");',
+  'Schild s = neu Schild("", id: "s");',
+  'Schild g = neu Schild("", id: "g").binde("text", () -> t.fensterBreite() + " " + t.vollbild() + " " + t.kannVollbild());',
+  'salami n = 0;',
+  'leer zeig(margherita was) { n++; s.setzeText(n + " " + was); }',
+  'margherita zug = "";',
+  'r.beiKlick((z, sp) -> { r.zelle(z, sp, zeichen: r.liesZelle(z, sp, "zeichen") == "" ? "x" : ""); zeig("klick " + z + "," + sp); });',
+  'r.beiZiehen((z, sp, erste) -> { falls (erste) { zug = ""; } zug = zug + z + "," + sp + ";"; r.zelle(z, sp, farbe: "tomate"); });',
+  'r.beiZiehEnde(() -> zeig("zug " + zug));',
+  'r.beiTaste((taste, z, sp) -> { r.zelle(z, sp, zeichen: taste); zeig("taste " + taste + " " + z + "," + sp); });',
+  'Eingabe e = neu Eingabe("", id: "e");',
+  'Dialog d = neu Dialog("Frage", neu Stapel([e, neu Knopf("Ja", () -> { zeig("ja " + e.wert()); }, id: "ja")]), id: "d");',
+  'd.beiSchliessen(() -> zeig("zu"));',
+  't.zeige(neu Stapel([neu Reihe([neu Knopf("Auf", () -> d.oeffne(), id: "auf"), neu Knopf("Voll", () -> t.vollbild(!t.vollbild()), id: "voll")]), s, g, r, d]));',
+  't.bediene();',
+].join("\n");
+const zelle = (z, s) => `#vorschau [data-theke-id="r"] [data-theke-zelle="${(z - 1) * 12 + s - 1}"]`;
+const mitte = (page, sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+const inhalt = (page, z, s) => page.$eval(zelle(z, s), (e) => e.querySelector(".theke-zelle-inhalt").textContent);
+
+e2e("Raster: klicken, schnell ziehen ohne Lücken, Pfeile und Tasten (K-193)", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, BRETT);
+  // Zellen sind quadratisch und das ganze Brett ist breit
+  const box = await page.$eval(zelle(1, 1), (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
+  assert.ok(Math.abs(box[0] - box[1]) < 1 && box[0] > 20, "Zelle " + box);
+  await page.click(zelle(3, 4));
+  await warteText(page, "s", "1 klick 3,4");
+  assert.equal(await inhalt(page, 3, 4), "x");
+  // Zug über zehn Zellen in nur zwei Mausschritten
+  const a = await mitte(page, zelle(5, 2)), b = await mitte(page, zelle(5, 11));
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 2 });
+  await page.mouse.up();
+  const soll = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((s) => "5," + s + ";").join("");
+  await warteText(page, "s", "2 zug " + soll);
+  assert.equal(await page.$$eval('#vorschau [data-theke-zelle]', (l) => new Set(l.filter((e) => e.style.cssText.includes("tomate")).map((e) => e.dataset.thekeZelle)).size), 10);
+  // Der Zug hat Zelle 5,2 gewählt; das Raster hat den Fokus
+  for (const k of ["ArrowDown", "ArrowRight", "7"]) await page.keyboard.press(k);
+  await warteText(page, "s", "3 taste 7 6,3");
+  assert.equal(await inhalt(page, 6, 3), "7");
+  await schliesseUndWarte(page);
+});
+
+e2e("Dialog: öffnen, tippen, Esc und X schließen, Fokus kommt zurück (K-194)", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, BRETT);
+  const offen = () => page.$$eval('#vorschau [role="dialog"]', (l) => l.some((e) => e.getClientRects().length > 0));
+  assert.equal(await offen(), false);
+  const warteOffen = (soll) => page.waitForFunction((x) => [...document.querySelectorAll('#vorschau [role="dialog"]')].some((e) => e.getClientRects().length > 0) === x, {}, soll);
+  await page.focus('#vorschau [data-theke-id="auf"]');
+  await page.keyboard.press("Enter");
+  await warteOffen(true);
+  await page.click('#vorschau [data-theke-id="e"]');
+  await page.keyboard.type("Mia");
+  await page.click('#vorschau [data-theke-id="ja"]');
+  await warteText(page, "s", "1 ja Mia");
+  // Das Brett dahinter ist verdeckt: ein Klick dorthin trifft nicht das Raster
+  const p = await mitte(page, zelle(12, 1));
+  assert.equal(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y).closest(".theke-raster"), p), false);
+  await page.keyboard.press("Escape");
+  await warteText(page, "s", "2 zu");
+  await warteOffen(false);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.thekeId), "auf");
+  await page.click('#vorschau [data-theke-id="auf"]');
+  await warteOffen(true);
+  await page.click("#vorschau .theke-dialog-zu");
+  await warteText(page, "s", "3 zu");
+  await schliesseUndWarte(page);
+});
+
+e2e("Fenstergröße und Vollbild kommen beim Programm an (K-198)", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, BRETT);
+  const warteStand = (fn) => page.waitForFunction(fn, { timeout: 8000 });
+  await warteStand(() => / nein ja$/.test(document.querySelector('#vorschau [data-theke-id="g"]').textContent));
+  await page.click('#vorschau [data-theke-id="voll"]');
+  await warteStand(() => document.querySelector('#vorschau [data-theke-id="g"]').textContent === innerWidth + " ja ja" && document.fullscreenElement);
+  await page.click('#vorschau [data-theke-id="voll"]');
+  await warteStand(() => / nein ja$/.test(document.querySelector('#vorschau [data-theke-id="g"]').textContent) && !document.fullscreenElement);
+  await schliesseUndWarte(page);
+});
+
+e2e("Raster auf dem Handy: antippen und mit dem Finger ziehen, die Seite rollt dabei nicht (K-193)", { viewport: SCHMAL }, async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, BRETT);
+  const p = await mitte(page, zelle(2, 3));
+  await page.touchscreen.tap(p.x, p.y);
+  await warteText(page, "s", "1 klick 2,3");
+  const a = await mitte(page, zelle(2, 3)), b = await mitte(page, zelle(8, 3));   // erst jetzt: das Schild darüber war leer
+  const vorher = await page.$eval("#vorschau .theke", (e) => e.scrollTop);
+  await page.touchscreen.touchStart(a.x, a.y);
+  for (let i = 1; i <= 4; i++) await page.touchscreen.touchMove(a.x, a.y + (b.y - a.y) * i / 4);
+  await page.touchscreen.touchEnd();
+  await warteText(page, "s", "2 zug " + [2, 3, 4, 5, 6, 7, 8].map((z) => z + ",3;").join(""));
+  assert.equal(await page.$eval("#vorschau .theke", (e) => e.scrollTop), vorher);
+  await schliesseUndWarte(page);
+});

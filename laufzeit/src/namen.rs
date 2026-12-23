@@ -1,7 +1,7 @@
 //! Eingebaute Namen (Intern-IDs). Reihenfolge = ID. Namen, die nicht hier stehen, bekommen zur Laufzeit
 //! fortlaufende IDs (text.rs::name_id); die Tabelle ist rein intern (kein JS-Spiegel, der Compiler übergibt Namen als Text).
 
-pub const NAMEN: [&str; 228] = [
+pub const NAMEN: [&str; 258] = [
     "",
     "Bote",
     "Bestellannahme",
@@ -224,6 +224,8 @@ pub const NAMEN: [&str; 228] = [
     "grad",
     "zone",
     "Verweis", "url", "setzeUrl", "setzeMin", "setzeMax", "zeigeDich", "beiZurueck",
+    // Theke v8 (K-193 … K-198)
+    "Raster", "Dialog", "Ueberzug", "zelle", "liesZelle", "setzeGroesse", "leereZellen", "animiereZelle", "verzoegerung", "fokus", "setzeFokus", "beiZiehen", "beiZiehEnde", "beiUeber", "beiFokus", "oeffne", "offen", "beiSchliessen", "inhalt", "unten", "oben", "maxlaenge", "nurlesen", "kuerzel", "umbruch", "fensterBreite", "fensterHoehe", "beiGroesse", "vollbild", "kannVollbild",
 ];
 
 pub const N_G_BOTE: u32 = 1;
@@ -477,6 +479,38 @@ pub const N_SETZEMIN: u32 = 224;
 pub const N_SETZEMAX: u32 = 225;
 pub const N_ZEIGEDICH: u32 = 226;
 pub const N_BEIZURUECK: u32 = 227;
+
+// Theke v8 (K-193 … K-198): Raster, Dialog, Ueberzug, Fenstergröße, Vollbild
+pub const N_G_RASTER: u32 = 228;
+pub const N_G_DIALOG: u32 = 229;
+pub const N_G_UEBERZUG: u32 = 230;
+pub const N_ZELLE: u32 = 231;
+pub const N_LIESZELLE: u32 = 232;
+pub const N_SETZEGROESSE: u32 = 233;
+pub const N_LEEREZELLEN: u32 = 234;
+pub const N_ANIMIEREZELLE: u32 = 235;
+pub const N_VERZOEGERUNG: u32 = 236;
+pub const N_FOKUS: u32 = 237;
+pub const N_SETZEFOKUS: u32 = 238;
+pub const N_BEIZIEHEN: u32 = 239;
+pub const N_BEIZIEHENDE: u32 = 240;
+pub const N_BEIUEBER: u32 = 241;
+pub const N_BEIFOKUS: u32 = 242;
+pub const N_OEFFNE: u32 = 243;
+pub const N_OFFEN: u32 = 244;
+pub const N_BEISCHLIESSEN: u32 = 245;
+pub const N_INHALT: u32 = 246;
+pub const N_UNTEN: u32 = 247;
+pub const N_OBEN: u32 = 248;
+pub const N_MAXLAENGE: u32 = 249;
+pub const N_NURLESEN: u32 = 250;
+pub const N_KUERZEL: u32 = 251;
+pub const N_UMBRUCH: u32 = 252;
+pub const N_FENSTERBREITE: u32 = 253;
+pub const N_FENSTERHOEHE: u32 = 254;
+pub const N_BEIGROESSE: u32 = 255;
+pub const N_VOLLBILD: u32 = 256;
+pub const N_KANNVOLLBILD: u32 = 257;
 
 /// Klassen-Index der eingebauten Ananas (Reihenfolge wie ANANAS_BAUM, K-105: 16 Einträge = Indizes 0–15; eigene Klassen ab 16).
 pub const K_ANANAS: u32 = 0;

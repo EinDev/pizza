@@ -8,9 +8,10 @@ probier verbrannt rand wirf wirft abbrechen weiter ja nein karton ofen roh`.spli
 
 export const TYPEN = new Set(["salami", "funghi", "margherita", "diavolo", "Dauer", "Blech",
   "Speisekarte", "Teig", "Lieferung", "Zustellung", "Reste", "Rohling", "hawaii",
-  // Theke (SPEC §16.1, §16.5, §16.7, §16.8) – eingebaute Klassen; Zufall/Vorratskammer (§15.4)
+  // Theke (SPEC §16.1, §16.5, §16.7, §16.8, §16.12) – eingebaute Klassen; Zufall/Vorratskammer (§15.4)
   "Theke", "Zutat", "Schild", "Knopf", "Eingabe", "Haken", "Stapel", "Reihe",
-  "Takt", "Fortschritt", "Abschnitt", "Tabelle", "Reiter", "Auswahl", "Tastatur", "Verweis", "Zettel", "Zufall", "Vorratskammer",
+  "Takt", "Fortschritt", "Abschnitt", "Tabelle", "Reiter", "Auswahl", "Tastatur", "Verweis",
+  "Raster", "Dialog", "Ueberzug", "Zettel", "Zufall", "Vorratskammer",
   // Herd (SPEC §18.1, §18.6) – Klassen und Komponenten v1 (weitere Komponenten ergänzt window.PizzaLang.TYPEN aus dem Schema)
   "Herd", "Teil", "Form", "Bildchen", "Modell",
   "Rechteck", "Kreis", "Text", "Bild", "Koerper", "Licht", "Kamera", "Bewegung", "Animation", "Partikel"]);
@@ -69,10 +70,15 @@ export const ALLE_METHODEN = [...new Set([
   "binde", "bindeStil", "marke",
   // §16.11: Datumsfeld, Verweis, zeigeDich, Zurück-Taste
   "art", "min", "setzeMin", "max", "setzeMax", "url", "setzeUrl", "zeigeDich", "beiZurueck",
+  // v8 (§16.12): Raster, Dialog, Eingabe nurlesen, Fenstergröße und Vollbild
+  "zelle", "liesZelle", "setzeGroesse", "leereZellen", "animiereZelle", "fokus", "setzeFokus",
+  "beiZiehen", "beiZiehEnde", "beiUeber", "beiFokus", "oeffne", "offen", "beiSchliessen", "nurlesen",
+  "fensterBreite", "fensterHoehe", "beiGroesse", "vollbild", "kannVollbild",
 ])];
 
-/** Stil-Schlüssel (K-068, K-113, K-120, K-126) – Reihenfolge wie im Fehlertext „Erlaubt: …“. */
-export const STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund"];
+/** Stil-Schlüssel (K-068, K-113, K-120, K-126, K-197) – Reihenfolge wie im Fehlertext „Erlaubt: …“. */
+export const STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund",
+  "hoechsthoehe", "rollen", "anteil"];
 
 /** Erlaubte Werte der Vokabular-Stile. */
 export const STIL_WERTE = {
@@ -81,14 +87,21 @@ export const STIL_WERTE = {
   farbe: ["tomate", "basilikum", "mozzarella", "kruste", "normal"],
   senkrecht: ["oben", "mitte", "unten", "strecken"],
   hintergrund: ["tomate", "basilikum", "mozzarella", "kruste", "normal"],
+  rollen: ["ende"],
 };
 
 /** Arten einer Eingabe (K-183). */
 export const EINGABE_ARTEN = ["text", "datum", "zahl", "ganzzahl"];
 
+/** Werte von `art:` je Konstruktor: Eingabe (K-183), Auswahl (K-195), Dialog (K-194). */
+export const ZUTAT_ARTEN = { Eingabe: EINGABE_ARTEN, Auswahl: ["leiste", "liste"], Dialog: ["mitte", "unten", "klein"] };
+
+/** Rahmenarten einer Zelle (K-193). */
+export const RAHMENARTEN = ["einfach", "doppelt", "gestrichelt"];
+
 /** Bindbare Eigenschaften für binde("…", fn) über alle Zutaten (K-116, K-124). */
 export const BINDBAR = ["text", "aktiv", "wert", "an", "intervall", "titel", "klappbar", "zu", "spalten", "zeilen",
-  "gewaehlt", "optionen", "min", "max", "url", "sichtbar", "hinweis", "marke"];
+  "gewaehlt", "optionen", "min", "max", "url", "nurlesen", "offen", "sichtbar", "hinweis", "marke"];
 
 /** Animationsarten für animiere("…") (K-090). */
 export const ANIMATIONEN = ["puls", "huepfen", "wackeln", "funkeln", "einblenden", "aufpoppen"];
@@ -108,11 +121,14 @@ function offenerAufruf(vorCursor) {
  * binde("…" → bindbare Eigenschaften, animiere("…" → Arten. Liefert {von, liste, art} oder null.
  */
 export function textArgumentVorschlaege(vorCursor) {
-  // schwebe(…, farbe: "…"): Stil-Farben der Theke (K-090), nicht die Palette des Herds
+  // schwebe(…, farbe: "…") und zelle(…, farbe: "…"): Stil-Farben der Theke (K-090), nicht die Palette des Herds
   const s = /\bfarbe:\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
-  if (s && offenerAufruf(vorCursor) === "schwebe") return { von: vorCursor.length - s[1].length, liste: STIL_WERTE.farbe, art: "constant" };
+  if (s && ["schwebe", "zelle"].includes(offenerAufruf(vorCursor))) return { von: vorCursor.length - s[1].length, liste: STIL_WERTE.farbe, art: "constant" };
   const e = /\bart:\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
-  if (e && offenerAufruf(vorCursor) === "Eingabe") return { von: vorCursor.length - e[1].length, liste: EINGABE_ARTEN, art: "constant" };
+  const arten = e && ZUTAT_ARTEN[offenerAufruf(vorCursor)];
+  if (arten) return { von: vorCursor.length - e[1].length, liste: arten, art: "constant" };
+  const c = /\b(schriftfarbe|rahmen|toenung|eckfarbe|rahmenart):\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
+  if (c && offenerAufruf(vorCursor) === "zelle") return { von: vorCursor.length - c[2].length, liste: c[1] === "rahmenart" ? RAHMENARTEN : STIL_WERTE.farbe, art: "constant" };
   const herd = herdTextVorschlaege(vorCursor);
   if (herd) return herd;
   const m = /\.(stil|bindeStil|binde|animiere)\(\(?"([\p{L}]*)$/u.exec(vorCursor);

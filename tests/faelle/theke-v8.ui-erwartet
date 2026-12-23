@@ -1,0 +1,12 @@
+{"v":1,"op":"fenster","titel":"v8","breite":700,"hoehe":400}
+{"v":1,"op":"baum","wurzel":{"id":"z1","art":"stapel","kinder":[{"id":"stufe","art":"auswahl","optionen":["leicht","mittel","schwer"],"gewaehlt":2,"auswahlart":"liste"},{"id":"leiste","art":"auswahl","optionen":["a","b"],"gewaehlt":1},{"id":"reihe","art":"reihe","umbruch":true,"kinder":[{"id":"kurz","art":"eingabe","wert":"","maxlaenge":5,"stil":{"anteil":2}},{"id":"link","art":"eingabe","wert":"https://pizza.example","nurlesen":true,"stil":{"anteil":0.5}}]},{"id":"h","art":"haken","text":"ok","an":false},{"id":"tasten","art":"tastatur","kuerzel":true},{"id":"chat","art":"stapel","stil":{"hoechsthoehe":200,"rollen":"ende","hintergrund":"#1A2b3c","farbe":"#ffffff"},"kinder":[]},{"id":"masse","art":"schild","text":"700x400 nein nein"},{"id":"sperre","art":"knopf","text":"Sperre"},{"id":"voll","art":"knopf","text":"Voll"}]}}
+{"v":1,"op":"aendere","aenderungen":[{"id":"chat","kinder":[{"id":"z2","art":"schild","text":"vorher"}]}],"animationen":[{"art":"schwebe","text":"x","farbe":"#00ff00"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"masse","text":"700x400 nein ja"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"chat","kinder":[{"id":"z2","art":"schild","text":"vorher"},{"id":"z3","art":"schild","text":"vorher"}]}]}
+{"v":1,"op":"vollbild","an":true}
+{"v":1,"op":"aendere","aenderungen":[],"animationen":[{"art":"schwebe","text":"x","farbe":"#00ff00"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"masse","text":"1280x720 ja ja"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"chat","kinder":[{"id":"z2","art":"schild","text":"vorher"},{"id":"z3","art":"schild","text":"vorher"},{"id":"z4","art":"schild","text":"vorher"}]}]}
+{"v":1,"op":"vollbild","an":false}
+{"v":1,"op":"aendere","aenderungen":[],"animationen":[{"art":"schwebe","text":"x","farbe":"#00ff00"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"kurz","aktiv":false},{"id":"h","aktiv":false},{"id":"stufe","aktiv":false},{"id":"link","nurlesen":false}]}

@@ -1,0 +1,14 @@
+{"v":1,"op":"fenster","titel":"Brett","breite":400,"hoehe":500}
+{"v":1,"op":"baum","wurzel":{"id":"z1","art":"stapel","kinder":[{"id":"feld","art":"raster","zeilen":3,"spalten":4,"zellen":[[0,{"z":"D","f":"#C0FFEE","g":1,"e":"3","k":"tomate"}],[11,{"z":"7","s":"basilikum","r":"#ff0000","a":"gestrichelt","t":"kruste","h":"letzte Zelle"}]],"name":"Spielfeld","hoert":["klick","ziehen","ueber"]},{"id":"stand","art":"schild","text":"|3|[1, 1]"},{"id":"tasten","art":"knopf","text":"Tasten"},{"id":"sperren","art":"knopf","text":"Sperren"},{"id":"groesse","art":"knopf","text":"Größe"},{"id":"leeren","art":"knopf","text":"Leeren"},{"id":"gleich","art":"knopf","text":"Gleich"}]}}
+{"v":1,"op":"aendere","aenderungen":[{"id":"stand","text":"|3|[2, 2]"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[5,{"z":"x"}]]},{"id":"stand","text":"x|3|[2, 2]"}],"animationen":[{"id":"feld","art":"puls","zelle":5},{"id":"feld","art":"aufpoppen","zelle":4,"dauer":300,"verzoegerung":120}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[5,{}]]},{"id":"stand","text":"|3|[2, 2]"}],"animationen":[{"id":"feld","art":"puls","zelle":5},{"id":"feld","art":"aufpoppen","zelle":4,"dauer":300,"verzoegerung":120}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[0,{"z":"D","f":"tomate","g":1,"k":"tomate"}]]}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","hoert":["klick","ziehen","taste"]}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[2,{"z":"a"}]]}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","aktiv":false}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"stand","text":"|3|[3, 4]"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","aktiv":true}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[2,{"z":"neu"}]],"zeilen":2,"spalten":2,"fokus":3},{"id":"stand","text":"|2|[2, 2]"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[2,{}]]}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"feld","zellen":[[2,{}]],"fokus":0},{"id":"stand","text":"|2|[1, 1]"}]}

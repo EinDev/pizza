@@ -72,14 +72,23 @@ const EREIGNIS_REKORDER = () => {
   // Wecker: Warte-Helfer (warteAufBediene) melden sich hier an und prüfen sofort bei jedem neuen Ereignis –
   // statt im 20-ms-Takt zu pollen (beim Pizza-Imperium mit >1000 Theke-Ereignissen sonst ~20 s reines Warten je Lauf).
   window.__ereignisWecker = new Set();
+  // K-198: Die Theke meldet ihre Größe von selbst, wann immer sie sich ändert. Die Warte-Helfer zählen aber, wie oft das Programm
+  // eine Handlung des Tests verarbeitet hat – an der Übergabe ans Programm (ausfuehrung.js) mitzählen und herausrechnen.
+  let groesse = 0;
+  const kodiere = TextEncoder.prototype.encode;
+  TextEncoder.prototype.encode = function (t) {
+    if (typeof t === "string" && t.startsWith('{"typ":"groesse"')) groesse++;
+    return kodiere.apply(this, arguments);
+  };
   window.Worker = class extends W {
     constructor(...a) {
       super(...a);
       this.addEventListener("message", (m) => {
         const d = m.data;
         if (!d || typeof d !== "object") return;
-        if (d.typ === "batch" && Array.isArray(d.ereignisse)) window.__ereignisse.push(...d.ereignisse);
-        else window.__ereignisse.push(d);
+        const neu = d.typ === "batch" && Array.isArray(d.ereignisse) ? d.ereignisse : [d];
+        // Das Programm hat nur die Fenstergröße gehört und wartet weiter: kein neues Warten im Sinn der Helfer
+        for (const e of neu) if (e && e.typ === "ui-warte" && groesse > 0) groesse--; else window.__ereignisse.push(e);
         for (const f of [...window.__ereignisWecker]) f();
       });
     }
