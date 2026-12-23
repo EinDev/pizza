@@ -23,6 +23,9 @@ pub const HERD_KEINE_ANZEIGE: &str = "Dieses Programm braucht einen Bildschirm f
 /// Herd: kein Grafikadapter, auch kein Software-Adapter (Windows: DirectX 12/WARP, Linux: Vulkan oder OpenGL/EGL).
 pub const HERD_KEINE_GRAFIK: &str = "Dieses Programm braucht für sein Herd-Fenster einen Grafiktreiber (Windows: DirectX 12, Linux: Vulkan oder OpenGL). Es wurde keiner gefunden – bitte den Grafiktreiber installieren bzw. aktualisieren (Linux ohne Grafikkarte: Mesa, z. B. sudo apt install mesa-vulkan-drivers bzw. sudo dnf install mesa-vulkan-drivers).";
 
+/// Herd unter Linux: libxkbcommon bzw. (X11) libxkbcommon-x11 fehlt, z. B. auf schlanken Systemen.
+pub const HERD_KEIN_XKB: &str = "Dieses Programm braucht für sein Herd-Fenster die Tastaturbibliotheken libxkbcommon und (unter X11) libxkbcommon-x11. Installieren mit: sudo apt install libxkbcommon0 libxkbcommon-x11-0 (Debian/Ubuntu) bzw. sudo dnf install libxkbcommon libxkbcommon-x11 (Fedora).";
+
 /// Herd: Fenster ließ sich trotz bestandener Vorprüfung nicht erzeugen.
 pub const HERD_FENSTER_FEHLGESCHLAGEN: &str = "Das Herd-Fenster dieses Programms konnte nicht geöffnet werden.";
 
