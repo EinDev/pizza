@@ -9,7 +9,7 @@
 //!
 //! Engphase ([`kontakte`]): Normale immer von A nach B, Tiefe ≥ 0 bei Überlappung (bis −[`RAND`] davor), Kontaktpunkt in der Mitte zwischen den
 //! Oberflächen, `merkmal` = feste Kennung des Merkmals (Ecke, Fläche, Endpunkt) für den Warmstart. Kugel/Kapsel geschlossen,
-//! Kasten–Kasten über 15 Trennachsen (Flächen bevorzugt) mit bis zu 4 Punkten (Gegenfläche gegen die Seiten der Bezugsfläche
+//! Kasten–Kasten über 15 Trennachsen (Flächen bevorzugt) mit bis zu 8 Punkten (Gegenfläche gegen die Seiten der Bezugsfläche
 //! geschnitten), Kanten–Kanten ein Punkt. Gegen Netz-Dreiecke: einseitig (Vorderseite = gegen den Uhrzeigersinn), Kugel/Kapsel
 //! über den nächsten Punkt, Kasten über Trennachsen + eindringende Ecken bzw. Dreiecksecken im Kasten. Gelände: je Probepunkt
 //! (Kugelmitte, Kapsel-Enden, Kasten-Ecken) die Ebene des Dreiecks darunter – genau das gezeichnete Netz (`gelaende::punkt`),
@@ -79,6 +79,8 @@ const OBEN: V = [0.0, 1.0, 0.0];
 pub const RAND: f64 = 0.01;
 /// Toleranz beim Schneiden der Gegenfläche (Einheiten): so nah an einer Seite gilt als darauf.
 const KLEBEN: f64 = 1e-7;
+/// Kontaktpunkte einer Fläche Kasten–Kasten, die näher beieinander liegen (Einheiten), zählen als einer.
+const NAH: f64 = 0.05;
 
 /// Spalte `j` (0 … 2) des linearen Teils einer 3D-Welt-Matrix (3 × 4 zeilenweise).
 #[inline]
@@ -761,7 +763,8 @@ fn kasten_kapsel(m: V, ax: &[V; 3], h: V, s: (V, V), r: f64, aus: &mut Vec<Punkt
 
 /// Kasten gegen Kasten über 15 Trennachsen. Flächenachsen werden Kantenachsen vorgezogen (Kante nur, wenn ihre Trennung
 /// deutlich größer ist), Fläche von A vor Fläche von B. Fläche: Gegenfläche des anderen Kastens gegen die vier Seiten der
-/// Bezugsfläche schneiden, Punkte unter der Bezugsfläche, höchstens 4. Kante: nächste Punkte der beiden Kanten.
+/// Bezugsfläche schneiden, alle Punkte unter der Bezugsfläche (höchstens 8: eine Auswahl von 4 wechselte bei gedrehten Lagen von
+/// Takt zu Takt, der Warmstart verlöre die Impulse und Stapel sänken ein). Kante: nächste Punkte der beiden Kanten.
 fn kasten_kasten(ma: V, aa: &[V; 3], ha: V, mb: V, ab: &[V; 3], hb: V, aus: &mut Vec<Punkt>) {
     let t = minus(mb, ma);
     let mut r = [[0.0; 3]; 3];
@@ -918,18 +921,27 @@ fn kasten_kasten(ma: V, aa: &[V; 3], ha: V, mb: V, ab: &[V; 3], hb: V, aus: &mut
             return;
         }
     }
-    let mut kandidaten = [Punkt { p: [0.0; 3], n, tiefe: 0.0, merkmal: 0 }; VIELECK];
-    let mut anzahl = 0;
+    // Nachbarn unter NAH (kleine Kästen: ein Viertel der kleinsten halben Seite) zählen als ein Punkt, der erste bleibt: bündige,
+    // kaum verdrehte Kästen geben sonst an jeder Ecke zwei Punkte, die von Takt zu Takt kommen und gehen
+    let mut nah = NAH;
+    for h in [rh[k1], rh[k2], ih[g1], ih[g2]] {
+        if h * 0.25 < nah {
+            nah = h * 0.25;
+        }
+    }
+    let s0 = aus.len();
     let basis = ((wer * 3 + k as u32) * 6 + (g as u32 * 2 + if gd > 0.0 { 1 } else { 0 })) * 32;
     for &(p, f) in &poly.p[..poly.n] {
         let sep = punkt(minus(p, mitte), nr);
-        if sep <= RAND {
-            kandidaten[anzahl] = Punkt { p: minus(p, mal(nr, sep * 0.5)), n, tiefe: -sep, merkmal: basis + f };
-            anzahl += 1;
+        let q = minus(p, mal(nr, sep * 0.5));
+        let doppelt = |a: &Punkt| {
+            let d = minus(a.p, q);
+            punkt(d, d) < nah * nah
+        };
+        if sep <= RAND && !aus[s0..].iter().any(doppelt) {
+            aus.push(Punkt { p: q, n, tiefe: -sep, merkmal: basis + f });
         }
     }
-    let n_aus = reduziere(&mut kandidaten[..anzahl], nr);
-    aus.extend_from_slice(&kandidaten[..n_aus]);
 }
 
 /// Höchstzahl der Ecken beim Schneiden (ein Viereck gegen vier Seiten: höchstens 8).
@@ -957,61 +969,6 @@ impl Vieleck {
         }
         self.n -= 1;
     }
-}
-
-/// Höchstens 4 Punkte behalten: der tiefste, der am weitesten entfernte, der mit der größten Dreiecksfläche, dann der mit
-/// der größten Summe der Abstandsquadrate zu den dreien (Gleichstand: der frühere).
-/// Ergebnis vorn in `k`, Rückgabe = Anzahl.
-fn reduziere(k: &mut [Punkt], n: V) -> usize {
-    if k.len() <= 4 {
-        return k.len();
-    }
-    let mut wahl = [0usize; 4];
-    for i in 1..k.len() {
-        if k[i].tiefe > k[wahl[0]].tiefe {
-            wahl[0] = i;
-        }
-    }
-    let p0 = k[wahl[0]].p;
-    let mut best = -1.0;
-    for i in 0..k.len() {
-        let d = minus(k[i].p, p0);
-        let d2 = punkt(d, d);
-        if i != wahl[0] && d2 > best {
-            best = d2;
-            wahl[1] = i;
-        }
-    }
-    let p1 = k[wahl[1]].p;
-    best = -1.0;
-    for i in 0..k.len() {
-        if i == wahl[0] || i == wahl[1] {
-            continue;
-        }
-        let a = betrag(punkt(kreuz(minus(p1, p0), minus(k[i].p, p0)), n));
-        if a > best {
-            best = a;
-            wahl[2] = i;
-        }
-    }
-    let p2 = k[wahl[2]].p;
-    best = -1.0;
-    for i in 0..k.len() {
-        if wahl[..3].contains(&i) {
-            continue;
-        }
-        let q = k[i].p;
-        let (a, b, c) = (minus(q, p0), minus(q, p1), minus(q, p2));
-        let s = punkt(a, a) + punkt(b, b) + punkt(c, c);
-        if s > best {
-            best = s;
-            wahl[3] = i;
-        }
-    }
-    wahl.sort_unstable();
-    let neu = [k[wahl[0]], k[wahl[1]], k[wahl[2]], k[wahl[3]]];
-    k[..4].copy_from_slice(&neu);
-    4
 }
 
 /// Nächster Punkt auf dem Dreieck abc zu p (Ericson 5.1.5).

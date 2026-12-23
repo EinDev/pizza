@@ -5041,6 +5041,34 @@ mod hk17 {
         assert_eq!(k.teil_hole(b, tf::Y), -0.5, "Fühler ohne Schwung = fest");
     }
 
+    /// Flache Kästen, je Lage weitergedreht: die Schnittfläche zweier Lagen ist ein Achteck. Der Turm steht, ohne einzusinken oder
+    /// zu wandern (Beispiel `kistenturm`).
+    #[test]
+    fn verdrehter_stapel_ruht() {
+        for grad in [2.0, 6.0, 30.0, 45.0] {
+            let mut k = welt();
+            let n = nummern(&mut k);
+            boden(&mut k, &n, "");
+            let mut kisten = Vec::new();
+            for i in 0..16 {
+                let (t, _) = kiste(&mut k, &n, [0.0, 0.11 + i as f64 * 0.22, 0.0], [1.3, 0.22, 1.3], "kasten");
+                k.teil_setze(t, tf::DREHUNG, i as f64 * grad);
+                let s = schwung(&mut k, &n, t, 9.81);
+                k.setze_zahl(s, n.masse, 0.5);
+                k.setze_zahl(s, n.reibung, 0.6);
+                kisten.push((t, s));
+            }
+            takte(&mut k, 600);
+            for (i, &(t, s)) in kisten.iter().enumerate() {
+                let (x, y, z) = (k.teil_hole(t, tf::X), k.teil_hole(t, tf::Y), k.teil_hole(t, tf::Z));
+                let soll = 0.11 + i as f64 * 0.22;
+                assert!((y - soll).abs() < 0.06, "{}° Lage {} sinkt ein: {} statt {}", grad, i, y, soll);
+                assert!(x.abs() < 0.06 && z.abs() < 0.06, "{}° Lage {} wandert: {} {}", grad, i, x, z);
+                assert_eq!(k.hole_zahl(s, n.ruht), 1.0, "{}° Lage {} schläft", grad, i);
+            }
+        }
+    }
+
     #[test]
     fn kugel_rollt_den_hang_hinab() {
         let mut k = welt();
