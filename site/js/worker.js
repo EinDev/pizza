@@ -126,7 +126,7 @@ function meldung(e) { return e && e.message ? e.message : String(e); }
 function eingabeRueckruf(sab) {
   var ctrl = new Int32Array(sab, 0, 2);
   var daten = new Uint8Array(sab, 8);
-  var dekoder = new TextDecoder();
+  var dekoder = new TextDecoder("utf-8", { ignoreBOM: true });
   return function (anfrage) {
     Atomics.store(ctrl, 0, 0);
     Atomics.store(ctrl, 1, 0);

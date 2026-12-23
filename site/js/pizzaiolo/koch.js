@@ -328,7 +328,7 @@
         if (fertig[i]) return;
         fertig[i] = 1;
         if (art === ART_BERICHT) berichte[i - 1] = bytes;
-        else if (art === ART_TRAP) berichte[i - 1] = { trap: new TextDecoder().decode(bytes) };
+        else if (art === ART_TRAP) berichte[i - 1] = { trap: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) };
         const t = jetzt();
         if (laengstes === 0) laengstes = t - t0;   // erstes Ergebnis: obere Schranke für die Dauer eines Stücks
         fortschritt = t;
