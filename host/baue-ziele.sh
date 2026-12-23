@@ -124,10 +124,20 @@ eintraege=""
 gebaut=0
 for z in $ZIELE; do
   t=$(triple "$z") || { echo ">> Unbekanntes Ziel: $z" >&2; exit 2; }
+  # Android nur, wenn seine Werkzeuge da sind: Wer Windows und Linux baut, braucht weder SDK noch die drei Rust-Ziele.
+  if [ "$z" = android ] && { [ -z "${ANDROID_HOME:-}" ] || [ -z "${ANDROID_NDK_HOME:-}" ]; }; then
+    [ "$STRIKT" != "1" ] || { echo ">> FEHLER: android braucht ANDROID_HOME und ANDROID_NDK_HOME (host/android/sdk.sh)" >&2; exit 1; }
+    echo ">> WARNUNG: ANDROID_HOME oder ANDROID_NDK_HOME fehlt (host/android/sdk.sh) – android übersprungen."
+    continue
+  fi
   for r in $(rust_ziele "$z"); do
     if hat_ziel "$r"; then continue; fi
     echo ">> Ziel $r fehlt – versuche rustup target add …"
     if ! rustup target add "$r" >/dev/null 2>&1; then
+      if [ "$z" = android ] && [ "$STRIKT" != "1" ]; then
+        echo ">> WARNUNG: Ziel $r nicht verfügbar – android übersprungen."
+        continue 2
+      fi
       echo ">> FEHLER: Ziel $r nicht verfügbar." >&2
       exit 1
     fi

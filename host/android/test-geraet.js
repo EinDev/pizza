@@ -291,7 +291,7 @@ let root = false;
   ok(!boese.length, 'keine Panik, kein Absturz, kein „reagiert nicht“' + (boese.length ? '\n      ' + boese.slice(0, 10).join('\n      ') : ''));
   if (bilder && fehler) fs.writeFileSync(path.join(bilder, 'logcat.txt'), log);
 })().catch((e) => { console.error(e); fehler++; }).finally(() => {
-  for (const p of pakete) shell('pm', 'uninstall', p);
+  try { for (const p of pakete) shell('pm', 'uninstall', p); } catch (e) { /* Gerät weg: steht schon oben */ }
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(fehler ? '\n' + fehler + ' Fehler' : '\nAlles gut.');
   process.exit(fehler ? 1 : 0);

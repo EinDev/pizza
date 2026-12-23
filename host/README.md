@@ -141,7 +141,7 @@ Varianten ohne Fenster (früher `linux-x64` musl, `linux-arm64` musl) sind gestr
 Dazu `ziele.json` (`version`, `ziele: [{ id, name, triple, datei, endung, groesse, sha256, art, theke, voraussetzung }]`;
 `art` nur bei Android: `"apk"`; `theke` = Fenster möglich (immer `true`), `voraussetzung` = Text für den EXE-Dialog). Die Dateinamen
 enthalten den Inhalts-Hash → `immutable` cachebar. Auswahl per `PIZZA_ZIELE="windows-x64"` (Standard: alle);
-scheitern `linux-x64` oder `android`, werden sie übersprungen (außer `STRICT_BUILD=1`), `windows-x64` muss gelingen.
+scheitern `linux-x64` oder `android` (oder fehlt das Android-SDK), werden sie übersprungen (außer `STRICT_BUILD=1`), `windows-x64` muss gelingen.
 
 **macOS** wird nicht gebaut: Cross-Linken braucht das Apple-SDK (oder zig/cargo-zigbuild), Apple-Silicon-Binaries
 müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quarantäne. Auf einem Mac selbst:
