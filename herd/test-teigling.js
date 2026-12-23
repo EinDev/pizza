@@ -123,7 +123,7 @@ assert.ok(mT < teige['textur.gltf'].length + teige['textur-eingebettet.gltf'].le
 assert.strictEqual(PizzaVorbacker.teigmenge({ a: teige['textur.gltf'], b: teige['textur-eingebettet.gltf'], f: farbeTeigling }), mT, 'Bilddatei = eingebettetes Bild');
 assert.strictEqual(PizzaVorbacker.teigmenge({ w: teige['wuerfel.glb'] }), teige['wuerfel.glb'].length);
 assert.strictEqual(PizzaVorbacker.teigmengeFehler(67108865, true), 'Die Bilder und Modelle sind zusammen zu groß für den Ofen (64,1 MB vorgebacken, höchstens 64 MB).');
-assert.strictEqual(PizzaVorbacker.modellCacheSchluessel('ab'), 'ab/modell/1');
+assert.strictEqual(PizzaVorbacker.modellCacheSchluessel('ab'), 'ab/modell/1.2');
 
 // ---------- Feindliche Modelle: winzige Dateien, die riesigen Speicher, lange Schleifen oder abgeschnittene 64-Bit-Zahlen (wasm32)
 // provozieren – je ein sauberer Fehler-Modellteig, nie ein Trap; der Speicher bleibt klein ----------

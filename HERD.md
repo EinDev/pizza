@@ -1054,7 +1054,8 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
   Leucht-Bild werden schon vorgebacken und ab H-K26 benutzt; `alphaMode BLEND` → Deckkraft, `MASK`/`doubleSided` ab H-K26. Häute
   (Gelenke, inverse Bindematrizen, `JOINTS_0`/`WEIGHTS_0`) und Animationen (Kanäle Lage/Drehung/Größe, `LINEAR`/`STEP`; `CUBICSPLINE`
   → nur die Stützwerte, linear) werden mitgenommen und ab H-K23a/b benutzt. `COLOR_0` ohne `baseColorTexture` backt der Vorbacker
-  ganzzahlig in ein kleines Paletten-Bild (je Farbe ein Texel, uv = Texelmitte; Low-Poly-Modelle färben oft so), mit Grundfarb-Bild
+  ganzzahlig in ein kleines Paletten-Bild (je Farbe ein Texel, uv = Texelmitte; Low-Poly-Modelle färben oft so; Verläufe im Dreieck
+  und Karten daneben: `herd/README.md` §11.5), mit Grundfarb-Bild
   entfällt es. **Nicht:** Draco, meshopt, KTX2/Basis (Pflicht-Erweiterung
   → Fehler; nur benutzte, nicht verlangte Erweiterungen werden still übergangen), Morph-Ziele, `TEXCOORD_1`, Kameras,
   mehrere Szenen; FBX/OBJ gar nicht (Doku: mit Blender oder `gltf-transform` nach GLB ohne Kompression wandeln).
@@ -1067,7 +1068,7 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
   (Gelenk-Knoten, inverse Bindematrizen f32, je Ecke 4 × u16 Gelenk + 4 × u16 Gewicht, auf 65 535 normiert, ganzzahlig), Folgen
   (Kanäle, Zeiten, Werte). Fehler-Modellteig wie Fehler-Teigling, mit fertigem Text. `.gltf` zweistufig: `modell_braucht(bytes)` nennt
   die URIs, dann `vorbacken` mit allen Dateien.
-- **Vorbacken, Grenzen:** Anlässe und Cache wie Bilder (PROJEKTE §5.4, Schlüssel SHA-256 + `modell/1`, Einbettung ins pkarton wie §5.6).
+- **Vorbacken, Grenzen:** Anlässe und Cache wie Bilder (PROJEKTE §5.4, Schlüssel SHA-256 + `modell/1.2`, Einbettung ins pkarton wie §5.6).
   Quelle zusammen ≤ 32 MiB; je Modell ≤ 500 000 Ecken, ≤ 1 000 000 Dreiecke, ≤ 1 024 Knoten, ≤ 64 Materialien, ≤ 32 Bilder (je ≤ 2048²),
   ≤ 4 Häute à ≤ 256 Gelenke, ≤ 64 Folgen, ≤ 65 535 Netze (je Knoten gezählt, der sie zeigt – so viele Teile legt `herd.modell` an) und
   ≤ 33 554 432 Bildpunkte (8 × 2048²; dekodierte Bilder und Bilder im Modellteig je für sich; so geht dem

@@ -597,7 +597,9 @@ glut.groesse(neue_breite, neue_hoehe);        // bei WindowEvent::Resized
   (0, 0) der Mip-Ebene i (keine Neuberechnung – die Mipmaps des Vorbackers, K-147). Beim Hochladen **vormultipliziert** (bilineare
   Mischung an durchsichtigen Rändern ohne dunkle Säume), der Shader rechnet nach dem Abtasten zurück. Leere Klassen sind 1 × 1-
   Platzhalter; eine Klasse wächst je Paket einmal auf die nötige Schichtenzahl (Neuanlage + Kopie aller Stufen, auf GL mindestens
-  2 Schichten wie der Atlas). Grenze: `max_texture_array_layers` (WebGL2 256) je Klasse, darüber bleibt ein Bild unbekannt.
+  2 Schichten wie der Atlas). Kachelung und Karten (`eigen_kachel`) tasten die **ganze** Schicht wiederholend ab: Bilder unter 128 mit
+  Zweierpotenz-Kanten liegen deshalb wiederholt darin (`auslegen`), log2 der Wiederholungen je Achse steht in den Bits 18–20 und
+  21–23 der 3D-Kennwörter. Grenze: `max_texture_array_layers` (WebGL2 256) je Klasse, darüber bleibt ein Bild unbekannt.
   Unbekanntes Pixelformat (≠ 0) → `Fehler::Paket`. Die Instanzen behalten ihr Paketformat; die Glut schreibt beim Hochladen nur
   ihre Kopie um: INST2D art 6 `seite` (Textur-ID) → `Klasse << 21 | Schicht`, INST3D Bit 17 Bits 0–15 → `Klasse << 13 | Schicht`
   (Klasse 7 = Textur unbekannt: 2D unsichtbar, 3D ohne Textur). So bleibt 2D **ein** Draw-Call und 3D ein Draw-Call je Zug, auch
@@ -640,7 +642,7 @@ vor jedem `discard` berechnet werden; Welt-Abbildung nach der größten Normalen
 1/π wie die Engine (Glanz daher × π), Halbkugel-Umgebung diffus und in Spiegelrichtung, Pfützen aus drei Oktaven Wertrauschen (Ganzzahl-Hash)
 · `nachbild` (Stimmung, eigenes Layout: 0 Quelle, 1 Sampler linear, 2 Stimmung, 3 Bloom-Stufe 0; `fs_vorfilter` 13 Abtastungen mit
 Karis-Mittel und weichem Knie, `fs_ab` 13 Abtastungen, `fs_auf` Zelt 3 × 3 × `bloomWeite` additiv, `fs_abschluss` Belichtung + Bloom/Σ Gewichte,
-ACES (Hill), Sättigung, Vignette, Korn, sRGB + Dither; HDR-Ziel Rgba16Float mit MSAA, falls der Adapter es kann – sonst Rgba8Unorm bzw.
+ACES (Hill), Sättigung, Vignette, Korn, sRGB + Dither; HDR-Ziel Rgba16Float mit MSAA (Farben darin höchstens 6 · 10⁴, damit kein ∞ in die Tonkurve gerät), falls der Adapter es kann – sonst Rgba8Unorm bzw.
 ohne MSAA; die 3D-Shader prüfen `hdr_an()` (Bindung 17) und geben dann linear aus, mit Höhennebel)
 · `bildraum` (H-K24, eigenes Layout: `vs_bildraum` Vollbild-Dreieck; `fs_verdeckung` SSAO, `fs_weich_x`/`fs_weich_y` bilateral,
 `fs_verkleinern` Farbstufen 4 × bilinear, `fs_bildspiegel` SSR – Verfahren in §4 BILDRAUM; Weltlage aus der Tiefe über die Inverse
@@ -955,8 +957,14 @@ vorgebacken) sowie ohne Wasm `kopf`, `stufe` (Vorschau), `teigmenge` (verschiede
 - **Rechnen:** f32 werden kopiert (JSON-Zahlen über das korrekt gerundete `str::parse::<f32>`), sonst nur + − × ÷ in f32;
   Gewichte auf 65 535 normiert (Rest an das größte); Eckfarben (`COLOR_0`, linear) über eine feste 12-bit-Tabelle `srgb.rs` nach sRGB und
   sortiert in ein **Paletten-Bild** (Texel 0 weiß; uv = Texelmitte; Primitiven ohne Farben am selben Material → weiß; Eckfarben ohne
-  Material → ein Ersatz-Material weiß, Metall 0, Rauheit 0,7). Abgeleitete Bilder ganzzahlig, nächster Nachbar auf die Größe des
-  Normal- bzw. Metall/Rauheit-Bildes: **Relief** (R, G = Normale, B = ⌈Rauheit-G / 2⌉ bzw. 128 – so ergibt der Relief-Weg des Kerns
+  Material → ein Ersatz-Material weiß, Metall 0, Rauheit 0,7; nur weiße Eckfarben → kein Paletten-Bild). Zwischen den Ecken eines
+  Dreiecks läuft die uv durch die Palette: Liegt dort alles zwischen den Eckfarben (Graustufen; mit Verläufen nach Weiß steht Weiß
+  auch am Ende der Reihe), bleibt das ein Verlauf, sonst bekommt das Dreieck eigene Ecken in seiner linear gemittelten Farbe –
+  höchstens bis 500 000 Ecken je Modell, danach bleibt es beim Verlauf; ohne Normalen in der Datei wirken getrennte Ecken kantig.
+  Die UV gehören dann der Palette, Karten entfallen, ihr Mittelwert geht in Rauheit, Metall und Leuchten. Karten und Bilder mit
+  `wiederholen` tastet die Glut wiederholend ab (§9): keine quadratische Zweierpotenz (bis 128 auch Rechtecke) → größte Zweierpotenz-
+  Kante mit höchstens einem Viertel mehr Bildpunkten (`kachelmass`). Abgeleitete Bilder ganzzahlig, nächster Nachbar auf die (so
+  angepasste) Größe des Normal- bzw. Metall/Rauheit-Bildes: **Relief** (R, G = Normale, B = ⌈Rauheit-G / 2⌉ bzw. 128 – so ergibt der Relief-Weg des Kerns
   genau `roughnessFactor` × Karte) und **Stoff** (R Verdeckung, G Rauheit, B Metall; seit H-K26 als `stoffKarte` benutzt, das Leucht-Bild als `leuchtKarte`). Drehungen, Farben linear → sRGB
   (`libm::pow`) und Lichter rechnet erst der Kern (f64).
 - **Format „Modellteig“ v1** (`modell.rs`): Kopf 64 B (`TEIGMODL`, Version 1, Art 0/255, Flags, SHA-256 des Quellpakets, Ecken,
@@ -968,7 +976,8 @@ vorgebacken) sowie ohne Wasm `kopf`, `stufe` (Vorschau), `teigmenge` (verschiede
 - **Wasm:** `modell_version() → 1`, `modell_vorbacken(ptr, len) → len`, `modell_braucht(ptr, len) → len` (Eingabe Pfad, NUL, Datei;
   Ausgabe „URI⇥Pfad“ je Zeile); `abi_version` bleibt 1. Hülle: `hatModelle`, `modellBraucht`, `modellQuelle`, `modellVorbacken`,
   `modellAusSammlung`, `modellBesorge`, ohne Wasm `modellKopf`, `quellpaket`, `istModellPfad`, `modellCacheSchluessel`
-  (`<sha>/modell/1`); `teigmenge` zählt eingebettete Bilder je Quelle einmal.
+  (`<sha>/modell/1.2`; die 2 ist `MODELL_STAND` der Hülle – erhöhen, wenn dieselbe Quelle bei gleichem Format einen anderen Teig
+  ergibt); `teigmenge` zählt eingebettete Bilder je Quelle einmal.
 - **Tests:** Testmodelle aus `scripts/modelle-test.js` (eingecheckt unter `teigling/testmodelle/`, `--pruefe` vergleicht),
   `cargo test -p herd-teigling` (je Art, jede Fehlerart, Fuzz, `golden-modelle.txt`: Name, SHA-256, Länge –
   `SCHREIBE_GOLDEN=1` schreibt neu), `node herd/test-teigling.js` (teigling.wasm = golden-modelle.txt, Hülle), Kern

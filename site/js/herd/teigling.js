@@ -34,7 +34,7 @@
  *                                                fehler: null | { code: 1 … 5, text } }
  *     PizzaVorbacker.istModellPfad(pfad) → boolean     .glb/.gltf
  *     PizzaVorbacker.quellpaket(haupt, [{ uri, bytes }]) → Uint8Array   ohne Dateien die Hauptdatei selbst
- *     PizzaVorbacker.modellCacheSchluessel(sha256Hex) → "<hex>/modell/1"
+ *     PizzaVorbacker.modellCacheSchluessel(sha256Hex) → "<hex>/modell/1.2"
  *     teigmenge(…) zählt Teiglinge und Modellteige (je SHA-256 einmal, Fehler nicht; eingebettete Bilder je Quelle einmal, auch
  *                  über Modelle und Bilddateien hinweg); teigmengeFehler(bytes, mitModellen)
  *   Klänge (WAV/FLAC, H-K19a; OGG Vorbis, H-K19b; HERD.md §13.3; Format „Klangteig“ in herd/teigling/src/klang.rs – PCM i16 LE
@@ -116,6 +116,8 @@
   // ---------------------------------------------------------------- Modellteig (H-K16)
   var MODELL_MAGIE = [84, 69, 73, 71, 77, 79, 68, 76]; // "TEIGMODL"
   var MODELL_VERSION = 1, MODELL_KOPF = 64;
+  // Stand des Vorbackens: bei gleichem Format erhöhen, wenn aus derselben Quelle ein anderer Modellteig wird – der Cache backt neu
+  var MODELL_STAND = 2;
   var QUELL_MAGIE = [84, 69, 73, 71, 81, 85, 69, 76]; // "TEIGQUEL"
   function istModellPfad(p) { return /\.(glb|gltf)$/.test(p); }
   var utf8 = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8") : null;
@@ -339,7 +341,7 @@
     kopf: kopf, stufe: stufe, teigmenge: teigmenge, megabyte: megabyte, teigmengeFehler: teigmengeFehler,
     cacheSchluessel: function (shaHex) { return shaHex + "/teigling/" + VERSION; },
     MODELL_VERSION: MODELL_VERSION, modellKopf: modellKopf, istModellPfad: istModellPfad, quellpaket: quellpaket,
-    modellCacheSchluessel: function (shaHex) { return shaHex + "/modell/" + MODELL_VERSION; },
+    modellCacheSchluessel: function (shaHex) { return shaHex + "/modell/" + MODELL_VERSION + "." + MODELL_STAND; },
     KLANG_VERSION: KLANG_VERSION, MAX_KLANG_QUELLE: MAX_KLANG_QUELLE, MAX_KLANGMENGE: MAX_KLANGMENGE,
     klangKopf: klangKopf, istKlangPfad: istKlangPfad, klangmenge: klangmenge, klangmengeFehler: klangmengeFehler,
     klangCacheSchluessel: function (shaHex) { return shaHex + "/klang/" + KLANG_VERSION; },
