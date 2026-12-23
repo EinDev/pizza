@@ -916,12 +916,14 @@ button.k-meldung:hover { border-color: currentColor; }
 }
 @media (max-width: 520px) { .lauf-info { display: none; } }
 /* Kopf auf Handys: Backen/Abbrechen, Motor und Werkzeuge passen nicht mehr nebeneinander und lagen übereinander (Tippen auf
-   „Backen“ traf den Nachbarn). Es weichen: Programm-Download und – während eines Laufs – der Motor, dann das Logo, dann GitHub. */
-@media (max-width: 460px) {
+   „Backen“ traf den Nachbarn). Es weichen: Programm-Download und – während eines Laufs – der Motor, dann das Logo, dann GitHub.
+   Die Grenzen lassen Luft für breitere Systemschriften. */
+@media (max-width: 480px) {
   #knopf-exe, body.laeuft .motor-wahl { display: none; }
 }
-@media (max-width: 388px) { .kopf .marke { display: none; } }
-@media (max-width: 354px) { #link-github { display: none; } }
+@media (max-width: 408px) { .kopf .marke { display: none; } }
+@media (max-width: 374px) { #link-github { display: none; } }
+@media (max-width: 340px) { .kopf .knopf-primaer, .kopf .knopf-abbrechen { padding: 0 7px; } }
 .motor-badge.wasm-fehler { color: var(--fehler); border-color: color-mix(in srgb, var(--fehler) 40%, transparent); background: var(--fehler-weich); }
 #dialog-text { white-space: pre-line; }
 

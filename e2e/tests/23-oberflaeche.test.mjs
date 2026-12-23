@@ -39,17 +39,18 @@ async function starteBisEingabe(page) {
 e2e("Kopf: kein Knopf verdeckt einen anderen (320 … 1280 px, mit langem Projektnamen, auch im Lauf)", async ({ page, oeffne }) => {
   await oeffne();
   await page.$eval("#projekt-name", (e) => { e.textContent = "ein-projekt-mit-einem-wirklich-langen-namen"; });
-  // breitere Schrift als auf diesem Rechner: der Platz darf nicht auf den Pixel genau aufgehen
-  await page.addStyleTag({ content: ".kopf button, .kopf select { letter-spacing: 1.2px !important }" });
-  for (const breite of [320, 360, 390, 430, 480, 521, 560, 620, 699, 700, 899, 900, 1000, 1024, 1100, 1150, 1199, 1200, 1280]) {
-    await page.setViewport({ width: breite, height: 740 });
-    for (const laeuft of [false, true]) {
-      await page.evaluate((an) => {
-        document.body.classList.toggle("laeuft", an);
-        document.getElementById("knopf-backen").hidden = an;
-        document.getElementById("knopf-abbrechen").hidden = !an;
-      }, laeuft);
-      assert.deepEqual(await verdeckte(page, ".kopf button, .kopf a, .kopf select"), [], `${breite} px${laeuft ? ", Lauf" : ""}`);
+  for (const schrift of ["", '"DejaVu Sans", Verdana, sans-serif']) {   // auch eine breite Systemschrift muss passen
+    await page.evaluate((f) => { for (const e of document.querySelectorAll(".kopf button, .kopf select")) e.style.fontFamily = f; }, schrift);
+    for (const breite of [320, 340, 341, 360, 374, 375, 390, 408, 409, 430, 480, 481, 520, 521, 560, 620, 699, 700, 899, 900, 1000, 1024, 1100, 1150, 1199, 1200, 1280]) {
+      await page.setViewport({ width: breite, height: 740 });
+      for (const laeuft of [false, true]) {
+        await page.evaluate((an) => {
+          document.body.classList.toggle("laeuft", an);
+          document.getElementById("knopf-backen").hidden = an;
+          document.getElementById("knopf-abbrechen").hidden = !an;
+        }, laeuft);
+        assert.deepEqual(await verdeckte(page, ".kopf button, .kopf a, .kopf select"), [], `${breite} px${laeuft ? ", Lauf" : ""}${schrift && ", breite Schrift"}`);
+      }
     }
   }
 });
