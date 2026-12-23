@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { downloadBasis } from "../src/projekt.js";
 
 const require = createRequire(import.meta.url);
 const PizzaExe = require("../../site/js/exe.js");
@@ -43,4 +44,9 @@ assert.deepEqual(geholt, [], "kein Host-Download für Herd-Programme");
 await assert.rejects(PizzaExe.baue(hallo, ohneAngabe, { fetch }), /nicht ladbar/);
 assert.deepEqual(geholt, ["bin/x.exe"]);
 
+// Download-Name = Name in den Befehlen zum Kopieren: keine Leer- und Shell-Zeichen, kein führendes „-“, wie PizzaExe.dateiname
+for (const [name, soll] of [["Meine App", "Meine-App"], ["x;touch INJ$(id)&", "x-touch-INJ-id"], ["-rf `ls` 'a' \"b\"", "rf-ls-a-b"], ["Größe.pizza", "Größe"], ["🍕", null], ["", null]]) {
+  assert.equal(downloadBasis(name), soll || "programm", name);
+  if (soll) assert.equal(PizzaExe.dateiname(name, { id: "windows-x64", endung: ".exe" }), soll + ".exe");
+}
 console.log("exe: ok");

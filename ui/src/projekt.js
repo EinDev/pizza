@@ -107,11 +107,15 @@ export function pizzaPfadAusName(name) {
   const basis = segmentAusName(String(name || "").replace(/\.pizza$/i, ""), "hauptgang").replace(/\.+$/, "") || "hauptgang";
   return basis + ".pizza";
 }
+/** Projektname auf 80 Einheiten kürzen (Grenze von pizza.json), ohne ein Zeichen wie 🍕 in der Mitte zu zerschneiden. */
+const kuerzeName = (s) => s.slice(0, 80).replace(/[\ud800-\udbff]$/, "");
 /** Anzeigename aus einem Datei-/Tab-Namen (ohne .pizza, Steuerzeichen raus, ≤ 80 Zeichen – wie saeubereName). */
 export function projektNameAus(name) {
-  const n = String(name || "").replace(/\.pizza$/i, "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+  const n = kuerzeName(String(name || "").replace(/\.pizza$/i, "").replace(/[\u0000-\u001f\u007f]/g, "").trim());
   return n || "unbenannt";
 }
+/** Name eines Downloads ohne Endung: steht auch in Befehlen zum Kopieren, deshalb dieselben Zeichen wie PizzaExe.dateiname (exe.js). */
+export const downloadBasis = (name) => String(name || "").replace(/\.pizza$/i, "").replace(/[^A-Za-z0-9äöüÄÖÜß._-]+/g, "-").replace(/^-+|-+$/g, "") || "programm";
 
 /** Textnormalisierung an der Projektgrenze (PROJEKTE §1.3): \r\n → \n, einzelnes \r und BOM bleiben. */
 export const normalisiereText = (s) => String(s).replace(/\r\n/g, "\n");
@@ -212,7 +216,7 @@ export function ausDateien(dateien, standardName) {
 
 /** Text einer erzeugten pizza.json (beim ZIP-/EXE-Export und Teilen, wenn das Projekt keine hat; PROJEKTE §1.4). */
 export function erzeugeProjektdatei({ name, hauptdatei }) {
-  return JSON.stringify({ pizza: 1, name: String(name || "unbenannt").slice(0, 80), hauptdatei: hauptdatei || HAUPTDATEI_STANDARD }, null, 2) + "\n";
+  return JSON.stringify({ pizza: 1, name: kuerzeName(String(name || "unbenannt")), hauptdatei: hauptdatei || HAUPTDATEI_STANDARD }, null, 2) + "\n";
 }
 
 /** Felder einer vorhandenen pizza.json ändern (Umbenennen, „Als Hauptdatei“) – null, wenn sie kein gültiges Objekt ist. */

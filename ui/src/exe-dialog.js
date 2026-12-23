@@ -3,6 +3,7 @@
 // PizzaExe.baue(pkarton, ziel) → Blob → Download. js/exe.js wird erst bei Bedarf geladen; solange Compiler oder Host-Programme
 // fehlen, ist der Knopf deaktiviert (mit Grund). Browser = nativ: Ein-Datei-Projekte ergeben dieselbe EXE wie früher ein Tab.
 import { workerAuftrag } from "./ausfuehrung.js";
+import { downloadBasis } from "./projekt.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,7 +24,7 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
     if (typeof e === "string") return e && !e.startsWith(".") ? "." + e : e;
     return /win/i.test(zielId(z)) ? ".exe" : "";
   };
-  const dateibasis = () => String(anzeigeName() || "programm").replace(/\.pizza$/i, "").replace(/[\\/:*?"<>|]+/g, "-") || "programm";
+  const dateibasis = () => downloadBasis(anzeigeName());
 
   async function kompiliere(zeitlimit) {
     const { nachricht, transfer } = await auftrag();
