@@ -15,22 +15,8 @@ null
 null
 null
 null
-null
-null
-null
-null
-null
-null
-null
-null
-null
-null
 {"typ":"verbunden","nr":1}
 {"typ":"dienst","nr":1,"n":{"v":1,"typ":"raum","code":"AB2D","ich":"mia","marke":"0123456789012345678901","neu":false,"bestaetigt":0,"gaeste":[{"id":"tom","platz":1,"profil":{"speisekarte":[["name","Tom"]]},"zuschauen":false},{"id":"mia","platz":2,"profil":{"speisekarte":[["name","Mia"]]},"zuschauen":false}],"stand":[["brett",{"speisekarte":[["n",6],["gebiet",[3,3,3,1,3,3,3,2,2,3,3,3,3,3,3,3,3,3,3,3,4,3,3,3,5,3,4,4,3,3,4,4,4,4,4,6]],["loesung",[4,2,5,3,1,6]],["stufe",1],["nummer",7]]}],["7-4",2],["7-5",3]]}}
-null
-null
 {"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"tom","wert":{"speisekarte":[["zeiger",20]]}}}
 {"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"tom","wert":{"speisekarte":[["chat","Hallo Mia"]]}}}
-null
-null
 {"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"tom","paare":[["7-20",1]]}}

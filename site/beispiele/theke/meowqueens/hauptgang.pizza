@@ -135,7 +135,7 @@ leer pflegeAdresse() {
 Tastatur tasten = neu Tastatur(taste -> {
     falls (taste == "Strg+z") { spiel.zurueck(); }
     sonst falls (taste == "Strg+Umschalt+z") { spiel.vor(); }
-}, kuerzel: ja);
+}, kuerzel: ja, id: "tasten");
 Takt uhr = neu Takt(250ms, () -> { spiel.sekunde(); pflegeAdresse(); });
 // Gebacken wird in Häppchen; wartet jemand, mit drei Öfen statt einem.
 Takt backofen = neu Takt(100ms, () -> { spiel.arbeite(); }).binde("aktiv", () -> spiel.arbeitet.wert() || spiel.gruebelt.wert());
