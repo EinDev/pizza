@@ -28,6 +28,9 @@ import java.io.IOException;
  */
 final class Theke implements Ansicht {
     private static final String BASIS = "https://theke.lokal/";
+    /** Kommt die Bildschirmtastatur, wird die Seite niedriger: Das Feld, in das man tippt, bleibt im Bild. */
+    private static final String FELD_ZEIGEN = "addEventListener('resize',function(){var e=document.activeElement;"
+            + "if(e&&e.tagName==='INPUT')e.scrollIntoView({block:'nearest'})});";
     // Gründe für verloren(), wie in src/theke.rs
     private static final int FEHLT = 0, ABGESTUERZT = 1, BEENDET = 2;
 
@@ -153,7 +156,7 @@ final class Theke implements Ansicht {
     private static void pumpe() {
         if (unterwegs || seite == null || !hole()) return;
         String js = Kern.text();
-        if (!geladen) js = thema() + js;
+        if (!geladen) js = thema() + FELD_ZEIGEN + js;
         geladen = true;
         unterwegs = true;
         seite.evaluateJavascript(js, x -> {

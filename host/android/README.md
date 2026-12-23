@@ -104,7 +104,7 @@ Die Seite `site/js/theke/` läuft unverändert in der WebView des Systems (in ih
 - **Abgeschottet:** nur die Dateien aus `assets/theke` (`shouldInterceptRequest`, sonst 404), jede Navigation wird abgewiesen, dazu die CSP der
   Seite; kein Netz, keine Dateien, kein Ausfüllen durch Passwortdienste, keine Nutzungsstatistik und keine Adressprüfung (Manifest).
 - **Aussehen:** hell/dunkel und Schriftgröße setzt die Ansicht bei jeder neuen Activity ausdrücklich (`data-theme`, `textZoom`); mit zwei Fingern
-  vergrößert man wie im Browser. Ränder und Tastatur hält `Huelle` frei, die WebView erfährt davon nichts.
+  vergrößert man wie im Browser. Ränder und Tastatur hält `Huelle` frei, die WebView erfährt davon nichts; ein Feld mit Eingabe rückt ins Bild.
 - **Alte WebView** (Geräte ohne Aktualisierungen, vor Chrome 84): alles geht, aber Abstände (`gap`) fehlen.
 
 ## Was der Packer ersetzt
