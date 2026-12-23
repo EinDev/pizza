@@ -77,3 +77,12 @@ function analysiere(ast, rang) {
   if (hawaii) warn.unshift({ code: 'W0666', text: 'W0666: Typ \'hawaii\' gefunden. Der Pizzaiolo sagt nichts. Er schaut nur.', zeile: hawaii.z, spalte: hawaii.s, d: hawaii.d });
   return warn;
 }
+
+// Liest ein Annotationsargument ein Klassenfeld (`haltbar: K.H`)? Dann wird es erst nach den statischen Initialisierern
+// ausgewertet, alle übrigen davor (SPEC §14.1) – in beiden Motoren dieselbe Frage. istKlasse(name) → boolean
+function liestKlassenfeld(n, istKlasse) {
+  if (n === null || typeof n !== 'object') return false;
+  if (n.k === 'Mem' && n.obj.k === 'Name' && istKlasse(n.obj.n)) return true;
+  for (const key in n) if (liestKlassenfeld(n[key], istKlasse)) return true;
+  return false;
+}

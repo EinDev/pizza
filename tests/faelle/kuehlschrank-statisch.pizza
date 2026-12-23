@@ -1,0 +1,14 @@
+// SPEC §14.10: statische Methoden haben einen Cache pro Klasse, egal worüber sie gerufen werden
+klasse Rechner {
+    @Kühlschrank
+    tiefkühl speisekarte salami teuer(salami n) { Bote.sage(("rechne " + n)); serviere ((n * n)); }
+    speisekarte salami hole() { serviere ((teuer(4))); }
+    @Kühlschrank
+    tiefkühl speisekarte belag ich() { serviere (dies); }
+}
+klasse Kind erbt Rechner { }
+Rechner a = neu Rechner();
+Bote.sage((Rechner.teuer(4)), (a.hole()), (neu Rechner().hole()), (a.teuer(4)), (Kind.teuer(4)), (neu Kind().hole()));
+Bote.sage((a.teuer.mikrowelle(4).wert()), (a.teuer.frisch(4)));
+// wie ohne @Kühlschrank: kein `dies`
+probier { a.ich(); } verbrannt (LaufzeitAnanas x) { Bote.sage((x.nachricht())); }

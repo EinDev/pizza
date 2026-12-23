@@ -82,8 +82,6 @@ pub static mut WARN_METH: i32 = -1;
 pub static mut FRAME_BASIS: u32 = 0;
 /// Länge der Namenstabelle beim Anschnitt: IDs darunter gelten auch in der Hauptküche (dürfen in Texte geschrieben werden).
 pub static mut NAMEN_BASIS: u32 = 0;
-/// Basis des Kühlschranks der laufenden Küche: Einträge darunter gehören der Hauptküche (D12, copy-on-write).
-pub static mut CACHE_BASIS: u32 = 0;
 
 fn pu32(b: &mut Vec<u8>, x: u32) { b.extend_from_slice(&x.to_le_bytes()); }
 fn pi32(b: &mut Vec<u8>, x: i32) { b.extend_from_slice(&x.to_le_bytes()); }
@@ -141,11 +139,11 @@ const P_ROH: u8 = 25;
 const P_REF: u8 = 30;
 
 /// Adresse → Index der bereits geschriebenen Objekte (offene Hashtabelle; Teilung/Zyklen bleiben erhalten).
-struct Memo { k: Vec<u32>, v: Vec<u32>, n: u32 }
+pub struct Memo { k: Vec<u32>, v: Vec<u32>, n: u32 }
 impl Memo {
-    fn neu() -> Memo { Memo { k: alloc::vec![0; 64], v: alloc::vec![0; 64], n: 0 } }
+    pub fn neu() -> Memo { Memo { k: alloc::vec![0; 64], v: alloc::vec![0; 64], n: 0 } }
     fn h(a: u32, m: usize) -> usize { ((a >> 3).wrapping_mul(0x9E37_79B1) as usize) & (m - 1) }
-    fn finde(&self, a: u32) -> Option<u32> {
+    pub fn finde(&self, a: u32) -> Option<u32> {
         let m = self.k.len();
         let mut i = Memo::h(a, m);
         loop {
@@ -155,7 +153,7 @@ impl Memo {
             i = (i + 1) & (m - 1);
         }
     }
-    fn setze(&mut self, a: u32) -> u32 {
+    pub fn setze(&mut self, a: u32) -> u32 {
         if (self.n as usize + 1) * 2 > self.k.len() {
             let alt_k = core::mem::take(&mut self.k);
             let alt_v = core::mem::take(&mut self.v);
@@ -376,7 +374,6 @@ pub struct Auftrag {
     pub tot: Vec<bool>,
     pub gewarnt: Vec<bool>,
     pub frame_basis: u32,
-    pub cache_basis: u32,
     /// Kopie der veränderlichen statischen Laufzeitdaten [STATISCH_START, __heap_base)
     pub statisch: Vec<u8>,
     // ---- Arbeitsfläche der Brigade (nicht für Stücke; Kapazität wird in der Hauptküche über Brigaden hinweg wiederverwendet)
@@ -452,7 +449,7 @@ fn stueck(a: &Auftrag, i: usize) -> Vec<u8> {
         crate::MELDE_AB = crate::SPEICHER_LIMIT;
         crate::VOLL_MELDEN = false;
         FRAME_BASIS = a.frame_basis;
-        CACHE_BASIS = a.cache_basis;
+        crate::pf::cache_kueche();
         NAMEN_BASIS = NAMENS_TEXT.len() as u32;
         WARN_METH = -1;
     }
@@ -529,7 +526,7 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
                 n: 0, blech: KARTON, f: KARTON, knoten: 0, s0: 0.0, off0: 0.0, t0: 0.0, n0: 0.0, l0: 0.0,
                 frozen: 0, frozen0: 0, frozen_alt: 0, ev0: 0, speicher_neu: 0,
                 saaten: Vec::new(), zaehler: Vec::new(), tot: Vec::new(), gewarnt: Vec::new(),
-                frame_basis: 0, cache_basis: 0, statisch: Vec::new(),
+                frame_basis: 0, statisch: Vec::new(),
                 berichte: Vec::new(), puffer: Vec::new(), memo: Vec::new(), max_z: Vec::new(),
             });
             if haupt { HAUPT_AUFTRAG = a as *mut Auftrag as u32; }
@@ -561,7 +558,6 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
         auftrag.gewarnt.extend(METH.iter().map(|m| m.gewarnt));
         auftrag.frame_basis = crate::pf::FRAMES.len() as u32;
     }
-    auftrag.cache_basis = crate::pf::cache_laenge();
     auftrag.statisch.resize((e - s) as usize, 0);
     auftrag.berichte.clear();
     auftrag.berichte.reserve(n); // vor der Grenze: der Inline-Pfad schiebt während der Stücke, ohne neu zu belegen

@@ -97,6 +97,19 @@ pruefe('Zahlformatierung', () => {
   const r = require('./laufzeit-zahlen.js').pruefe();
   if (r.fehler.length) throw new Error(r.fehler.length + ' Abweichungen, z. B. ' + r.fehler[0]);
 });
+pruefe('Kühlschrank mit vielen Einträgen: Suche über einen Index, nicht der Reihe nach', () => {
+  // linear gesucht dauerten 40 000 verschiedene Argumente über 2 s (nativ über 20 s), mit Index etwa 20 ms; der beste von drei Läufen zählt
+  const k = Z.kompiliere('@Kühlschrank salami q(salami x) { serviere (x * x); }\nfunghi s = 0;\nfür (salami r : [1, 2]) { für (salami i : [1 .. 40000]) { s += q(i); } }\nBote.sage((s));');
+  if (!k.ok) throw new Error('kompiliert nicht');
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const t = Date.now();
+    const r = Z.fuehreAus(k.pkarton, {});
+    best = Math.min(best, Date.now() - t);
+    if (r.exitCode !== 0) throw new Error('Exit ' + r.exitCode);
+  }
+  if (best > 1000) throw new Error(best + ' ms');
+});
 
 console.log('▶ portabel');
 pruefe('laufzeit.wasm', () => {

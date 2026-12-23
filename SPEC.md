@@ -643,7 +643,9 @@ regelt `EINGABE.md`.
   `fall`-Werte, die als bloßer Name mit einem quattrostagioni-Wert verglichen werden. `fall`-Werte werden nur bis zum
   ersten Treffer ausgewertet; `&&`, `||`, `?:` werten kurzgeschlossen aus.
 - **Auch gezählt:** Feld-Initialisierer (bei jedem `neu`), statische Initialisierer und Annotationsargumente
-  (`@Kühlschrank(haltbar: …)`, `@PizzaVeraltet(grund: …)`) – einmal vor den Top-Level-Anweisungen; Rückrufe von
+  (`@Kühlschrank(haltbar: …)`, `@PizzaVeraltet(grund: …)`) – einmal vor den Top-Level-Anweisungen, in dieser Reihenfolge:
+  Annotationsargumente, statische Initialisierer, zuletzt Annotationsargumente, die ein Klassenfeld lesen
+  (`haltbar: K.H`; bis dahin gilt die Methode als nicht annotiert); Rückrufe von
   Bibliotheksfunktionen (`belege`, `sortiere`, `teig`, `bestelle` …) zählen ihre Ausdrücke/Anweisungen.
   Bibliotheksarbeit selbst, Deklarationen, der Aufruf von `hauptgang` und von `wennDa`-Rückrufen nach Programmende
   sowie das Warten auf Eingabe kosten nichts.
@@ -823,7 +825,10 @@ regelt `EINGABE.md`.
 ### 14.10 Kühlschrank
 
 - Cache pro Instanz (statische Methoden: pro Klasse; Top-Level-Funktionen: global). Schlüssel = Methode + Argumentwerte
-  (benannte Argumente werden in Parameterreihenfolge einsortiert; Objekte nach Identität).
+  (benannte Argumente werden in Parameterreihenfolge einsortiert): Zahl, Text, Wahrheitswert, `karton`, Dauer (ungerundet)
+  nach Wert; Blech und Speisekarte (ebenso Reste, Rohling, Zustellung, Zettel) nach Inhalt; alles andere (Objekte, auch in
+  Blechen, quattrostagioni-Werte, Funktionen, Teig …) nach Identität (K-018). Ein Lambda, das im
+  Aufruf steht, ist jedes Mal eine neue Funktion und trifft nie.
 - Frisch, solange Alter ≤ `haltbar` (Alter = Uhr jetzt − Uhr bei Fertigstellung der Berechnung).
   `@Kühlschrank` ohne Argument = unbegrenzt haltbar.
 - `.mikrowelle(…)`/`.frisch(…)` gehen auch bei Methoden ohne `@Kühlschrank` und bei Lambdas (immer neu berechnet,
@@ -908,7 +913,7 @@ Einträge mit **[offen …]** beschreiben das Sollverhalten; die genannte Kompon
   Felder (LaufzeitAnanas „schieb braucht genau einen Variablennamen“).
 - **K-017** *(Pizza-Teil abgelöst durch K-105)* Speisekarten-Schlüssel: Zahl/Text/Wahrheitswert/`karton` nach Wert (`1` = `1.0`),
   quattrostagioni-Werte, sonst (Dauer, Blech, Objekte) nach Identität.
-- **K-018** Kühlschrank-Schlüssel = Textform der Argumente (Objekte eigener Klassen nach Identität); geworfene Ananas
+- **K-018** Kühlschrank-Schlüssel = Werte der Argumente, Bleche/Speisekarten nach Inhalt, sonst Identität (nie über `alsText`); geworfene Ananas
   werden nicht gecacht; gecachte Werte kommen per Referenz zurück (§14.10).
 - **K-019** *(Trinkgeld abgelöst durch K-127)* `wennDa` ersetzt den früheren Rückruf; `priorität` nimmt jede Zahl (der letzte
   Wert gilt, kein Einfluss auf das Budget); eine Zustellung ist endgültig.

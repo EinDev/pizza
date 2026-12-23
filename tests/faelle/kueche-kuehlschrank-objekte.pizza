@@ -1,0 +1,32 @@
+// Nach einer Brigade tragen verschiedene Objekte dieselbe Nummer (D10) – der Kühlschrank unterscheidet sie trotzdem (K-018)
+klasse Box {
+    salami breite = 0;
+    Box(salami b) { breite = b; }
+    @Kühlschrank
+    speisekarte salami plus(Box b) { serviere ((breite + b.breite)); }
+}
+@Kühlschrank salami fläche(Box b) { serviere ((b.breite * b.breite)); }
+@Kühlschrank salami erste(Blech<Box> b) { serviere ((b.stück(1).breite)); }
+Blech<Box> boxen = [4, 5, 6].brigade(i -> neu Box(i));
+Bote.sage((boxen));
+Bote.sage((boxen.belege(b -> fläche(b))));
+Bote.sage((boxen.belege(b -> erste([b]))));
+Bote.sage((boxen.belege(b -> boxen.stück(1).plus(b))));
+// Kopie aus der Küche: eigenes Objekt mit derselben Nummer
+Box a = neu Box(10);
+Bote.sage((fläche(a)), (erste([a])));
+Box b = [a].brigade(x -> x).stück(1);
+b.breite = 50;
+Bote.sage((fläche(b)), (erste([b])), (fläche(a)));
+// in der Küche: Objekte der Hauptküche treffen, eigene nicht; viele Einträge auf jeder Ebene
+@Kühlschrank salami doppelt(salami n) { serviere ((n * 2)); }
+für (salami i : [1 .. 40]) { doppelt(i); }
+Bote.sage(([1, 2, 3].brigade(i -> {
+    salami s = fläche(a) + fläche(neu Box(i));
+    für (salami j : [1 .. 60]) { s += doppelt(j) + doppelt(j * i); }
+    Blech<salami> innen = [1, 2].brigade(k -> { salami t = 0; für (salami j : [30 .. 90]) { t += doppelt(j) + doppelt(j + k); } serviere (t); });
+    serviere ((s + innen.stück(1) + innen.stück(2) + doppelt(75)));
+})));
+salami summe = 0;
+für (salami i : [1 .. 100]) { summe += doppelt(i); }
+Bote.sage((summe));

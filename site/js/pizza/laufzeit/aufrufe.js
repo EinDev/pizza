@@ -116,25 +116,63 @@ class LaufzeitAufrufe {
     return this.ananas('LaufzeitAnanas', 'Methode \'' + m.name + '\' braucht eine Pizza-Instanz (dies) – sie ist nicht tiefkühl.');
   }
 
-  cacheSchluessel(pos, ben) {
-    const teile = [];
-    const k = (v) => {
-      if (v === null || v === undefined) return 'k';
-      switch (typeof v) {
-        case 'string': return 't' + v;
-        case 'number': return 'z' + v;
-        case 'boolean': return v ? 'j' : 'n';
-      }
-      if (v instanceof Obj) return 'o' + v.klasse.name + '@' + v.nr;
-      const st0 = this.st;
-      try { return 'x' + this.text(v); } catch (e) { this.st = st0; return 'x?'; }
+  // Kennung eines Werts nach Identität (nur für Kühlschrank-Schlüssel; `Klasse@N` taugt nicht: Nummern wiederholen sich
+  // nach einer Brigade, D10). null = 0
+  kennung(v) {
+    if (v === null) return 0;
+    let nr = this.kennungen.get(v);
+    if (nr === undefined) { nr = ++this.kennungNr; this.kennungen.set(v, nr); }
+    return nr;
+  }
+
+  // Kühlschrank-Schlüssel der Argumente (K-018): Text, Zahl, Wahrheitswert, karton, Dauer nach Wert; Blech, Speisekarte und
+  // die Hüllen Reste, Rohling, Zustellung, Zettel nach Inhalt; alles andere nach Identität. Jeder Teil hat eine Marke und
+  // seine Länge bzw. ein Ende, ein schon besuchter Behälter wird zum Verweis (Zyklen). Ruft nie `alsText`, kostet 0 Schritte.
+  // Gleiche Einteilung wie `cache_schluessel` in laufzeit/src/pf.rs.
+  cacheSchluessel(werte) {
+    let aus = '';
+    const besucht = new Map(), stapel = [];
+    const behaelter = (v, marke, kinder) => {
+      const r = besucht.get(v);
+      if (r !== undefined) { aus += 'r' + r + ';'; return; }
+      besucht.set(v, besucht.size);
+      aus += marke + ';';
+      stapel.push({ kinder, i: 0 });
     };
-    for (const v of pos) teile.push(k(v));
-    if (ben !== null) for (const n in ben) teile.push(n + '=' + k(ben[n]));
-    return teile.join('\u0001');
+    const teil = (v) => {
+      if (v === null || v === undefined) { aus += 'k'; return; }
+      switch (typeof v) {
+        case 'string': aus += 't' + v.length + ':' + v; return;
+        case 'number': aus += 'z' + v + ';'; return;
+        case 'boolean': aus += v ? 'j' : 'n'; return;
+      }
+      if (v instanceof Dauer) aus += 'd' + v.ms + ';';
+      else if (Array.isArray(v)) behaelter(v, 'b' + v.length, v);
+      else if (v instanceof Map) behaelter(v, 'm' + v.size, Array.from(v).flat());
+      else if (v instanceof Reste) behaelter(v, 'R' + (v.matschig ? 1 : 0), [v.wert]);
+      else if (v instanceof OfenRoh) behaelter(v, 'H', [v.teil, v.zeit]);
+      else if (v instanceof Zustellung) behaelter(v, 'Z' + (v.puenktlich ? 1 : 0) + (v.fehler !== null ? 1 : 0), [v.wert, v.fehler !== null ? v.fehler.obj : null]);
+      else if (v instanceof Zettel) behaelter(v, 'S', [v.w]);
+      // Methodenreferenzen entstehen bei jedem Zugriff neu: Objekt + Methode statt der Referenz selbst
+      else if (v instanceof Gebunden) aus += 'g' + this.kennung(v.obj) + ',' + this.kennung(v.liste) + ';';
+      else if (v instanceof NativFn) {
+        aus += 'f' + v.name.length + ':' + v.name;
+        if (v.ziel !== null && typeof v.ziel === 'object' && !(v.ziel instanceof Dauer)) aus += 'o' + this.kennung(v.ziel) + ';'; else teil(v.ziel);
+      } else aus += 'o' + this.kennung(v) + ';';
+    };
+    for (const w of werte) {
+      teil(w);
+      while (stapel.length > 0) {
+        const e = stapel[stapel.length - 1];
+        if (e.i < e.kinder.length) teil(e.kinder[e.i++]); else stapel.pop();
+      }
+    }
+    return aus;
   }
 
   kuehlschrank(m, dies, pos, ben, node, modus) {
+    // statische Methoden kennen kein `dies` und teilen einen Cache pro Klasse (§14.10), egal worüber sie gerufen werden
+    if (m.statisch) dies = null;
     const rechne = () => {
       if (!m.statisch && dies === null && m.klasse !== null) throw this.brauchtInstanz(m);
       return this.fuehreAus(m, { dies, klasse: m.klasse, ktor: false }, pos, ben);
@@ -145,11 +183,11 @@ class LaufzeitAufrufe {
     }
     const halter = dies !== null && typeof dies === 'object' ? dies : (m.klasse || this.globalCache);
     let key;
-    if (ben === null) key = this.cacheSchluessel(pos, null);
+    if (ben === null) key = this.cacheSchluessel(pos);
     else {
       const geordnet = [];
       for (let i = 0; i < m.params.length; i++) geordnet.push(i < pos.length ? pos[i] : (m.params[i].name in ben ? ben[m.params[i].name] : null));
-      key = this.cacheSchluessel(geordnet, null);
+      key = this.cacheSchluessel(geordnet);
     }
     const e = this.cacheHole(halter, m, key);
     if (modus === 'frisch' || e === undefined) {

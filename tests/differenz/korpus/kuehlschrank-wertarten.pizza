@@ -1,0 +1,28 @@
+// exit: 0
+// Kühlschrank-Schlüssel je Wertart (K-018): „*“ = gerechnet; Interpreter, Wasm und Host müssen dieselben Treffer haben
+quattrostagioni Ampel { ROT, GELB, GRÜN, AUS }
+quattrostagioni Wein { ROT, WEISS, ROSE, SEKT }
+@Kühlschrank salami k(belag x) { Bote.sage(("  *")); serviere (1); }
+leer z(margherita n, belag x) { Bote.sage((n)); k(x); k(x); }
+Zettel<salami> ze = neu Zettel(1);
+z("zettel", ze); ze.setze(2); z("zettel2", ze); z("zettel1", neu Zettel(1));
+Lieferung<salami> l = bestelle(() -> (5));
+z("lief", l);
+z("zust", l.warte(max: 1min)); z("zust", l.warte(max: 1min));
+z("reste", k.mikrowelle(ze)); z("reste", k.mikrowelle(ze));
+z("mathe", Mathe.runden); z("mathe", Mathe.runden); z("mathe2", Mathe.PI); z("modul", Mathe); z("uhr", Uhr);
+z("aw", Ampel.werte); z("ww", Wein.werte); z("aw", Ampel.werte); z("awL", Ampel.werte()); z("wwL", Wein.werte()); 
+z("typ", Ampel); z("typ", Wein); z("typ", Ampel);
+z("zuf", neu Zufall(3)); z("zuf", neu Zufall(3));
+z("fn", k); z("fn", z); z("fn", k); z("teig", teig); z("bestelle", bestelle);
+z("nr", 0); z("nr", -0); z("nr", 0 * -1); z("t", ""); z("t", "k"); z("j", ja); z("n", nein); z("d0", 0ms); z("d0", 0ms * -1);
+funghi nan = Mathe.wurzel(-1); funghi inf = Mathe.exp(1000); z("nan", nan); z("nan", nan * -1); z("nan", inf - inf); z("nan", Mathe.log(-1)); z("inf", inf); z("-inf", 0 - inf);
+z("dnan", 1ms * nan); z("dnan", 1ms * Mathe.log(-1)); z("dnan", 1ms * inf - 1ms * inf); z("bnan", [nan]); z("bnan", [Mathe.log(-1)]);
+Blech b = [1]; z("bh", b.hinzu); z("bh", [1].hinzu); z("bh", b.hinzu); z("num", (5).runden); z("num", (6).runden);
+Blech<Blech> n = [1 .. 40].belege(i -> []);
+für (Blech a : n) { für (Blech c : n) { a.hinzu(c); } }
+z("dicht", n); z("dicht", n); z("dicht", n.stück(2));
+Blech<salami> r = [0, 0]; z("geteilt", [r, r]); z("geteilt", [r, r]); z("gleich", [[0, 0], [0, 0]]);
+Speisekarte sk = neu Speisekarte<>(); für (salami i : [1 .. 20]) { sk.lege(i, [i]); } z("sk", sk); für (salami i : [1 .. 18]) { sk.entferne(i); } z("sk2", sk);
+Speisekarte s2 = neu Speisekarte<>(); s2.lege(19, [19]); s2.lege(20, [20]); z("sk2", s2);
+Bote.sage(([1, 2].brigade(i -> { z("k", Ampel.ROT); z("k", b); z("k", Mathe); z("k", ze.wert); z("k", k); serviere (Ampel.ROT); })));

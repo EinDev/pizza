@@ -1,0 +1,5 @@
+rechne 4
+16 16 16 16 16 16
+rechne 4
+16 16
+'dies' gibt es hier nicht – wir sind in keiner Instanz.

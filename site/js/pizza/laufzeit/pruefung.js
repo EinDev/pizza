@@ -155,28 +155,11 @@ class LaufzeitPruefung {
   }
 
   vorbereiten() {
+    const spaeter = [];
     for (const m of this.alleMethoden) {
       for (const a of m.decl.annos) {
-        if (a.name === 'Kühlschrank') {
-          let e = null;
-          if (a.args) {
-            const b = a.args.ben.find(x => x.name === 'haltbar');
-            e = b ? b.e : (a.args.pos[0] || null);
-          }
-          if (e === null) m.haltbar = Infinity;
-          else {
-            this.z = a.z; this.s = a.s; this.d = a.di;
-            m.haltbar = this.dauerMs(this.ausw(e, this.global), '@Kühlschrank(haltbar: …)');
-          }
-        } else if (a.name === 'PizzaVeraltet') {
-          let grund = '';
-          if (a.args) {
-            const b = a.args.ben.find(x => x.name === 'grund');
-            const e = b ? b.e : (a.args.pos[0] || null);
-            if (e) { this.z = a.z; this.s = a.s; this.d = a.di; grund = this.text(this.ausw(e, this.global)); }
-          }
-          m.veraltet = grund;
-        }
+        if (liestKlassenfeld(a.args, n => { const k = this.klassen.get(n); return k instanceof Klasse && !k.eingebaut; })) spaeter.push([m, a]);
+        else this.werteAnnotation(m, a);
       }
     }
     for (const k of this.klassenListe) {
@@ -191,6 +174,30 @@ class LaufzeitPruefung {
           k.statisch.get(d.name).w = v;
         }
       }
+    }
+    for (const [m, a] of spaeter) this.werteAnnotation(m, a);
+  }
+
+  werteAnnotation(m, a) {
+    if (a.name === 'Kühlschrank') {
+      let e = null;
+      if (a.args) {
+        const b = a.args.ben.find(x => x.name === 'haltbar');
+        e = b ? b.e : (a.args.pos[0] || null);
+      }
+      if (e === null) m.haltbar = Infinity;
+      else {
+        this.z = a.z; this.s = a.s; this.d = a.di;
+        m.haltbar = this.dauerMs(this.ausw(e, this.global), '@Kühlschrank(haltbar: …)');
+      }
+    } else if (a.name === 'PizzaVeraltet') {
+      let grund = '';
+      if (a.args) {
+        const b = a.args.ben.find(x => x.name === 'grund');
+        const e = b ? b.e : (a.args.pos[0] || null);
+        if (e) { this.z = a.z; this.s = a.s; this.d = a.di; grund = this.text(this.ausw(e, this.global)); }
+      }
+      m.veraltet = grund;
     }
   }
 }

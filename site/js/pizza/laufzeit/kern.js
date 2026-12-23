@@ -94,6 +94,7 @@ class Laufzeit {
     this.globalCtx = { dies: null, klasse: null, ktor: false };
     this.global = new Scope(null, this.globalCtx, true);
     this.globalCache = { cache: null };
+    this.kennungen = new WeakMap(); this.kennungNr = 0; // Identität in Kühlschrank-Schlüsseln (kennung)
     for (const [name, basis] of ANANAS_BAUM) {
       const k = new Klasse(name, null);
       k.basis = basis ? this.klassen.get(basis) : null;

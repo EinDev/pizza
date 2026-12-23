@@ -321,26 +321,164 @@ pub fn pf_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
 }
 
 // ---------------------------------------------------------------- Kühlschrank
-struct CacheEintrag { halter: u64, m: u32, key: Vec<u8>, w: W, t: f64 }
+struct CacheEintrag { halter: u64, m: u32, h: u32, key: Vec<u8>, w: W, t: f64 }
 static mut CACHE: Vec<CacheEintrag> = Vec::new();
 pub fn cache_laenge() -> u32 { unsafe { CACHE.len() as u32 } }
 
-fn cache_teil(v: W, out: &mut Vec<u8>) {
-    if v == KARTON || v == UNDEF { out.push(b'k'); return; }
-    if art(v) == A_TEXT { out.push(b't'); out.extend_from_slice(bytes(v)); return; }
-    if ist_zahl(v) { out.push(b'z'); crate::zahl::js_text(f(v), out); return; }
-    if ist_bool(v) { out.push(if v == JA { b'j' } else { b'n' }); return; }
-    if art(v) == A_OBJ { let o = obj::<Obj>(v); out.push(b'o'); out.extend_from_slice(bytes(name_text(kl(o.klasse).name))); out.push(b'@'); crate::zahl::js_text(o.nr, out); return; }
-    let mut t = Tb::neu();
-    text_in(v, &mut t);
-    if sig() { z().sig = 0; out.extend_from_slice(b"x?"); return; }
-    out.push(b'x');
-    out.extend_from_slice(&t.0);
+/// Hashindex über die CACHE-Einträge ab `basis` (offene Hashtabelle, 0 = frei, sonst Position + 1). Die Hauptküche und jede
+/// Küche haben eine eigene Ebene (D12): gesucht wird von der eigenen Ebene nach außen, geschrieben nur in die eigene.
+struct CacheIndex { tab: Vec<u32>, basis: u32, eltern: u32 }
+static mut CACHE_INDEX: CacheIndex = CacheIndex { tab: Vec::new(), basis: 0, eltern: 0 };
+
+/// Beginn eines Stücks: neue leere Ebene über der des Anschnitts. Der alte Kopf kommt auf den Heap der Küche; am Stückende
+/// verfällt beides mit den statischen Daten (`wiederherstellen` in kueche.rs).
+pub fn cache_kueche() {
+    unsafe {
+        let alt = core::mem::replace(&mut *core::ptr::addr_of_mut!(CACHE_INDEX), CacheIndex { tab: Vec::new(), basis: cache_laenge(), eltern: 0 });
+        CACHE_INDEX.eltern = neu(alt) as *mut CacheIndex as u32;
+    }
+}
+
+fn cache_hash(halter: u64, m: u32, key: &[u8]) -> u32 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for x in [halter, m as u64] { h = (h ^ x).wrapping_mul(0x100000001b3); }
+    for &b in key { h = (h ^ b as u64).wrapping_mul(0x100000001b3); }
+    (h ^ (h >> 32)) as u32
+}
+
+fn cache_in_ebene(ix: &CacheIndex, halter: u64, m: u32, h: u32, key: &[u8]) -> Option<usize> {
+    if ix.tab.is_empty() { return None; }
+    let maske = ix.tab.len() - 1;
+    let mut p = h as usize & maske;
+    while ix.tab[p] != 0 {
+        let i = ix.tab[p] as usize - 1;
+        let e = unsafe { &CACHE[i] };
+        if e.h == h && e.halter == halter && e.m == m && e.key == key { return Some(i); }
+        p = (p + 1) & maske;
+    }
+    None
+}
+
+fn cache_hole(halter: u64, m: u32, h: u32, key: &[u8]) -> Option<(W, f64)> {
+    let mut ix = unsafe { &*core::ptr::addr_of!(CACHE_INDEX) };
+    loop {
+        if let Some(i) = cache_in_ebene(ix, halter, m, h, key) { return unsafe { Some((CACHE[i].w, CACHE[i].t)) }; }
+        if ix.eltern == 0 { return None; }
+        ix = unsafe { &*(ix.eltern as *const CacheIndex) };
+    }
+}
+
+fn cache_setze(halter: u64, m: u32, h: u32, key: Vec<u8>, w: W) {
+    let t = z().schritte + z().offset;
+    let ix = unsafe { &mut *core::ptr::addr_of_mut!(CACHE_INDEX) };
+    unsafe {
+        if let Some(i) = cache_in_ebene(ix, halter, m, h, &key) { CACHE[i].w = w; CACHE[i].t = t; return; }
+        CACHE.push(CacheEintrag { halter, m, h, key, w, t });
+    }
+    let n = unsafe { CACHE.len() };
+    let mut ab = n - 1;
+    if (n - ix.basis as usize) * 2 > ix.tab.len() {
+        ix.tab = alloc::vec![0; if ix.tab.is_empty() { 16 } else { ix.tab.len() * 2 }];
+        ab = ix.basis as usize;
+    }
+    let maske = ix.tab.len() - 1;
+    for i in ab..n {
+        let mut p = unsafe { CACHE[i].h } as usize & maske;
+        while ix.tab[p] != 0 { p = (p + 1) & maske; }
+        ix.tab[p] = i as u32 + 1;
+    }
+}
+
+/// Kühlschrank-Schlüssel (K-018): Text, Zahl, Wahrheitswert, karton, Dauer nach Wert; Blech, Speisekarte und die Hüllen Reste,
+/// Rohling, Zustellung, Zettel nach Inhalt; alles andere nach Identität (Adresse: die Laufzeit gibt nichts frei, Einträge
+/// einer Küche verfallen mit ihr). Jeder Teil hat eine Marke und feste Länge oder Längenangabe, ein schon besuchter Behälter
+/// wird zum Verweis (Zyklen). Ruft nie `alsText`, kostet 0 Schritte. Gleiche Einteilung wie `cacheSchluessel` im Interpreter.
+struct Schluessel { aus: Vec<u8>, erster: u32, besucht: Option<crate::kueche::Memo>, stapel: Vec<(W, usize)> }
+impl Schluessel {
+    fn marke(&mut self, c: u8, x: u32) { self.aus.push(c); self.aus.extend_from_slice(&x.to_le_bytes()); }
+    // -0 = 0; NaN hat je nach Rechenweg verschiedene Bits (Vorzeichen), zählt aber als ein Wert
+    fn zahl(&mut self, c: u8, x: f64) {
+        let x = if x == 0.0 { 0.0 } else if x.is_nan() { f64::NAN } else { x };
+        self.aus.push(c);
+        self.aus.extend_from_slice(&x.to_bits().to_le_bytes());
+    }
+    fn identitaet(&mut self, v: W) { if ist_ptr(v) { self.marke(b'o', p(v)); } else { self.teil(v); } }
+
+    fn behaelter(&mut self, v: W, c: u8, x: u32) {
+        // Der erste Behälter braucht noch keine Tabelle (ein flaches Blech ist der Normalfall)
+        if self.erster == 0 { self.erster = p(v); } else {
+            if self.erster == p(v) { self.marke(b'r', 0); return; }
+            let erster = self.erster;
+            let memo = self.besucht.get_or_insert_with(|| { let mut m = crate::kueche::Memo::neu(); m.setze(erster); m });
+            if let Some(i) = memo.finde(p(v)) { self.marke(b'r', i); return; }
+            memo.setze(p(v));
+        }
+        self.marke(c, x);
+        self.stapel.push((v, 0));
+    }
+
+    fn teil(&mut self, v: W) {
+        if v == KARTON || v == UNDEF { self.aus.push(b'k'); return; }
+        if ist_zahl(v) { self.zahl(b'z', f(v)); return; }
+        if ist_bool(v) { self.aus.push(if v == JA { b'j' } else { b'n' }); return; }
+        match art(v) {
+            A_TEXT => { let b = bytes(v); self.marke(b't', b.len() as u32); self.aus.extend_from_slice(b); }
+            A_DAUER => self.zahl(b'd', dauer_ms(v)),
+            A_BLECH => self.behaelter(v, b'b', blech_v(v).len() as u32),
+            A_KARTE => self.behaelter(v, b'm', crate::karte::karte(v).n),
+            A_RESTE => self.behaelter(v, b'R', obj::<Reste>(v).matschig),
+            A_ROH => self.behaelter(v, b'H', 0),
+            A_ZUST => { let zs = obj::<Zust>(v); self.behaelter(v, b'Z', zs.puenktlich * 2 + (zs.fehler != KARTON) as u32) }
+            crate::theke::A_ZETTEL => self.behaelter(v, b'S', 0),
+            // Methodenreferenzen entstehen bei jedem Zugriff neu: Objekt + Methode statt der Referenz selbst
+            A_GEBUNDEN => { let g = obj::<Gebunden>(v); self.marke(b'g', g.klasse as u32); self.marke(b'.', g.name); self.identitaet(g.obj); }
+            A_NATIV => {
+                let g = obj::<Nativ>(v);
+                self.marke(b'f', g.name);
+                if matches!(art(g.empf), A_TEXT | A_DAUER) { self.teil(g.empf); } else { self.identitaet(g.empf); }
+            }
+            A_KLASSE | A_ENUMT | A_REZEPTUR | A_MODUL => { self.marke(b'T', art(v)); self.marke(b'.', obj::<Ref>(v).id); }
+            _ => { self.aus.push(b'o'); self.aus.extend_from_slice(&v.to_le_bytes()); }
+        }
+    }
+
+    /// i-tes Kind eines Behälters (UNDEF = gelöschter Platz einer Speisekarte), None = zu Ende
+    fn kind(v: W, i: usize) -> Option<W> {
+        let aus = |k: &[W]| k.get(i).copied();
+        match art(v) {
+            A_BLECH => aus(blech_v(v)),
+            A_KARTE => { let m = crate::karte::karte(v); m.k.get(i / 2).map(|&k| if k == UNDEF || i % 2 == 0 { k } else { m.v[i / 2] }) }
+            A_RESTE => aus(&[obj::<Reste>(v).wert]),
+            A_ROH => { let r = obj::<Roh>(v); aus(&[r.teil, r.zeit]) }
+            A_ZUST => { let zs = obj::<Zust>(v); aus(&[zs.wert, zs.fehler]) }
+            _ => aus(&[obj::<crate::theke::Zettel>(v).wert]),
+        }
+    }
+}
+
+fn cache_schluessel(werte: &[W]) -> Vec<u8> {
+    let mut s = Schluessel { aus: Vec::new(), erster: 0, besucht: None, stapel: Vec::new() };
+    for &w in werte {
+        s.teil(w);
+        while let Some(&(v, i)) = s.stapel.last() {
+            match Schluessel::kind(v, i) {
+                None => { s.stapel.pop(); }
+                Some(k) => {
+                    let oben = s.stapel.len() - 1;
+                    s.stapel[oben].1 += 1;
+                    if k != UNDEF || art(v) != A_KARTE { s.teil(k); }
+                }
+            }
+        }
+    }
+    s.aus
 }
 
 #[inline(never)]
 pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: u32) -> W {
     let me = meth(m);
+    // statische Methoden kennen kein `dies` und teilen einen Cache pro Klasse (§14.10), egal worüber sie gerufen werden
+    let dies = if me.statisch { KARTON } else { dies };
     let rechne = |p: &[W], b: &Ben| -> W {
         let me = meth(m);
         if !me.statisch && dies == KARTON && me.klasse >= 0 { braucht_instanz(m); return KARTON; }
@@ -353,41 +491,23 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
         return if modus == 1 { reste(v, false) } else { v };
     }
     let halter: u64 = if dies != KARTON && ist_ptr(dies) { dies } else if me.klasse >= 0 { 0x1_0000_0000 | me.klasse as u64 } else { 0x2_0000_0000 };
-    let mut key = Vec::new();
     let geordnet: Vec<W>;
     let teile: &[W] = if ben.is_empty() { pos } else {
         let ps = &fnx(me.fnid as u32).params;
         geordnet = ps.iter().enumerate().map(|(i, p)| if i < pos.len() { pos[i] } else { ben.iter().find(|(n, _)| *n == p.name).map(|x| x.1).unwrap_or(KARTON) }).collect();
         &geordnet
     };
-    for (i, &v) in teile.iter().enumerate() {
-        if i > 0 { key.push(1); }
-        cache_teil(v, &mut key);
+    let key = cache_schluessel(teile);
+    let h = cache_hash(halter, m, &key);
+    // Küchenbrigade D12: neueste Einträge zuerst; Einträge der Hauptküche werden nicht verändert (cache_setze)
+    let alt = if modus == 2 { None } else { cache_hole(halter, m, h, &key) };
+    if let Some((w, t)) = alt {
+        if z().schritte + z().offset - t <= me.haltbar { return if modus == 1 { reste(w, false) } else { w }; }
     }
-    // Küchenbrigade D12: neueste Einträge zuerst; Einträge der Hauptküche (unter CACHE_BASIS) werden nicht verändert
-    let idx = unsafe { CACHE.iter().rposition(|e| e.halter == halter && e.m == m && e.key == key) };
-    let basis = unsafe { crate::kueche::CACHE_BASIS as usize };
-    let jetzt = || z().schritte + z().offset;
-    match idx {
-        Some(i) if modus != 2 => {
-            let (w, t) = unsafe { (CACHE[i].w, CACHE[i].t) };
-            if jetzt() - t <= me.haltbar { return if modus == 1 { reste(w, false) } else { w }; }
-            let v = rechne(pos, ben);
-            if sig() { return KARTON; }
-            unsafe {
-                if i < basis { CACHE.push(CacheEintrag { halter, m, key, w: v, t: jetzt() }); } else { CACHE[i].w = v; CACHE[i].t = jetzt(); }
-            }
-            if modus == 1 { reste(w, true) } else { v }
-        }
-        _ => {
-            let v = rechne(pos, ben);
-            if sig() { return KARTON; }
-            unsafe {
-                match idx { Some(i) if i >= basis => { CACHE[i].w = v; CACHE[i].t = jetzt(); } _ => CACHE.push(CacheEintrag { halter, m, key, w: v, t: jetzt() }) }
-            }
-            if modus == 1 { reste(v, false) } else { v }
-        }
-    }
+    let v = rechne(pos, ben);
+    if sig() { return KARTON; }
+    cache_setze(halter, m, h, key, v);
+    if modus == 1 { match alt { Some((w, _)) => reste(w, true), None => reste(v, false) } } else { v }
 }
 
 // ---------------------------------------------------------------- Eingabe
