@@ -48,7 +48,7 @@ const HOECHSTENS_ZEILEN: usize = 5000;
 /// Größe, bis zu der sich Ausgaben desselben Typs zu einem Stück sammeln (die Ansicht setzt je Bild nur wenige); längere Texte
 /// werden so geteilt.
 const STUECK: usize = 512;
-/// Ab so vielen Bytes Rückstand lohnt sich das Vorspulen.
+/// Ab diesem Rückstand ([`aufwand`], sonst liefen kurze Zeilen immer hinterher) lohnt sich das Vorspulen.
 const RUECKSTAND: usize = 32 * 1024;
 /// Höchster Aufwand ([`aufwand`]) eines Sprungs ans Ende und eines Blocks, in dem Übersprungenes nachkommt.
 const HOECHSTENS_AUFWAND: usize = 8 * 1024;
@@ -270,7 +270,7 @@ impl Konsole {
     /// mit [`Konsole::hole`] neu beginnen; das Übersprungene liefert danach [`Konsole::hole_aelter`].
     pub fn vorspulen(&self, menge: usize) -> bool {
         let mut i = self.innen_ui();
-        let offen: usize = i.stuecke.range(i.geholt..).map(|s| s.1.len()).sum();
+        let offen: usize = i.stuecke.range(i.geholt..).map(|s| aufwand(&s.1)).sum();
         if offen <= RUECKSTAND {
             return false;
         }
@@ -384,7 +384,7 @@ impl Zeilenquelle for KonsolenQuelle {
     }
     /// wie ein Terminal: bis zum Ende der Eingabe kann immer noch etwas kommen
     fn hat_mehr(&self) -> bool {
-        !sperre(&self.0.konsole.innen).eof
+        !self.0.konsole.innen().eof
     }
 }
 
@@ -616,6 +616,20 @@ mod tests {
         assert_eq!(alles(&k), vec![(stueck::AUSGABE, "noch eine\n".into())]);
     }
 
+    /// 5000 Zeilen mit einer Ziffer sind nur 10 KB, kosten die Ansicht aber so viel wie 80 KB Text.
+    #[test]
+    fn auch_kurze_zeilen_werden_vorgespult() {
+        let k = konsole();
+        let soll: String = (0..4000).map(|n| format!("{}\n", n % 10)).collect();
+        (0..4000).for_each(|n| k.ereignis(&aus(&(n % 10).to_string(), true)));
+        let (vorn, hinten, _) = gezeigt(&k, 2000);
+        assert!(hinten.len() < 2000, "{}", hinten.len());
+        assert_eq!(vorn + &hinten, soll);
+        // ein kleiner Rückstand wird einfach gezeigt
+        (0..500).for_each(|_| k.ereignis(&aus("1", true)));
+        assert!(!k.vorspulen(2000));
+    }
+
     #[test]
     fn nachholen_waehrend_neues_kommt_und_altes_entfaellt() {
         let k = konsole();
@@ -648,7 +662,6 @@ mod tests {
         assert!(n <= HOECHSTENS_ZEILEN && n > HOECHSTENS_ZEILEN - 600, "{}", n);
         assert!(t.ends_with("\n12344\n"));
         // auch ohne Sprung erfährt die Ansicht, dass vorn etwas fehlt
-        assert!(!k.vorspulen(1000));
         alles(&k);
         assert_eq!(k.hole_aelter(4000).map(|s| s.0), Some(stueck::GEKUERZT));
         assert_eq!(k.hole_aelter(4000), None);

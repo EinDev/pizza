@@ -80,7 +80,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   jedes Fadens (`Lauf::faden`) und in `grenze`; der Nutzer sieht „Interner Fehler der App …“, Exit-Code 101. Neue Fäden nur über `Lauf::faden`.
 - Sperren kurz halten und nie zwei fremde zugleich; Reihenfolge: Zustand des Laufs, dann der eines Bereichs, dann Postfach.
 - **Ausgabeflut:** `Mutex` ist nicht gerecht – ein Programm, das ununterbrochen schreibt, sperrte den UI-Faden sonst aus (`Konsole::innen_ui`
-  bekommt Vortritt). Die Ansicht setzt je Bild nur so viel Text, wie das Gerät schafft. Ist sie mehr als 32 KB zurück, springt sie ans Ende
+  bekommt Vortritt). Die Ansicht setzt je Bild nur so viel Text, wie das Gerät schafft. Ist sie weit zurück (`RUECKSTAND`), springt sie ans Ende
   (`Konsole::vorspulen`) und setzt das Übersprungene blockweise davor, sobald nichts Neues kommt (`hole_aelter`). Mitschrift und
   Ansicht behalten die letzten 5000 Zeilen (höchstens 256 KB). `Kern.leere` gibt den UI-Faden nach 8 ms wieder frei.
 

@@ -20,6 +20,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
@@ -41,6 +42,8 @@ final class Konsole implements Ansicht {
     private static final int BLOCK = 4000, BLOCK_VORLESEN = 400;
     /** So lange darf ein Bild mit neuer Ausgabe dauern (ms); danach richtet sich {@link #menge}. */
     private static final int BILD_MS = 40;
+    /** Ein Sprung ans Ende füllt mindestens den Bildschirm (Maß wie {@link #menge}, gut 50 kurze Zeilen), sonst flackert eine Flut. */
+    private static final int BILDSCHIRM = 1200;
     /** Wie die Mitschrift in Rust: Was darüber hinausgeht, entfällt oben. */
     private static final int HOECHSTENS_ZEICHEN = 256 * 1024, HOECHSTENS_ZEILEN = 5000;
     /** Nach einer Antwort bleibt die Eingabezeile so lange (ms) stehen; die Tastatur ginge sonst bei jeder Frage zu und wieder auf. */
@@ -101,8 +104,10 @@ final class Konsole implements Ansicht {
         LinearLayout kopf = new LinearLayout(h);
         kopf.setGravity(Gravity.CENTER_VERTICAL);
         kopf.setPadding(dp(14), 0, dp(2), 0);
-        kopf.addView(zustand);
-        kopf.addView(new View(h), new LinearLayout.LayoutParams(0, 0, 1));
+        // Bei großer Schrift bricht eher die Marke um, als dass die Knöpfe aus dem Bild rutschen
+        FrameLayout marke = new FrameLayout(h);
+        marke.addView(zustand, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        kopf.addView(marke, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         kopf.addView(nochmal);
         kopf.addView(mehr);
         melde(R.string.laeuft, h.getString(R.string.laeuft_lang), R.color.akzent, R.color.akzent_weich);
@@ -201,7 +206,8 @@ final class Konsole implements Ansicht {
 
     @Override
     public void gezeigt(boolean an) {
-        if (!an) tastatur(false);
+        // Gleich und nicht erst nach NACH_ANTWORT_MS: Die nächste Ansicht will die Tastatur vielleicht selbst
+        if (!an) eingabeWeg();
     }
 
     @Override
@@ -287,12 +293,17 @@ final class Konsole implements Ansicht {
     }
 
     private void hole() {
-        if (auswahl != null) return;
+        // Eine abgelöste Ansicht (Ende einer Auswahl beim Wechsel hell/dunkel) nähme der neuen sonst Stücke weg
+        if (auswahl != null || !Kern.verbunden(huelle)) return;
         long jetzt = SystemClock.uptimeMillis();
         if (letztesBild != 0) menge = jetzt - letztesBild > BILD_MS ? Math.max(200, menge / 2) : Math.min(16000, menge * 2);
         letztesBild = jetzt;
-        if (vorspulen(menge)) leere();
-        for (int n = 0, art; n < menge; ) {
+        int genug = menge;
+        if (vorspulen(Math.max(menge, BILDSCHIRM))) {
+            leere();
+            genug = Math.max(menge, BILDSCHIRM);
+        }
+        for (int n = 0, art; n < genug; ) {
             if ((art = holeStueck()) == 0) {
                 if (letzter != null) letzter.setze();
                 kuerze();
@@ -311,7 +322,8 @@ final class Konsole implements Ansicht {
             // Jede Zeile ist ein Absatz und kostet beim Umbruch weit mehr als ihre Zeichen (wie aufwand in Rust)
             n += s.length() + 1 + 15 * Math.max(0, zeilen - vorher);
         }
-        letzter.setze();
+        // null: Das letzte Stück war ein LEEREN
+        if (letzter != null) letzter.setze();
         kuerze();
         plane();
     }
@@ -373,6 +385,8 @@ final class Konsole implements Ansicht {
         letzter = null;
         zeichen = zeilen = 0;
         aelteres = true;
+        // Die Stelle, an der jemand las, gibt es nicht mehr (wie im Playground)
+        folgen = true;
     }
 
     /** Oben entfällt, was zu viel ist – solange der Nutzer weiter oben liest, etwas später. */
