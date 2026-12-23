@@ -114,7 +114,7 @@ function ausDateien(dateien, vorschlag) {
   if (Object.prototype.hasOwnProperty.call(sammlung, 'pizza.json')) {
     const ungueltig = (grund) => ({ fehler: f('P0015', 'pizza.json ist ungültig: ' + grund + '.', 'pizza.json') });
     const roh = sammlung['pizza.json'];
-    try { pj = JSON.parse(typeof roh === 'string' ? roh : ''); } catch (e) { return ungueltig('kein gültiges JSON'); }
+    try { pj = JSON.parse(typeof roh === 'string' ? roh.replace(/^\ufeff/, '') : ''); } catch (e) { return ungueltig('kein gültiges JSON'); }
     if (pj === null || typeof pj !== 'object' || Array.isArray(pj)) return ungueltig('kein Objekt');
     if (!Object.prototype.hasOwnProperty.call(pj, 'pizza')) return ungueltig('"pizza" fehlt');
     if (typeof pj.pizza !== 'number' || !Number.isInteger(pj.pizza) || pj.pizza < 1) return ungueltig('"pizza" muss eine Ganzzahl sein');

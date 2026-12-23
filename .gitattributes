@@ -17,3 +17,5 @@
 *.exe       binary
 *.ico       binary
 *.zip       binary
+# Vorratsdateien mit Absicht kaputt (BOM, Latin-1, abgeschnitten): Bytes sind der Test
+tests/vorrat/** binary

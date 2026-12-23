@@ -110,7 +110,7 @@ Projekte (ein Modul, HOST-ABI v2) – Interpreter, Wasm und nativer Host bitglei
   `PizzaFehler P0015: pizza.json ist ungültig: <Grund>.` mit `<Grund>` ∈ `kein gültiges JSON` · `kein Objekt` · `"pizza" fehlt` ·
   `"<feld>" muss ein Text sein` · `"pizza" muss eine Ganzzahl sein` (auch für Werte unter 1) · `"args" muss ein Blech aus Texten sein` ·
   `"<feld>" ist zu lang` (`args`: mehr als 32 Einträge oder einer über 200 Zeichen); ein ungültiger Pfad in `hauptdatei` →
-  `PizzaFehler P0015: "<pfad>" ist kein gültiger Dateipfad …` (Ort `pizza.json`).
+  `PizzaFehler P0015: "<pfad>" ist kein gültiger Dateipfad …` (Ort `pizza.json`). Ein führendes BOM stört beim Auswerten nicht.
 - **Pfade** (eine Regel überall, `PizzaLang.projekt.pruefePfad`): relativ zur Projektwurzel, Trenner `/`, Segmente
   `[a-z0-9_-][a-z0-9_.-]*` (nicht mit `.` beginnend), keine leeren Segmente, kein `.`/`..`, höchstens 120 Zeichen und 8 Ebenen.
   Der Ordner `pruefung/` an der Wurzel gehört **nicht** zum Programm (Testdateien, ARCHITEKTUR §6). Dateiarten: `.pizza`, `.png`,

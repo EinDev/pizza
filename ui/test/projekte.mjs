@@ -60,6 +60,9 @@ assert.equal(formatGroesse(5.3 * MIB), "5,3 MB");
 // ---------- pizza.json ----------
 assert.equal(leseProjektdateiLokal(undefined), null);
 assert.match(leseProjektdateiLokal("{").fehler, /kein gültiges JSON/);
+// SPEC §2.1: ein führendes BOM (Windows-Editoren) stört beim Auswerten nicht
+assert.deepEqual(leseProjektdateiLokal('\ufeff{"pizza":1,"name":"A"}'), { name: "A" });
+assert.deepEqual(JSON.parse(aendereProjektdatei('\ufeff{"pizza":1,"name":"A"}', { name: "B" })), { pizza: 1, name: "B" });
 assert.match(leseProjektdateiLokal("[]").fehler, /kein Objekt/);
 assert.match(leseProjektdateiLokal("{}").fehler, /"pizza" fehlt/);
 assert.match(leseProjektdateiLokal('{"pizza":1,"name":3}').fehler, /"name" muss ein Text sein/);
