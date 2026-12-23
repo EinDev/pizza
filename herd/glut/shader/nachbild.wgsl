@@ -43,6 +43,12 @@ fn helligkeit(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
+// Das HDR-Bild kann ∞ enthalten (leuchtende Teilchen addieren sich im Rgba16Float-Ziel über 65504): davor kappen, sonst
+// rechnen Karis-Mittel und Tonkurve ∞ / ∞ = NaN (schwarze Punkte)
+fn endlich(c: vec3<f32>) -> vec3<f32> {
+    return min(c, vec3<f32>(6.0e4));
+}
+
 // 13 Abtastungen: Mitte, 4 innere Diagonalen (±1 Texel), 8 äußere (±2 Texel) – Gewichte 0.5 innen, 0.125 je äußere 2×2-Gruppe
 fn dreizehn(uv: vec2<f32>, t: vec2<f32>, karis: bool) -> vec3<f32> {
     let a = probe(uv + t * vec2<f32>(-2.0, -2.0));
@@ -58,11 +64,11 @@ fn dreizehn(uv: vec2<f32>, t: vec2<f32>, karis: bool) -> vec3<f32> {
     let k = probe(uv + t * vec2<f32>(1.0, -1.0));
     let l = probe(uv + t * vec2<f32>(-1.0, 1.0));
     let m = probe(uv + t * vec2<f32>(1.0, 1.0));
-    let g0 = (j + k + l + m) * 0.25;
-    let g1 = (a + b + d + e) * 0.25;
-    let g2 = (b + c + e + f) * 0.25;
-    let g3 = (d + e + g + h) * 0.25;
-    let g4 = (e + f + h + i) * 0.25;
+    let g0 = endlich((j + k + l + m) * 0.25);
+    let g1 = endlich((a + b + d + e) * 0.25);
+    let g2 = endlich((b + c + e + f) * 0.25);
+    let g3 = endlich((d + e + g + h) * 0.25);
+    let g4 = endlich((e + f + h + i) * 0.25);
     if (karis) {
         // Karis-Mittel: jede Gruppe nach 1/(1 + Helligkeit) gewichtet – einzelne sehr helle Pixel flackern nicht
         let w0 = 0.5 / (1.0 + helligkeit(g0));
@@ -86,7 +92,8 @@ fn fs_vorfilter(a: AusVoll) -> @location(0) vec4<f32> {
     var weich = clamp(hell - schwelle + knie, 0.0, 2.0 * knie);
     weich = weich * weich / (4.0 * knie);
     let anteil = max(weich, hell - schwelle) / max(hell, 1e-4);
-    return vec4<f32>(c * anteil, 1.0);
+    // sechs Stufen addieren sich beim Vergrößern: je Stufe höchstens ein Sechstel des Bereichs von Rgba16Float
+    return vec4<f32>(min(c * anteil, vec3<f32>(1.0e4)), 1.0);
 }
 
 @fragment
@@ -143,7 +150,7 @@ fn fs_abschluss(a: AusVoll) -> @location(0) vec4<f32> {
     let w = st.a.w;
     let summe = select((1.0 - pow(w, BLOOM_STUFEN)) / max(1.0 - w, 1e-4), BLOOM_STUFEN, w > 0.9999);
     var c = hdr * st.a.x + select(vec3<f32>(0.0), bl * (st.a.y / summe), st.a.y > 0.0);
-    c = aces(max(c, vec3<f32>(0.0)));
+    c = aces(endlich(max(c, vec3<f32>(0.0))));
     // Sättigung (im Abbild, 0 = grau, 2 = doppelt)
     let l = helligkeit(c);
     c = clamp(mix(vec3<f32>(l), c, st.farbe.w), vec3<f32>(0.0), vec3<f32>(1.0));

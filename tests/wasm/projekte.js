@@ -190,6 +190,12 @@ function pruefe(pruefeFall) {
     const f = fehlerEv(r);
     if (r.exitCode !== 2 || r.schritte !== 0 || f.code !== 'P0020' || f.datei !== null
       || f.text !== 'PizzaFehler P0020: Die Bilder sind zusammen zu groß für den Ofen (64,1 MB vorgebacken, höchstens 64 MB).') throw new Error(j(ohne(r)));
+    // auch mit Bildchen.laden im Programm; die Teige liegen dann nicht im Modul (über 1 GiB nähme WebAssembly.Module es nicht an)
+    q.dateien['hauptgang.pizza'] = 'Herd h = neu Herd("x");\nBildchen.laden("a.png");';
+    const g = Z.kompiliere(q);
+    if (!g.ok || g.pkarton.length > 4e6) throw new Error('Teige eingebettet: ' + (g.pkarton && g.pkarton.length));
+    const rl = beide(q);
+    if (rl.exitCode !== 2 || rl.schritte !== 0 || fehlerEv(rl).text !== f.text) throw new Error(j(ohne(rl)));
     const k = Z.kompiliere({ dateien: { 'hauptgang.pizza': 'Bote.sage((1));', 'a.png': H.KLEIN } }, { vorbacker: new Uint8Array([1, 2, 3]) });
     if (k.ok || !k.fehler || k.fehler.text !== 'PizzaFehler HOST: Der Vorbacker fehlt (teigling.wasm).') throw new Error(j(k));
   });

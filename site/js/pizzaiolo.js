@@ -163,11 +163,16 @@
         eintraege.push({ pfad, art: ART_TEXT, off: lege('p:' + pfad, bytes), len: bytes.length });
       } else eintraege.push({ pfad, art: ART_SONST, off: 0, len: 0 });
     }
+    const teigmengeFehler = V ? V.teigmengeFehler(V.teigmenge(fertig), mitModellen) : null;
+    const klangmengeFehler = V && klangteige.length ? V.klangmengeFehler(V.klangmenge(klangteige)) : null;
+    // P0020/P0021 brechen vor dem Start ab: Teige gar nicht erst einbetten (ein Modul über 1 GiB nimmt WebAssembly.Module nicht an)
+    if (teigmengeFehler || klangmengeFehler) {
+      return { ok: true, kiste: { eintraege: eintraege.map(e => ({ ...e, off: 0, len: 0 })), daten: new Uint8Array(0) }, teigmengeFehler, klangmengeFehler };
+    }
     const daten = new Uint8Array(laenge);
     let o = 0;
     for (const s of stuecke) { daten.set(s, o); o += s.length; }
-    return { ok: true, kiste: { eintraege, daten }, teigmengeFehler: V ? V.teigmengeFehler(V.teigmenge(fertig), mitModellen) : null,
-      klangmengeFehler: V && klangteige.length ? V.klangmengeFehler(V.klangmenge(klangteige)) : null };
+    return { ok: true, kiste: { eintraege, daten }, teigmengeFehler, klangmengeFehler };
   }
 
   /**

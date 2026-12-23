@@ -776,7 +776,7 @@ Verbindlich ist HERD.md §13.3 (H-K16) mit K-161; hier nur, was die Projekte bet
   (URI und Projektpfad), `modell_vorbacken(quellpaket)` liefert den **Modellteig** (Format `TEIGMODL` v1, `herd/teigling/src/modell.rs`;
   Bilder darin als eingebettete Teiglinge). Das **Quellpaket** ist die Modelldatei selbst, wenn sie nichts braucht, sonst
   `TEIGQUEL` + Hauptdatei + die vorhandenen Nachbardateien (URI, Bytes) – seine SHA-256 steht im Kopf des Modellteigs und ist der
-  Cache-Schlüssel (`<sha>/modell/1`, IndexedDB-Speicher `teiglinge` wie bei Bildern). Fehlt eine Nachbardatei, entsteht ein Fehler-
+  Cache-Schlüssel (`<sha>/modell/1.2`, IndexedDB-Speicher `teiglinge` wie bei Bildern). Fehlt eine Nachbardatei, entsteht ein Fehler-
   Modellteig („braucht die Datei …“); kommt sie hinzu, ändert sich das Quellpaket und damit der Schlüssel.
 - **Anlässe** wie §5.4: Playground (Hinzufügen, Vorschau im Dateibaum mit „612 Ecken · 1 200 Dreiecke · 3 Knoten · 1 Bild ·
   vorgebacken 1,2 MB“, ein Modell, dem nur noch eine Nachbardatei fehlt, darf schon ins Projekt), Lauf (`optionen.teiglinge` trägt auch

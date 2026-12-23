@@ -37,9 +37,14 @@ struct Lichter {
 @group(0) @binding(14) var<uniform> lichter: Lichter;
 @group(0) @binding(15) var lichter_t: texture_2d<f32>;
 @group(0) @binding(16) var zellen_t: texture_2d<u32>;
-// Kachelung über eigen_s (wiederholend, trilinear, anisotrop wenn möglich) mit textureSampleGrad (Ableitungen vorab berechnet)
-
-fn eigen_kachel(k: u32, s: i32, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
+// Kachelung über eigen_s (wiederholend, trilinear, anisotrop wenn möglich) mit textureSampleGrad (Ableitungen vorab berechnet).
+// Bilder unter 128 Pixeln liegen in ihrer Schicht wiederholt (lib.rs `textur`): `m` ist die obere Hälfte des Kennworts, ihre
+// Bits 2–4 und 5–7 sagen, wie oft (log2 je Achse, 0 = das Bild füllt die Schicht) – so weit rückt die Koordinate zusammen.
+fn eigen_kachel(k: u32, s: i32, m: u32, uv0: vec2<f32>, gx0: vec2<f32>, gy0: vec2<f32>) -> vec4<f32> {
+    let g = vec2<f32>(1.0) / vec2<f32>(f32(1u << ((m >> 2u) & 7u)), f32(1u << ((m >> 5u) & 7u)));
+    let uv = uv0 * g;
+    let gx = gx0 * g;
+    let gy = gy0 * g;
     var r = vec4<f32>(0.0);
     switch k {
         case 0u: { r = textureSampleGrad(eigen0, eigen_s, uv, s, gx, gy); }
@@ -585,14 +590,14 @@ fn pbr_licht(welt: vec3<f32>, n0: vec3<f32>, ng: vec3<f32>, v: vec3<f32>, albedo
         let dim = vec2<f32>(textureDimensions(spiegel_t)) * select(2.0, 1.0, voll);
         let uv = pos / dim + (n.xz - ng.xz) * vec2<f32>(0.05, -0.05);
         let r = rauh * rauh * 0.035;
-        var bild = textureSampleLevel(spiegel_t, eigen_s, uv, 0.0).rgb * 0.4;
+        var bild = spiegel_probe(uv) * 0.4;
         if (SPARSAM) {
             bild = bild * 2.5;
         } else {
-        bild = bild + (textureSampleLevel(spiegel_t, eigen_s, uv + vec2<f32>(r, 0.0), 0.0).rgb
-                     + textureSampleLevel(spiegel_t, eigen_s, uv - vec2<f32>(r, 0.0), 0.0).rgb
-                     + textureSampleLevel(spiegel_t, eigen_s, uv + vec2<f32>(0.0, r * 2.0), 0.0).rgb
-                     + textureSampleLevel(spiegel_t, eigen_s, uv - vec2<f32>(0.0, r * 2.0), 0.0).rgb) * 0.15;
+        bild = bild + (spiegel_probe(uv + vec2<f32>(r, 0.0))
+                     + spiegel_probe(uv - vec2<f32>(r, 0.0))
+                     + spiegel_probe(uv + vec2<f32>(0.0, r * 2.0))
+                     + spiegel_probe(uv - vec2<f32>(0.0, r * 2.0))) * 0.15;
         }
         let glatt = (1.0 - rauh) * (1.0 - rauh);
         c = c + bild * fu * glatt * auf_ebene * stimmung.spiegel.x;
@@ -731,8 +736,8 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
     }
     if (kacheln && hat_textur) {
         if (eigen) {
-            // eigene Textur wiederholt (das Bild füllt seine Schicht: quadratische Zweierpotenz), trilinear + anisotrop
-            tex = eigen_kachel(klasse, i32(a.textur.x & 8191u), uvs, gx, gy);
+            // eigene Textur wiederholt (quadratische Zweierpotenz), trilinear + anisotrop
+            tex = eigen_kachel(klasse, i32(a.textur.x & 8191u), a.textur.y, uvs, gx, gy);
         } else {
             let tk = a.uvbox.xy + clamp(fract(uvs) * groesse, vec2<f32>(0.5), max(groesse - vec2<f32>(0.5), vec2<f32>(0.5)));
             tex = textureLoad(atlas, vec2<i32>(floor(tk)), i32(a.textur.x), 0);
@@ -774,7 +779,7 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
             bb = b * k;
         }
         if (hat_relief) {
-            let rel = eigen_kachel((a.zus.x >> 13u) & 7u, i32(a.zus.x & 8191u), uvs, gx, gy);
+            let rel = eigen_kachel((a.zus.x >> 13u) & 7u, i32(a.zus.x & 8191u), a.zus.y, uvs, gx, gy);
             let nt = vec2<f32>(rel.r * 2.0 - 1.0, rel.g * 2.0 - 1.0);
             let nz = sqrt(max(1.0 - dot(nt, nt), 0.0));
             let ns = nt * staerke;
@@ -782,7 +787,7 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
             rauh_karte = rel.b;
         }
         if (hat_normal) {
-            let nk = eigen_kachel((a.karten.x >> 13u) & 7u, i32(a.karten.x & 8191u), uvs, gx, gy);
+            let nk = eigen_kachel((a.karten.x >> 13u) & 7u, i32(a.karten.x & 8191u), a.karten_h.x, uvs, gx, gy);
             let nt = vec3<f32>((nk.r * 2.0 - 1.0) * staerke, (nk.g * 2.0 - 1.0) * staerke, nk.b * 2.0 - 1.0);
             n = normalize(tt * nt.x + bb * nt.y + ng * nt.z);
         }
@@ -791,7 +796,7 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
     let hat_stoff = karte_da(a.karten.y, a.karten_h.y);
     var stoff = vec4<f32>(1.0);
     if (hat_stoff) {
-        stoff = eigen_kachel((a.karten.y >> 13u) & 7u, i32(a.karten.y & 8191u), uvs, gx, gy);
+        stoff = eigen_kachel((a.karten.y >> 13u) & 7u, i32(a.karten.y & 8191u), a.karten_h.y, uvs, gx, gy);
         rauh_karte = stoff.g * 0.5;
         metall = metall * stoff.b;
     }
@@ -799,7 +804,7 @@ fn oberflaeche(a: AusNetz, vorne: bool) -> Oberflaeche {
     let hat_leucht = karte_da(a.karten.z, a.karten_h.z);
     var leucht = vec3<f32>(0.0);
     if (hat_leucht) {
-        let lk = eigen_kachel((a.karten.z >> 13u) & 7u, i32(a.karten.z & 8191u), uvs, gx, gy);
+        let lk = eigen_kachel((a.karten.z >> 13u) & 7u, i32(a.karten.z & 8191u), a.karten_h.z, uvs, gx, gy);
         let wh = a.karten_h.w;
         let lf = vec3<f32>(f32(wh >> 8u), f32(wh & 255u), f32((a.karten.w >> 8u) & 255u)) / 255.0;
         leucht = zu_linear(lk.rgb) * zu_linear(lf);
@@ -873,7 +878,7 @@ fn fs_vorab(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4
         } else if (klasse > 4u) {
             deck = 1.0;
         } else if (kachel > 0.0) {
-            deck = eigen_kachel(klasse, i32(a.textur.x & 8191u), uvs, gx, gy).a;
+            deck = eigen_kachel(klasse, i32(a.textur.x & 8191u), a.textur.y, uvs, gx, gy).a;
         } else {
             deck = eigen_abtasten(klasse, i32(a.textur.x & 8191u), a.uvbox.xy + a.uv, a.uvbox, lambda).a;
         }
@@ -1017,7 +1022,7 @@ fn fs_licht(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4
     }
     if (hdr_an()) {
         // linear ins HDR-Ziel; Höhennebel zur Nebelfarbe
-        return vec4<f32>(mix(farbe, stimmung.farbe.rgb, hoehennebel(szene.kamera.xyz, a.welt)), deck);
+        return vec4<f32>(hdr_grenze(mix(farbe, stimmung.farbe.rgb, hoehennebel(szene.kamera.xyz, a.welt))), deck);
     }
     return vec4<f32>(zu_srgb(weich(farbe)) + vec3<f32>(rauschen(a.pos.xy) / 255.0), deck);
 }

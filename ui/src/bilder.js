@@ -5,7 +5,7 @@
 // Hinzufügen prüft zuerst der Kopf (Endung, Signatur, Größe – schnell, ohne Wasm), dann bäckt der Vorbacker vor; Ergebnis im
 // IndexedDB-Speicher `teiglinge` (Schlüssel PizzaVorbacker.cacheSchluessel = SHA-256 der Quelle + Formatversion, LRU 128 MiB).
 // Beim Lauf gehen die Teiglinge und das kompilierte Modul an den Worker (`teiglinge`, `vorbacker`); der Interpreter prüft jeden.
-// Modelle (H-K16, .glb/.gltf) genauso: Quellpaket aus der Datei und ihren Nachbardateien, Schlüssel SHA-256 + „modell/1“.
+// Modelle (H-K16, .glb/.gltf) genauso: Quellpaket aus der Datei und ihren Nachbardateien, Schlüssel SHA-256 + „modell/1.2“.
 // Klänge (H-K19a/b, .wav/.flac/.ogg) genauso: Klangteig (PCM i16, Rate bleibt), Schlüssel SHA-256 + „klang/1“; eigene Klangmenge (P0021).
 
 export const MAX_SEITE = 2048;

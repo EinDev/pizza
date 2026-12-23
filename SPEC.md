@@ -1928,7 +1928,11 @@ Schema und ist eine eingebaute Klasse:
     mit Deckkraft), Grundfarb-Bild → `bild`, `metallicFactor` → `metall`, 1 − `roughnessFactor` → `glanz`, `modell` pbr,
     `emissiveFactor` → `leuchten` (größter Anteil) und `KHR_materials_emissive_strength` → `strahlen`; Normal- und
     Metall/Rauheit-Bild → `relief` (Normale x, y; Rauheit) bei REPEAT-Abtaster und UV außerhalb 0 … 1 → `kachel` 1. Eckfarben
-    (`COLOR_0`) ohne Grundfarb-Bild backt der Vorbacker in ein Paletten-Bild. Gleiche Bilder mehrerer Modelle liegen einmal im Kern.
+    (`COLOR_0`) ohne Grundfarb-Bild backt der Vorbacker in ein Paletten-Bild: gedacht für eine Farbe je Fläche; ein Dreieck mit
+    verschiedenen Eckfarben zeigt einen Verlauf nur, wenn in der Palette nichts Fremdes dazwischen liegt (z. B. Graustufen), sonst
+    seine mittlere Farbe; Normal-, Stoff- und Leucht-Bild wirken neben bunten Eckfarben nur mit ihrem Mittelwert (rein weiße
+    Eckfarben ändern nichts). Karten und wiederholte Bilder, die keine quadratischen Zweierpotenzen sind, passt der Vorbacker an.
+    Gleiche Bilder mehrerer Modelle liegen einmal im Kern.
   - `m.namen()` (Knotennamen ohne leere, Tiefensuche), `m.folgen()` (Animationen, ab H-K23a), `m.belaege()`, `m.breite()`/`hoehe()`/
     `tiefe()` (Hülle der Ruhelage in Einheiten; 1 glTF-Meter = 1 Einheit, +y oben, Vorderseite +z).
   - **Vorbacken:** jedes Modell der Kiste wird vor dem Start zu einem **Modellteig** vorgebacken (gleicher Vorbacker `teigling.wasm`,

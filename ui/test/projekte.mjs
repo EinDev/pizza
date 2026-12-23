@@ -281,7 +281,7 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   assert.ok(await vb.teigmenge(t) > 0);
   // ohne Hülle/Wasm (Node ohne DOM): klare Absage statt Absturz
   assert.match((await erstelleVorbacker({ url: null }).vorbacke("a.png", echt)).grund, /Vorbacker/);
-  // Modelle (H-K16): Signatur, Vorbacken mit Nachbardateien (.gltf), Cache-Schlüssel modell/1, Meldungen wie zur Laufzeit
+  // Modelle (H-K16): Signatur, Vorbacken mit Nachbardateien (.gltf), Cache-Schlüssel modell/1.2, Meldungen wie zur Laufzeit
   const tm = (n) => new Uint8Array(fs.readFileSync(new URL("../../herd/teigling/testmodelle/" + n, import.meta.url)));
   const wuerfel = tm("wuerfel.glb"), gltf = tm("textur.gltf");
   assert.deepEqual(modellInfo(wuerfel), { art: "glb" });
@@ -293,7 +293,7 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   const m1 = await vb.vorbackeModell("m/w.glb", { "m/w.glb": wuerfel });
   assert.equal(m1.ok, true, m1.fehler || m1.grund);
   assert.deepEqual([m1.kopf.ecken, m1.kopf.dreiecke, m1.kopf.knoten, m1.kopf.bilder], [24, 12, 1, 0]);
-  assert.match(m1.schluessel, /^[0-9a-f]{64}\/modell\/1$/);
+  assert.match(m1.schluessel, /^[0-9a-f]{64}\/modell\/1\.2$/);
   assert.deepEqual(await ablage.teiglingHole(m1.schluessel), m1.teig, "Modellteig im Cache");
   const sammlungT = { "m/textur.gltf": gltf, "m/textur.bin": tm("textur.bin") };
   for (const b of ["farbe", "normale", "mr", "oc", "leucht"]) sammlungT["m/bilder/" + b + ".png"] = tm("bilder/" + b + ".png");

@@ -217,10 +217,10 @@ struct Klasse {
     echt: bool,
 }
 
-/// Eigene Texturen aus TEXTUR-Abschnitten (Teiglinge): Textur-ID → (Klasse, Schicht).
+/// Eigene Texturen aus TEXTUR-Abschnitten (Teiglinge): Textur-ID → (Klasse, Schicht, Wiederholungen – [`wiederholt`]).
 struct EigeneTexturen {
     klassen: Vec<Klasse>,
-    karte: std::collections::HashMap<u32, (u32, u32)>,
+    karte: std::collections::HashMap<u32, (u32, u32, u32)>,
     /// Summe der Stufen-Bytes aller geladenen Bilder (Nutzlast)
     nutz: u64,
 }
@@ -243,6 +243,28 @@ fn klasse_fuer(b: u32, h: u32) -> Option<usize> {
     let m = b.max(h).max(1).next_power_of_two().max(KLASSE0);
     let k = (m.trailing_zeros() - KLASSE0.trailing_zeros()) as usize;
     (k < KLASSEN).then_some(k)
+}
+
+/// Kachelung und Karten tasten die ganze Schicht wiederholend ab (`eigen_kachel`). Bilder mit Zweierpotenz-Kanten, die kleiner
+/// sind als die kleinste Klasse, füllen sie nicht: Sie werden so oft wiederholt hineingelegt, wie sie passen. Ergebnis: log2 der
+/// Wiederholungen je Achse als Bits 18–20 (u) und 21–23 (v) des 3D-Kennworts; 0 = einmal (Bild füllt die Schicht, ist größer
+/// als 128 oder hat eine krumme Kante – solche Bilder bringt der Vorbacker für Modelle auf eine passende Größe).
+fn wiederholt(b: u32, h: u32) -> u32 {
+    if !b.is_power_of_two() || !h.is_power_of_two() || b.max(h) > KLASSE0 {
+        return 0;
+    }
+    (KLASSE0 / b).trailing_zeros() << 18 | (KLASSE0 / h).trailing_zeros() << 21
+}
+
+/// `px` (`w` × `h` RGBA8) wiederholt auf `kante` × `kante`.
+fn auslegen(px: &[u8], w: u32, h: u32, kante: u32) -> Vec<u8> {
+    let (w, h, kante) = (w as usize, h as usize, kante as usize);
+    let mut z = Vec::with_capacity(kante * kante * 4);
+    for y in 0..kante {
+        let zeile = &px[(y % h) * w * 4..][..w * 4];
+        z.extend(zeile.iter().cycle().take(kante * 4));
+    }
+    z
 }
 
 /// Bytes eines Textur-Arrays `kante²` mit voller Mip-Kette.
@@ -2018,6 +2040,7 @@ impl Glut {
         let (mut w, mut hh) = (b, h);
         let mut px = Vec::new();
         let mut summe = 0u64;
+        let wdh = wiederholt(b, h);
         for stufe in 0..stufen as u32 {
             let n = u32_at(d.get(p..p + 4).ok_or_else(kurz)?, 0) as usize;
             let roh = d.get(p + 4..p + 4 + n).ok_or_else(kurz)?;
@@ -2034,64 +2057,82 @@ impl Glut {
                     }
                 }
             }
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &self.eigen.klassen[k].textur, mip_level: stufe, origin: wgpu::Origin3d { x: 0, y: 0, z: schicht }, aspect: wgpu::TextureAspect::All },
-                &px,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(hh) },
-                wgpu::Extent3d { width: w, height: hh, depth_or_array_layers: 1 },
-            );
+            if wdh == 0 {
+                self.schicht_schreiben(k, schicht, stufe, &px, w, hh);
+            } else {
+                // die letzte Stufe (1 × 1) füllt auch die kleineren Mip-Ebenen der Schicht
+                let ende = if stufe + 1 == stufen as u32 { KLASSE0.trailing_zeros() } else { stufe };
+                for ebene in stufe..=ende {
+                    let kante = KLASSE0 >> ebene;
+                    self.schicht_schreiben(k, schicht, ebene, &auslegen(&px, w, hh, kante), kante, kante);
+                }
+            }
             summe += n as u64;
             p += 4 + n;
             w = (w / 2).max(1);
             hh = (hh / 2).max(1);
         }
-        self.eigen.karte.insert(id, (k as u32, schicht));
+        self.eigen.karte.insert(id, (k as u32, schicht, wdh));
         self.eigen.nutz += summe;
         Ok(summe)
     }
 
+    /// Pixel (`w` × `h` RGBA8) an (0, 0) der Mip-Ebene `ebene` einer Schicht der Klasse `k` schreiben.
+    fn schicht_schreiben(&self, k: usize, schicht: u32, ebene: u32, px: &[u8], w: u32, h: u32) {
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.eigen.klassen[k].textur, mip_level: ebene, origin: wgpu::Origin3d { x: 0, y: 0, z: schicht }, aspect: wgpu::TextureAspect::All },
+            px,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+    }
+
+    /// Kennwort einer 3D-Instanz (INST3D.textur, Relief, Karten, Himmelsseiten; Bit 17 = eigene Textur) auf die Glut-Kennung
+    /// `Klasse << 13 | Schicht` umschreiben, die Wiederholungen in die Bits 18–23; unbekannt → Klasse 7. Andere Bits bleiben.
+    fn kennwort3d(&self, t: u32) -> u32 {
+        if t & 1 << 17 == 0 {
+            return t;
+        }
+        match self.eigen.karte.get(&(t & 0xFFFF)) {
+            Some(&(k, s, wdh)) => (t & !0x00FC_FFFF) | wdh | k << 13 | s,
+            None => (t & !0x00FC_FFFF) | KLASSE_UNBEKANNT << 13,
+        }
+    }
+
     /// Instanzen mit eigener Textur auf die Glut-interne Kennung umschreiben (das Paket selbst bleibt unverändert):
-    /// INST2D `art 6 | id << 8` → `6 | (klasse << 21 | schicht) << 8`, INST3D Bit 17: Bits 0–15 `id` → `klasse << 13 | schicht`.
+    /// INST2D `art 6 | id << 8` → `6 | (klasse << 21 | schicht) << 8`, INST3D wie [`Glut::kennwort3d`].
     /// Ohne geladene Texturen `None` (Bytes gehen unverändert hoch).
     fn umschreiben(&self, inst2d: &[u8], inst3d: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
         if self.eigen.karte.is_empty() {
             return (None, None);
         }
-        let kennung = |id: u32, bits: u32| match self.eigen.karte.get(&id) {
-            Some(&(k, s)) => k << bits | s,
-            None => KLASSE_UNBEKANNT << bits,
+        let kennung = |id: u32| match self.eigen.karte.get(&id) {
+            Some(&(k, s, _)) => k << 21 | s,
+            None => KLASSE_UNBEKANNT << 21,
         };
         let mut a = inst2d.to_vec();
         for q in a.chunks_exact_mut(INST2D_BYTES) {
             let w = u32_at(q, 44);
             if w & 255 == flach_art::TEXTURBILD {
-                q[44..48].copy_from_slice(&(flach_art::TEXTURBILD | kennung(w >> 8, 21) << 8).to_le_bytes());
+                q[44..48].copy_from_slice(&(flach_art::TEXTURBILD | kennung(w >> 8) << 8).to_le_bytes());
             }
         }
         let mut b = inst3d.to_vec();
         for q in b.chunks_exact_mut(INST3D_BYTES) {
-            let t = u32_at(q, 68);
-            if t & 1 << 17 != 0 {
-                q[68..72].copy_from_slice(&((t & !0xFFFF) | kennung(t & 0xFFFF, 13)).to_le_bytes());
-            }
+            let t = self.kennwort3d(u32_at(q, 68));
+            q[68..72].copy_from_slice(&t.to_le_bytes());
         }
         (Some(a), Some(b))
     }
 
     /// KARTEN3D (H-K26): die drei Karten-Kennwörter (Wörter 0–2, Bit 17 = eigene Textur) wie das Relief auf `Klasse << 13 |
-    /// Schicht` umschreiben (unbekannt → Klasse 7 = ohne diese Karte); Bits 16–31 (Stärke, Merkmale) bleiben.
+    /// Schicht` umschreiben (unbekannt → Klasse 7 = ohne diese Karte); Bits 16, 17 und 24–31 (Stärke, Merkmale) bleiben.
     fn karten_umschreiben(&self, d: &[u8]) -> Vec<u8> {
         let mut z = d.to_vec();
         for q in z.chunks_exact_mut(KARTEN3D_BYTES) {
             for o in [0, 4, 8] {
-                let t = u32_at(q, o);
-                if t & 1 << 17 != 0 {
-                    let k = match self.eigen.karte.get(&(t & 0xFFFF)) {
-                        Some(&(k, s)) => k << 13 | s,
-                        None => KLASSE_UNBEKANNT << 13,
-                    };
-                    q[o..o + 4].copy_from_slice(&((t & !0xFFFF) | k).to_le_bytes());
-                }
+                let t = self.kennwort3d(u32_at(q, o));
+                q[o..o + 4].copy_from_slice(&t.to_le_bytes());
             }
         }
         z
@@ -2102,14 +2143,8 @@ impl Glut {
     fn zusatz_umschreiben(&self, d: &[u8]) -> Vec<u8> {
         let mut z = d.to_vec();
         for q in z.chunks_exact_mut(ZUSATZ3D_BYTES) {
-            let t = u32_at(q, 0);
-            if t & 1 << 17 != 0 {
-                let k = match self.eigen.karte.get(&(t & 0xFFFF)) {
-                    Some(&(k, s)) => k << 13 | s,
-                    None => KLASSE_UNBEKANNT << 13,
-                };
-                q[0..4].copy_from_slice(&((t & !0xFFFF) | k).to_le_bytes());
-            }
+            let t = self.kennwort3d(u32_at(q, 0));
+            q[0..4].copy_from_slice(&t.to_le_bytes());
         }
         z
     }
@@ -2120,14 +2155,8 @@ impl Glut {
         let mut z = d.to_vec();
         for i in 0..6 {
             let o = 176 + i * 4;
-            let t = u32_at(&z, o);
-            if t & 1 << 17 != 0 {
-                let k = match self.eigen.karte.get(&(t & 0xFFFF)) {
-                    Some(&(k, s)) => k << 13 | s,
-                    None => KLASSE_UNBEKANNT << 13,
-                };
-                z[o..o + 4].copy_from_slice(&((t & !0xFFFF) | k).to_le_bytes());
-            }
+            let t = self.kennwort3d(u32_at(&z, o));
+            z[o..o + 4].copy_from_slice(&t.to_le_bytes());
         }
         z
     }

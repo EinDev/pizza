@@ -13,7 +13,7 @@
 //! linear → sRGB über eine feste Tabelle (`srgb.rs`).
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -83,6 +83,22 @@ pub struct Prim {
     /// Haut: je Ecke 4 × Gelenk und 4 × Gewicht (Summe 65 535)
     pub gelenke: Option<Vec<u16>>,
     pub gewichte: Option<Vec<u16>>,
+}
+
+impl Prim {
+    /// Ecke `e` mit allen Werten hinten anhängen → neue Nummer.
+    fn ecke_doppeln(&mut self, e: usize) -> u32 {
+        let n = self.pos.len() / 3;
+        self.pos.extend_from_within(e * 3..e * 3 + 3);
+        self.uv.extend_from_within(e * 2..e * 2 + 2);
+        if let Some(x) = &mut self.nor {
+            x.extend_from_within(e * 3..e * 3 + 3);
+        }
+        for x in [&mut self.gelenke, &mut self.gewichte].into_iter().flatten() {
+            x.extend_from_within(e * 4..e * 4 + 4);
+        }
+        n as u32
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -888,6 +904,157 @@ fn texel(b: &Bild, x: u32, y: u32, zb: u32, zh: u32) -> &[u8] {
     &b.rgba[o..o + 4]
 }
 
+/// Größe eines Bildes, das die Glut wiederholend abtastet (Karten immer, das Grundfarb-Bild bei `wiederholen`): Das geht nur
+/// mit quadratischen Zweierpotenzen (bis 128 auch Rechtecke aus Zweierpotenzen). Alles andere kommt auf die größte passende
+/// Kante, bei der das Bild um höchstens ein Viertel wächst (die Teigmenge bleibt so etwa gleich).
+fn kachelmass(b: u32, h: u32) -> (u32, u32) {
+    if b.is_power_of_two() && h.is_power_of_two() && (b == h || b.max(h) <= 128) {
+        return (b, h);
+    }
+    let mut e = 1u32;
+    while e < 2048 && (2 * e as u64) * (2 * e as u64) * 4 <= b as u64 * h as u64 * 5 {
+        e *= 2;
+    }
+    (e, e)
+}
+
+/// Bild in anderer Größe (nächster Nachbar, ganzzahlig).
+fn skaliert(q: &Bild, b: u32, h: u32) -> ModellBild {
+    let mut rgba = Vec::with_capacity((b * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..b {
+            rgba.extend_from_slice(texel(q, x, y, b, h));
+        }
+    }
+    eigenes_bild(b, h, rgba)
+}
+
+/// Mittelwerte der Kanäle R, G, B eines Bildes nach `wert`.
+fn mittel(b: &Bild, wert: impl Fn(u8) -> u32) -> [f32; 3] {
+    // erst zählen: `wert` läuft je Helligkeit einmal, nicht je Bildpunkt
+    let mut zahl = [[0u64; 256]; 3];
+    for p in b.rgba.chunks_exact(4) {
+        for k in 0..3 {
+            zahl[k][p[k] as usize] += 1;
+        }
+    }
+    let n = (b.rgba.len() / 4) as f64;
+    zahl.map(|z| ((0..=255u8).zip(z).map(|(c, x)| wert(c) as u64 * x).sum::<u64>() as f64 / n) as f32)
+}
+
+/// Umkehrung von [`srgb8`]: linearer Wert × 4095 (Mitte der Tabellenplätze mit diesem sRGB-Wert).
+fn linear12(c: u8) -> u32 {
+    let t = &crate::srgb::LINEAR_ZU_SRGB;
+    let (a, b) = (t.partition_point(|&x| x < c), t.partition_point(|&x| x <= c));
+    if a == b { a as u32 } else { (a + b - 1) as u32 / 2 }
+}
+
+/// Mittlere Farbe eines Dreiecks (RGB linear gemittelt, Deckkraft wie gespeichert).
+fn mittelfarbe(f: [[u8; 4]; 3]) -> [u8; 4] {
+    let mut m = [0u8; 4];
+    for k in 0..3 {
+        m[k] = crate::srgb::LINEAR_ZU_SRGB[(f.iter().map(|x| linear12(x[k])).sum::<u32>() as usize + 1) / 3];
+    }
+    m[3] = ((f.iter().map(|x| x[3] as u32).sum::<u32>() + 1) / 3) as u8;
+    m
+}
+
+/// Breite des Paletten-Bilds höchstens (eine Zeile).
+const PALETTE_BREITE: usize = 2048;
+
+/// Eckfarben (`COLOR_0`) der Netze `netze` in eine Palette (Texel 0 weiß, dann alle Farben sortiert in Bytefolge, jede einmal;
+/// uv = Texelmitte); Netze ohne Eckfarben (`farben` leer) sind weiß.
+///
+/// Über ein Dreieck mit verschiedenen Eckfarben läuft die uv durch alle Paletten-Texel dazwischen. Das ergibt einen Verlauf,
+/// solange diese Texel zwischen den Eckfarben liegen (z. B. Graustufen); sonst stünden dort fremde Farben. Solche Dreiecke
+/// bekommen stattdessen eigene Ecken in ihrer mittleren Farbe – höchstens bis zur Ecken-Grenze, danach bleibt es beim Verlauf.
+fn palette(m: &mut [Prim], netze: &[usize], prim_farben: &[Vec<[u8; 4]>], ecken: &mut u64) -> Erg<ModellBild> {
+    const WEISS: [u8; 4] = [255; 4];
+    let bunt = |f: &[[u8; 4]], d: &[u32]| f[d[0] as usize] != f[d[1] as usize] || f[d[0] as usize] != f[d[2] as usize];
+    let verlauf_weiss = netze.iter().any(|&i| {
+        let f = &prim_farben[i];
+        !f.is_empty() && m[i].idx.chunks_exact(3).any(|d| bunt(f, d) && d.iter().any(|&e| f[e as usize] == WEISS))
+    });
+    let mut farben: Vec<[u8; 4]> = vec![WEISS];
+    for &i in netze {
+        farben.extend_from_slice(&prim_farben[i]);
+    }
+    let mut sortiert = farben.split_off(1);
+    sortiert.sort_unstable();
+    sortiert.dedup();
+    // Weiß steht vorn; mit Verläufen nach Weiß auch hinten in der Reihe (sonst liefen sie durch die ganze Palette)
+    if !verlauf_weiss && sortiert.last() == Some(&WEISS) {
+        sortiert.pop();
+    }
+    farben.extend_from_slice(&sortiert);
+    let platz = |f: &[u8; 4]| sortiert.binary_search(f).map(|p| p + 1).ok();
+    let mut neue: BTreeSet<[u8; 4]> = BTreeSet::new();
+    let mut ecke_farbe: Vec<Vec<[u8; 4]>> = netze.iter().map(|&i| prim_farben[i].clone()).collect();
+    for (n, &i) in netze.iter().enumerate() {
+        let (alt, neu, prim) = (&prim_farben[i], &mut ecke_farbe[n], &mut m[i]);
+        if alt.is_empty() {
+            continue;
+        }
+        let plaetze: Vec<usize> = alt.iter().map(|f| platz(f).unwrap_or(0)).collect();
+        let fremd = |d: &[u32]| {
+            if !bunt(alt, d) {
+                return false;
+            }
+            let p = [plaetze[d[0] as usize], plaetze[d[1] as usize], plaetze[d[2] as usize]];
+            let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+            let e = [alt[d[0] as usize], alt[d[1] as usize], alt[d[2] as usize]];
+            lo / PALETTE_BREITE != hi / PALETTE_BREITE
+                || hi - lo > 256
+                || farben[lo..hi].iter().any(|f| (0..4).any(|k| f[k] < e[0][k].min(e[1][k]).min(e[2][k]) || f[k] > e[0][k].max(e[1][k]).max(e[2][k])))
+        };
+        let trennen: Vec<bool> = prim.idx.chunks_exact(3).map(fremd).collect();
+        // Ecken, die nur an getrennten Dreiecken hängen, nimmt das erste davon selbst
+        let mut frei = vec![true; alt.len()];
+        for (d, _) in prim.idx.chunks_exact(3).zip(&trennen).filter(|(_, &t)| !t) {
+            d.iter().for_each(|&e| frei[e as usize] = false);
+        }
+        let mut ecke_von: BTreeMap<(u32, [u8; 4]), u32> = BTreeMap::new();
+        for t in (0..trennen.len()).filter(|&t| trennen[t]) {
+            if *ecken + 3 > grenze::ECKEN {
+                break;
+            }
+            let d = [prim.idx[t * 3], prim.idx[t * 3 + 1], prim.idx[t * 3 + 2]];
+            let f = mittelfarbe(d.map(|e| alt[e as usize]));
+            neue.insert(f);
+            for (k, e) in d.into_iter().enumerate() {
+                prim.idx[t * 3 + k] = *ecke_von.entry((e, f)).or_insert_with(|| {
+                    if core::mem::replace(&mut frei[e as usize], false) {
+                        neu[e as usize] = f;
+                        return e;
+                    }
+                    *ecken += 1;
+                    neu.push(f);
+                    prim.ecke_doppeln(e as usize)
+                });
+            }
+        }
+    }
+    let neue: Vec<[u8; 4]> = neue.into_iter().filter(|f| platz(f).is_none()).collect();
+    farben.extend_from_slice(&neue);
+
+    let n = farben.len();
+    let breite = n.min(PALETTE_BREITE);
+    let hoehe = n.div_ceil(breite);
+    if hoehe > 2048 {
+        return Err(MFehler::ZuGross(n as u64, 2048 * 2048, "Farben"));
+    }
+    farben.resize(breite * hoehe, WEISS);
+    let (bf, hf) = (breite as f32, hoehe as f32);
+    for (n, &i) in netze.iter().enumerate() {
+        for (e, uv) in m[i].uv.chunks_exact_mut(2).enumerate() {
+            let p = ecke_farbe[n].get(e).map_or(0, |f| platz(f).or_else(|| neue.binary_search(f).ok().map(|p| 1 + sortiert.len() + p)).unwrap_or(0));
+            uv[0] = ((p % breite) as f32 + 0.5) / bf;
+            uv[1] = ((p / breite) as f32 + 0.5) / hf;
+        }
+    }
+    Ok(eigenes_bild(breite as u32, hoehe as u32, farben.concat()))
+}
+
 /// glTF-Quelle (Quellpaket oder `.glb`) → Modell.
 pub fn lies(paket: &[u8]) -> Erg<Modell> {
     if paket.len() > grenze::QUELLE {
@@ -920,8 +1087,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
     let mut mat_von: Vec<Option<u32>> = vec![None; l.liste("materials")];
     let mut mat_quelle: Vec<usize> = Vec::new(); // Modell-Material → glTF-Material
     let mut ersatz: Option<u32> = None;
-    let mut prim_farbig: Vec<bool> = Vec::new(); // je Netz: hat COLOR_0
-    let mut prim_farben: Vec<Vec<[u8; 4]>> = Vec::new();
+    let mut prim_farben: Vec<Vec<[u8; 4]>> = Vec::new(); // je Netz: COLOR_0 (leer = keine)
     let (mut ecken, mut drei, mut gezeigt) = (0u64, 0u64, 0u64);
     let zeige = |summe: &mut u64, n: usize| -> Erg<()> {
         *summe += n as u64;
@@ -1057,7 +1223,6 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
                 }
                 None => None,
             };
-            prim_farbig.push(farben.is_some());
             prim_farben.push(farben.unwrap_or_default());
             liste.push(m.netze.len() as u32);
             m.netze.push(Prim { pos: pa.f, nor, uv, idx, material, gelenke, gewichte });
@@ -1122,10 +1287,15 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
     #[derive(PartialEq, Clone, Copy)]
     enum Herkunft {
         Direkt(usize),
+        /// auf [`kachelmass`] gebracht
+        Kachelbar(usize),
+        /// mittlere Farbe (1 × 1)
+        Mittel(usize),
         Relief(Option<usize>, Option<usize>),
         Stoff(Option<usize>, Option<usize>),
         Palette(u32),
     }
+    type Nimm<'a> = dyn FnMut(Herkunft, &mut Vec<ModellBild>, (u32, u32), &mut dyn FnMut() -> ModellBild) -> Erg<u32> + 'a;
     let mut herkunft: Vec<Herkunft> = Vec::new();
     let mut punkte_teig = 0u64;
     let mut nimm = |h: Herkunft, bilder: &mut Vec<ModellBild>, (breite, hoehe): (u32, u32), mach: &mut dyn FnMut() -> ModellBild| -> Erg<u32> {
@@ -1137,14 +1307,22 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         bilder.push(mach());
         Ok((herkunft.len() - 1) as u32)
     };
+    /// Bild, das wiederholend abgetastet wird: unverändert, wenn seine Größe passt.
+    fn nimm_kachelbar(nimm: &mut Nimm<'_>, s: usize, bilder: &mut Vec<ModellBild>, b: &ModellBild) -> Erg<u32> {
+        let mass = kachelmass(b.bild.breite, b.bild.hoehe);
+        if mass == (b.bild.breite, b.bild.hoehe) {
+            return nimm(Herkunft::Direkt(s), bilder, mass, &mut || b.clone());
+        }
+        nimm(Herkunft::Kachelbar(s), bilder, mass, &mut || skaliert(&b.bild, mass.0, mass.1))
+    }
 
     for (mi, &g) in mat_quelle.iter().enumerate() {
         let ma = if g == usize::MAX { None } else { Some(l.el("materials", g)?) };
         let mf = |k: &str| ma.and_then(|m| m.feld(k));
         let pbr = mf("pbrMetallicRoughness");
         let farbe = f32_feld(pbr.and_then(|p| p.feld("baseColorFactor")), [1.0; 4])?;
-        let metall = opt_f32(pbr.and_then(|p| p.feld("metallicFactor")), if ma.is_none() { 0.0 } else { 1.0 })?;
-        let rauheit = opt_f32(pbr.and_then(|p| p.feld("roughnessFactor")), if ma.is_none() { 0.7 } else { 1.0 })?;
+        let mut metall = opt_f32(pbr.and_then(|p| p.feld("metallicFactor")), if ma.is_none() { 0.0 } else { 1.0 })?;
+        let mut rauheit = opt_f32(pbr.and_then(|p| p.feld("roughnessFactor")), if ma.is_none() { 0.7 } else { 1.0 })?;
         let leucht = f32_feld(mf("emissiveFactor"), [0.0; 3])?;
         let leucht_staerke = opt_f32(mf("extensions").and_then(|e| e.feld("KHR_materials_emissive_strength")).and_then(|e| e.feld("emissiveStrength")), 1.0)?;
         let normal = mf("normalTexture");
@@ -1158,9 +1336,9 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         };
         let beidseitig = mf("doubleSided").map(|b| b.bool().ok_or(MFehler::KeinModell)).transpose()?.unwrap_or(false);
         let grund = textur_bild(pbr.and_then(|p| p.feld("baseColorTexture")))?;
-        let mr = textur_bild(pbr.and_then(|p| p.feld("metallicRoughnessTexture")))?.map(|x| x.0);
-        let nt = textur_bild(normal)?.map(|x| x.0);
-        let ot = textur_bild(mf("occlusionTexture"))?.map(|x| x.0);
+        let mut mr = textur_bild(pbr.and_then(|p| p.feld("metallicRoughnessTexture")))?.map(|x| x.0);
+        let mut nt = textur_bild(normal)?.map(|x| x.0);
+        let mut ot = textur_bild(mf("occlusionTexture"))?.map(|x| x.0);
         let et = textur_bild(mf("emissiveTexture"))?.map(|x| x.0);
         for s in [grund.map(|x| x.0), mr, nt, ot, et].into_iter().flatten() {
             bild_aus(s, &mut dekodiert)?;
@@ -1169,58 +1347,34 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         // Grundfarbe: Bild, sonst Paletten-Bild aus den Eckfarben
         let mut bild_farbe = None;
         let mut wiederholen = false;
-        let farbig = netze_mit.iter().any(|&i| prim_farbig[i]);
+        // nur weiße Eckfarben (Vorgabe vieler Werkzeuge) ändern nichts: die Fläche behält ihre UV und Karten
+        let farbig = netze_mit.iter().any(|&i| prim_farben[i].iter().any(|f| *f != [255; 4]));
         if let Some((s, wd)) = grund {
             let b = dekodiert[s].as_ref().ok_or(MFehler::KeinModell)?;
-            bild_farbe = Some(nimm(Herkunft::Direkt(s), &mut m.bilder, (b.bild.breite, b.bild.hoehe), &mut || b.clone())?);
             wiederholen = wd && netze_mit.iter().any(|&i| m.netze[i].uv.iter().any(|&x| !(0.0..=1.0).contains(&x)));
+            bild_farbe = Some(if wiederholen {
+                nimm_kachelbar(&mut nimm, s, &mut m.bilder, b)?
+            } else {
+                nimm(Herkunft::Direkt(s), &mut m.bilder, (b.bild.breite, b.bild.hoehe), &mut || b.clone())?
+            });
         } else if farbig {
-            // Palette: weiß zuerst, dann alle Farben sortiert (Bytefolge), jede einmal; uv = Texelmitte
-            let mut farben: Vec<[u8; 4]> = vec![[255; 4]];
-            for &i in &netze_mit {
-                farben.extend_from_slice(&prim_farben[i]);
-            }
-            farben[1..].sort_unstable();
-            farben.dedup();
-            let weiss_doppelt = farben[1..].binary_search(&[255; 4]).ok().map(|p| p + 1);
-            if let Some(p) = weiss_doppelt {
-                farben.remove(p);
-            }
-            let n = farben.len() as u32;
-            let breite = n.min(2048);
-            let hoehe = n.div_ceil(breite);
-            if hoehe > 2048 {
-                return Err(MFehler::ZuGross(n as u64, 2048 * 2048, "Farben"));
-            }
-            let mut rgba = vec![0u8; (breite * hoehe * 4) as usize];
-            for (i, f) in farben.iter().enumerate() {
-                rgba[i * 4..i * 4 + 4].copy_from_slice(f);
-            }
-            for i in (n as usize)..((breite * hoehe) as usize) {
-                rgba[i * 4..i * 4 + 4].copy_from_slice(&[255; 4]);
-            }
-            let (bf, hf) = (breite as f32, hoehe as f32);
-            let uv_von = |f: &[u8; 4]| -> (f32, f32) {
-                let i = if *f == [255; 4] { 0 } else { 1 + farben[1..].binary_search(f).unwrap_or(0) } as u32;
-                (((i % breite) as f32 + 0.5) / bf, ((i / breite) as f32 + 0.5) / hf)
-            };
-            for &i in &netze_mit {
-                let n = m.netze[i].pos.len() / 3;
-                for e in 0..n {
-                    let (u, v) = if prim_farbig[i] { uv_von(&prim_farben[i][e]) } else { uv_von(&[255; 4]) };
-                    m.netze[i].uv[e * 2] = u;
-                    m.netze[i].uv[e * 2 + 1] = v;
-                }
-            }
-            let bild = eigenes_bild(breite, hoehe, rgba);
+            let bild = palette(&mut m.netze, &netze_mit, &prim_farben, &mut ecken)?;
             m.palette = true;
-            bild_farbe = Some(nimm(Herkunft::Palette(mi as u32), &mut m.bilder, (breite, hoehe), &mut || bild.clone())?);
+            bild_farbe = Some(nimm(Herkunft::Palette(mi as u32), &mut m.bilder, (bild.bild.breite, bild.bild.hoehe), &mut || bild.clone())?);
+            // Die UV gehören jetzt der Palette: Karten (Relief, Stoff, Leuchten) träfen nur einen Punkt. Statt ihrer gilt ihr
+            // Mittelwert auf der ganzen Fläche – beim Leuchten als 1 × 1-Bild, `leuchten` allein hätte die Grundfarbe.
+            if let Some(b) = mr.and_then(|s| dekodiert[s].as_ref()) {
+                let k = mittel(&b.bild, |c| c as u32);
+                rauheit *= k[1] / 255.0;
+                metall *= k[2] / 255.0;
+            }
+            (mr, nt, ot) = (None, None, None);
         }
-        // Relief (Normale x, y + Rauheit) – nicht, wenn die UV der Palette gehört
-        let bild_relief = if (nt.is_some() || mr.is_some()) && !(grund.is_none() && farbig) {
+        // Relief (Normale x, y + Rauheit)
+        let bild_relief = if nt.is_some() || mr.is_some() {
             let nb = nt.and_then(|s| dekodiert[s].as_ref()).map(|b| &b.bild);
             let rb = mr.and_then(|s| dekodiert[s].as_ref()).map(|b| &b.bild);
-            let (zb, zh) = nb.or(rb).map(|b| (b.breite, b.hoehe)).unwrap_or((1, 1));
+            let (zb, zh) = nb.or(rb).map(|b| kachelmass(b.breite, b.hoehe)).unwrap_or((1, 1));
             let mut mach = || {
                 let mut rgba = Vec::with_capacity((zb * zh * 4) as usize);
                 for y in 0..zh {
@@ -1249,7 +1403,7 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         let bild_stoff = if ot.is_some() || mr.is_some() {
             let ob = ot.and_then(|s| dekodiert[s].as_ref()).map(|b| &b.bild);
             let rb = mr.and_then(|s| dekodiert[s].as_ref()).map(|b| &b.bild);
-            let (zb, zh) = rb.or(ob).map(|b| (b.breite, b.hoehe)).unwrap_or((1, 1));
+            let (zb, zh) = rb.or(ob).map(|b| kachelmass(b.breite, b.hoehe)).unwrap_or((1, 1));
             let mut mach = || {
                 let mut rgba = Vec::with_capacity((zb * zh * 4) as usize);
                 for y in 0..zh {
@@ -1271,7 +1425,14 @@ pub fn lies(paket: &[u8]) -> Erg<Modell> {
         let bild_leucht = match et {
             Some(s) => {
                 let b = dekodiert[s].as_ref().ok_or(MFehler::KeinModell)?;
-                Some(nimm(Herkunft::Direkt(s), &mut m.bilder, (b.bild.breite, b.bild.hoehe), &mut || b.clone())?)
+                Some(if grund.is_none() && farbig {
+                    nimm(Herkunft::Mittel(s), &mut m.bilder, (1, 1), &mut || {
+                        let [r, g, b] = mittel(&b.bild, linear12).map(|x| srgb8(x / 4095.0));
+                        eigenes_bild(1, 1, vec![r, g, b, 255])
+                    })?
+                } else {
+                    nimm_kachelbar(&mut nimm, s, &mut m.bilder, b)?
+                })
             }
             None => None,
         };
