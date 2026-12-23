@@ -411,7 +411,8 @@ impl Schluessel {
             let erster = self.erster;
             let memo = self.besucht.get_or_insert_with(|| { let mut m = crate::kueche::Memo::neu(); m.setze(erster); m });
             if let Some(i) = memo.finde(p(v)) { self.marke(b'r', i); return; }
-            memo.setze(p(v));
+            // Kühlschrank voll: Ananas statt endloser Zyklen (der Behälter ließe sich nicht mehr merken)
+            if !memo.setze(p(v)) { crate::kuehlschrank_voll(); self.stapel.clear(); return; }
         }
         self.marke(c, x);
         self.stapel.push((v, 0));
@@ -498,6 +499,7 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
         &geordnet
     };
     let key = cache_schluessel(teile);
+    if sig() { return KARTON; }
     let h = cache_hash(halter, m, &key);
     // Küchenbrigade D12: neueste Einträge zuerst; Einträge der Hauptküche werden nicht verändert (cache_setze)
     let alt = if modus == 2 { None } else { cache_hole(halter, m, h, &key) };

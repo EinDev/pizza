@@ -14,7 +14,7 @@ export const TEIGLING_GRENZE = 128 * 1024 * 1024;
  * `schreibeProjekte` nennt mit `felder` die, die dieses Fenster geändert hat; alle anderen bleiben, wie sie gespeichert sind – so
  * überschreibt ein Fenster nicht mit altem Stand, was ein anderes gesetzt hat (vor allem den Bearbeitungsschlüssel in `teilen`).
  */
-export const GEMEINSAME_FELDER = ["name", "hauptdatei", "args", "quelle", "teilen", "ordner", "abgewandelt"];
+export const GEMEINSAME_FELDER = ["name", "hauptdatei", "args", "quelle", "teilen", "teilenSchluessel", "ordner", "abgewandelt"];
 function mische(projekt, gespeichert, felder) {
   const r = { ...projekt };
   if (gespeichert && felder) for (const f of GEMEINSAME_FELDER) if (!felder.includes(f) && f in gespeichert) r[f] = gespeichert[f];

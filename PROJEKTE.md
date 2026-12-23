@@ -364,7 +364,8 @@ nach §2.6.
 
 - IndexedDB-Datenbank `pizza`, Version 1:
   - `projekte` (Schlüssel `id`): `{ id, name, hauptdatei, args, erstellt, geaendert, offen: [pfad…], aktiv: pfad, angeheftet: [pfad…],
-    quelle: null | "beispiel:<id>" | "doku:<id>" | "teilen:<id>@<n>", teilen: null | { id, version, schluessel? } }`
+    quelle: null | "beispiel:<id>" | "doku:<id>" | "teilen:<id>@<n>", teilen: null | { id, version, schluessel? } }`;
+    dazu `teilenSchluessel`, solange ein neuer Link noch nicht bestätigt ist (§11, Präzisierungen aus PB2)
   - `dateien` (Schlüssel `[projektId, pfad]`): `{ inhalt: string | Uint8Array, basis }` (`basis` = Stand für „geändert“-Punkt).
   - `teiglinge` (Schlüssel = SHA-256 der Quelle + `teigling/1`): `{ bytes, groesse, zuletzt }` – vorgebackene Bilder, LRU über
     `zuletzt` bis 128 MiB (§5.4).
@@ -475,8 +476,8 @@ Browser ──https──▶ nginx (pizza, einzige Domain)  ──/api/teilen…
 | `POST /api/blob/fehlend` | Body `{ "sha256": [ … ] }` (≤ `grenzen.dateien` Einträge, 64 Kleinbuchstaben-Hex) | `{ "fehlend": [ … ] }`; als vorhanden gemeldete Blobs bekommen eine frische `mtime` (sonst könnte die Müllabfuhr sie zwischen Antwort und Manifest löschen) |
 | `PUT /api/blob/<sha256>` | Body = Rohbytes (≤ `dateiBytes`) | `201` neu / `200` vorhanden; Hash wird beim Schreiben in `tmp/` mitgerechnet und vor dem `rename` geprüft (`422` bei Abweichung) |
 | `GET /api/blob/<sha256>` | Inhalt | `application/octet-stream`, `Cache-Control: private, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
-| `POST /api/teilen` | Body = Manifest | neuer Link: `201 { "id", "version": 1, "schluessel" }`; fehlende Blobs → `409 { "fehlend": [ … ] }` |
-| `POST /api/teilen/<id>` | Body = Manifest, Kopf `Authorization: Bearer <schluessel>` | neue Version: `201 { "id", "version": n }`; falscher Schlüssel `403`; unbekannt/abgelaufen `404` |
+| `POST /api/teilen` | Body = Manifest | neuer Link: `201 { "id", "version": 1, "schluessel" }`; fehlende Blobs → `409 { "fehlend": [ … ] }`. Mit selbst erzeugtem Schlüssel im Kopf `Authorization` (so der Playground): Antwort ohne `schluessel`; lebt schon ein Link mit diesem Schlüssel, gilt die Anfrage ihm (Wiederholung nach verlorener Antwort) |
+| `POST /api/teilen/<id>` | Body = Manifest, Kopf `Authorization: Bearer <schluessel>` | neue Version: `201 { "id", "version": n }`; falscher Schlüssel `403`; unbekannt/abgelaufen `404`; mit `?bekannt=<n>` und einer neueren Version auf dem Server `409 { "fehler", "version" }` (gleiches Manifest geht vor) |
 | `GET /api/teilen/<id>` | neueste Version | `{ "id", "version", "versionen", "geaendert", "ablauf", "projekt": <Manifest> }` (`versionen` = Anzahl, `geaendert`/`ablauf` = UTC-Datum, `ablauf: null` = unbegrenzt), `Cache-Control: no-store` |
 | `GET /api/teilen/<id>@<n>` | feste Version | wie oben, `Cache-Control: private, max-age=31536000, immutable` (Ablauf trotzdem nach §4.5; `private`, damit gelöschte Links in keinem geteilten Cache weiterleben) |
 | `DELETE /api/teilen/<id>` | Link samt allen Versionen löschen (mit Schlüssel) | `204` |
@@ -504,6 +505,8 @@ Browser ──https──▶ nginx (pizza, einzige Domain)  ──/api/teilen…
 - Ein eingegebener Schlüssel („Schlüssel eingeben“) wird nicht vorab geprüft; passt er nicht, meldet die nächste „Neue Version“ `403` →
   „Der Schlüssel passt nicht zu diesem Link.“ Liefert der Server für einen eigenen Link `404`, entfernt der Playground `projekte.teilen`
   (mit Hinweis „Der Link ist abgelaufen oder gelöscht.“).
+  Beides gilt nur für Antworten des Dienstes selbst (JSON mit `fehler`, auf `/api/teilen/<id>`); fremde `404`/`403` (Proxy beim Deploy,
+  Firewall) heißen „Teilen ist gerade nicht möglich“ und lassen Link und Schlüssel stehen.
 - Der Playground legt den Schlüssel im Projekt ab (`projekte.teilen.schluessel`, IndexedDB). Im Teilen-Dialog: „Bearbeitungsschlüssel
   kopieren“ / „Schlüssel eingeben“ (für ein anderes Gerät) – ohne Konten.
 - **Dialog „Teilen“** (ein Seiten-Dialog, keine Browser-Popups):
@@ -520,7 +523,7 @@ Browser ──https──▶ nginx (pizza, einzige Domain)  ──/api/teilen…
 
 ### 4.5 Aufbewahrung und Aufräumen
 
-- `TEILEN_ABLAUF_TAGE` (Standard 90; 0 = unbegrenzt). Ablauf = `geaendert` + Tage (also ab der **letzten Version**); der Link gilt bis
+- `TEILEN_ABLAUF_TAGE` (Standard 90; 0 = unbegrenzt; über 36500 wird auf 36500 gekappt). Ablauf = `geaendert` + Tage (also ab der **letzten Version**); der Link gilt bis
   einschließlich dieses UTC-Datums (`ablauf` im GET, Datum im Dialog), ab dem Folgetag liefert er sofort `404`, der Aufräumlauf
   (stündlich) löscht ihn.
 - **Blob-Müllabfuhr** (stündlich, mit dem Aufräumlauf): Markieren (alle Manifeste lebender Links + deren Blobs), Löschen aller übrigen
@@ -563,7 +566,7 @@ Dateinamen.
 
 - `compose.yaml`: Dienst `durchreiche` (`expose: 8291`, kein Port, keine Domain), Volume `durchreiche-daten:/daten`, `read_only`,
   `tmpfs /tmp`, `no-new-privileges`, Healthcheck `wget -q --spider http://127.0.0.1:8291/healthz`. Dienst `pizza` bekommt
-  `TEILEN_URL: ${TEILEN_URL:-http://durchreiche:8291}` (leer = Teilen aus). `hastebin`, `redis`, `hastebin-daten`, `SERVICE_PASSWORD_REDIS`
+  `TEILEN_URL: ${TEILEN_URL-http://durchreiche:8291}` (leer = Teilen aus; ohne `:`, damit ein leerer Wert leer bleibt). `hastebin`, `redis`, `hastebin-daten`, `SERVICE_PASSWORD_REDIS`
   entfallen.
 - Umbenennungen: `HASTEBIN_URL` → `TEILEN_URL` (compose, Dockerfile `NGINX_ENVSUBST_FILTER`, `docker-entrypoint-pizza.envsh`,
   `nginx-teilen.conf.template`), `HASTEBIN_ABLAUF_SEKUNDEN` → `TEILEN_ABLAUF_TAGE` (nur noch bei `durchreiche`), `TEILEN_AUFBEWAHRUNG_TAGE`
@@ -574,7 +577,7 @@ Dateinamen.
   2m (Blob) bzw. 64k (sonst); `limit_req` wie §4.6; Methoden je Location (`PUT` nur Blob, `DELETE` nur Link); `/api/konfig` mit
   Rückfall `{"teilen":false}` bei 502/503/504. CSP und alle Sicherheitsheader **unverändert** (`connect-src 'self'` reicht).
 - `nginx-proxy.conf` (heute `proxy_pass_request_headers off`, reicht nur ausgewählte Köpfe weiter): zusätzlich
-  `proxy_set_header Content-Type $content_type;` und – nur in der Location für `POST`/`DELETE /api/teilen/<id>` –
+  `proxy_set_header Content-Type $content_type;` und – nur in den Locations für `POST /api/teilen` und `POST`/`DELETE /api/teilen/<id>` –
   `proxy_set_header Authorization $http_authorization;`. Ohne diese Zeilen käme der Schlüssel nie beim Dienst an.
 - Abhängigkeiten: `durchreiche/Dockerfile` nutzt dasselbe gepinnte Image wie der Haupt-Dockerfile (`node:…-alpine@sha256:…`);
   `.github/dependabot.yml` ersetzt `/hastebin` durch `/durchreiche` (Docker).
@@ -1248,7 +1251,7 @@ Alle Fragen der ersten Fassung sind entschieden; das Konzept setzt sie überall 
 - **Projekt-Datensatz:** `teilen = { id, version, schluessel? }` (`projekte.setzeTeilen`, `normalisiereTeilen`); ein geöffneter
   Code-Link speichert `teilen` **ohne** Schlüssel und `quelle = "teilen:<id>@<n>"` mit der tatsächlich geladenen Version (auch bei
   `#h=<id>` ohne `@n`) – gleiche Quelle + unverändert → in die Kopie springen. Eigenes Teilen setzt `teilen` mit Schlüssel, `quelle`
-  bleibt. 403 beim Teilen → Schlüssel vergessen (`teilen` ohne Schlüssel, „Schlüssel eingeben“ erneut); 404 bei „Neue Version“ →
+  bleibt. 403 des Dienstes beim Teilen → Schlüssel vergessen (`teilen` ohne Schlüssel, „Schlüssel eingeben“ erneut); 404 bei „Neue Version“ →
   `teilen = null` + Hinweis „Der Link ist abgelaufen oder gelöscht.“
 - **Schlüssel übertragen (F10):** „Bearbeitungsschlüssel kopieren“ kopiert nur den Schlüssel (43 Zeichen); „Schlüssel eingeben“
   gibt es für Projekte mit Link-ID ohne Schlüssel (also auf dem anderen Gerät nach dem Öffnen des Code-Links); ungeprüft
@@ -1261,6 +1264,15 @@ Alle Fragen der ersten Fassung sind entschieden; das Konzept setzt sie überall 
 - **Eigener Code-Link** (`#h=<id>` ohne `@n`, lokales Projekt mit dieser ID **und** Schlüssel): Projekt fokussieren; ist die neueste
   Server-Version größer als `teilen.version`, Seitenbanner „neuere Version (vN) – laden?“ → `projekte.ersetzeDateien` (alle Dateien
   ersetzt, `basis = inhalt`, Ereignis `wechsel` mit `ersetzt`), `teilen.version = n`. `#h=<id>@<n>` öffnet immer eine Kopie.
+- **Laden der neueren Version** (Banner oder Dialog): Weicht das Projekt von der zuletzt geteilten Version ab (Vergleich mit deren
+  Manifest auf dem Server, nicht mit `basis`), fragt der Playground und legt vor dem Ersetzen eine Kopie des Projekts an.
+- **Teilen von altem Stand:** Der Client nennt mit `?bekannt=<teilen.version>` die Version, die er kennt; bei `409` mit `version` zeigt der
+  Dialog „Neuere Version laden“ / „Trotzdem teilen“.
+- **Ablauf:** Inhalt und Projekt stehen mit dem Klick fest; schließen oder Projekt wechseln ändert daran nichts (Ergebnis dann als
+  Meldung). Je Projekt läuft höchstens ein Teilen. Für einen neuen Link erzeugt der Playground den Schlüssel und speichert ihn vor dem
+  Senden (`teilenSchluessel` im Datensatz), bis der Link bestätigt ist. `{"teilen":false}` gilt nur bis zum nächsten Öffnen des Dialogs.
+- **Adresse:** `#h=` steht nur da, solange ein Projekt dieses Links aktiv ist (ein Wechsel entfernt es); Neuladen mit einer geänderten
+  Kopie bleibt bei der Kopie.
 - **App-Link:** `js/thema.js` erkennt `#app=` mit `@`/`%40`; `app.js` lädt über `ladeGeteilt`, backt Bilder ohne Cache vor
   (`erstelleVorbacker({ ablage: null })`), startet mit einer frischen Sammlung je Lauf und den Standard-Argumenten aus `pizza.json`;
   Titel = Projektname; „Code ansehen“/„App bearbeiten“ behalten `@n`. Alte Hastebin-Links (F6) werden ohne Anfrage abgewiesen (Code-

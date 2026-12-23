@@ -277,6 +277,294 @@ e2e("Alte Hastebin-Links verfallen mit klarer Meldung (F6) – Code-Link und App
   await schlafe(50);
 });
 
+/** Anfragen an /api/ abfangen: regel(req) → { status, body, contentType } | { warte } (dann weiter) | null (weiter). */
+async function fangeApi(page, regel) {
+  await page.setRequestInterception(true);
+  page.on("request", async (req) => {
+    const r = /\/api\//.test(req.url()) ? regel(req) : null;
+    if (r && r.warte) await r.warte;
+    if (r && r.status) return req.respond(r).catch(() => {});
+    return req.continue().catch(() => {});
+  });
+}
+const schritt = (page, name) => page.waitForFunction((n) => { const s = document.querySelector('#dialog-teilen [data-schritt="' + n + '"]'); return document.getElementById("dialog-teilen").open && s && !s.hidden; }, { timeout: 15_000 }, name);
+const warteToast = (page, muster) => page.waitForFunction((m) => { const t = document.getElementById("toast"); return !t.hidden && new RegExp(m).test(t.textContent); }, { timeout: 10_000 }, muster.source);
+async function warteBis(fn, ms = 10_000) { for (const ende = Date.now() + ms; !(await fn());) { assert.ok(Date.now() < ende, "Zeit abgelaufen: " + fn); await schlafe(50); } }
+async function neuesProjekt(page) {
+  const vorher = await aktivesProjekt(page);
+  await page.keyboard.down("Control"); await page.keyboard.down("Alt");
+  await page.keyboard.press("KeyN");
+  await page.keyboard.up("Alt"); await page.keyboard.up("Control");
+  await warteBis(async () => (await aktivesProjekt(page)) !== vorher);
+}
+
+e2e("Teilen: Projektwechsel und zweiter Klick, während es läuft – geteilt wird genau das eine Projekt, nur ein Link", {
+  vorLaden: ZWISCHENABLAGE, timeout: 90_000,
+}, async ({ page, oeffne, server }) => {
+  let frei;
+  let warte = new Promise((r) => { frei = r; });
+  await fangeApi(page, (req) => (/\/api\/konfig$/.test(req.url()) ? { warte } : null));
+  const links = server.teilen.links;
+  await oeffne();
+  await setzeCode(page, V1);
+  const name = await aktivesProjekt(page);
+  await page.click("#knopf-teilen");
+  await page.click("#teilen-senden");
+  await schritt(page, "laeuft");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("dialog-teilen").open);
+  // wieder geöffnet: der laufende Schritt, kein zweiter Start
+  await page.click("#knopf-teilen");
+  await schritt(page, "laeuft");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("dialog-teilen").open);
+  await neuesProjekt(page);
+  await setzeCode(page, 'Bote.sage(("GEHEIM"));');
+  frei();
+  await warteToast(page, /ist geteilt – der App-Link ist in der Zwischenablage/);
+  assert.match(await toastText(page), new RegExp("„" + name + "“"));
+  assert.equal(server.teilen.links, links + 1);
+  const id = /#app=([0-9A-Za-z]{12})$/.exec(await page.evaluate(() => window.__kopiert.at(-1)))[1];
+  const g = await server.teilen.hole(id);
+  assert.equal(g.name, name);
+  assert.deepEqual(Object.values(g.dateien).filter((t) => /Bote/.test(t)), [V1], "nur das Projekt, für das geteilt wurde");
+  assert.equal(await page.evaluate(() => location.hash), "", "die Adresse gehört nicht zum neuen Projekt");
+  assert.equal(await editorText(page), 'Bote.sage(("GEHEIM"));');
+});
+
+e2e("Teilen: fremde 404/403 (Proxy, Firewall) und verlorene Antworten kosten weder Schlüssel noch Link; Ausfall endet ohne Neuladen", {
+  vorLaden: ZWISCHENABLAGE, timeout: 120_000, erlaubt: [/api\//, /status of (403|404|504)/],
+}, async ({ page, oeffne, server }) => {
+  let regel = () => null;
+  await fangeApi(page, (req) => regel(req));
+  const links = server.teilen.links;
+  const senden = async () => { await page.click("#teilen-senden"); await schritt(page, "fehler"); const t = await page.$eval("#teilen-fehlertext", (e) => e.textContent); await page.click("#teilen-fehler-schliessen"); return t; };
+  await oeffne();
+  await setzeCode(page, 'Bote.sage(("Noch nie hochgeladen"));');   // eigener Inhalt: der Dienst dieser Datei kennt V1 schon
+  // Dienst kurz weg: beim nächsten Öffnen wird wieder gefragt
+  regel = (req) => (/konfig$/.test(req.url()) ? { status: 200, contentType: "application/json", body: '{"teilen":false}' } : null);
+  await page.click("#knopf-teilen");
+  await page.waitForFunction(() => document.getElementById("teilen-senden").disabled);
+  await page.click("#teilen-abbrechen");
+  // Projekt ohne Link, Firewall antwortet 403: Meldung statt hängendem Dialog
+  regel = (req) => (req.method() === "PUT" ? { status: 403, contentType: "text/html", body: "<h1>Blocked</h1>" } : null);
+  await teilenOeffnen(page);
+  assert.equal(await senden(), "Teilen ist gerade nicht möglich. Bitte versuch es später erneut.");
+  // Der Dienst legt den Link an, die Antwort geht verloren → „Erneut versuchen“ trifft denselben Link
+  const verloren = [];
+  regel = (req) => {
+    if (req.method() !== "POST" || !/api\/teilen$/.test(req.url()) || verloren.length) return null;
+    verloren.push(1);
+    return { warte: fetch(req.url(), { method: "POST", headers: { "Content-Type": "application/json", Authorization: req.headers().authorization }, body: req.postData() }), status: 504, contentType: "text/plain", body: "Gateway Timeout" };
+  };
+  await teilenOeffnen(page);
+  await page.click("#teilen-senden");
+  await schritt(page, "fehler");
+  assert.equal(server.teilen.links, links + 1);
+  await page.click("#teilen-nochmal");
+  await schritt(page, "fertig");
+  assert.equal(server.teilen.links, links + 1, "kein zweiter Link");
+  assert.equal(await page.$eval("#teilen-schluessel-bereich", (d) => d.hidden), false, "mit Bearbeitungsschlüssel");
+  assert.equal(await page.$eval("#teilen-version", (e) => e.textContent), "v1");
+  await schliesseDialog(page);
+  // Neue Version, Proxy antwortet überall 404 → Schlüssel und Link bleiben, danach geht es weiter
+  await setzeCode(page, V2);
+  regel = (req) => (/konfig$/.test(req.url()) ? null : { status: 404, contentType: "text/plain", body: "404 page not found" });
+  await teilenOeffnen(page);
+  assert.equal(await senden(), "Teilen ist gerade nicht möglich. Bitte versuch es später erneut.");
+  regel = () => null;
+  const v2 = await teilen(page);
+  assert.equal(v2.version, "v2");
+  assert.equal(server.teilen.links, links + 1);
+});
+
+e2e("Teilen: neuere Version vom anderen Gerät – Teilen fragt nach, Laden behält ungeteilte Änderungen als Kopie", {
+  vorLaden: ZWISCHENABLAGE, timeout: 120_000, erlaubt: [/api\/teilen/, /status of 409/],
+}, async ({ page, oeffne, server, basis }) => {
+  await oeffne();
+  await setzeCode(page, V1);
+  const v1 = await teilen(page);
+  await page.click('[data-testid="teilen-schluessel-bereich"] summary');
+  await page.click("#teilen-schluessel-kopieren");
+  await page.waitForFunction(() => /^[A-Za-z0-9_-]{43}$/.test(window.__kopiert.at(-1) || ""));
+  const schluessel = await page.evaluate(() => window.__kopiert.at(-1));
+  await schliesseDialog(page);
+  const name = await aktivesProjekt(page);
+  const datei = await aktiverTabName(page);
+  const laptop = (code) => server.teilen.version(v1.id, schluessel, { name, dateien: { [datei]: code } });
+  assert.equal((await laptop(V2)).version, 2);
+
+  // Alter Stand mit Änderung: nicht still überholen
+  const LOKAL = 'Bote.sage(("Ungeteilt vom PC"));';
+  await setzeCode(page, LOKAL);
+  await teilenOeffnen(page);
+  await page.click("#teilen-senden");
+  await schritt(page, "neuer");
+  assert.match(await page.$eval("#teilen-neuer-text", (e) => e.textContent), /schon Version v2.*beruht auf v1/);
+  assert.equal((await server.teilen.hole(v1.id)).version, 2);
+  // Laden → Rückfrage; „Abbrechen“ lässt alles stehen und bietet es weiter an
+  await page.click("#teilen-neuer-laden");
+  await page.waitForSelector("#dialog-frage[open]");
+  assert.match(await page.$eval("#dialog-text", (e) => e.textContent), /nicht geteilt.*Kopie/);
+  await page.click('#dialog-frage button[value="nein"]');
+  await page.waitForSelector("#teilen-banner:not([hidden])");
+  assert.equal(await editorText(page), LOKAL);
+  await page.click("#teilen-banner-laden");
+  await page.waitForSelector("#dialog-frage[open]");
+  await page.click("#dialog-ja");
+  await warteToast(page, /Version v2 geladen\. Deine Änderungen liegen im Projekt/);
+  assert.equal(await editorText(page), V2);
+  assert.equal(await aktivesProjekt(page), name);
+  // Die Kopie enthält die lokale Arbeit
+  const inhalte = await page.evaluate(() => new Promise((ok, nein) => {
+    const a = indexedDB.open("pizza");
+    a.onerror = () => nein(a.error);
+    a.onsuccess = () => { const q = a.result.transaction("dateien").objectStore("dateien").getAll(); q.onsuccess = () => { a.result.close(); ok(q.result.map((d) => d.inhalt)); }; q.onerror = () => nein(q.error); };
+  }));
+  assert.ok(inhalte.includes(LOKAL), JSON.stringify(inhalte));
+
+  // Ohne lokale Änderung lädt der Hinweis ohne Rückfrage
+  assert.equal((await laptop(V3)).version, 3);
+  await page.goto(basis + "#h=" + v1.id, { waitUntil: "load" });
+  await page.waitForSelector("#teilen-banner:not([hidden])", { timeout: 8000 });
+  await page.click("#teilen-banner-laden");
+  await warteToast(page, /^Version v3 geladen\.$/);
+  assert.equal(await editorText(page), V3);
+
+  // „Trotzdem teilen“
+  assert.equal((await laptop(V1)).version, 4);
+  await setzeCode(page, LOKAL);
+  await teilenOeffnen(page);
+  await page.click("#teilen-senden");
+  await schritt(page, "neuer");
+  await page.click("#teilen-trotzdem");
+  await schritt(page, "fertig");
+  assert.equal(await page.$eval("#teilen-version", (e) => e.textContent), "v5");
+});
+
+e2e("Teilen: Projektwechsel und Tippen, während die neuere Version lädt oder ein Link gelöscht wird, trifft nie das falsche Projekt", {
+  vorLaden: ZWISCHENABLAGE, timeout: 120_000,
+}, async ({ page, oeffne, server, basis }) => {
+  let halte = () => false;
+  let frei = () => {};
+  await fangeApi(page, (req) => (halte(req) ? { warte: new Promise((r) => { frei = r; }) } : null));
+  const gehalten = () => { let da = false; const w = halte; halte = (req) => { if (da || !w(req)) return false; da = true; return true; }; return () => warteBis(async () => da); };
+  const inhalte = () => page.evaluate(() => new Promise((ok, nein) => {
+    const a = indexedDB.open("pizza");
+    a.onerror = () => nein(a.error);
+    a.onsuccess = () => { const q = a.result.transaction("dateien").objectStore("dateien").getAll(); q.onsuccess = () => { a.result.close(); ok(q.result.map((d) => d.inhalt)); }; q.onerror = () => nein(q.error); };
+  }));
+  await oeffne();
+  await setzeCode(page, V1);
+  const v1 = await teilen(page);
+  await page.click('[data-testid="teilen-schluessel-bereich"] summary');
+  await page.click("#teilen-schluessel-kopieren");
+  await page.waitForFunction(() => /^[A-Za-z0-9_-]{43}$/.test(window.__kopiert.at(-1) || ""));
+  const schluessel = await page.evaluate(() => window.__kopiert.at(-1));
+  await schliesseDialog(page);
+  const name = await aktivesProjekt(page);
+  const datei = await aktiverTabName(page);
+  const laptop = (code) => server.teilen.version(v1.id, schluessel, { name, dateien: { [datei]: code } });
+  const ladenHalten = async () => {
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector("#teilen-banner:not([hidden])", { timeout: 8000 });
+    halte = (req) => req.method() === "GET" && /api\/teilen\/[^/]*(@|%40)\d+$/.test(req.url()) && !/(@|%40)2$/.test(req.url());
+    const da = gehalten();
+    await page.click("#teilen-banner-laden");
+    await da();
+  };
+
+  // Der Vergleich mit der zuletzt geteilten Version (@1) hängt, inzwischen ist ein anderes Projekt offen
+  await laptop(V2);
+  await ladenHalten();
+  await neuesProjekt(page);
+  const FREMD = 'Bote.sage(("Anderes Projekt"));';
+  await setzeCode(page, FREMD);
+  frei();
+  await warteToast(page, /^Version v2 geladen\.$/);
+  assert.equal(await aktivesProjekt(page), name);
+  assert.equal(await editorText(page), V2);
+  assert.ok((await inhalte()).includes(FREMD), "das andere Projekt bleibt unberührt");
+
+  // Während des Ladens getippt → zählt als ungeteilte Änderung
+  await laptop(V3);
+  await page.goto(basis + "#h=" + v1.id, { waitUntil: "load" });
+  halte = () => false;
+  await ladenHalten();
+  const GETIPPT = 'Bote.sage(("Während des Ladens getippt"));';
+  await setzeCode(page, GETIPPT);
+  frei();
+  await page.waitForSelector("#dialog-frage[open]");
+  await page.click('#dialog-frage button[value="nein"]');
+  assert.equal(await editorText(page), GETIPPT);
+
+  // Löschen hängt, der Dialog zeigt inzwischen ein anderes Projekt: dessen Link und Schlüssel bleiben
+  await neuesProjekt(page);
+  await setzeCode(page, 'Bote.sage(("Projekt C"));');
+  await teilen(page);
+  await schliesseDialog(page);
+  await neuesProjekt(page);
+  await setzeCode(page, 'Bote.sage(("Projekt D"));');
+  await teilen(page);
+  halte = (req) => req.method() === "DELETE";
+  const da = gehalten();
+  await page.click('[data-testid="teilen-schluessel-bereich"] summary');
+  await page.click("#teilen-loeschen");
+  await page.waitForSelector("#dialog-frage[open]");
+  await page.click("#dialog-ja");
+  await da();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("dialog-teilen").open);
+  await neuesProjekt(page);
+  await setzeCode(page, 'Bote.sage(("Projekt E"));');
+  await teilen(page);
+  frei();
+  await warteToast(page, /^Link gelöscht\.$/);
+  await schliesseDialog(page);
+  await teilenOeffnen(page);
+  assert.equal(await page.$eval("#teilen-wahl", (f) => f.hidden), false, "der Link des anderen Projekts ist noch da");
+});
+
+e2e("Teilen: Neuladen bleibt beim zuletzt bearbeiteten Projekt und fragt bei einer geänderten Kopie nicht erneut", { timeout: 90_000 }, async ({ page, oeffne, server }) => {
+  const { id } = await server.teilen.lege({ name: "fremd", code: V1 });
+  await oeffne("#h=" + id);
+  await warteEditor(page, /Version eins/);
+  await setzeCode(page, V2);
+  await schlafe(800);   // gespeichert wird entprellt (400 ms)
+  await page.reload({ waitUntil: "load" });
+  await bereit(page);
+  await schlafe(500);
+  assert.equal(await page.$eval("#dialog-frage", (d) => d.open), false, "keine Frage nach jedem Neuladen");
+  assert.equal(await editorText(page), V2);
+  assert.equal(await page.evaluate(() => location.hash), "#h=" + id);
+  await neuesProjekt(page);
+  assert.equal(await page.evaluate(() => location.hash), "", "anderes Projekt → Link weg aus der Adresse");
+  await setzeCode(page, V3);
+  await schlafe(800);
+  const name = await aktivesProjekt(page);
+  await page.reload({ waitUntil: "load" });
+  await bereit(page);
+  await schlafe(300);
+  assert.equal(await aktivesProjekt(page), name);
+  assert.equal(await editorText(page), V3);
+});
+
+e2e(".pkarton aus einem geteilten Projekt: Download-Name und Befehle ohne Leer- und Shell-Zeichen", { timeout: 60_000, vorLaden: () => {
+  window.__downloads = [];
+  const klick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (this.hasAttribute("download")) { window.__downloads.push(this.download); return; } return klick.call(this); };
+} }, async ({ page, oeffne, server }) => {
+  const { id } = await server.teilen.lege({ name: "x;touch INJ$(id)&", dateien: { "a.pizza": V1, "pizza.json": JSON.stringify({ pizza: 1, name: "x;touch INJ$(id)&", hauptdatei: "a.pizza" }) } });
+  await oeffne("#h=" + id);
+  await warteEditor(page, /Version eins/);
+  await page.waitForFunction(() => !document.getElementById("knopf-pkarton").hidden, { timeout: 15_000 });
+  await page.$eval("#knopf-pkarton", (k) => k.click());
+  await page.waitForSelector("#dialog-pkarton[open]", { timeout: 20_000 });
+  assert.equal(await page.$eval("#pkarton-cmd-run", (e) => e.textContent), "pizza-host x-touch-INJ-id.pkarton");
+  assert.equal(await page.$eval("#pkarton-cmd-exe", (e) => e.textContent), "pizzaofen exe x-touch-INJ-id.pkarton -o x-touch-INJ-id.exe");
+  assert.deepEqual(await page.evaluate(() => window.__downloads), ["x-touch-INJ-id.pkarton"]);
+});
+
 // EXE aus einem (geteilten) Mehrdatei-Projekt (PROJEKTE §3.5, PA2: Pizzaiolo.projekte) – Host-Binary und Download abgefangen
 const ZIELE = { version: "0.0.0", format: "pkarton/1", trailer: "PKARTON1", ziele: [{ id: "windows-x64", name: "Windows (x64)", datei: "pizza-host-e2e.exe", endung: ".exe" }] };
 function downloadsZaehlen() {

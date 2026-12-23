@@ -3,7 +3,7 @@
 // Ein geteiltes Projekt ist ein Manifest (`pizza-projekt/1`, kanonisch vom Dienst gespeichert) plus inhaltsadressierte Blobs
 // (SHA-256 der Bytes). Teilen: Manifest bauen → `POST api/blob/fehlend` → fehlende Blobs nacheinander `PUT api/blob/<sha>` →
 // `POST api/teilen` (neuer Link, Antwort mit dem Bearbeitungsschlüssel – nur dieses eine Mal) bzw. `POST api/teilen/<id>` mit
-// `Authorization: Bearer <schlüssel>` (neue Version). Laden: `GET api/teilen/<id>[@n]` → Blobs per `GET api/blob/<sha>`, jeder
+// `Authorization: Bearer <schlüssel>` (neue Version; `?bekannt=<n>` = neueste bekannte Version, sonst 409 „neuer“). Laden: `GET api/teilen/<id>[@n]` → Blobs per `GET api/blob/<sha>`, jeder
 // Blob wird gegen Hash und Größe geprüft, Texte streng als UTF-8 gelesen (§1.3).
 //
 // Links (E21): `#h=<id>`, `#h=<id>@<n>`, `#app=<id>`, `#app=<id>@<n>`; alte Hastebin-Schlüssel (10 Kleinbuchstaben) verfallen
@@ -23,9 +23,12 @@ export const WEG_TEXT = "Diesen Link gibt es nicht (mehr). Geteilte Links laufen
 const NAME_MAX = 80;
 const BESCHREIBUNG_MAX = 500;
 
-/** Fehler beim Teilen/Laden – `art`: "weg" (404), "alt" (F6), "schluessel" (403), "grenze", "netz", "server". */
+/**
+ * Fehler beim Teilen/Laden – `art`: "weg" (404), "alt" (F6), "schluessel" (403), "neuer" (409, `version` = neueste auf dem
+ * Server), "grenze", "netz", "server". "weg" und "schluessel" gibt es nur, wenn der Dienst selbst über den Link antwortet.
+ */
 export class TeilenFehler extends Error {
-  constructor(text, { art = "server", status = null } = {}) { super(text); this.name = "TeilenFehler"; this.art = art; this.status = status; }
+  constructor(text, { art = "server", status = null, version = null } = {}) { super(text); this.name = "TeilenFehler"; this.art = art; this.status = status; this.version = version; }
 }
 
 // ───────────────────────────── Links ─────────────────────────────
@@ -52,6 +55,16 @@ export function linkAdressen(basis, id, version) {
 }
 /** Projekt-Quelle eines geöffneten Code-Links (PROJEKTE §3.2): `teilen:<id>@<n>`. */
 export const teilenQuelle = (id, version) => "teilen:" + id + "@" + version;
+/** Gehört das Projekt zu diesem Link ({ id, version }): eigener Link oder geöffnete Kopie? Mit `@n` nur die Kopie genau dieser Version. */
+export function gehoertZuLink(projekt, { id, version }) {
+  if (version) return projekt.quelle === teilenQuelle(id, version);
+  return !!(projekt.teilen && projekt.teilen.id === id) || String(projekt.quelle || "").startsWith("teilen:" + id + "@");
+}
+/** Neuer Bearbeitungsschlüssel (32 Byte Zufall, Base64url) – wie der Dienst ihn erzeugt. */
+export function neuerSchluessel() {
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 /** Eingegebener Schlüssel (F10) → bereinigt oder null. */
 export function pruefeSchluessel(text) {
   const s = String(text == null ? "" : text).trim().replace(/^Bearer\s+/i, "");
@@ -240,9 +253,15 @@ async function anfrage(o, pfad, init = {}) {
 async function json(r) { try { return await r.json(); } catch (e) { return null; } }
 const JSON_KOPF = { "Content-Type": "application/json", Accept: "application/json" };
 
-async function fehlerAus(r, standard) {
+/**
+ * Antwort → TeilenFehler. `link`: Die Anfrage ging an api/teilen/<id>. Nur dort – und nur als JSON { fehler } des Dienstes – heißt
+ * 404 „Link weg“ und 403 „falscher Schlüssel“; ein Proxy während eines Deploys oder eine Firewall antwortet sonst mit demselben
+ * Status, und der Schlüssel ginge für immer verloren.
+ */
+async function fehlerAus(r, standard, { link = false } = {}) {
   const d = await json(r);
   const text = d && typeof d.fehler === "string" ? d.fehler : null;
+  if ((r.status === 404 || r.status === 403) && !(link && text)) return new TeilenFehler(standard, { art: "server", status: r.status });
   if (r.status === 404) {
     if (d && d.alt === true) return new TeilenFehler(ALT_TEXT, { art: "alt", status: 404 });
     return new TeilenFehler(WEG_TEXT, { art: "weg", status: 404 });
@@ -264,8 +283,9 @@ export async function holeKonfig(o = {}) {
 }
 
 /**
- * Projekt teilen. o: { basis, fetch, warte, projekt, link?: { id, schluessel } (neue Version), grenzen?, fortschritt?(schritt,
- * i, n) } → { id, version, schluessel?, unveraendert?, hochgeladen, anzahl, bytes }. Wirft TeilenFehler.
+ * Projekt teilen. o: { basis, fetch, warte, projekt, link?: { id, schluessel, version? } (neue Version; `version` = neueste
+ * bekannte, gibt es eine neuere → Fehler "neuer"), schluessel? (neuer Link: selbst erzeugter Schlüssel, eine Wiederholung mit
+ * demselben trifft denselben Link), grenzen?, fortschritt?(schritt, i, n) } → { id, version, schluessel?, unveraendert?, hochgeladen, anzahl, bytes }. Wirft TeilenFehler.
  */
 export async function teile(o) {
   const { manifest, blobs, anzahl, bytes, dateien } = await baueManifest(o.projekt);
@@ -289,21 +309,24 @@ export async function teile(o) {
   if (!rf.ok) throw await fehlerAus(rf, STANDARD_TEILEN);
   const fehlend = await json(rf);
   await hochladen(fehlend && Array.isArray(fehlend.fehlend) ? fehlend.fehlend : [...blobs.keys()]);
-  const pfad = o.link ? "api/teilen/" + o.link.id : "api/teilen";
-  const kopf = o.link ? { ...JSON_KOPF, Authorization: "Bearer " + o.link.schluessel } : JSON_KOPF;
+  const pfad = o.link ? "api/teilen/" + o.link.id + (o.link.version ? "?bekannt=" + o.link.version : "") : "api/teilen";
+  const schluessel = o.link ? o.link.schluessel : o.schluessel;
+  const kopf = schluessel ? { ...JSON_KOPF, Authorization: "Bearer " + schluessel } : JSON_KOPF;
   for (let versuch = 0; ; versuch++) {
     melde("speichern", 0, 0);
     const r = await anfrage(o, pfad, { method: "POST", headers: kopf, body: JSON.stringify(manifest) });
-    if (r.status === 409 && versuch === 0) {
+    if (r.status === 409) {
       const d = await json(r);
-      if (d && Array.isArray(d.fehlend)) { await hochladen(d.fehlend); continue; }
+      if (d && Number.isSafeInteger(d.version)) throw new TeilenFehler(d.fehler || STANDARD_TEILEN, { art: "neuer", status: 409, version: d.version });
+      if (versuch === 0 && d && Array.isArray(d.fehlend)) { await hochladen(d.fehlend); continue; }
       throw new TeilenFehler(d && d.fehler ? d.fehler : STANDARD_TEILEN, { art: "grenze", status: 409 });
     }
-    if (r.status !== 200 && r.status !== 201) throw await fehlerAus(r, STANDARD_TEILEN);
+    if (r.status !== 200 && r.status !== 201) throw await fehlerAus(r, STANDARD_TEILEN, { link: !!o.link });
     const d = await json(r);
     if (!d || !ID_MUSTER.test(String(d.id)) || !Number.isSafeInteger(d.version)) throw new TeilenFehler(STANDARD_TEILEN, { art: "server", status: r.status });
     const aus = { id: d.id, version: d.version, hochgeladen, anzahl, bytes };
     if (typeof d.schluessel === "string" && SCHLUESSEL_MUSTER.test(d.schluessel)) aus.schluessel = d.schluessel;
+    else if (!o.link && o.schluessel) aus.schluessel = o.schluessel;
     if (d.unveraendert === true) aus.unveraendert = true;
     return aus;
   }
@@ -313,7 +336,7 @@ export async function teile(o) {
 export async function holeLink(o, id, version = null) {
   // neueste Version nie aus dem Cache; `@n` und Blobs sind unveränderlich (nginx: private, immutable)
   const r = await anfrage(o, "api/teilen/" + linkWert(id, version), { headers: { Accept: "application/json" }, ...(version ? {} : { cache: "no-store" }) });
-  if (!r.ok) throw await fehlerAus(r, "Der geteilte Code kann gerade nicht geladen werden. Bitte versuch es später erneut.");
+  if (!r.ok) throw await fehlerAus(r, "Der geteilte Code kann gerade nicht geladen werden. Bitte versuch es später erneut.", { link: true });
   const d = await json(r);
   const m = d && d.projekt;
   if (!d || !m || m.format !== FORMAT || !Array.isArray(m.dateien) || !Number.isSafeInteger(d.version)) {
@@ -366,11 +389,26 @@ export async function ladeGeteilt(o, id, version = null) {
   return { ...kopf, dateien, name: saeubere(aus.name, NAME_MAX) || m.name, hauptdatei: aus.hauptdatei, args: aus.args || [] };
 }
 
-/** Link samt allen Versionen löschen (mit Schlüssel). Schon weg (404) gilt als gelöscht. */
+/**
+ * Entspricht das Projekt ({ hauptdatei, dateien }) genau dem Manifest? pruefung/ wird nie geteilt, zählt also als Unterschied; der
+ * lokale Projektname zählt nicht (eine Kopie heißt oft „…-2“), deshalb entsteht eine fehlende pizza.json mit dem Namen des Manifests.
+ */
+export async function istStand(projekt, manifest) {
+  if (Object.keys(projekt.dateien).some(istPruefung)) return false;
+  try {
+    const { manifest: m } = await baueManifest({ ...projekt, name: manifest.name });
+    const form = (x) => JSON.stringify([x.hauptdatei, x.dateien.map((d) => [d.pfad, d.sha256])]);
+    return form(m) === form(manifest);
+  } catch (e) { return false; }   // so nicht teilbar (z. B. kaputte pizza.json) → also geändert
+}
+
+/** Link samt allen Versionen löschen (mit Schlüssel). Schon weg (404 des Dienstes) gilt als gelöscht. */
 export async function loescheLink(o, id, schluessel) {
   const r = await anfrage(o, "api/teilen/" + id, { method: "DELETE", headers: { Authorization: "Bearer " + schluessel } });
-  if (r.status === 204 || r.status === 404) return true;
-  throw await fehlerAus(r, "Der Link kann gerade nicht gelöscht werden. Bitte versuch es später erneut.");
+  if (r.status === 204) return true;
+  const e = await fehlerAus(r, "Der Link kann gerade nicht gelöscht werden. Bitte versuch es später erneut.", { link: true });
+  if (e.art === "weg") return true;
+  throw e;
 }
 
 /**

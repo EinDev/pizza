@@ -53,7 +53,7 @@ Im Playground (Paket PB2, `ui/src/teilen.js`): „Teilen“ lädt nur fehlende D
 eigenen Links „Neue Version teilen (Link bleibt gleich)“ oder „Neuer Link“, zeigt die festen Links `@n`, kopiert den
 Bearbeitungsschlüssel für ein anderes Gerät („Schlüssel eingeben“) und löscht Links. Der Schlüssel liegt nur im Browser
 (IndexedDB, am Projekt). Ein Code-Link öffnet das Projekt als eigene Kopie; ist es dein eigener Link, wird dein Projekt geöffnet
-und – falls es auf dem Server eine neuere Version gibt – ihr Laden angeboten.
+und – falls es auf dem Server eine neuere Version gibt – ihr Laden angeboten (ungeteilte Änderungen bleiben als Kopie erhalten).
 
 | Endpunkt (pizza-nginx → Dienst) | Zweck / Antwort |
 |---|---|
@@ -61,13 +61,13 @@ und – falls es auf dem Server eine neuere Version gibt – ihr Laden angeboten
 | `POST /api/blob/fehlend` (`{"sha256":[…]}`) | `{"fehlend":[…]}` – welche Dateien noch hochgeladen werden müssen |
 | `PUT /api/blob/<sha256>` (Rohbytes, ≤ 2 MiB) | `201` neu / `200` vorhanden; Hash wird geprüft (`422`) |
 | `GET /api/blob/<sha256>` | Inhalt als `application/octet-stream`, `attachment`, `private, max-age=31536000, immutable` |
-| `POST /api/teilen` (Manifest, ≤ 64 KiB) | `201 {"id","version":1,"schluessel"}`; fehlende Dateien → `409 {"fehlend":[…]}` |
-| `POST /api/teilen/<id>` + `Authorization: Bearer <schluessel>` | `201 {"id","version":n}`; gleiches Manifest → `200 {…,"unveraendert":true}` |
+| `POST /api/teilen` (Manifest, ≤ 64 KiB) | `201 {"id","version":1,"schluessel"}`; fehlende Dateien → `409 {"fehlend":[…]}`. Mit selbst erzeugtem Schlüssel (`Authorization: Bearer …`) ohne `schluessel` in der Antwort; eine Wiederholung trifft denselben Link |
+| `POST /api/teilen/<id>[?bekannt=<n>]` + `Authorization: Bearer <schluessel>` | `201 {"id","version":n}`; gleiches Manifest → `200 {…,"unveraendert":true}`; gibt es eine neuere Version als `bekannt` → `409 {"fehler","version"}` |
 | `GET /api/teilen/<id>` / `GET /api/teilen/<id>@<n>` | `{"id","version","versionen","geaendert","ablauf","projekt"}` (neueste `no-store`, feste Version `immutable`) |
 | `DELETE /api/teilen/<id>` + Schlüssel | `204` – Link samt allen Versionen gelöscht |
 
 Fehler kommen als JSON `{"fehler":"…"}`: 403 (Schlüssel passt nicht), 404 (unbekannt/abgelaufen), 405, 409 (Dateien fehlen,
-200 Versionen erreicht), 413 (zu groß), 415 (Body ohne `application/json` bzw. `application/octet-stream` – kein Teilen über fremde
+neuere Version vorhanden, 200 Versionen erreicht), 413 (zu groß), 415 (Body ohne `application/json` bzw. `application/octet-stream` – kein Teilen über fremde
 Formulare), 422 (Manifest/Inhalt ungültig), 429 (Rate-Limit), 502 (Dienst nicht erreichbar), 503 (Teilen nicht eingerichtet),
 507 (Speicher voll). **Rate-Limits** (nginx, je IP; der Dienst zählt dahinter noch einmal): Erstellen/Version/Löschen 10/min
 (Burst 3), Manifest lesen und `fehlend` 60/min (Burst 20), Blob-PUT 240/min (Burst 120), Blob-GET 1200/min (Burst 300).
@@ -78,8 +78,8 @@ hochgeladene erst nach 1 h). Kein Datenbankserver.
 
 | Variable | Dienst | Standard | Bedeutung |
 |---|---|---|---|
-| `TEILEN_URL` | pizza | `http://durchreiche:8291` | interner Upstream; leer = Teilen aus (`{"teilen":false}`, sonst 503) |
-| `TEILEN_ABLAUF_TAGE` | durchreiche | `90` | Aufbewahrung **ab der letzten Version** (jede neue Version verlängert); `0` = unbegrenzt (`null`) |
+| `TEILEN_URL` | pizza | `http://durchreiche:8291` | interner Upstream; leer gesetzt = Teilen aus (`{"teilen":false}`, sonst 503) |
+| `TEILEN_ABLAUF_TAGE` | durchreiche | `90` | Aufbewahrung **ab der letzten Version** (jede neue Version verlängert); `0` = unbegrenzt (`null`), höchstens `36500` (größere Werte werden gekappt) |
 | `TEILEN_SPEICHER_MAX_MB` | durchreiche | `2048` | Speicherdeckel; darüber `507` (Lesen geht weiter) |
 | `TEILEN_MAX_DATEIEN` | durchreiche | `100` | Dateien je Projekt |
 | `TEILEN_MAX_DATEI_BYTES` | durchreiche | `2097152` | Bytes je Datei (nginx deckelt fest auf 2 MiB) |
@@ -97,7 +97,7 @@ Schlüssels – keine IP-Adressen, kein User-Agent, keine Zugriffszeiten (IPs le
 Geteilte Projekte sind für **jeden mit dem Link** abrufbar, ältere Versionen auch. nginx schreibt für `/api/` kein Zugriffsprotokoll
 und nur kritische Fehler (IDs sind Zugriffsrechte); der Dienst protokolliert weder Inhalte noch IDs oder Schlüssel. Der Proxy reicht
 keine Cookies, keinen Referer und keinen User-Agent weiter; die Client-IP geht als `X-Real-IP` (von nginx gesetzt, nicht fälschbar)
-an den Dienst, `Authorization` nur bei `POST`/`DELETE /api/teilen/<id>`.
+an den Dienst, `Authorization` nur bei `POST /api/teilen` und `POST`/`DELETE /api/teilen/<id>`.
 
 ## Deployment in Coolify
 

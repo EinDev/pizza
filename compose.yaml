@@ -24,8 +24,9 @@ services:
     environment:
       # Domain dieses Service (wird von Coolify aus der UI-Domain verwaltet)
       SERVICE_URL_PIZZA_8080: /
-      # Interner Upstream für /api/ (leer = Teilen aus, /api/konfig meldet {"teilen":false})
-      TEILEN_URL: ${TEILEN_URL:-http://durchreiche:8291}
+      # Interner Upstream für /api/ (leer = Teilen aus, /api/konfig meldet {"teilen":false};
+      # deshalb „-“ statt „:-“: Der Standard gilt nur, wenn die Variable gar nicht gesetzt ist)
+      TEILEN_URL: ${TEILEN_URL-http://durchreiche:8291}
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev

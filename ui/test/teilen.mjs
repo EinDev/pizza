@@ -8,9 +8,9 @@ import { starte } from "../../durchreiche/server.mjs";
 import {
   leseLinkWert, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, appTitel, leseKonfig, dauerText, datumText, ablaufAb,
   umfangText, sha256Js, sha256Hex, baueManifest, pruefeTeilenGrenzen, teile, holeLink, ladeGeteilt, loescheLink, holeKonfig,
-  ohneErzeugteProjektdatei, TeilenFehler, ALT_TEXT, FORMAT,
+  ohneErzeugteProjektdatei, gehoertZuLink, neuerSchluessel, istStand, TeilenFehler, ALT_TEXT, FORMAT,
 } from "../src/teilen.js";
-import { erzeugeProjektdatei } from "../src/projekt.js";
+import { erzeugeProjektdatei, projektNameAus } from "../src/projekt.js";
 
 // ---------- Links ----------
 assert.deepEqual(leseLinkWert("Ab3dEf7hIj9k"), { id: "Ab3dEf7hIj9k", version: null });
@@ -30,6 +30,15 @@ const S43 = "A".repeat(42) + "_";
 assert.equal(pruefeSchluessel("  " + S43 + "\n"), S43);
 assert.equal(pruefeSchluessel("Bearer " + S43), S43);
 assert.equal(pruefeSchluessel(S43.slice(1)), null);
+assert.ok(pruefeSchluessel(neuerSchluessel()));
+assert.notEqual(neuerSchluessel(), neuerSchluessel());
+// Gehört das aktive Projekt zum Link in der Adresse?
+const L = "Ab3dEf7hIj9k";
+assert.equal(gehoertZuLink({ quelle: null, teilen: { id: L, version: 2 } }, { id: L, version: null }), true, "eigener Link");
+assert.equal(gehoertZuLink({ quelle: "teilen:" + L + "@1", teilen: null }, { id: L, version: null }), true, "geöffnete Kopie");
+assert.equal(gehoertZuLink({ quelle: "teilen:" + L + "@1", teilen: null }, { id: L, version: 1 }), true);
+assert.equal(gehoertZuLink({ quelle: "teilen:" + L + "@2", teilen: { id: L } }, { id: L, version: 1 }), false, "andere feste Version");
+assert.equal(gehoertZuLink({ quelle: null, teilen: null }, { id: L, version: null }), false);
 assert.equal(appTitel("zahlenraten.pizza"), "zahlenraten");
 assert.equal(appTitel("Mein Spiel"), "Mein Spiel");
 assert.equal(appTitel(".pizza"), null);
@@ -87,6 +96,17 @@ assert.match(m2.dateien["pizza.json"], /"hauptdatei": "b.pizza"/);
   await assert.rejects(baueManifest({ name: "voll", hauptdatei: "b.pizza", dateien: { ...rest, "a.pizza": h, "b.pizza": "" } }), (e) => e instanceof TeilenFehler && /schon 100 Dateien/.test(e.message));
 }
 await assert.rejects(baueManifest({ name: "x", hauptdatei: "a.pizza", dateien: { "a.pizza": "", "pizza.json": "{kaputt" } }), (e) => e instanceof TeilenFehler && /pizza.json ist ungültig/.test(e.message));
+// Langer Name mit Emoji an der Grenze: gekürzt, nicht „unbenannt“
+assert.equal((await baueManifest({ name: projektNameAus("a".repeat(79) + "🍕 Spiel"), hauptdatei: "a.pizza", dateien: { "a.pizza": "x" } })).manifest.name, "a".repeat(79));
+// Entspricht das lokale Projekt noch dem geteilten Stand?
+assert.equal(await istStand(projektA, m1.manifest), false, "pruefung/ ginge beim Ersetzen verloren");
+const ohnePruefung = { hauptdatei: projektA.hauptdatei, dateien: { ...projektA.dateien } };
+delete ohnePruefung.dateien["pruefung/erwartet"];
+assert.equal(await istStand(ohnePruefung, m1.manifest), true, "erzeugte pizza.json und lokaler Name zählen nicht");
+assert.equal(await istStand({ ...ohnePruefung, dateien: { ...ohnePruefung.dateien, "neu.txt": "" } }, m1.manifest), false);
+assert.equal(await istStand({ ...ohnePruefung, dateien: { ...ohnePruefung.dateien, "hauptgang.pizza": "" } }, m1.manifest), false);
+assert.equal(await istStand({ ...ohnePruefung, hauptdatei: "welt/tisch.pizza" }, m1.manifest), false);
+assert.equal(await istStand({ hauptdatei: "a.pizza", dateien: { "a.pizza": "", "pizza.json": "{kaputt" } }, m1.manifest), false);
 // Grenzen vorab
 const viele = {};
 for (let i = 0; i < 101; i++) viele["d" + i + ".txt"] = "x";
@@ -149,8 +169,31 @@ try {
   // Falscher Schlüssel → 403 mit klarer Meldung
   await assert.rejects(teile({ ...o, projekt: projektA, link: { id: v1.id, schluessel: "B".repeat(43) } }),
     (e) => e instanceof TeilenFehler && e.art === "schluessel" && e.message === "Der Schlüssel passt nicht zu diesem Link.");
+  // Neuere Version vom anderen Gerät: mit bekannter Version gemeldet statt still überholt, „trotzdem“ geht
+  await assert.rejects(teile({ ...o, projekt: projektA, link: { id: v1.id, schluessel: v1.schluessel, version: 1 } }),
+    (e) => e.art === "neuer" && e.version === 2 && /neuere Version \(v2\)/.test(e.message));
+  assert.equal((await teile({ ...o, projekt: projektA, link: { id: v1.id, schluessel: v1.schluessel, version: 2 } })).version, 3);
+  // Antwort auf das Erstellen geht verloren (Proxy: 504) → ein zweiter Versuch mit demselben Schlüssel trifft denselben Link
+  const eigenerSchluessel = neuerSchluessel();
+  const linksVorher = dienst.lager.links.size;
+  const verloren = async (url, init) => { const r = await f(url, init); return /api\/teilen$/.test(url) ? new Response("Gateway Timeout", { status: 504 }) : r; };
+  await assert.rejects(teile({ ...o, fetch: verloren, projekt: projektA, schluessel: eigenerSchluessel }), (e) => e.art === "server");
+  const nochmal = await teile({ ...o, projekt: projektA, schluessel: eigenerSchluessel });
+  assert.deepEqual([nochmal.version, nochmal.schluessel, dienst.lager.links.size], [1, eigenerSchluessel, linksVorher + 1]);
+  // Fremde 404/403 (Proxy beim Deploy, Firewall) sagen nichts über Link und Schlüssel
+  const fremd = (status, muster, text = "404 page not found") => async (url, init = {}) => (muster.test((init.method || "GET") + " " + url) ? new Response(text, { status }) : f(url, init));
+  const mitLink = { ...o, projekt: projektB, link: { id: v1.id, schluessel: v1.schluessel } };
+  const nurServer = (e) => e instanceof TeilenFehler && e.art === "server";
+  await assert.rejects(teile({ ...mitLink, fetch: fremd(404, /./) }), nurServer);
+  await assert.rejects(teile({ ...mitLink, fetch: fremd(404, /POST .*api\/teilen\//) }), nurServer);
+  await assert.rejects(teile({ ...mitLink, fetch: fremd(403, /POST .*api\/teilen\//, "<h1>Blocked</h1>") }), nurServer);
+  await assert.rejects(teile({ ...mitLink, projekt: { name: "n", hauptdatei: "n.pizza", dateien: { "n.pizza": "// frisch" } }, fetch: fremd(403, /PUT/, '{"fehler":"x"}') }), nurServer, "403 am Blob ist nie der Schlüssel");
+  await assert.rejects(holeLink({ ...o, fetch: fremd(404, /./) }, v1.id), nurServer);
+  await assert.rejects(loescheLink({ ...o, fetch: fremd(404, /DELETE/) }, v1.id, v1.schluessel), nurServer, "nicht gelöscht");
+  assert.equal((await holeLink(o, v1.id)).version, 3);
   // Löschen → danach 404 („weg“), alte Hastebin-ID → F6
   assert.equal(await loescheLink(o, v1.id, v1.schluessel), true);
+  assert.equal(await loescheLink(o, v1.id, v1.schluessel), true, "schon weg gilt als gelöscht");
   await assert.rejects(ladeGeteilt(o, v1.id), (e) => e.art === "weg" && /gibt es nicht/.test(e.message));
   await assert.rejects(teile({ ...o, projekt: projektA, link: { id: v1.id, schluessel: v1.schluessel } }), (e) => e.art === "weg");
   // nginx beantwortet alte Schlüssel mit alt:true (hier nachgestellt)
