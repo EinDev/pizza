@@ -1,0 +1,36 @@
+// unten(…) auf jedem Weg durch den Konstruktor: Basis und Feld-Initialisierer laufen genau einmal, an dieser Stelle (§14.9)
+klasse A { A(salami x) { Bote.sage("A(" + x + ")"); } }
+klasse B erbt A {
+  Blech<salami> l = init();
+  B(diavolo b) { falls (b) { unten(1); } sonst { unten(2); } Bote.sage("Rumpf " + l); }
+  B(salami n, salami m) {
+    Bote.sage("vorher");
+    { wähle (n) { fall 1 -> unten(10); fall 2 -> { unten(20); } standard -> falls (m > 0) { unten(30); } sonst falls (m < 0) { unten(40); } sonst { unten(50); } } }
+  }
+  B(salami a, salami b, salami c) {
+    probier { unten(a / b); } verbrannt (RechenAnanas x) { unten(c); } 
+  }
+  Blech<salami> init() { Bote.sage("init"); serviere ([1]); }
+}
+neu B(ja);
+neu B(nein);
+neu B(1, 0);
+neu B(2, 0);
+neu B(3, 1);
+neu B(3, -1);
+neu B(3, 0);
+neu B(6, 2, 0);
+neu B(6, 0, 9);
+// ein Weg, der wirft, braucht kein unten(…); einer, der vorher endet, schon (dann bleibt der Basiskonstruktor ohne Argumente)
+klasse C { C() { Bote.sage("C()"); } C(salami x) { Bote.sage("C(" + x + ")"); } }
+klasse D erbt C {
+  salami f = 7;
+  D(salami n) { falls (n > 0) { unten(n); } sonst { wirf neu Ananas("zu klein"); } }
+  D(salami n, salami m) { probier { unten(n / m); } verbrannt (RechenAnanas x) { wirf neu Ananas("geteilt"); } rand { Bote.sage("rand"); } }
+  D(salami n, salami m, salami o) { wähle (n) { fall 1 -> { falls (m > 0) { abbrechen; } unten(1); } standard -> unten(2); } }
+}
+Bote.sage(neu D(1).f);
+probier { neu D(0); } verbrannt (Ananas x) { Bote.sage(x.nachricht()); }
+Bote.sage(neu D(4, 2).f);
+probier { neu D(4, 0); } verbrannt (Ananas x) { Bote.sage(x.nachricht()); }
+Bote.sage(neu D(1, 1, 0).f);

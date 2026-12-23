@@ -96,6 +96,7 @@ return {
     pruefe: pruefeStart,
     startpruefung,
     liestKlassenfeld,
+    untenSicher,   // Konstruktor: unten(…) auf jedem Weg?
     ANANAS_BAUM: ANANAS_BAUM.map(a => [a[0], a[1]]),
     MAX_STAPEL,
     STANDARD_LIMIT,

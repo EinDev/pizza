@@ -192,15 +192,14 @@ pub extern "C" fn rt_methode(k: i32, name: u32, f: i32, flags: i32, sicht: i32, 
     }
 }
 #[no_mangle]
-pub extern "C" fn rt_ktor(k: i32, f: i32, hat_unten: i32) -> i32 {
+pub extern "C" fn rt_ktor(k: i32, f: i32, hat_unten: i32, sicht: i32) -> i32 {
     unsafe {
-        METH.push(Methode { name: kl(k as u32).name, klasse: k, fnid: f, statisch: false, sicht: 0, haltbar: -1.0, veraltet: UNDEF, gewarnt: false, hat_unten: hat_unten != 0 });
+        METH.push(Methode { name: kl(k as u32).name, klasse: k, fnid: f, statisch: false, sicht: sicht as u8, haltbar: -1.0, veraltet: UNDEF, gewarnt: false, hat_unten: hat_unten != 0 });
         let m = (METH.len() - 1) as u32;
         kl(k as u32).ktoren.push(m);
         m as i32
     }
 }
-/// Methode-Sichtbarkeit nachträglich (Ktoren)
 #[no_mangle]
 pub extern "C" fn rt_methode_haltbar(m: i32, ms: W) -> i32 {
     if ms == UNDEF { meth(m as u32).haltbar = f64::INFINITY; return 1; }
@@ -258,7 +257,7 @@ pub extern "C" fn rt_spaetfehler(code: u32, t: u32) { unsafe { SPAETFEHLER = Som
 /// Gebunden-Wert einer Top-Level-Methode (globale Variable)
 #[no_mangle]
 pub extern "C" fn rt_global_fn(name: u32) -> W {
-    neu_w(Gebunden { art: A_GEBUNDEN, klasse: -1, obj: KARTON, name: name_id(ptr_w(name)), global: 1 })
+    neu_w(Gebunden { art: A_GEBUNDEN, klasse: -1, obj: KARTON, name: name_id(ptr_w(name)), global: 1, ctxk: -1, _r: 0 })
 }
 
 // ---------------------------------------------------------------- Ablauf
@@ -307,7 +306,7 @@ pub extern "C" fn rt_lauf(vorbereiten: i32, oben: i32) -> i32 {
             // ohne Host-Argumente gelten die Standard-Argumente aus pizza.json (SPEC §2.1, K-141)
             let args = blech(crate::kiste::args());
             let pos: Vec<W> = if np > 0 { alloc::vec![args] } else { Vec::new() };
-            let dies = if me.statisch || me.klasse < 0 { KARTON } else { instanziiere(me.klasse as u32, &[], &[]) };
+            let dies = if me.statisch || me.klasse < 0 { KARTON } else { instanziiere(me.klasse as u32, &[], &[], me.klasse) };
             if sig() { break 'lauf; }
             rufe_decl(m, dies, &pos, &[], 0, 0);
             if sig() { break 'lauf; }

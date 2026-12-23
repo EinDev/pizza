@@ -396,7 +396,7 @@
       }
       for (const kd of d.ktoren) {
         const fn = this.methode(kd, { klasse: ir.idx, ktor: true }, 'ktor');
-        const m = { art: 'ktor', klasse: ir.idx, name: d.name, fn: fn.id, hatUnten: kd.body.body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall'), mid: this.methodenListe.length };
+        const m = { art: 'ktor', klasse: ir.idx, name: d.name, fn: fn.id, hatUnten: this.PL.intern.untenSicher(kd.body.body), sicht: sichtbarkeit(kd.mods), mid: this.methodenListe.length };
         this.methodenListe.push(m);
         k.ktoren.push(m);
       }

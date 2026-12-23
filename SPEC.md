@@ -247,7 +247,7 @@ Mitglieder:
 - Parameter: `[@Annotation] Typ name`.
 - Im Konstruktor ruft `unten(args);` den Basiskonstruktor auf. Fehlt der Aufruf, wird der Basis-Konstruktor **ohne Argumente** aufgerufen;
   gibt es nur Basiskonstruktoren mit Parametern, ist das ein Aritätsfehler (`LaufzeitAnanas: Konstruktor von 'Basis' erwartet 1 Argument, bekam 0.`, K-037).
-- `dies` = aktuelle Instanz, `unten.methode()` = Methode der Basisklasse.
+- `dies` = aktuelle Instanz, `unten.methode()` = Methode der Basisklasse (`unten.methode` ohne `()` = Referenz darauf).
 - Unqualifizierte Namen in Methoden: lokal → Instanzfeld → statisches Feld (eigene Klasse, dann Basis). Unqualifizierte Aufrufe `m()` → Instanz- oder statische Methode.
 - Statische Mitglieder: `Klasse.feld`, `Klasse.methode()`.
 - Methode `alsText()` (falls definiert) wird für Textumwandlung genutzt (wie `toString`).
@@ -740,7 +740,8 @@ regelt `EINGABE.md`.
   `abbrechen` im Arm verlässt nur das `wähle`; `serviere` im Arm verlässt die Methode. Bloßer Name als `fall`-Wert bei
   quattrostagioni-Subjekt = Wertname (`fall WINTER ->`).
 - **Überladung** nach Anzahl der Argumente (Positions- + benannte) für Methoden, Konstruktoren und Top-Level-Funktionen;
-  passt keine Anzahl, gilt die erste Deklaration (→ Aritätsfehler).
+  passt keine Anzahl, gilt die erste Deklaration (→ Aritätsfehler). Bei Methoden wird die Klassenkette aufwärts gesucht: eine
+  Überladung der Basisklasse, deren Anzahl die Unterklasse nicht selbst deklariert, bleibt erreichbar.
 - **Mehrfachdeklaration** `salami a = 1, b, c = a + 2;` (Variablen und Felder); Kommas in `für`-Init und -Update.
 - Präfix `++x;`/`--x;`; `+=` usw. auch für Text und Dauer; `x++` auf Nicht-Zahlen = `x + 1`.
 - Generische Parameter `<T>` an Klassen/Methoden werden übersprungen; `Typ[]` ist erlaubt (ungeprüft);
@@ -814,14 +815,22 @@ regelt `EINGABE.md`.
   erzeugte Objekt für einen nicht-`tiefkühl` `hauptgang`). Intern von der Laufzeit erzeugte Ananas zählen nicht.
 - Nicht-`tiefkühl` `hauptgang`: Es wird ein Objekt der Klasse (ohne Argumente) erzeugt und die Methode darauf aufgerufen.
 - Konstruktion: ohne `unten(…)` → Basis-Konstruktor ohne Argumente, dann eigene Feld-Initialisierer, dann Rumpf. Mit
-  `unten(…)` im Rumpf laufen Basis-Konstruktion und eigene Feld-Initialisierer an dieser Stelle. Eine Klasse ohne
+  `unten(…)` im Rumpf laufen Basis-Konstruktion und eigene Feld-Initialisierer an dieser Stelle; das gilt auch in Zweigen, wenn
+  **jeder** Weg `unten(…)` ruft oder wirft (`falls`/`sonst`, `wähle` mit `standard`, Blöcke, `probier` samt allen Fängen). Eine Klasse ohne
   Konstruktor reicht Argumente an die Basis weiter; gibt es nirgends einen Konstruktor, sind Argumente ein Fehler.
 - Arität: `LaufzeitAnanas: Methode 'm' erwartet N Argument(e), bekam M.`; unbekannter benannter Parameter:
   `… hat keinen Parameter 'x'.` (wird zuerst geprüft). Lambdas sind tolerant: fehlende Argumente → `karton`,
   überzählige werden ignoriert.
-- `geheimrezept`/`familienrezept` gelten auch für unqualifizierte Methodenaufrufe aus Unterklassen. Statische Methoden
+- `geheimrezept`/`familienrezept` gelten auch für unqualifizierte Methodenaufrufe aus Unterklassen, für `unten.m()`, für Aufrufe
+  von Funktionen in Feldern und für Konstruktoren (`ZugriffsAnanas: Konstruktor von 'K' ist geheimrezept – Zugriff verweigert.`
+  bzw. `… ist familienrezept – nur für die Familie.`; als rufende Klasse zählt bei `unten(…)` und beim Basis-Konstruktor ohne
+  Aufruf die Unterklasse; das automatische `hauptgang`-Objekt ist ausgenommen). Bei Methodenreferenzen wird der Zugriff dort
+  geprüft, wo die Referenz entsteht; aufrufen darf sie danach jeder.
+- Vergibt eine Unterklasse den Namen eines `geheimrezept`-Mitglieds der Basisklasse neu, sind das zwei verschiedene Mitglieder:
+  Code der Basisklasse erreicht auf ihren Objekten immer ihr eigenes, jeder andere Code das der Unterklasse.
+  `Spiegel.felder` zeigt das der Unterklasse. Statische Methoden
   sind auch über Objekte aufrufbar; `Klasse.methode()` einer Instanzmethode ohne passende Instanz → LaufzeitAnanas.
-- Ein Feld, das eine Funktion hält, ist wie eine Methode aufrufbar (`obj.f(4)`, `Klasse.g(1)`).
+- Ein Feld, das eine Funktion hält, ist wie eine Methode aufrufbar (`obj.f(4)`, `Klasse.g(1)`, ein statisches auch `obj.g(1)`).
 - Methodenreferenzen funktionieren auch auf Werten der Standardbibliothek (`"abc".länge`, `Mathe.wurzel`, `Bote.sage`).
 - Closures fangen Variablen **per Referenz**. Die Variable einer klassischen `für (salami i = …; …; …)`-Schleife ist
   **eine** Variable für alle Durchläufe (Lambdas sehen den Endwert); `für (x : …)` und Variablen im Schleifenrumpf sind

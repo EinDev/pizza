@@ -7,8 +7,8 @@ class LaufzeitNamen {
   feldImKontext(ctx, name) {
     const d = ctx.dies;
     if (d instanceof Obj) {
-      const f = d.felder.get(name);
-      if (f !== undefined) {
+      const f = this.objFeld(d, name, ctx.klasse);
+      if (f !== null) {
         if (f.mod === 'geheimrezept' && f.klasse !== ctx.klasse) this.pruefeZugriff(f, d, ctx, name);
         return f;
       }
@@ -78,15 +78,35 @@ class LaufzeitNamen {
     }
   }
 
-  pruefeMethodenZugriff(m, ctx) {
-    if (m.sicht === null || m.klasse === null) return;
-    const ck = ctx.klasse;
+  // Darf Code der Klasse ck (null = außerhalb jeder Klasse) die Methode m rufen?
+  darfRufen(m, ck) {
+    if (m.sicht === null || m.klasse === null || ck === m.klasse) return true;
+    return m.sicht === 'familienrezept' && this.erbtVon(ck, m.klasse);
+  }
+
+  pruefeMethodenZugriff(m, ck) {
+    if (this.darfRufen(m, ck)) return;
     if (m.sicht === 'geheimrezept') {
-      if (ck === m.klasse) return;
       throw this.ananas('ZugriffsAnanas', 'Methode \'' + m.name + '\' ist geheimrezept in \'' + m.klasse.name + '\' – Zugriff verweigert.');
     }
-    for (let k = ck; k; k = k.basis) if (k === m.klasse) return;
     throw this.ananas('ZugriffsAnanas', 'Methode \'' + m.name + '\' ist familienrezept in \'' + m.klasse.name + '\' – nur für die Familie.');
+  }
+
+  erbtVon(k, basis) {
+    for (let c = k; c; c = c.basis) if (c === basis) return true;
+    return false;
+  }
+
+  // Feld eines Objekts, wie Code der Klasse ck es sieht (sonst null). Hat ck ein eigenes Geheimrezept dieses Namens, gilt es
+  // auch dann, wenn eine Unterklasse den Namen neu vergibt (§14.9).
+  objFeld(o, name, ck) {
+    const f = o.felder.get(name);
+    if (ck !== null && o.klasse !== ck && (f === undefined || f.klasse !== ck)) {
+      if (o.verdeckt !== null) for (const h of o.verdeckt) if (h.name === name && h.v.klasse === ck) return h.v;
+      const s = ck.statisch.get(name);
+      if (s !== undefined && s.mod === 'geheimrezept' && this.erbtVon(f === undefined ? o.klasse : f.klasse, ck)) return s;
+    }
+    return f === undefined ? null : f;
   }
 
   statischesFeld(k, name) {
@@ -105,6 +125,43 @@ class LaufzeitNamen {
     return null;
   }
 
+  // Methode nach Name und Argumentzahl n, gerufen aus der Klasse ck (null = von außen bzw. ohne Aufrufer): zuerst ein passendes
+  // Geheimrezept von ck selbst, dann von k aufwärts die erste passende Überladung (auch geerbte); passt keine Anzahl, gilt
+  // die erste Deklaration der untersten Klasse mit diesem Namen (→ Aritätsfehler, §14.5).
+  findeMethode(k, name, n, ck) {
+    if (ck !== null && ck !== k) {
+      const l = ck.methoden.get(name);
+      if (l !== undefined) for (const m of l) if (m.sicht === 'geheimrezept' && m.params.length === n && this.erbtVon(k, ck)) return m;
+    }
+    let erste = null;
+    for (let c = k; c; c = c.basis) {
+      const l = c.methoden.get(name);
+      if (l === undefined) continue;
+      for (const m of l) if (m.params.length === n) return m;
+      if (erste === null) erste = l[0];
+    }
+    return erste;
+  }
+
+  // Methodenreferenz, erzeugt in Klasse ck: Zugriffsregeln gelten beim Erzeugen (mindestens eine Überladung muss erlaubt sein);
+  // aufrufen darf sie danach jeder, mit den Rechten von ck.
+  bindeMethode(o, k, liste, name, ck) {
+    let frei = false;
+    for (let c = k; c && !frei; c = c.basis) {
+      const l = c.methoden.get(name);
+      if (l !== undefined) for (const m of l) if (this.darfRufen(m, ck)) { frei = true; break; }
+    }
+    if (!frei) this.pruefeMethodenZugriff(liste[0], ck);
+    return new Gebunden(o, liste, name, k, ck);
+  }
+
+  waehleGebunden(f, n) {
+    if (f.klasse === null) return this.waehle(f.liste, n);
+    const m = this.findeMethode(f.klasse, f.name, n, f.ck);
+    if (m.sicht !== null) this.pruefeMethodenZugriff(m, f.ck);
+    return m;
+  }
+
   waehle(liste, n) {
     if (liste.length === 1) return liste[0];
     for (const m of liste) if (m.params.length === n) return m;
@@ -114,8 +171,8 @@ class LaufzeitNamen {
   mitglied(o, name, n, sc) {
     if (o === null || o === undefined) throw this.leer();
     if (o instanceof Obj) {
-      const f = o.felder.get(name);
-      if (f !== undefined) {
+      const f = this.objFeld(o, name, sc.ctx.klasse);
+      if (f !== null) {
         if (f.mod !== null) this.pruefeZugriff(f, o, sc.ctx, name);
         if (f.weg) throw this.weggeschoben(name);
         return f.w;
@@ -123,7 +180,7 @@ class LaufzeitNamen {
       const st = this.statischesFeld(o.klasse, name);
       if (st !== null) { if (st.mod !== null) this.pruefeZugriff(st, null, sc.ctx, name); return st.w; }
       const l = this.findeMethodeListe(o.klasse, name);
-      if (l !== null) return new Gebunden(o, l, name);
+      if (l !== null) return this.bindeMethode(o, o.klasse, l, name, sc.ctx.klasse);
       if ((this.istAnanasKlasse(o.klasse) && ANANAS_M[name]) || (KNIFF_NAMEN.has(name) && this.istKniffKlasse(o.klasse)) || OBJ_M[name]) {
         return new NativFn(name, (pos, ben, node) => this.objMethode(o, name, pos, ben, node, sc), o);
       }
@@ -133,7 +190,7 @@ class LaufzeitNamen {
       const f = this.statischesFeld(o, name);
       if (f !== null) { if (f.mod !== null) this.pruefeZugriff(f, null, sc.ctx, name); return f.w; }
       const l = this.findeMethodeListe(o, name);
-      if (l !== null) return new Gebunden(null, l, name);
+      if (l !== null) return this.bindeMethode(null, o, l, name, sc.ctx.klasse);
       throw this.ananas('LaufzeitAnanas', 'Feld \'' + name + '\' gibt es in Klasse ' + o.name + ' nicht.');
     }
     if (o instanceof EnumTyp) {
@@ -152,6 +209,25 @@ class LaufzeitNamen {
       return new NativFn(name, (pos, ben, node) => tab[name].call(this, o, pos, ben, node), o);
     }
     throw this.ananas('LaufzeitAnanas', 'Feld \'' + name + '\' gibt es auf ' + this.typName(o) + ' nicht.');
+  }
+
+  // unten.name als Wert: Felder wie bei dies, Methoden ab der Basisklasse (wie unten.name(…))
+  untenMitglied(o, name, n, sc) {
+    const ctx = sc.ctx, basis = ctx.klasse.basis;
+    if (this.objFeld(o, name, ctx.klasse) !== null || this.statischesFeld(o.klasse, name) !== null) return this.mitglied(o, name, n, sc);
+    if (basis === null) throw this.ananas('LaufzeitAnanas', '\'unten\' gibt es hier nicht – keine Basisklasse.');
+    const l = this.findeMethodeListe(basis, name);
+    if (l !== null) return this.bindeMethode(o, basis, l, name, ctx.klasse);
+    const f = this.untenNativ(basis, name);
+    if (f !== null) return new NativFn(name, (pos, ben, node) => f.call(this, o, pos, ben, node), o);
+    throw this.ananas('LaufzeitAnanas', 'Feld \'' + name + '\' gibt es in der Basisklasse \'' + basis.name + '\' nicht.');
+  }
+
+  // eingebaute Methode, die `unten` ohne eigene Methode der Basisklasse erreicht (Ananas, Kniff, jedes Objekt), sonst null
+  untenNativ(basis, name) {
+    if (this.istAnanasKlasse(basis) && ANANAS_M[name]) return ANANAS_M[name];
+    if (KNIFF_NAMEN.has(name) && this.istKniffKlasse(basis)) return KNIFF_M[name];
+    return OBJ_M[name] || null;
   }
 
   tabelleVon(o) {

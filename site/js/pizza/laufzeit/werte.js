@@ -21,6 +21,7 @@ class EnumWert { constructor(typ, name, pos) { this.typ = typ; this.name = name;
 class Obj {
   constructor(klasse, nr) {
     this.klasse = klasse; this.nr = nr; this.felder = new Map(); this.zugeklappt = false;
+    this.verdeckt = null;   // [{ name, v }]: Geheimrezept-Felder von Basisklassen, deren Namen eine Unterklasse neu vergibt
     this.nachricht = ''; this.cache = null;
   }
 }
@@ -34,7 +35,10 @@ class Methode {
     this.hatUnten = false;
   }
 }
-class Gebunden { constructor(obj, liste, name) { this.obj = obj; this.liste = liste; this.name = name; } }
+// klasse: ab hier wird die Methode gesucht (null = Top-Level-Funktion, dann zählt nur liste); ck: Klasse, die die Referenz erzeugt hat
+class Gebunden {
+  constructor(obj, liste, name, klasse, ck) { this.obj = obj; this.liste = liste; this.name = name; this.klasse = klasse; this.ck = ck; }
+}
 // ziel: Wert, an den die native Methode gebunden ist (z. B. `b.hinzu` als Wert) – nur für den Küchen-Schnappschuss
 class NativFn { constructor(name, fn, ziel) { this.name = name; this.fn = fn; this.ziel = ziel === undefined ? null : ziel; } }
 class Modul { constructor(name, methoden, felder) { this.name = name; this.methoden = methoden; this.felder = felder; } }

@@ -174,8 +174,7 @@ class LaufzeitTypen {
   }
 
   objText(o) {
-    const l = this.findeMethodeListe(o.klasse, 'alsText');
-    const m = l === null ? null : this.waehle(l, 0);
+    const m = this.findeMethode(o.klasse, 'alsText', 0, null);
     if (m === null || m.body === null || m.params.length > 0) return this.objName(o);
     const r = this.rufeDecl(m, o, [], null, null, 'normal');
     // auch das Umwandeln des Ergebnisses zählt in T (alsText, das z. B. `dies` liefert)

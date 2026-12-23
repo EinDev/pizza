@@ -1,6 +1,45 @@
 // pizza-Interpreter · Deklarationen registrieren und Startprüfungen (SPEC §14.7)
 // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
+// Ruft jeder Weg durch den Konstruktorrumpf unten(…)? Dann entfällt der Basiskonstruktor ohne Argumente (§14.9). Auch vom Compiler
+// genutzt. Ein unten(…) direkt im Rumpf gilt immer, auch hinter einem vorzeitigen serviere.
+function untenSicher(body) { return body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall') || untenWege(body) === 2; }
+
+// 2 = jeder Weg ruft unten(…) oder wirft, 1 = jeder Weg wirft (ohne unten), 0 = es gibt einen Weg ohne beides
+function untenWege(body) {
+  const arm = (b) => untenWege(b.k === 'Block' ? b.body : [b]);
+  const alle = (arme) => arme.includes(0) ? 0 : Math.max(...arme);
+  const weg = (st) => {
+    switch (st.k) {
+      case 'AusdrAnw': return st.e.k === 'UntenCall' ? 2 : 0;
+      case 'Wirf': return 1;
+      case 'Block': return untenWege(st.body);
+      case 'Falls': return st.sonst !== null ? alle([arm(st.dann), arm(st.sonst)]) : 0;
+      case 'Waehle': return st.faelle.some(c => c.labels === null) ? alle(st.faelle.map(c => arm(c.body))) : 0;
+      case 'Probier': {
+        const r = st.rand !== null ? arm(st.rand) : 0;
+        if (r === 0 && springtRaus(st.rand)) return 0;
+        return Math.max(r, alle([arm(st.block), ...st.faenge.map(f => arm(f.block))]));
+      }
+    }
+    return 0;
+  };
+  for (const st of body) {
+    const w = weg(st);
+    if (w > 0) return w;
+    if (springtRaus(st)) return 0;   // vor dem unten(…) kann der Weg schon enden
+  }
+  return 0;
+}
+
+// Enthält die Anweisung serviere, abbrechen oder weiter? (Lambdas sind Ausdrücke und zählen nicht)
+function springtRaus(st) {
+  if (Array.isArray(st)) return st.some(springtRaus);
+  if (st === null || st === undefined) return false;
+  if (st.k === 'Serviere' || st.k === 'Abbrechen' || st.k === 'Weiter') return true;
+  return [st.body, st.dann, st.sonst, st.block, st.rand, st.faelle, st.faenge].some(springtRaus);
+}
+
 // Laufzeit: Deklarationen und Startprüfung
 class LaufzeitPruefung {
   registriere(d) {
@@ -30,7 +69,7 @@ class LaufzeitPruefung {
         for (const kd of d.ktoren) {
           const m = new Methode(kd, k);
           m.statisch = false;
-          m.hatUnten = kd.body.body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall');
+          m.hatUnten = untenSicher(kd.body.body);
           k.ktoren.push(m);
         }
         this.klassen.set(d.name, k);
@@ -58,7 +97,7 @@ class LaufzeitPruefung {
         this.alleMethoden.push(m);
         const v = this.global.vars.get(d.name);
         if (v && v.w instanceof Gebunden) v.w.liste.push(m);
-        else this.global.vars.set(d.name, new Var(new Gebunden(null, [m], d.name), null, false));
+        else this.global.vars.set(d.name, new Var(new Gebunden(null, [m], d.name, null, null), null, false));
         break;
       }
     }

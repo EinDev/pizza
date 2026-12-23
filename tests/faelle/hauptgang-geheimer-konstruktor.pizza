@@ -1,0 +1,5 @@
+// Das automatische hauptgang-Objekt ist von der Sichtbarkeit des Konstruktors ausgenommen (§14.9)
+klasse Laden {
+  geheimrezept Laden() { Bote.sage("geöffnet"); }
+  leer hauptgang(margherita[] args) { Bote.sage(dies); }
+}

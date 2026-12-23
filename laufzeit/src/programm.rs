@@ -93,7 +93,7 @@ pub extern "C" fn rt_unten_call(args: u32, npos: u32, bennamen: u32, nben: u32, 
     'x: {
         if ktor == 0 || ctxk < 0 || art(ctxd) != A_OBJ { wirf_ananas(K_LAUFZEIT, "unten(…) geht nur im Konstruktor."); break 'x; }
         let k = kl(ctxk as u32);
-        if k.basis >= 0 { konstruiere(k.basis as u32, ctxd, pos, &ben); }
+        if k.basis >= 0 { konstruiere(k.basis as u32, ctxd, pos, &ben, ctxk); }
         else if !pos.is_empty() {
             let mut t = Tb::neu();
             t.s("Klasse '").name(k.name).s("' hat keine Basisklasse für unten(…).");
@@ -114,18 +114,24 @@ pub extern "C" fn rt_unten_m(name: u32, args: u32, npos: u32, bennamen: u32, nbe
     let id = name_id(ptr_w(name));
     let pos = args_von(args, npos);
     let ben = ben_von(bennamen, args + npos * 8, nben);
-    let r = 'x: {
-        if unten != KARTON { break 'x rufe_methode(unten, id, pos, &ben, knoten, ctxk, ctxd, true); }
+    let r = if unten != KARTON { rufe_methode(unten, id, pos, &ben, knoten, ctxk, ctxd, true) } else { unten_methode(id, pos, &ben, knoten, ctxd, ctxk) };
+    args_pop(args);
+    crate::speicher_pruefen();
+    r
+}
+
+pub fn unten_methode(id: u32, pos: &[W], ben: &Ben, knoten: i32, ctxd: W, ctxk: i32) -> W {
+    'x: {
         if ctxk < 0 || kl(ctxk as u32).basis < 0 { wirf_ananas(K_LAUFZEIT, "'unten' gibt es hier nicht – keine Basisklasse."); break 'x KARTON; }
         let basis = kl(ctxk as u32).basis;
-        if let Some((_, l)) = finde_methode_liste(basis, id) {
-            let m = waehle(l, anzahl(pos, &ben));
+        if let Some(m) = finde_methode(basis, id, anzahl(pos, ben), -1) {
+            if !pruefe_methoden_zugriff(m, ctxk) { break 'x KARTON; }
             let d = if meth(m).statisch { KARTON } else { ctxd };
-            break 'x rufe_decl(m, d, pos, &ben, knoten, 0);
+            break 'x rufe_decl(m, d, pos, ben, knoten, 0);
         }
         if art(ctxd) == A_OBJ {
             if ist_ananas_klasse(basis) && matches!(id, N_NACHRICHT | N_HOLENACHRICHT | N_TYP | N_ALSTEXT) {
-                if let Some(r) = crate::std_m::ananas_obj_methode(ctxd, id, pos, &ben, knoten) { break 'x r; }
+                if let Some(r) = crate::std_m::ananas_obj_methode(ctxd, id, pos, ben, knoten) { break 'x r; }
             }
             // Herd H-K13: unten.takt() & Co. → leere Rückrufe bzw. teil() der Basisklasse Kniff
             if crate::klassen::kniff_name(id) && crate::klassen::ist_kniff_klasse(basis) {
@@ -135,27 +141,50 @@ pub extern "C" fn rt_unten_m(name: u32, args: u32, npos: u32, bennamen: u32, nbe
                 // OBJ_M (alsText: Klassenname@N)
                 let ob = obj::<Obj>(ctxd);
                 if id == N_ALSTEXT { let mut t = Tb::neu(); t.name(kl(ob.klasse).name).s("@").n(ob.nr); break 'x t.fertig(); }
-                if let Some(r) = crate::std_m::ananas_obj_methode(ctxd, id, pos, &ben, knoten) { break 'x r; }
+                if let Some(r) = crate::std_m::ananas_obj_methode(ctxd, id, pos, ben, knoten) { break 'x r; }
             }
         }
         let mut t = Tb::neu();
         t.s("Methode '").name(id).s("' gibt es in der Basisklasse '").name(kl(basis as u32).name).s("' nicht.");
         wirf_tb(K_LAUFZEIT, &t);
         KARTON
+    }
+}
+
+/// untenMitglied: unten.name als Wert – Felder wie bei dies, Methoden ab der Basisklasse
+#[no_mangle]
+pub extern "C" fn rt_unten_mem(o: W, name: u32, ctxk: i32) -> W {
+    let id = name_id(ptr_w(name));
+    if art(o) != A_OBJ || ctxk < 0 || obj_feld(o, id, ctxk).is_some() || statisches_feld(obj::<Obj>(o).klasse as i32, id).is_some() {
+        let r = mitglied(o, id, ctxk);
+        crate::speicher_pruefen();
+        return r;
+    }
+    let basis = kl(ctxk as u32).basis;
+    if basis < 0 { wirf_ananas(K_LAUFZEIT, "'unten' gibt es hier nicht – keine Basisklasse."); return KARTON; }
+    let r = if let Some((k, l)) = finde_methode_liste(basis, id) {
+        binde_methode(o, k, l, id, ctxk)
+    } else if (ist_ananas_klasse(basis) && matches!(id, N_NACHRICHT | N_HOLENACHRICHT | N_TYP | N_ALSTEXT))
+        || (kniff_name(id) && ist_kniff_klasse(basis)) || matches!(id, N_ALSTEXT | N_AUFKLAPPEN) {
+        neu_w(Nativ { art: A_NATIV, was: WAS_UNTEN, empf: o, name: id, modul: ctxk as u32 })
+    } else {
+        let mut t = Tb::neu();
+        t.s("Feld '").name(id).s("' gibt es in der Basisklasse '").name(kl(basis as u32).name).s("' nicht.");
+        wirf_tb(K_LAUFZEIT, &t);
+        KARTON
     };
-    args_pop(args);
     crate::speicher_pruefen();
     r
 }
 
 /// aNeu (ohne Hawaii, das der Compiler vorher prüft)
 #[no_mangle]
-pub extern "C" fn rt_neu(typ: u32, args: u32, npos: u32, bennamen: u32, nben: u32, knoten: i32) -> W {
+pub extern "C" fn rt_neu(typ: u32, args: u32, npos: u32, bennamen: u32, nben: u32, knoten: i32, ctxk: i32) -> W {
     let id = name_id(ptr_w(typ));
     let pos = args_von(args, npos);
     let ben = ben_von(bennamen, args + npos * 8, nben);
     let r = match klasse_eintrag(id) {
-        Some((0, k)) if id != N_G_BLECH && id != N_G_SPEISEKARTE => instanziiere(k, pos, &ben),
+        Some((0, k)) if id != N_G_BLECH && id != N_G_SPEISEKARTE => instanziiere(k, pos, &ben, ctxk),
         _ => neu_eingebaut(id, pos, &ben, knoten),
     };
     args_pop(args);

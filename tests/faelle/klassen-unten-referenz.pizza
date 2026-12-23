@@ -1,0 +1,33 @@
+// unten.m ohne () ist die gebundene Methode der Basisklasse (§3, §5)
+klasse A {
+  salami wert = 5;
+  salami m() { serviere (1); }
+  salami m(salami x) { serviere (x); }
+  tiefkühl margherita st() { serviere ("A.st"); }
+}
+klasse B erbt A {
+  salami m() { Rezept f = unten.m; serviere (f() + 1); }
+  tiefkühl margherita st() { serviere ("B.st"); }
+  salami mitLambda() { Rezept f = () -> unten.m; serviere (f()() + f()(10)); }
+  margherita statisch() { serviere ((unten.st)()); }
+  salami feld() { serviere (unten.wert); }
+  margherita alsText() { Rezept t = unten.alsText; serviere ("B:" + t()); }
+  leer eigene() { }
+  leer fehlt() { unten.eigene; }
+}
+klasse C erbt B { salami m() { serviere (100); } }
+B b = neu B();
+Bote.sage(b.m());
+Bote.sage(b.mitLambda());
+Bote.sage(b.statisch());
+Bote.sage(b.feld());
+Bote.sage(b);
+Bote.sage(neu C().mitLambda());
+probier { b.fehlt(); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.nachricht()); }
+klasse MeineAnanas erbt Ananas {
+  MeineAnanas(margherita t) { unten(t); }
+  margherita nachricht() { Rezept n = unten.nachricht; serviere ("<" + n() + ">"); }
+}
+Bote.sage(neu MeineAnanas("hallo").nachricht());
+klasse Allein { leer m() { unten.m; } }
+probier { neu Allein().m(); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.nachricht()); }

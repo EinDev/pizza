@@ -1,0 +1,26 @@
+// Felder mit Funktionen: Aufruf wie eine Methode, mit denselben Zugriffsregeln wie das Lesen; statische auch über Objekte (§14.9)
+klasse Tresor {
+  geheimrezept Rezept oeffne = () -> ("offen");
+  familienrezept Rezept fam = () -> ("fam");
+  tiefkühl geheimrezept Rezept st = () -> ("statisch");
+  tiefkühl Rezept g = x -> (x * 2);
+  margherita innen(Tresor t) { serviere (dies.oeffne() + " " + t.oeffne() + " " + Tresor.st() + " " + dies.st() + " " + dies.g(3)); }
+}
+klasse Kind erbt Tresor { margherita k() { serviere (dies.fam() + Kind.g(5)); } leer zu() { dies.oeffne(); } }
+leer versuch(Rezept r) { probier { Bote.sage(r()); } verbrannt (ZugriffsAnanas a) { Bote.sage(a.nachricht()); } }
+Tresor t = neu Tresor();
+versuch(() -> t.oeffne());
+versuch(() -> t.fam());
+versuch(() -> Tresor.st());
+versuch(() -> t.st());
+Bote.sage(t.g(4));
+Bote.sage(Tresor.g(4));
+Bote.sage(neu Kind().g(4));
+Bote.sage(t.innen(neu Kind()));
+Bote.sage(neu Kind().k());
+versuch(() -> neu Kind().zu());
+calzone klasse Zu { geheimrezept Rezept f = () -> ("gefüllt"); }
+Zu z = neu Zu();
+versuch(() -> z.f());
+z.aufklappen();
+versuch(() -> z.f());

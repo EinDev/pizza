@@ -14,7 +14,7 @@ Bote.sage([5min, 30s].summe());
 für (Blech m : [[5min, 3], [5min, karton], [3, 5min], [5min, "x"]]) {
     probier { Bote.sage(m.summe()); } verbrannt (TypAnanas a) { Bote.sage(a.alsText()); }
 }
-// verbinde, wenn alsText() das Blech verkürzt oder verlängert
+// verbinde, wenn alsText() das Blech verkürzt oder verlängert: Stand beim Aufruf, wie die Textform des Blechs
 klasse Beilage {
     Blech von; salami n;
     Beilage(Blech von, salami n) { dies.von = von; dies.n = n; }

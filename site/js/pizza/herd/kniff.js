@@ -95,9 +95,9 @@ const HERD_KNIFF = {
   // überschriebener Rückruf? (die Basisklasse Kniff hat keine Methoden-Deklarationen – ihre Rückrufe sind leer)
   kniffHat(k, name) { return this.findeMethodeListe(k.klasse, name) !== null; },
   kniffRufe(k, name, args, node) {
-    const l = this.findeMethodeListe(k.klasse, name);
-    if (l === null) return;
-    this.rufeDecl(this.waehle(l, args.length), k, args, null, node, 'normal');
+    const m = this.findeMethode(k.klasse, name, args.length, null);
+    if (m === null) return;
+    this.rufeDecl(m, k, args, null, node, 'normal');
   },
   // Kniff-Phase je Takt (nach Systemen und Nachlauf, SPEC §18.2): Teile nach ID (ruhende ausgelassen, Stand zu Beginn),
   // je Kniff: start() einmal, beimBetreten/beimVerlassen je Eintrag aus Fuehler.betreten/verlassen, beimKlick bei
