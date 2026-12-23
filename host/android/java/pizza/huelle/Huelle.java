@@ -3,6 +3,7 @@ package pizza.huelle;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.graphics.Insets;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
@@ -37,6 +38,8 @@ public final class Huelle extends Activity {
             return i;
         });
         randlos();
+        // Die Lautstärketasten meinen immer den Ton der App, auch wenn gerade nichts klingt
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::zurueck);
         }
@@ -78,6 +81,8 @@ public final class Huelle extends Activity {
             zeige((int) zahl);
         } else if (art == Nachricht.SCHLIESSEN) {
             finishAndRemoveTask();
+        } else if (art == Nachricht.TON) {
+            Klang.nachricht(this, zahl);
         } else {
             // Eine Ansicht, die es noch nicht gibt, holt sich ihren Stand beim Anlegen
             Ansicht a = ansichten[art / 100 - 1];
@@ -166,7 +171,10 @@ public final class Huelle extends Activity {
     public void onWindowFocusChanged(boolean da) {
         super.onWindowFocusChanged(da);
         // Dialoge und die Übersicht setzen die Leisten zurück
-        if (da) leisten();
+        if (da) {
+            leisten();
+            Klang.vorn(this);
+        }
     }
 
     @SuppressWarnings("deprecation")

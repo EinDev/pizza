@@ -54,6 +54,8 @@ struct Zustand {
     ende: Option<i32>,
     schliessen: bool,
     klang: Option<Arc<Wiedergabe>>,
+    /// hat Klänge gespielt (Tonfokus angefordert)
+    ton: bool,
     /// App verdeckt
     verdeckt: bool,
 }
@@ -138,7 +140,7 @@ impl Lauf {
             self.haupt(Ansicht::Konsole);
         }
         if gruppen.klang {
-            let w = klang::anlegen();
+            let w = klang::anlegen(self);
             let mut z = sperre(&self.zustand);
             w.pausiere(z.verdeckt);
             z.klang = Some(w.clone());
@@ -207,6 +209,9 @@ impl Lauf {
             if let Some(w) = &z.klang {
                 w.pausiere(true);
             }
+            if std::mem::take(&mut z.ton) {
+                self.post.sende_stand(art::TON, 0, "");
+            }
         });
         match bleibt {
             Some(true) => self.konsole.ende(code),
@@ -249,6 +254,21 @@ impl Lauf {
         z.verdeckt = !an;
         if let Some(w) = &z.klang {
             w.pausiere(!an || z.ende.is_some());
+        }
+    }
+
+    /// Das Programm spielt seinen ersten Klang: Tonfokus anfordern (bis [`Lauf::fertig`]).
+    pub fn ton(&self) {
+        self.wechsle(|z| {
+            z.ton = true;
+            self.post.sende_stand(art::TON, 1, "");
+        });
+    }
+
+    /// Pegel, den der Tonfokus erlaubt (0 … 1).
+    pub fn fokus(&self, pegel: f32) {
+        if let Some(w) = &sperre(&self.zustand).klang {
+            w.fokus(pegel);
         }
     }
 
@@ -407,6 +427,22 @@ mod tests {
         l.verbinde();
         let arten: Vec<i32> = std::iter::from_fn(|| l.post.nimm()).map(|n| n.art).collect();
         assert_eq!(arten, [art::ANSICHT, art::THEKE]);
+    }
+
+    #[test]
+    fn tonfokus_vom_ersten_klang_bis_zum_ende() {
+        let ton = |l: &Lauf| std::iter::from_fn(|| l.post.nimm()).filter(|n| n.art == art::TON).map(|n| n.zahl).collect::<Vec<_>>();
+        let l = neu();
+        l.ton();
+        assert_eq!(ton(&l), [1]);
+        l.fertig(0);
+        assert_eq!(ton(&l), [0]);
+        // ein auslaufender Programm-Faden holt ihn nicht zurück
+        l.ton();
+        assert!(ton(&l).is_empty());
+        let ohne = neu();
+        ohne.fertig(0);
+        assert!(ton(&ohne).is_empty(), "Programm ohne Klang");
     }
 
     #[test]

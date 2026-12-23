@@ -51,7 +51,9 @@ final class Kern {
 
     /** Nur die verbundene Activity zählt: Eine alte meldet ihr {@code onStop} oft erst, wenn die neue schon zu sehen ist. */
     static void sichtbar(Huelle h, boolean an) {
-        if (huelle == h) sichtbar(an);
+        if (huelle != h) return;
+        sichtbar(an);
+        Klang.sichtbar(h, an);
     }
 
     /** Aus Rust, jeder Faden: Es liegt etwas im Postfach. */
