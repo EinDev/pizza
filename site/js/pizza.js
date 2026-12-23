@@ -289,8 +289,8 @@
       if (this.istKw('klasse') || this.istKw('rezeptur') || this.istKw('quattrostagioni')) {
         return this.typDekl(annos, mods, tok);
       }
-      if (this.istOp('<')) { this.generikaUeberspringen(); return this.methode(annos, mods, tok); }
-      if ((this.istKw('leer') && this.sieh(1).t === 'name') || this.siehtFunktion()) return this.methode(annos, mods, tok);
+      if (this.istOp('<')) { this.generikaUeberspringen(); return this.methode(annos, mods, tok, 'Funktion'); }
+      if ((this.istKw('leer') && this.sieh(1).t === 'name') || this.siehtFunktion()) return this.methode(annos, mods, tok, 'Funktion');
       if (annos.length || mods.length) {
         const v = this.varDekl(mods, this.c);
         this.erwarteSemi();
@@ -468,11 +468,12 @@
           ktoren.push({ k: 'Ktor', z: nt.z, s: nt.s, name: nt.v, params, body, mods: md, annos: an, wirft });
           continue;
         }
-        if (this.istKw('leer')) { methoden.push(this.methode(an, md, mt)); continue; }
+        const rumpf = mods.includes('rohling') || md.includes('rohling') ? null : 'Methode';   // nur Rohlinge kommen ohne aus
+        if (this.istKw('leer')) { methoden.push(this.methode(an, md, mt, rumpf)); continue; }
         const s = this.p;
         this.typ(false);
         const n = this.erwarteName('für das Mitglied');
-        if (this.istOp('(')) { this.p = s; methoden.push(this.methode(an, md, mt)); continue; }
+        if (this.istOp('(')) { this.p = s; methoden.push(this.methode(an, md, mt, rumpf)); continue; }
         this.p = s;
         const typ = this.typ(false);
         const decls = [];
@@ -501,11 +502,12 @@
       return r;
     }
 
-    methode(annos, mods, tok) {
-      return this.mitKontext(false, false, () => this.methodeIntern(annos, mods, tok));
+    // rumpf: 'Funktion' | 'Methode' = ein Rumpf ist Pflicht (Wort für die Meldung), sonst darf auch ';' stehen (Rohling, Rezeptur)
+    methode(annos, mods, tok, rumpf) {
+      return this.mitKontext(false, false, () => this.methodeIntern(annos, mods, tok, rumpf));
     }
 
-    methodeIntern(annos, mods, tok) {
+    methodeIntern(annos, mods, tok, rumpf) {
       let typ = null;
       if (this.istKw('leer')) this.p++;
       else typ = this.typ(false);
@@ -513,8 +515,10 @@
       const params = this.parameter();
       const wirft = this.wirftKlausel();
       let body = null;
-      if (this.istOp(';')) this.p++;
-      else body = this.blockPflicht('für den Rumpf der Methode \'' + n.v + '\'');
+      if (this.istOp(';')) {
+        if (rumpf) this.fehler(rumpf + ' \'' + n.v + '\' hat keinen Rumpf { … } – nur Rohling-Methoden enden mit \';\'');
+        this.p++;
+      } else body = this.blockPflicht('für den Rumpf der Methode \'' + n.v + '\'');
       return { k: 'Methode', z: tok.z, s: tok.s, nz: n.z, ns: n.s, name: n.v, typ, params, body, mods, annos, wirft };
     }
 
@@ -1596,6 +1600,9 @@
       this.nachricht = ''; this.cache = null;
     }
   }
+  // Ein Schritt beim Bauen von o: Konstruktor m der Klasse c (sc: seine Parameter; null = keiner), dann die Felder der Klassen
+  // darunter bis k; danach: der Konstruktor, der auf diese Basis wartet
+  class Bau { constructor(o, k, c, m, sc, danach) { this.o = o; this.k = k; this.c = c; this.m = m; this.sc = sc; this.danach = danach; } }
   class Funktion { constructor(n, scope) { this.n = n; this.scope = scope; } }
   class Methode {
     constructor(decl, klasse) {
@@ -1621,6 +1628,29 @@
   class Reste { constructor(w, m) { this.wert = w; this.matschig = m; } }
   class OfenRoh { constructor(t, d) { this.teil = t; this.zeit = d; } }
   const AUTO = { auto: true };
+
+  // Dauer als Schlüssel einer Speisekarte zählt nach Wert (K-179). Eine JS-Map vergleicht Objekte nach Identität; `dauern`
+  // (ms → eingetragene Dauer) gibt es darum nur an Karten, die schon eine Dauer als Schlüssel hatten.
+  function dauerSchluessel(m, k) {
+    const d = m.dauern === undefined ? undefined : m.dauern.get(k.ms);
+    return d === undefined ? k : d;
+  }
+  function karteSetze(m, k, w) {
+    if (k instanceof Dauer) {
+      if (m.dauern === undefined) m.dauern = new Map();
+      const d = m.dauern.get(k.ms);
+      if (d !== undefined) k = d;
+      else {
+        if (k.ms === 0) k = new Dauer(0);   // -0 wird 0 wie bei Zahlen
+        m.dauern.set(k.ms, k);
+      }
+    }
+    m.set(k, w);
+  }
+  function karteEntferne(m, k) {
+    if (k instanceof Dauer && m.dauern !== undefined) m.dauern.delete(k.ms);
+    m.delete(k);
+  }
 
   class Var {
     constructor(w, t, g) {
@@ -2026,9 +2056,9 @@
       if (v === true || v === false) return v;
       throw this.ananas('TypAnanas', 'Erwartet diavolo (ja/nein), bekam ' + this.darstellung(v) + '.');
     }
-    funktionArg(f, wo) {
+    funktionArg(f, wo, beispiel = '() -> (42)') {
       if (f instanceof Funktion || f instanceof Gebunden || f instanceof NativFn) return f;
-      throw this.ananas('TypAnanas', wo + '() braucht eine Funktion, z. B. () -> (42).');
+      throw this.ananas('TypAnanas', wo + '() braucht eine Funktion, z. B. ' + beispiel + '.');
     }
     index(b, i) {
       if (typeof i !== 'number' || !Number.isInteger(i) || i < 1 || i > b.length) {
@@ -2036,7 +2066,8 @@
       }
       return i;
     }
-    schluessel(k) { return k === undefined ? null : k; }
+    // Schlüssel zum Nachschlagen in der Speisekarte m; fürs Eintragen siehe karteSetze (werte.js)
+    schluessel(m, k) { return k instanceof Dauer ? dauerSchluessel(m, k) : k === undefined ? null : k; }
     anzahl(pos, ben) {
       if (ben === null) return pos.length;
       let n = pos.length;
@@ -2268,43 +2299,96 @@
   // pizza-Interpreter · Deklarationen registrieren und Startprüfungen (SPEC §14.7)
   // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
-  // Ruft jeder Weg durch den Konstruktorrumpf unten(…)? Dann entfällt der Basiskonstruktor ohne Argumente (§14.9). Auch vom Compiler
-  // genutzt. Ein unten(…) direkt im Rumpf gilt immer, auch hinter einem vorzeitigen serviere.
-  function untenSicher(body) { return body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall') || untenWege(body) === 2; }
+  // Alle unten(…) in einem Konstruktorrumpf, auch in Ausdrücken und Lambdas, in Quelltextreihenfolge
+  function untenAufrufe(body) {
+    const r = [], stapel = [body];
+    while (stapel.length) {
+      const n = stapel.pop();
+      if (n.k === 'UntenCall') r.push(n);
+      for (const key in n) { const x = n[key]; if (x !== null && typeof x === 'object') stapel.push(x); }
+    }
+    return r.sort((a, b) => a.z - b.z || a.s - b.s);
+  }
+  // Steht unten(…) im Rumpf, entfällt der Basiskonstruktor ohne Argumente (§14.9); dass es dann auf jedem Weg genau einmal steht,
+  // prüft untenFehler vor dem Start. Auch vom Compiler genutzt.
+  function hatUnten(body) { return untenAufrufe(body).length > 0; }
 
-  // 2 = jeder Weg ruft unten(…) oder wirft, 1 = jeder Weg wirft (ohne unten), 0 = es gibt einen Weg ohne beides
-  function untenWege(body) {
-    const arm = (b) => untenWege(b.k === 'Block' ? b.body : [b]);
-    const alle = (arme) => arme.includes(0) ? 0 : Math.max(...arme);
-    const weg = (st) => {
+  // Wege durch einen Konstruktorrumpf (P0022, K-178) → null | { text, n }. Ein Zustand ist eine Menge von Wegen als Bits:
+  // 1 = es gibt einen Weg hierher ohne unten(…), 2 = einen mit. Wege, die werfen, sind frei.
+  function untenFehler(body) {
+    const alle = untenAufrufe(body);
+    if (!alle.length) return null;
+    const gesehen = new Set();
+    let doppelt = null, schleifen = 0;
+    // Wege aus dem gerade betrachteten Stück: serviere, abbrechen, weiter und Würfe (für die Fänge eines probier)
+    let raus = { serviere: 0, abbrechen: 0, weiter: 0, wurf: 0 };
+    const stueck = (fn) => {
+      const alt = raus, r = raus = { serviere: 0, abbrechen: 0, weiter: 0, wurf: 0 };
+      r.ende = fn();
+      raus = alt;
+      return r;
+    };
+    const dazu = (r, ...arten) => { for (const a of arten) raus[a] |= r[a]; };
+    const folge = (body, w) => { for (const st of body) w = weg(st, w); return w; };
+    // rand läuft hinter jeder Art, den Block zu verlassen; springt er selbst heraus, gilt das. Je Zustand einmal gerechnet (verschachtelt)
+    const raender = new Map();
+    const rand = (block, w) => {
+      if (!raender.has(block)) raender.set(block, []);
+      const je = raender.get(block);
+      if (je[w] === undefined) je[w] = stueck(() => weg(block, w));
+      dazu(je[w], 'serviere', 'abbrechen', 'weiter', 'wurf');
+      return je[w].ende;
+    };
+    // Wege w vor der Anweisung → Wege dahinter
+    const weg = (st, w) => {
       switch (st.k) {
-        case 'AusdrAnw': return st.e.k === 'UntenCall' ? 2 : 0;
-        case 'Wirf': return 1;
-        case 'Block': return untenWege(st.body);
-        case 'Falls': return st.sonst !== null ? alle([arm(st.dann), arm(st.sonst)]) : 0;
-        case 'Waehle': return st.faelle.some(c => c.labels === null) ? alle(st.faelle.map(c => arm(c.body))) : 0;
+        case 'Leer': return w;
+        case 'Block': return folge(st.body, w);
+        case 'Abbrechen': raus.abbrechen |= w; return 0;
+        case 'Weiter': raus.weiter |= w; return 0;
+        case 'Serviere': if (st.e !== null) raus.wurf |= w; raus.serviere |= w; return 0;
         case 'Probier': {
-          const r = st.rand !== null ? arm(st.rand) : 0;
-          if (r === 0 && springtRaus(st.rand)) return 0;
-          return Math.max(r, alle([arm(st.block), ...st.faenge.map(f => arm(f.block))]));
+          const b = stueck(() => folge(st.block.body, w));
+          const f = stueck(() => st.faenge.reduce((e, x) => e | weg(x.block, b.wurf), 0));
+          f.ende |= b.ende;
+          f.wurf |= b.wurf;   // kein Fang passt
+          for (const a of ['serviere', 'abbrechen', 'weiter']) f[a] |= b[a];
+          if (st.rand !== null) for (const a of ['ende', 'serviere', 'abbrechen', 'weiter', 'wurf']) f[a] = rand(st.rand, f[a]);
+          dazu(f, 'serviere', 'abbrechen', 'weiter', 'wurf');
+          return f.ende;
         }
       }
-      return 0;
+      raus.wurf |= w;   // jede andere Anweisung kann werfen – unten(…) selbst, bevor es zählt
+      switch (st.k) {
+        case 'Wirf': return 0;
+        case 'AusdrAnw':
+          if (st.e.k !== 'UntenCall') return w;
+          if (schleifen === 0) gesehen.add(st.e);
+          if ((w & 2) && doppelt === null) doppelt = st.e;
+          return w ? 2 : 0;
+        case 'Falls': return weg(st.dann, w) | (st.sonst !== null ? weg(st.sonst, w) : w);
+        case 'Waehle': {
+          const r = stueck(() => st.faelle.reduce((e, c) => e | weg(c.body, w), st.faelle.some(c => c.labels === null) ? 0 : w));
+          dazu(r, 'serviere', 'weiter', 'wurf');
+          return r.ende | r.abbrechen;
+        }
+        case 'Solange': case 'Fuer': case 'FuerJedes': {
+          // null Durchläufe sind immer möglich; ein unten(…) darin ist ein Fehler (unten)
+          schleifen++;
+          const r = stueck(() => weg(st.body, w));
+          schleifen--;
+          dazu(r, 'serviere', 'wurf');
+          return w;
+        }
+      }
+      return w;
     };
-    for (const st of body) {
-      const w = weg(st);
-      if (w > 0) return w;
-      if (springtRaus(st)) return 0;   // vor dem unten(…) kann der Weg schon enden
-    }
-    return 0;
-  }
-
-  // Enthält die Anweisung serviere, abbrechen oder weiter? (Lambdas sind Ausdrücke und zählen nicht)
-  function springtRaus(st) {
-    if (Array.isArray(st)) return st.some(springtRaus);
-    if (st === null || st === undefined) return false;
-    if (st.k === 'Serviere' || st.k === 'Abbrechen' || st.k === 'Weiter') return true;
-    return [st.body, st.dann, st.sonst, st.block, st.rand, st.faelle, st.faenge].some(springtRaus);
+    const ende = folge(body, 1) | raus.serviere;
+    const lose = alle.find(u => !gesehen.has(u));
+    if (lose) return { text: 'unten(…) muss auf jedem Weg oder gar nicht stehen – nicht in einer Schleife, einem Lambda oder einem Ausdruck.', n: lose };
+    if (ende & 1) return { text: 'unten(…) muss auf jedem Weg oder gar nicht stehen.', n: alle[0] };
+    if (doppelt !== null) return { text: 'unten(…) darf auf jedem Weg nur einmal stehen.', n: doppelt };
+    return null;
   }
 
   // Laufzeit: Deklarationen und Startprüfung
@@ -2336,7 +2420,7 @@
           for (const kd of d.ktoren) {
             const m = new Methode(kd, k);
             m.statisch = false;
-            m.hatUnten = untenSicher(kd.body.body);
+            m.hatUnten = hatUnten(kd.body.body);
             k.ktoren.push(m);
           }
           this.klassen.set(d.name, k);
@@ -2354,7 +2438,7 @@
         }
         case 'Enum': {
           const e = new EnumTyp(d.name);
-          d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); if (!e.nachName.has(w.n)) e.nachName.set(w.n, ew); });   // doppelter Name: der erste gilt (wie in der Wasm-Laufzeit)
+          d.werte.forEach((w, i) => { const ew = new EnumWert(e, w.n, i + 1); e.werte.push(ew); e.nachName.set(w.n, ew); });
           this.klassen.set(d.name, e);
           break;
         }
@@ -2376,17 +2460,12 @@
       const dekls = [];
       const sammle = (d) => { dekls.push(d); if (d.k === 'Klasse') for (const i of d.innere) sammle(i); };
       for (const d of this.ast.body) if (DEKL.has(d.k)) sammle(d);
+      this.pruefeEinzeln(dekls);
       // Durchgang 1: Q0004, Basisklassen, P0011
       for (const d of dekls) {
         if (d.k === 'Enum') {
           if (d.werte.length !== 4) throw this.pf('Q0004', 'quattrostagioni braucht genau 4 Werte, nicht ' + d.werte.length + '.', d);
         } else if (d.k === 'Klasse') {
-          // Gleicher Name in einer Datei: der spätere gilt (SPEC §2.4), geprüft wird jede Deklaration für sich. Nur eine Klasse, deren
-          // Name danach an etwas anderes geht, kann es nicht geben.
-          if (!(this.klassen.get(d.name) instanceof Klasse)) {
-            const x = dekls.filter(e => e.k !== 'Methode' && e.name === d.name).pop();
-            throw this.pf('P0016', '\'' + d.name + '\' gibt es zweimal – als klasse (Zeile ' + d.z + ') und als ' + (x.k === 'Enum' ? 'quattrostagioni' : 'rezeptur') + ' (Zeile ' + x.z + ').', x);
-          }
           const k = this.vonDekl.get(d);
           if (d.basis) {
             const b = this.klassen.get(d.basis.name);
@@ -2449,6 +2528,39 @@
       }
       this.pruefeHerd();
       this.pruefeKlang();
+    }
+
+    // Was jede Deklaration für sich falsch macht: P0016 (Name zweimal in einer Datei, K-177), P0022 (unten(…) nur auf manchen Wegen, K-178)
+    pruefeEinzeln(dekls) {
+      const ART = { Klasse: 'klasse', Rezeptur: 'rezeptur', Enum: 'quattrostagioni' };
+      const typen = new Map(), funktionen = new Map();
+      const einmal = (m, key, n, z, s, text) => {
+        const a = m.get(key);
+        if (a !== undefined) throw this.pf('P0016', text(a), { z, s, di: n.di });
+        m.set(key, n);
+      };
+      const zahl = (n) => n + (n === 1 ? ' Parameter' : ' Parametern');
+      // Überladungen unterscheiden sich in der Parameterzahl – bei gleicher Zahl käme die zweite nie dran
+      const rezept = (m, d, was) => einmal(m, d.name + ' ' + d.params.length, d, d.z, d.s,
+        a => was + ' mit ' + zahl(d.params.length) + ' gibt es zweimal (Zeile ' + a.z + ' und Zeile ' + d.z + ').');
+      const mitglied = (m, w, name, was, wo) => einmal(m, name, w, w.z, w.s, a => was + ' \'' + name + '\' gibt es in \'' + wo + '\' zweimal (Zeile ' + a.z + ' und Zeile ' + w.z + ').');
+      for (const d of dekls) {
+        if (d.k === 'Methode') { rezept(funktionen, d, 'Funktion \'' + d.name + '\''); continue; }
+        einmal(typen, d.name, d, d.z, d.s, a => '\'' + d.name + '\' gibt es zweimal – als ' + ART[a.k] + ' (Zeile ' + a.z + ') und als ' + ART[d.k] + ' (Zeile ' + d.z + ').');
+        if (d.k === 'Enum') {
+          const werte = new Map();
+          for (const w of d.werte) mitglied(werte, w, w.n, 'Wert', d.name);
+        } else if (d.k === 'Klasse') {
+          const felder = new Map(), methoden = new Map(), ktoren = new Map();
+          for (const f of d.felder) for (const x of f.decls) mitglied(felder, x, x.name, 'Feld', d.name);
+          for (const m of d.methoden) rezept(methoden, m, 'Methode \'' + m.name + '\' in \'' + d.name + '\'');
+          for (const kd of d.ktoren) {
+            rezept(ktoren, kd, 'Konstruktor von \'' + d.name + '\'');
+            const u = untenFehler(kd.body.body);
+            if (u !== null) throw this.pf('P0022', 'Konstruktor von \'' + d.name + '\': ' + u.text, u.n);
+          }
+        }
+      }
     }
 
     rezepturMethoden(r, gesehen) {
@@ -3232,6 +3344,8 @@
         return modus === 'mikrowelle' ? new Reste(v, false) : v;
       }
       const halter = dies !== null && typeof dies === 'object' ? dies : (m.klasse || this.globalCache);
+      // passen die Argumente nicht, wirft der Aufruf auch bei einem Treffer (K-180)
+      if (ben !== null && !this.argumentePassen(m.params, pos, ben)) return rechne();
       let key;
       if (ben === null) key = this.cacheSchluessel(pos);
       else {
@@ -3280,6 +3394,12 @@
       let tab = halter.cache.get(m);
       if (tab === undefined) { tab = new Map(); halter.cache.set(m, tab); }
       tab.set(key, e);
+    }
+
+    // Alle Namen bekannt, alle Parameter genau versorgt? Den Fehlertext liefert bindeParameter.
+    argumentePassen(ps, pos, ben) {
+      for (const k in ben) if (!ps.some(p => p.name === k)) return false;
+      return pos.length <= ps.length && ps.every((p, i) => i < pos.length || p.name in ben);
     }
 
     bindeParameter(ps, sc, pos, ben, name, strikt) {
@@ -3467,32 +3587,49 @@
     }
 
     konstruiere(k, o, pos, ben, ck) {
-      // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran.
-      // Den Konstruktor ruft dann die Klasse direkt darunter.
-      let c = k;
-      while (c !== null && c.nativKtor === null && c.ktoren.length === 0) { ck = c; c = c.basis; }
-      if (c !== null) this.konstruktor(c, o, pos, ben, ck);
-      else if (pos.length || ben !== null) this.keinKonstruktor(k);
-      if (c !== k) this.feldInit(k, o);
+      this.baue(this.bauplan(k, o, pos, ben, ck));
       return o;
+    }
+    // Ruft ein Konstruktor die Basis nicht selbst (`unten(…)`), kommt sie vor seinem Rumpf ohne Argumente dran: hier als Kette von
+    // Bau-Schritten (Basis zuerst) statt als Rekursion, damit lange Klassenketten den Stack des Wirts nicht füllen (§14.4).
+    bauplan(k, o, pos, ben, ck) {
+      let danach = null;
+      for (;;) {
+        // Klassen ohne eigenen Konstruktor reichen die Argumente an die Basis weiter; ihre Felder kommen nach der Basis dran.
+        // Den Konstruktor ruft dann die Klasse direkt darunter.
+        let c = k, m = null, sc = null;
+        while (c !== null && c.nativKtor === null && c.ktoren.length === 0) { ck = c; c = c.basis; }
+        if (c === null) { if (pos.length || ben !== null) this.keinKonstruktor(k); }
+        else if (c.nativKtor !== null) c.nativKtor(o, pos);
+        else { m = this.waehleKonstruktor(c, pos, ben, ck); sc = this.methodenScope(m, { dies: o, klasse: c, ktor: true }, pos, ben, 'Konstruktor von'); }
+        danach = new Bau(o, k, c, m, sc, danach);
+        if (m === null || m.hatUnten || c.basis === null) return danach;
+        ck = c; k = c.basis; pos = []; ben = null;
+      }
+    }
+    baue(b) {
+      for (; b !== null; b = b.danach) {
+        if (b.m !== null) {
+          if (!b.m.hatUnten) this.feldInit(b.c, b.o);
+          this.konstruktorRumpf(b.m, b.sc);
+        }
+        if (b.c !== b.k) this.feldInit(b.k, b.o);
+      }
     }
     keinKonstruktor(k) {
       while (k.basis !== null) k = k.basis;
       throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
     }
 
-    konstruktor(k, o, pos, ben, ck) {
-      if (k.nativKtor !== null) { k.nativKtor(o, pos); return; }
+    waehleKonstruktor(k, pos, ben, ck) {
       const m = this.waehle(k.ktoren, this.anzahl(pos, ben));
       if (!this.darfRufen(m, ck)) {
         throw this.ananas('ZugriffsAnanas', 'Konstruktor von \'' + k.name + '\' ist ' + m.sicht + (m.sicht === 'geheimrezept' ? ' – Zugriff verweigert.' : ' – nur für die Familie.'));
       }
-      const ctx = { dies: o, klasse: k, ktor: true };
-      const sc = this.methodenScope(m, ctx, pos, ben, 'Konstruktor von');
-      if (!m.hatUnten) {
-        if (k.basis !== null) this.konstruiere(k.basis, o, [], null, k);
-        this.feldInit(k, o);
-      }
+      return m;
+    }
+
+    konstruktorRumpf(m, sc) {
       if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
       const z = this.z, s = this.s, d = this.d;
       try {
@@ -3510,11 +3647,13 @@
     // Feld-Initialisierer von k; ohne eigenen Konstruktor auch die der Basisklassen bis zur nächsten mit einem (Basis zuerst)
     feldInit(k, o) {
       const liste = k.initListe !== null ? k.initListe : this.feldListe(k);
+      if (liste.length === 0) return;
+      // je Klasse mit Initialisierern eine Ebene, solange sie laufen (§14.4)
+      if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
       for (let i = 0; i < liste.length; i++) {
-        const sc = this.feldScope(liste[i].klasse, o);
-        const v = this.ausw(liste[i].d.init, sc);
-        this.setzeFeld(o, liste[i], v);
+        this.setzeFeld(o, liste[i], this.ausw(liste[i].d.init, this.feldScope(liste[i].klasse, o)));
       }
+      this.st--;
     }
     // Einmal je Klasse zusammengestellt
     feldListe(k) {
@@ -3736,16 +3875,20 @@
       this.feldInit(k, ctx.dies);
       return null;
     }
+    // Kleiner Rahmen für tiefe Rekursion über Felder und Konstruktoren (§14.4): alles vor dem ersten Programmcode in neuVor
     aNeu(n, sc) {
-      const tn = n.typ.name;
-      if (tn === 'Hawaii') throw this.panik();
-      const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
-      const k = this.klassen.get(tn);
-      if (!(k instanceof Klasse)) return this.neuEingebaut(tn, k, pos, ben, n);
-      if (tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
-      return this.konstruiere(k, this.leeresObjekt(k), pos, ben, sc.ctx.klasse);
+      if (n.typ.name === 'Hawaii') throw this.panik();
+      const b = this.neuVor(n, this.posArgs(n.args, sc), this.benArgs(n.args, sc), sc);
+      if (!(b instanceof Bau)) return b;
+      this.baue(b);
+      return b.o;
     }
-    // `neu` für alles außer eigenen Klassen (eigener Rahmen: aNeu bleibt klein für tiefe Rekursion)
+    neuVor(n, pos, ben, sc) {
+      const tn = n.typ.name, k = this.klassen.get(tn);
+      if (!(k instanceof Klasse) || tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
+      return this.bauplan(k, this.leeresObjekt(k), pos, ben, sc.ctx.klasse);
+    }
+    // `neu` für alles außer eigenen Klassen
     neuEingebaut(tn, k, pos, ben, n) {
       if (k === undefined) {
         if (this.kueche !== null) {
@@ -4445,16 +4588,16 @@
   });
 
   const KARTE_M = tabelle({
-    'lege': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); m.set(this.schluessel(pos[0]), pos.length > 1 ? pos[1] : null); return m; },
+    'lege': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); karteSetze(m, pos.length ? pos[0] : null, pos.length > 1 ? pos[1] : null); return m; },
     'hole': function (m, pos, ben) {
       // K-095: hole(k[, ersatz]) – Ersatzwert (positional oder benannt) nur, wenn der Schlüssel fehlt.
-      const k = this.schluessel(pos[0]);
+      const k = this.schluessel(m, pos[0]);
       if (m.has(k)) return m.get(k);
       const e = arg(pos, ben, 1, 'ersatz');
       return e === undefined ? null : e;
     },
-    'hat': function (m, pos) { return m.has(this.schluessel(pos[0])); },
-    'entferne': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); const k = this.schluessel(pos[0]); const v = m.has(k) ? m.get(k) : null; m.delete(k); return v; },
+    'hat': function (m, pos) { return m.has(this.schluessel(m, pos[0])); },
+    'entferne': function (m, pos) { if (this.kueche !== null) this.kuecheKarte(m); const k = this.schluessel(m, pos[0]); const v = m.has(k) ? m.get(k) : null; karteEntferne(m, k); return v; },
     'schlüssel': function (m) { return Array.from(m.keys()); },
     'werte': function (m) { return Array.from(m.values()); },
     'länge': function (m) { return m.size; },
@@ -4525,7 +4668,8 @@
     },
     'wennDa': function (l, pos, ben, node) {
       if (this.kueche !== null) this.kuecheLieferung(l);
-      l.rueckruf = pos.length ? pos[0] : null;
+      // K-180: gleich hier prüfen, nicht erst beim Klingeln
+      l.rueckruf = this.funktionArg(pos[0], 'wennDa', 'x -> { … }');
       this.lieferungEinreihen(l);
       if (l.zustellung !== null && l.zustellung.puenktlich && l.zustellung.fehler === null) this.rufe(l.rueckruf, [l.zustellung.wert], null, node);
       return l;
@@ -4611,6 +4755,8 @@
       const ms = Math.round(this.dauerMs(pos[0], 'Uhr.vorspulen'));
       if (!isFinite(ms)) throw this.ananas('RechenAnanas', 'Die Uhr braucht eine endliche Dauer, nicht ' + dauerText(ms) + '.');
       if (ms < 0) throw this.ananas('RechenAnanas', 'Die Uhr lässt sich nicht zurückdrehen.');
+      // ab 2^53 kämen Schritte nicht mehr dazu (K-180)
+      if (ms > 2 ** 53 - (this.schritte + this.offset)) throw this.ananas('RechenAnanas', 'So weit lässt sich die Uhr nicht vorspulen.');
       this.offset += ms;
       this.neuGrenze();
       if (this.schritte > this.grenze) this.grenzeErreicht();
@@ -6731,7 +6877,7 @@
           if (Array.isArray(v)) {
             if (o.i < v.length) { r[o.i] = packe(v[o.i]); o.i++; } else fertig = true;
           } else if (v instanceof Map) {
-            if (o.i === 1) { o.i = 0; r.set(o.k, packe(o.wert)); }   // Schlüssel ist gepackt, jetzt der Wert
+            if (o.i === 1) { o.i = 0; karteSetze(r, o.k, packe(o.wert)); }   // Schlüssel ist gepackt, jetzt der Wert
             else {
               const e = o.it.next();
               if (e.done) fertig = true;
@@ -8906,7 +9052,7 @@
   }
 
   // Startprüfung ohne Programmlauf (für Compiler-Frontends – der Wasm-Compiler nutzt genau diese Funktion, PROJEKTE PA2):
-  // registriert alle Deklarationen und führt die Prüfungen aus SPEC §14.7 aus (Q0004, P0010, P0011, R0001, A0001, P0013).
+  // registriert alle Deklarationen und führt die Prüfungen aus SPEC §14.7 aus (P0016, P0022, Q0004, P0010, P0011, R0001, A0001, P0013).
   // → { fehler: null | { code, text, zeile, spalte, d } wie das fehler-Ereignis (art "pizzafehler", d = Datei-Index),
   //     herdNoetig } – herdNoetig: das Programm braucht den Herd-Kern vor dem Start (K-128, wie in start()).
   function startpruefung(ast) {
@@ -8943,7 +9089,7 @@
       pruefe: pruefeStart,
       startpruefung,
       liestKlassenfeld,
-      untenSicher,   // Konstruktor: unten(…) auf jedem Weg?
+      hatUnten,      // Konstruktor: steht unten(…) im Rumpf?
       ANANAS_BAUM: ANANAS_BAUM.map(a => [a[0], a[1]]),
       MAX_STAPEL,
       STANDARD_LIMIT,
