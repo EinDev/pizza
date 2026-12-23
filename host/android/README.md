@@ -17,11 +17,11 @@ export ANDROID_HOME=… ANDROID_NDK_HOME=…             # platforms, build-tool
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 host/android/baue.sh /tmp/aus                         # → /tmp/aus/pizza-host-android-<sha12>.apk (Vorlage)
 host/android/probe.sh /tmp/aus/pizza-host-android-*.apk programm.pkarton /tmp/probe.apk   # Test-App, Wegwerf-Schlüssel
-adb install -r /tmp/probe.apk && adb logcat -s pizza
+adb uninstall pizza.probe; adb install /tmp/probe.apk && adb logcat -s pizza   # jede Probe hat einen neuen Schlüssel
 ```
 
 Entwicklung am Emulator: `PIZZA_ANDROID_ABIS=x86_64 PIZZA_ANDROID_PROFIL=schnell`. Tests ohne Gerät: `cargo test` in diesem Ordner
-(alles außer `jni.rs`, `kern.rs`, `system.rs`, `fenster.rs` ist frei von Android).
+(alles außer `jni.rs`, `kern.rs`, `system.rs`, `fenster.rs` ist frei von Android; `tests/grenze.rs` vergleicht die Java- mit der Rust-Seite).
 
 ## Aufbau
 
@@ -51,7 +51,9 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit
   Exit-Code ≠ 0 oder hatten nie ein Fenster – dann steht dort die Mitschrift.
-- **Activity beendet** (`isFinishing`): Der Prozess endet. Der nächste Start beginnt von vorn.
+- **Activity beendet** (`isFinishing`): Der Prozess endet. Der nächste Start beginnt von vorn. Android meldet das Ende verzögert: Öffnet der
+  Nutzer die App vorher schon wieder, übernimmt die neue Activity das laufende Programm (`Kern.trenne`), und späte Meldungen der alten
+  (`onStop`, `surfaceDestroyed`) zählen nicht mehr.
 - Nimmt Android der verdeckten App den Prozess weg, ist der Lauf verloren – wie bei einem Neustart des Rechners. Vorratskammern sind da längst
   geschrieben (atomar, `files/vorrat`).
 
@@ -72,7 +74,10 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   `jni::grenze(|| …)`. Texte: `rust_text`/`java_text` (UTF-16); gibt ein Eingang Zahl **und** Text zurück, `merke_text` + `Kern.text()`.
 - **Paniken**: Diese Bibliothek baut mit `panic = "unwind"` (der Host mit `abort`), sonst verschwände die App wortlos. Gefangen wird an der Wurzel
   jedes Fadens (`Lauf::faden`) und in `grenze`; der Nutzer sieht „Interner Fehler der App …“, Exit-Code 101. Neue Fäden nur über `Lauf::faden`.
-- Sperren kurz halten und nie zwei fremde zugleich; Reihenfolge: Zustand eines Bereichs, dann Postfach.
+- Sperren kurz halten und nie zwei fremde zugleich; Reihenfolge: Zustand des Laufs, dann der eines Bereichs, dann Postfach.
+- **Ausgabeflut:** `Mutex` ist nicht gerecht – ein Programm, das ununterbrochen schreibt, sperrte den UI-Faden sonst aus (`Konsole::innen_ui`
+  bekommt Vortritt). Die Ansicht setzt je Bild nur so viel Text, wie das Gerät schafft; kommt sie nicht nach, beginnt sie mit den letzten
+  256 KB neu. `Kern.leere` gibt den UI-Faden nach 8 ms wieder frei.
 
 ## Erweiterungsstellen
 

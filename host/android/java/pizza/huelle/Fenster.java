@@ -1,5 +1,6 @@
 package pizza.huelle;
 
+import android.util.SparseArray;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -14,10 +15,16 @@ import android.view.View;
 final class Fenster implements Ansicht, SurfaceHolder.Callback {
     private final Huelle huelle;
     private final Flaeche flaeche;
-    /** Die Fläche ist bei Rust angemeldet. */
-    private boolean angemeldet;
+    /** Wessen Fläche bei Rust angemeldet ist; eine alte Activity darf die Fläche der neuen nicht abmelden. */
+    private static Fenster angemeldet;
     private boolean geschlossen;
     private int knoepfe;
+    /** Finger, der als Maus zählt (−1 = keiner); weitere Finger zählen nicht. */
+    private int finger = -1;
+    /** Letzte Lage der Maus für die Rohbewegung, NaN = unbekannt. */
+    private float mausX = Float.NaN, mausY;
+    /** Gedrückte Tasten mit dem gemeldeten Namen: Beim Loslassen kann die Umschalttaste schon oben sein (A gedrückt, a losgelassen). */
+    private final SparseArray<String> tasten = new SparseArray<>();
 
     Fenster(Huelle h) {
         huelle = h;
@@ -46,7 +53,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
 
     @Override
     public void gezeigt(boolean an) {
-        if (!an) loslassen();
+        if (!an) allesLos();
     }
 
     @Override
@@ -66,7 +73,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     @Override
     public void entferne() {
         flaeche.getHolder().removeCallback(this);
-        if (angemeldet) surfaceDestroyed(flaeche.getHolder());
+        surfaceDestroyed(flaeche.getHolder());
     }
 
     // ------------------------------------------------------------ Fläche
@@ -77,10 +84,10 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     /** Kommt nach {@link #surfaceCreated} immer mindestens einmal. */
     @Override
     public void surfaceChanged(SurfaceHolder h, int format, int breite, int hoehe) {
-        if (angemeldet) {
+        if (angemeldet == this) {
             groesse(breite, hoehe);
         } else {
-            angemeldet = true;
+            angemeldet = this;
             flaeche(h.getSurface(), breite, hoehe);
         }
     }
@@ -88,41 +95,63 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     /** Danach darf niemand mehr auf die Fläche zeichnen: wartet auf den Herd-Faden. */
     @Override
     public void surfaceDestroyed(SurfaceHolder h) {
-        angemeldet = false;
+        if (angemeldet != this) return;
+        angemeldet = null;
         flaecheWeg();
     }
 
     // ------------------------------------------------------------ Eingaben
 
     private boolean beruehrt(MotionEvent e) {
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                flaeche.requestFocus();
-                zeiger(e.getX(), e.getY());
-                setzeKnoepfe(e.isFromSource(InputDevice.SOURCE_MOUSE) ? maus(e.getButtonState()) : 1);
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                zeiger(e.getX(), e.getY());
-                if (e.isFromSource(InputDevice.SOURCE_MOUSE)) setzeKnoepfe(maus(e.getButtonState()));
-                return true;
-            case MotionEvent.ACTION_UP:
-                zeiger(e.getX(), e.getY());
-                setzeKnoepfe(0);
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-                knoepfe = 0;
-                loslassen();
-                return true;
-            default:
-                // weitere Finger zählen nicht (die Maus hat auch nur einen Zeiger)
-                return true;
+        int art = e.getActionMasked();
+        if (art == MotionEvent.ACTION_CANCEL) {
+            allesLos();
+            return true;
         }
+        if (art == MotionEvent.ACTION_DOWN) flaeche.requestFocus();
+        if (e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            mausNach(e);
+            setzeKnoepfe(art == MotionEvent.ACTION_UP ? 0 : maus(e.getButtonState()));
+            return true;
+        }
+        if (art == MotionEvent.ACTION_DOWN) finger = e.getPointerId(0);
+        int i = finger < 0 ? -1 : e.findPointerIndex(finger);
+        if (i < 0) return true;
+        zeiger(e.getX(i), e.getY(i));
+        if (art == MotionEvent.ACTION_DOWN) {
+            setzeKnoepfe(1);
+        } else if (art == MotionEvent.ACTION_UP || art == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == i) {
+            finger = -1;
+            setzeKnoepfe(0);
+        }
+        return true;
+    }
+
+    /** Lage und Rohbewegung der Maus; diese in logischen Pixeln wie im Fenster der EXE. */
+    private void mausNach(MotionEvent e) {
+        float x = e.getX(), y = e.getY();
+        if (!Float.isNaN(mausX)) {
+            float s = huelle.getResources().getDisplayMetrics().density;
+            bewegung((x - mausX) / s, (y - mausY) / s);
+        }
+        mausX = x;
+        mausY = y;
+        zeiger(x, y);
+    }
+
+    /** Fokus weg, Geste abgebrochen, andere Ansicht vorn. */
+    private void allesLos() {
+        knoepfe = 0;
+        finger = -1;
+        mausX = Float.NaN;
+        tasten.clear();
+        loslassen();
     }
 
     private boolean mausbewegung(MotionEvent e) {
         if (!e.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return false;
         if (e.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
-            zeiger(e.getX(), e.getY());
+            mausNach(e);
         } else if (e.getActionMasked() == MotionEvent.ACTION_SCROLL) {
             rad(-e.getAxisValue(MotionEvent.AXIS_VSCROLL));
         } else {
@@ -145,8 +174,11 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     }
 
     private boolean gedrueckt(KeyEvent e, boolean unten) {
-        String name = tastenname(e);
+        String name = unten ? null : tasten.get(e.getKeyCode());
+        if (name == null) name = tastenname(e);
         if (name == null) return false;
+        if (unten) tasten.put(e.getKeyCode(), name);
+        else tasten.remove(e.getKeyCode());
         if (e.getRepeatCount() == 0) taste(name, unten);
         return true;
     }
@@ -181,7 +213,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
         if (c >= KeyEvent.KEYCODE_F1 && c <= KeyEvent.KEYCODE_F12) return "F" + (c - KeyEvent.KEYCODE_F1 + 1);
         // Strg und Alt ändern den Namen nicht (Strg+A bleibt „a“)
         int zeichen = e.getUnicodeChar(e.getMetaState() & ~(KeyEvent.META_CTRL_MASK | KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_ON));
-        return zeichen > ' ' - 1 && (zeichen & android.view.KeyCharacterMap.COMBINING_ACCENT) == 0
+        return zeichen >= ' ' && (zeichen & android.view.KeyCharacterMap.COMBINING_ACCENT) == 0
                 ? new String(Character.toChars(zeichen)) : null;
     }
 
@@ -213,10 +245,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
         @Override
         public void onWindowFocusChanged(boolean da) {
             super.onWindowFocusChanged(da);
-            if (!da) {
-                knoepfe = 0;
-                loslassen();
-            }
+            if (!da) allesLos();
         }
     }
 

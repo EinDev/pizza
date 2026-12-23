@@ -54,22 +54,22 @@ public final class Huelle extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        if (Kern.LADEFEHLER == null) Kern.sichtbar(true);
+        Kern.sichtbar(this, true);
     }
 
     @Override
     protected void onStop() {
-        if (Kern.LADEFEHLER == null) Kern.sichtbar(false);
+        Kern.sichtbar(this, false);
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
-        Kern.trenne(this);
+        boolean letzte = Kern.trenne(this);
         for (Ansicht a : ansichten) if (a != null) a.entferne();
         super.onDestroy();
         // Wie die EXE: Fenster zu = Programm zu Ende. Der nächste Start beginnt in einem frischen Prozess von vorn.
-        if (isFinishing()) Process.killProcess(Process.myPid());
+        if (isFinishing() && letzte) Process.killProcess(Process.myPid());
     }
 
     /** Nachricht aus Rust ({@link Nachricht}). */

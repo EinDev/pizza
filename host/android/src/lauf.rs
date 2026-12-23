@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pizzahost::ereignis::Senke;
-use pizzahost::herd_fenster::anbindung;
+use pizzahost::herd_fenster::{anbindung, AnFenster};
 use pizzahost::laufen::{self, Gruppen, Optionen, Ui};
 use pizzahost::wiedergabe::Wiedergabe;
 
@@ -44,7 +44,10 @@ pub const PANIK: i32 = 101;
 struct Zustand {
     /// Ansicht, die das Programm gerade braucht; `None` = noch nicht entschieden
     haupt: Option<Ansicht>,
-    /// gezeigte Ansicht (während einer Eingabe die Konsole)
+    /// geht so lange vor (Konsole während einer Eingabe). Eigener Merker, weil der Herd-Faden das Öffnen seines Fensters erst
+    /// melden kann, wenn der Programm-Faden schon fragt
+    vorueber: Option<Ansicht>,
+    /// zuletzt gemeldete Ansicht
     gezeigt: Option<Ansicht>,
     /// hatte schon ein Herd- oder Theke-Fenster
     fenster: bool,
@@ -112,6 +115,10 @@ impl Lauf {
             opt.ui = Some(Ui::Fenster { an: Box::new(|_| {}), von });
             let l = self.clone();
             opt.herd = Some(anbindung(move |n| {
+                // schon hier und nicht erst im Herd-Faden: ein kurzes Programm ist sonst vorher zu Ende (`fertig`)
+                if matches!(n, AnFenster::Fenster { .. }) {
+                    sperre(&l.zustand).fenster = true;
+                }
                 l.an_herd(AnHerd::Programm(n));
             }));
             if let Some(rx) = sperre(&self.herd_von).take() {
@@ -145,30 +152,36 @@ impl Lauf {
 
     /// Diese Ansicht braucht das Programm ab jetzt.
     pub fn haupt(&self, a: Ansicht) {
-        sperre(&self.zustand).haupt = Some(a);
-        self.zeige(a);
+        self.wechsle(|z| z.haupt = Some(a));
     }
 
     /// Fenster des Programms offen (`true`: Herd bzw. Theke zeigen) oder zu (Konsole zeigen).
     pub fn fenster(&self, a: Ansicht, offen: bool) {
-        sperre(&self.zustand).fenster |= offen;
-        self.haupt(if offen { a } else { Ansicht::Konsole });
+        self.wechsle(|z| {
+            z.fenster |= offen;
+            z.haupt = Some(if offen { a } else { Ansicht::Konsole });
+        });
     }
 
     /// Zeigt vorübergehend eine andere Ansicht; zurück mit [`Lauf::zeige_haupt`].
     pub fn zeige(&self, a: Ansicht) {
-        let mut z = sperre(&self.zustand);
-        // nach dem Ende wechselt nichts mehr
-        if z.gezeigt != Some(a) && z.ende.is_none() {
-            z.gezeigt = Some(a);
-            self.post.sende_stand(art::ANSICHT, a as i64, "");
-        }
+        self.wechsle(|z| z.vorueber = Some(a));
     }
 
     pub fn zeige_haupt(&self) {
-        let h = sperre(&self.zustand).haupt;
-        if let Some(h) = h {
-            self.zeige(h);
+        self.wechsle(|z| z.vorueber = None);
+    }
+
+    /// Ändert den Zustand und meldet die Ansicht, wenn sie dadurch eine andere ist. Nach dem Ende wechselt nichts mehr.
+    fn wechsle(&self, was: impl FnOnce(&mut Zustand)) {
+        let mut z = sperre(&self.zustand);
+        if z.ende.is_some() {
+            return;
+        }
+        was(&mut z);
+        if let Some(a) = z.vorueber.or(z.haupt).filter(|a| z.gezeigt != Some(*a)) {
+            z.gezeigt = Some(a);
+            self.post.sende_stand(art::ANSICHT, a as i64, "");
         }
     }
 
@@ -176,24 +189,24 @@ impl Lauf {
 
     /// Programm zu Ende (nur der erste Aufruf zählt).
     pub fn fertig(&self, code: i32) {
-        let bleibt = {
-            let z = sperre(&self.zustand);
-            if z.ende.is_some() {
-                return;
+        let mut bleibt = None;
+        self.wechsle(|z| {
+            let b = !z.fenster || code != 0 || self.konsole.fehler_gemeldet();
+            bleibt = Some(b);
+            if b {
+                z.vorueber = Some(Ansicht::Konsole);
             }
-            !z.fenster || code != 0 || self.konsole.fehler_gemeldet()
-        };
-        if bleibt {
-            self.zeige(Ansicht::Konsole);
-        }
-        let mut z = sperre(&self.zustand);
-        z.ende = Some(code);
-        z.schliessen = !bleibt;
-        drop(z);
-        if bleibt {
-            self.konsole.ende(code);
-        } else {
-            self.post.sende(art::SCHLIESSEN, 0, "");
+            z.ende = Some(code);
+            z.schliessen = !b;
+            // nach einem Abbruch der Hülle spielten Schleifen sonst weiter
+            if let Some(w) = &z.klang {
+                w.pausiere(true);
+            }
+        });
+        match bleibt {
+            Some(true) => self.konsole.ende(code),
+            Some(false) => self.post.sende(art::SCHLIESSEN, 0, ""),
+            None => {}
         }
     }
 
@@ -215,10 +228,11 @@ impl Lauf {
     pub fn verbinde(&self) {
         let z = sperre(&self.zustand);
         self.post.verwerfe(0..100);
+        // ganz nach vorn: was für eine Ansicht noch im Fach liegt, verfiele sonst, weil es sie noch nicht gibt
         if z.schliessen {
-            self.post.sende(art::SCHLIESSEN, 0, "");
+            self.post.sende_vorn(art::SCHLIESSEN, 0);
         } else if let Some(a) = z.gezeigt {
-            self.post.sende(art::ANSICHT, a as i64, "");
+            self.post.sende_vorn(art::ANSICHT, a as i64);
         }
         self.post.wecke();
     }
@@ -229,7 +243,7 @@ impl Lauf {
         let mut z = sperre(&self.zustand);
         z.verdeckt = !an;
         if let Some(w) = &z.klang {
-            w.pausiere(!an);
+            w.pausiere(!an || z.ende.is_some());
         }
     }
 
@@ -352,6 +366,42 @@ mod tests {
         // danach zählt kein zweites Ende
         l.fertig(0);
         assert_eq!(sperre(&l.zustand).ende, Some(PANIK));
+    }
+
+    #[test]
+    fn nur_ein_ende_auch_aus_zwei_faeden() {
+        for _ in 0..200 {
+            let l = neu();
+            std::thread::scope(|s| {
+                s.spawn(|| l.fertig(0));
+                s.spawn(|| l.fertig(3));
+            });
+            let enden: Vec<i64> = std::iter::from_fn(|| l.post.nimm()).filter(|n| n.art == art::ENDE).map(|n| n.zahl).collect();
+            assert_eq!(enden, [sperre(&l.zustand).ende.unwrap() as i64]);
+            assert_eq!(text(&l).matches("Programm beendet").count(), 1);
+        }
+    }
+
+    #[test]
+    fn spaet_gemeldetes_fenster_verdeckt_die_eingabe_nicht() {
+        let l = neu();
+        l.haupt(Ansicht::Herd);
+        l.zeige(Ansicht::Konsole);
+        // der Herd-Faden meldet das Fenster erst jetzt
+        l.fenster(Ansicht::Herd, true);
+        assert_eq!(sperre(&l.zustand).gezeigt, Some(Ansicht::Konsole));
+        l.zeige_haupt();
+        assert_eq!(sperre(&l.zustand).gezeigt, Some(Ansicht::Herd));
+    }
+
+    #[test]
+    fn neue_activity_erst_die_ansicht_dann_ihre_nachrichten() {
+        let l = neu();
+        l.fenster(Ansicht::Theke, true);
+        l.post.sende(art::THEKE, 0, "a();");
+        l.verbinde();
+        let arten: Vec<i32> = std::iter::from_fn(|| l.post.nimm()).map(|n| n.art).collect();
+        assert_eq!(arten, [art::ANSICHT, art::THEKE]);
     }
 
     #[test]

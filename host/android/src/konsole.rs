@@ -5,7 +5,8 @@
 //! (`ereignis::meldung_text`); jedes Stück ist fertig umbrochen, die Ansicht hängt nur an.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use pizzahost::ereignis::{meldung_text, Anzeige, Ereignis};
 use pizzahost::laufen::Zeilenquelle;
@@ -30,9 +31,9 @@ pub mod stueck {
 }
 
 /// So viele Bytes Text hebt die Mitschrift höchstens auf, danach entfallen die ältesten Stücke.
-const HOECHSTENS: usize = 512 * 1024;
-/// Größe, bis zu der sich Ausgaben desselben Typs zu einem Stück sammeln.
-const STUECK: usize = 16 * 1024;
+const HOECHSTENS: usize = 256 * 1024;
+/// Größe, bis zu der sich Ausgaben desselben Typs zu einem Stück sammeln (die Ansicht setzt je Bild nur wenige).
+const STUECK: usize = 1024;
 
 #[derive(Default)]
 struct Innen {
@@ -40,6 +41,8 @@ struct Innen {
     bytes: usize,
     /// so viele Stücke (von vorn) hat die Ansicht schon
     geholt: usize,
+    /// die Ansicht weiß, dass es Neues gibt, und hat noch nicht alles geholt
+    gemeldet: bool,
     /// die Ausgabe steht mitten in einer Zeile (`Bote.schreibe`)
     offene_zeile: bool,
     fehler: bool,
@@ -53,13 +56,32 @@ struct Innen {
 
 pub struct Konsole {
     innen: Mutex<Innen>,
+    /// Der UI-Faden wartet auf `innen` ([`Konsole::innen_ui`])
+    ui_wartet: AtomicBool,
     geantwortet: Condvar,
     post: Arc<Post>,
 }
 
 impl Konsole {
     pub fn neu(post: Arc<Post>) -> Konsole {
-        Konsole { innen: Mutex::new(Innen::default()), geantwortet: Condvar::new(), post }
+        Konsole { innen: Mutex::default(), ui_wartet: AtomicBool::new(false), geantwortet: Condvar::new(), post }
+    }
+
+    /// Sperre für den Programm-Faden: lässt dem UI-Faden den Vortritt.
+    fn innen(&self) -> MutexGuard<'_, Innen> {
+        while self.ui_wartet.load(Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+        sperre(&self.innen)
+    }
+
+    /// Sperre für den UI-Faden. `Mutex` ist nicht gerecht: Ein Programm, das ununterbrochen schreibt, nähme sie sich immer
+    /// wieder zuerst, und die App stünde („reagiert nicht“).
+    fn innen_ui(&self) -> MutexGuard<'_, Innen> {
+        self.ui_wartet.store(true, Ordering::Release);
+        let i = sperre(&self.innen);
+        self.ui_wartet.store(false, Ordering::Release);
+        i
     }
 
     fn dazu(&self, i: &mut Innen, typ: i32, text: &str) {
@@ -71,18 +93,26 @@ impl Konsole {
             Some((t, s)) if offen && *t == typ && s.len() < STUECK => s.push_str(text),
             _ => i.stuecke.push_back((typ, text.to_string())),
         }
+        let mut luecke = false;
         while i.bytes > HOECHSTENS && i.stuecke.len() > 1 {
             if let Some((_, s)) = i.stuecke.pop_front() {
                 i.bytes -= s.len();
+                luecke |= i.geholt == 0;
                 i.geholt = i.geholt.saturating_sub(1);
             }
         }
-        self.post.sende_stand(art::KONSOLE, 0, "");
+        // Die Ansicht kam nicht nach: von vorn, statt Zeilen über der Lücke zusammenzukleben
+        if luecke {
+            i.stuecke.push_front((stueck::LEEREN, String::new()));
+        }
+        if !std::mem::replace(&mut i.gemeldet, true) {
+            self.post.sende_stand(art::KONSOLE, 0, "");
+        }
     }
 
     /// Eigene Zeile(n), auch wenn die Ausgabe gerade mitten in einer Zeile steht.
     fn zeile(&self, typ: i32, text: &str) {
-        let mut i = sperre(&self.innen);
+        let mut i = self.innen();
         let vorn = if i.offene_zeile { "\n" } else { "" };
         i.fehler |= matches!(typ, stueck::FEHLER | stueck::PANIK);
         self.dazu(&mut i, typ, &format!("{}{}\n", vorn, text));
@@ -90,21 +120,21 @@ impl Konsole {
 
     pub fn ereignis(&self, e: &Ereignis) {
         // nach einem Abbruch der Hülle läuft das Programm vielleicht noch aus – unter „beendet“ steht nichts mehr
-        if sperre(&self.innen).ende.is_some() {
+        if self.innen().ende.is_some() {
             return;
         }
         match e {
             Ereignis::Ausgabe { text, umbruch } => {
-                let mut i = sperre(&self.innen);
+                let mut i = self.innen();
                 if *umbruch {
                     self.dazu(&mut i, stueck::AUSGABE, &format!("{}\n", text));
                 } else if !text.is_empty() {
                     self.dazu(&mut i, stueck::AUSGABE, text);
                 }
             }
-            Ereignis::Eingabe { text: Some(t) } => self.dazu(&mut sperre(&self.innen), stueck::ECHO, &format!("{}\n", t)),
+            Ereignis::Eingabe { text: Some(t) } => self.dazu(&mut self.innen(), stueck::ECHO, &format!("{}\n", t)),
             Ereignis::Leeren => {
-                let mut i = sperre(&self.innen);
+                let mut i = self.innen();
                 i.stuecke.clear();
                 (i.bytes, i.geholt) = (0, 0);
                 self.dazu(&mut i, stueck::LEEREN, "");
@@ -136,27 +166,29 @@ impl Konsole {
 
     /// Hat das Programm oder die Hülle einen Fehler gemeldet?
     pub fn fehler_gemeldet(&self) -> bool {
-        sperre(&self.innen).fehler
+        self.innen().fehler
     }
 
     pub fn ende(&self, exit_code: i32) {
-        sperre(&self.innen).ende = Some(exit_code);
+        self.innen().ende = Some(exit_code);
         self.hinweis(&format!("— Programm beendet (Exit-Code {})", exit_code));
         self.post.sende_stand(art::ENDE, exit_code as i64, "");
     }
 
     /// Nächstes Stück für die Ansicht (UI-Faden).
     pub fn hole(&self) -> Option<(i32, String)> {
-        let mut i = sperre(&self.innen);
-        let s = i.stuecke.get(i.geholt)?.clone();
-        i.geholt += 1;
-        Some(s)
+        let mut i = self.innen_ui();
+        let s = i.stuecke.get(i.geholt).cloned();
+        i.geholt += s.is_some() as usize;
+        i.gemeldet = s.is_some();
+        s
     }
 
     /// Eine neue Ansicht ist da: alles von vorn, dazu offene Anfrage und Ende.
     pub fn verbinde(&self) {
-        let mut i = sperre(&self.innen);
+        let mut i = self.innen_ui();
         i.geholt = 0;
+        i.gemeldet = true;
         self.post.verwerfe(100..200);
         self.post.sende(art::KONSOLE, 0, "");
         if let Some((zahl, text)) = &i.anfrage {
@@ -169,7 +201,7 @@ impl Konsole {
 
     /// Fragt den Nutzer und wartet auf die Antwort (Programm-Faden).
     fn frage(&self, zahl: bool, aufforderung: &str) -> Option<String> {
-        let mut i = sperre(&self.innen);
+        let mut i = self.innen();
         if i.eof {
             return None;
         }
@@ -190,7 +222,7 @@ impl Konsole {
 
     /// Antwort des Nutzers (UI-Faden); `None` = Ende der Eingabe. Ohne offene Anfrage wirkungslos.
     pub fn antworte(&self, text: Option<String>) {
-        let mut i = sperre(&self.innen);
+        let mut i = self.innen_ui();
         if i.anfrage.is_some() && i.antwort.is_none() {
             i.antwort = Some(text);
             self.geantwortet.notify_all();
@@ -329,9 +361,45 @@ mod tests {
             k.ereignis(&aus(&zeile, true));
         }
         k.ereignis(&aus("letzte", true));
-        let t: String = alles(&k).into_iter().map(|s| s.1).collect();
+        let s = alles(&k);
+        assert_eq!(s.iter().filter(|s| s.0 == stueck::LEEREN).count(), 1);
+        assert_eq!(s[0].0, stueck::LEEREN, "die Ansicht fängt über der Lücke neu an");
+        let t: String = s.into_iter().map(|s| s.1).collect();
         assert!(t.len() <= HOECHSTENS && t.len() > HOECHSTENS / 2, "{}", t.len());
         assert!(t.ends_with("letzte\n"));
+    }
+
+    #[test]
+    fn ausgabeflut_haelt_die_ansicht_nicht_auf() {
+        let k = Arc::new(konsole());
+        let ende = Arc::new(AtomicBool::new(false));
+        let (k2, e2) = (k.clone(), ende.clone());
+        let f = std::thread::spawn(move || {
+            while !e2.load(Ordering::Relaxed) {
+                k2.ereignis(&aus("x", true));
+            }
+        });
+        let t0 = std::time::Instant::now();
+        for _ in 0..200 {
+            k.hole();
+        }
+        let dauer = t0.elapsed();
+        ende.store(true, Ordering::Relaxed);
+        f.join().unwrap();
+        assert!(dauer.as_secs() < 5, "{:?}", dauer);
+    }
+
+    #[test]
+    fn neues_wird_gemeldet_bis_alles_geholt_ist() {
+        let k = konsole();
+        let gemeldet = || std::iter::from_fn(|| k.post.nimm()).filter(|n| n.art == art::KONSOLE).count();
+        k.ereignis(&aus("a", true));
+        assert_eq!(gemeldet(), 1);
+        k.ereignis(&aus("b", true));
+        assert_eq!(gemeldet(), 0, "die Ansicht holt noch");
+        assert_eq!(alles(&k).len(), 1);
+        k.ereignis(&aus("c", true));
+        assert_eq!(gemeldet(), 1);
     }
 
     #[test]

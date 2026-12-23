@@ -70,6 +70,11 @@ impl Post {
         self.sende(art, zahl, text);
     }
 
+    /// Vor alle anderen (Stand für eine neue Activity); weckt nicht.
+    pub fn sende_vorn(&self, art: i32, zahl: i64) {
+        sperre(&self.fach).push_front(Nachricht { art, zahl, text: String::new() });
+    }
+
     pub fn nimm(&self) -> Option<Nachricht> {
         sperre(&self.fach).pop_front()
     }

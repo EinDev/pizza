@@ -12,7 +12,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -39,11 +38,7 @@ final class Theke implements Ansicht {
             rahmen.addView(seite, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } catch (RuntimeException e) {
             // WebView deaktiviert, wird gerade aktualisiert oder fehlt: Android wirft beim Anlegen
-            TextView t = new TextView(h);
-            t.setText(R.string.webview_fehlt);
-            t.setTextColor(h.getColor(R.color.fehler));
-            t.setPadding(48, 48, 48, 48);
-            rahmen.addView(t);
+            verloren(false);
         }
     }
 
@@ -78,7 +73,7 @@ final class Theke implements Ansicht {
                 if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
                 v.destroy();
                 seite = null;
-                verloren();
+                verloren(true);
                 return true;
             }
         });
@@ -133,8 +128,8 @@ final class Theke implements Ansicht {
 
     // Eingänge in src/theke.rs
     private static native void vonSeite(String json);
-    /** Die Seite ist weg (samt Stand): Das Programm kann nicht weiter. */
-    private static native void verloren();
+    /** Die Seite ist weg (samt Stand) oder ließ sich gar nicht anlegen: Das Programm kann nicht weiter. */
+    private static native void verloren(boolean abgestuerzt);
     /** {@code geschlossen} ans Programm; {@code false}: Es war kein Fenster offen. */
     private static native boolean schliessen();
 }

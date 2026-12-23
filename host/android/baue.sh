@@ -9,6 +9,7 @@
 #   PIZZA_ANDROID_JOBS     cargo -j
 #   CARGO_TARGET_DIR       Standard host/android/target
 set -eu
+export TZ=UTC # touch und zip müssen dieselbe Zeitzone meinen
 hier=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 1 ] || { echo "Aufruf: baue.sh <ausgabeordner>" >&2; exit 2; }
 : "${ANDROID_HOME:?ANDROID_HOME fehlt (Android-SDK)}" "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME fehlt (Android-NDK)}"
@@ -63,7 +64,7 @@ find "$bau/klassen" -name '*.class' | LC_ALL=C sort > "$bau/klassen.txt"
 # ---- Zusammensetzen: feste Zeitstempel und Reihenfolge; Bibliotheken unkomprimiert (extractNativeLibs=false)
 cp "$bau/ressourcen.apk" "$bau/roh.apk"
 find "$bau/apk" -exec touch -t 198001010000 {} +
-(cd "$bau/apk" && TZ=UTC zip -qX "$bau/roh.apk" classes.dex && find lib -name '*.so' | LC_ALL=C sort | TZ=UTC zip -qX0 "$bau/roh.apk" -@)
+(cd "$bau/apk" && zip -qX "$bau/roh.apk" classes.dex && find lib -name '*.so' | LC_ALL=C sort | zip -qX0 "$bau/roh.apk" -@)
 "$werkzeug/zipalign" -f -P 16 4 "$bau/roh.apk" "$bau/vorlage.apk"
 "$werkzeug/zipalign" -c -P 16 4 "$bau/vorlage.apk"
 

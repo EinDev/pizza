@@ -1,7 +1,9 @@
 package pizza.huelle;
 
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.text.InputType;
+import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -23,10 +25,13 @@ import android.widget.TextView;
 final class Konsole implements Ansicht {
     // Arten der Stücke, wie konsole::stueck in Rust
     private static final int FEHLERAUSGABE = 2, WARNUNG = 3, FEHLER = 4, PANIK = 5, ECHO = 6, HINWEIS = 7, LEEREN = 8;
-    /** Ab dieser Länge beginnt ein neuer Textblock (ein einziger langer Block wäre bei jedem Anhängen neu zu setzen). */
+    /**
+     * Ab dieser Länge beginnt ein neuer Textblock (ein einziger langer wäre bei jedem Anhängen neu zu setzen), nach dem Doppelten auch
+     * mitten in einer Zeile.
+     */
     private static final int BLOCK = 4000;
-    /** So viele Stücke je Durchgang, dazwischen kommt die Oberfläche zum Zug. */
-    private static final int STUECKE = 32;
+    /** So lange darf ein Bild mit neuer Ausgabe dauern (ms); danach richtet sich {@link #menge}. */
+    private static final int BILD_MS = 40;
     private static final int HOECHSTENS_BLOECKE = 200;
 
     private final Huelle huelle;
@@ -37,6 +42,11 @@ final class Konsole implements Ansicht {
     private TextView letzter;
     /** Zeilenumbruch am Ende des letzten Blocks, erst mit dem nächsten Stück gezeigt (sonst stünde dort eine Leerzeile). */
     private boolean umbruch;
+    /** So viele Zeichen je Bild (Stücke bleiben ganz): Der Umbruch kostet je Gerät verschieden viel, eine Ausgabeflut hielte die App sonst an. */
+    private int menge = 1000;
+    private long letztesBild;
+    /** Am Ende stehen: neue Ausgabe und die Bildschirmtastatur schieben nach, bis der Nutzer hochrollt. */
+    private boolean folgen = true;
 
     Konsole(Huelle h) {
         huelle = h;
@@ -47,6 +57,10 @@ final class Konsole implements Ansicht {
         rolle.setFillViewport(true);
         rolle.setDefaultFocusHighlightEnabled(false);
         rolle.addView(text);
+        rolle.setOnScrollChangeListener((v, x, y, altX, altY) -> folgen = y + rolle.getHeight() >= text.getHeight() - dp(40));
+        rolle.addOnLayoutChangeListener((v, l, o, r, u, al, ao, ar, au) -> {
+            if (folgen) zumEnde();
+        });
 
         feld = new EditText(h);
         feld.setTypeface(Typeface.MONOSPACE);
@@ -97,7 +111,7 @@ final class Konsole implements Ansicht {
 
     @Override
     public void nachricht(int art, long zahl, String text) {
-        if (art == Nachricht.KONSOLE) hole();
+        if (art == Nachricht.KONSOLE) plane();
         else if (art == Nachricht.EINGABE) eingabe((int) zahl, text);
         else if (art == Nachricht.ENDE) eingabe(-1, "");
     }
@@ -122,17 +136,27 @@ final class Konsole implements Ansicht {
 
     // ------------------------------------------------------------ Ausgabe
 
-    private void hole() {
+    /** Ein Durchgang je Bild, egal wie oft das Programm schreibt. */
+    private void plane() {
         wurzel.removeCallbacks(weiter);
-        boolean unten = rolle.getScrollY() + rolle.getHeight() >= text.getHeight() - dp(40);
-        int n = 0, art;
-        while (n < STUECKE && (art = holeStueck()) != 0) {
-            haenge(art, Kern.text());
-            n++;
+        wurzel.postOnAnimation(weiter);
+    }
+
+    private void hole() {
+        long jetzt = SystemClock.uptimeMillis();
+        if (letztesBild != 0) menge = jetzt - letztesBild > BILD_MS ? Math.max(200, menge / 2) : Math.min(16000, menge * 2);
+        letztesBild = jetzt;
+        for (int n = 0, art; n < menge; ) {
+            if ((art = holeStueck()) == 0) {
+                letztesBild = 0;
+                return;
+            }
+            String s = Kern.text();
+            haenge(art, s);
+            n += s.length() + 1;
+            while (text.getChildCount() > HOECHSTENS_BLOECKE) text.removeViewAt(0);
         }
-        while (text.getChildCount() > HOECHSTENS_BLOECKE) text.removeViewAt(0);
-        if (unten && n > 0) rolle.post(this::zumEnde);
-        if (n == STUECKE) wurzel.post(weiter);
+        plane();
     }
 
     private void zumEnde() {
@@ -160,12 +184,15 @@ final class Konsole implements Ansicht {
 
     private void haengeTeil(int art, String s) {
         SpannableStringBuilder b = new SpannableStringBuilder();
-        if (letzter == null || (umbruch && letzter.length() > BLOCK)) {
+        if (letzter == null || (umbruch && letzter.length() > BLOCK) || letzter.length() > 2 * BLOCK) {
             letzter = new TextView(huelle);
             letzter.setTypeface(Typeface.MONOSPACE);
             letzter.setTextSize(14);
             letzter.setTextColor(huelle.getColor(R.color.text));
             letzter.setTextIsSelectable(true);
+            // Ausgabe wörtlich: keine Trennstriche, und der einfache Umbruch ist um ein Vielfaches schneller
+            letzter.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+            letzter.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
             letzter.setDefaultFocusHighlightEnabled(false);
             letzter.setText("", TextView.BufferType.EDITABLE);
             text.addView(letzter);
@@ -205,6 +232,7 @@ final class Konsole implements Ansicht {
         feld.requestFocus();
         feld.post(() -> {
             tastatur.showSoftInput(feld, 0);
+            folgen = true;
             zumEnde();
         });
     }

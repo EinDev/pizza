@@ -5,12 +5,12 @@
 //! von JNI nutzen ein abgewandeltes UTF-8 und verlieren Emoji und NUL).
 
 use std::cell::RefCell;
-use std::ffi::c_void;
+use std::ffi::{c_void, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
-use jni_sys::{jclass, jint, jmethodID, jstring, JNIEnv, JavaVM, JNI_OK, JNI_VERSION_1_6};
+use jni_sys::{jclass, jint, jmethodID, jstring, JNIEnv, JavaVM, JavaVMAttachArgs, JNI_OK, JNI_VERSION_1_6};
 
 use crate::lauf::{lauf, panik_text};
 
@@ -82,7 +82,10 @@ fn umgebung(j: &Java) -> Option<*mut JNIEnv> {
             unsafe {
                 let f = &(**j.vm).v1_4;
                 let schon = (f.GetEnv)(j.vm, &mut env, JNI_VERSION_1_6) == JNI_OK;
-                if !schon && (f.AttachCurrentThreadAsDaemon)(j.vm, &mut env, null_mut()) != JNI_OK {
+                // ohne Namen tauft ART den Faden um (`Thread-2` statt `pizza-programm`)
+                let name = CString::new(std::thread::current().name().unwrap_or("pizza")).unwrap_or_default();
+                let mut wie = JavaVMAttachArgs { version: JNI_VERSION_1_6, name: name.as_ptr() as *mut _, group: null_mut() };
+                if !schon && (f.AttachCurrentThreadAsDaemon)(j.vm, &mut env, &mut wie as *mut _ as *mut c_void) != JNI_OK {
                     return None;
                 }
                 *a = Some(Angemeldet(j.vm, env as *mut JNIEnv, !schon));

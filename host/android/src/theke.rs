@@ -16,6 +16,8 @@ use crate::sperre;
 
 /// Der Prozess der WebView ist abgestürzt oder wurde beendet.
 pub const VERLOREN: &str = "Das Theke-Fenster ist abgestürzt (Android System WebView). Bitte die App neu starten.";
+/// Es gibt keine nutzbare WebView (deaktiviert, wird gerade aktualisiert, fehlt) – wie `anzeige::WEBVIEW2_FEHLT` (K-096).
+pub const FEHLT: &str = "Dieses Programm braucht „Android System WebView“ für sein Theke-Fenster. Bitte im Play Store installieren bzw. in den Einstellungen aktivieren.";
 
 #[derive(Default)]
 struct Innen {
@@ -115,12 +117,12 @@ mod eingang {
         })
     }
 
-    /// `static native void verloren()` (UI-Faden)
+    /// `static native void verloren(boolean abgestuerzt)` (UI-Faden)
     #[no_mangle]
-    pub extern "system" fn Java_pizza_huelle_Theke_verloren(_env: *mut JNIEnv, _k: jclass) {
+    pub extern "system" fn Java_pizza_huelle_Theke_verloren(_env: *mut JNIEnv, _k: jclass, abgestuerzt: jboolean) {
         grenze(|| {
             if let Some(l) = lauf() {
-                l.abbruch(super::VERLOREN);
+                l.abbruch(if abgestuerzt { super::VERLOREN } else { super::FEHLT });
                 l.theke.schliessen();
             }
         })
