@@ -428,7 +428,7 @@ pub fn tabellen_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32, _sc: b
 fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
     let st = s(o);
     match id {
-        N_LAENGE => zahl(zeichen_anzahl(bytes(o)) as f64),
+        N_LAENGE => zahl(zeichen_anzahl(o) as f64),
         N_GROSS => js_upper(st),
         N_KLEIN => js_lower(st),
         N_ENTHAELT => { let t = text(a(pos, 0)); if sig() { return KARTON; } bool_w(st.contains(s(t))) }
@@ -448,7 +448,7 @@ fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
         }
         N_TRIMME => neu_str(js_trim(st)),
         N_ZEICHEN => {
-            let n = zeichen_anzahl(bytes(o));
+            let n = zeichen_anzahl(o);
             let i = a(pos, 0);
             if !(ist_zahl(i) && ist_ganz(f(i)) && f(i) >= 1.0 && f(i) <= n as f64) {
                 let mut t = Tb::neu();
@@ -459,7 +459,7 @@ fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
                 wirf_tb(K_KEINSTUECK, &t);
                 return KARTON;
             }
-            let c = st.chars().nth(f(i) as usize - 1).unwrap();
+            let c = zeichen_an(o, f(i) as usize - 1);
             let mut b = [0u8; 4];
             neu_str(c.encode_utf8(&mut b))
         }
@@ -467,6 +467,7 @@ fn text_methode(o: W, id: u32, pos: &[W], _knoten: i32) -> W {
             let n = match ganz_pruefen(a(pos, 0), "wiederhole") { Some(n) => n, None => return KARTON };
             if n < 0.0 { wirf_ananas(K_RECHEN, "Negativ oft wiederholen? Das geht nicht."); return KARTON; }
             let b = bytes(o);
+            if b.is_empty() || n == 0.0 { return neu_str(""); }
             if (b.len() as f64) * n > 512.0 * 1024.0 * 1024.0 { wirf_ananas(K_LAUFZEIT, "Der Kühlschrank ist voll (Speicherlimit erreicht)."); return KARTON; }
             let mut v = Vec::with_capacity(b.len() * n as usize);
             for _ in 0..(n as usize) { v.extend_from_slice(b); }
