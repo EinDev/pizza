@@ -1615,6 +1615,59 @@ test("fenster.js: kein Browser-Kontextmenü („Neu laden“ leerte das Fenster)
   }
 });
 
+test("fenster.js: Ereignisse warten, bis das Programm wartet – Tippen und X während eines Rückrufs (K-182)", () => {
+  const fs = require("node:fs");
+  const dir = path.dirname(THEKE);
+  const dom = new JSDOM('<!doctype html><div id="theke"></div>', { runScripts: "outside-only", pretendToBeVisual: true });
+  const win = dom.window, post = [];
+  win.ipc = { postMessage: (t) => post.push(JSON.parse(t)) };
+  for (const f of ["theke.js", "fenster.js"]) win.eval(fs.readFileSync(path.join(dir, f), "utf8"));
+  const an = (n) => win.pizzaThekeEmpfange(JSON.stringify(n));
+  const hole = () => { post.length = 0; an({ op: "warte" }); return post.slice(); };
+  const el = () => win.document.querySelector("input");
+  const enter = () => el().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  an({ v: 1, op: "baum", wurzel: { id: "e", art: "eingabe" } });
+  assert.deepEqual(hole(), [], "noch nichts da");
+  tippe({ win }, el(), "hallo");
+  assert.deepEqual(post, [{ typ: "aenderung", id: "e", wert: "hallo" }], "das Programm wartet: sofort");
+  enter();
+  assert.equal(post.length, 1, "je Warten genau ein Ereignis");
+  assert.deepEqual(hole(), [{ typ: "enter", id: "e", wert: "hallo" }]);
+  // langsamer Rückruf: weitergetippt, danach leert das Programm das Feld
+  tippe({ win }, el(), "hallox");
+  an({ v: 1, op: "aendere", aenderungen: [{ id: "e", wert: "" }] });
+  assert.equal(el().value, "x", "Taste geht nicht verloren");
+  assert.equal(post.length, 1);
+  // X während des Rückrufs: hinter den wartenden Ereignissen, einmal
+  an({ op: "geschlossen" });
+  an({ op: "geschlossen" });
+  assert.deepEqual(hole(), [{ typ: "aenderung", id: "e", wert: "x" }], "nachgeführter Wert");
+  assert.deepEqual(hole(), [{ typ: "geschlossen" }]);
+  assert.deepEqual(hole(), []);
+  win.close();
+});
+
+test("fenster.js: gestaute Schläge eines Takts werden ein Ereignis (K-084)", async () => {
+  const fs = require("node:fs");
+  const dir = path.dirname(THEKE);
+  const dom = new JSDOM('<!doctype html><div id="theke"></div>', { runScripts: "outside-only", pretendToBeVisual: true });
+  const win = dom.window, post = [];
+  win.ipc = { postMessage: (t) => post.push(JSON.parse(t)) };
+  for (const f of ["theke.js", "fenster.js"]) win.eval(fs.readFileSync(path.join(dir, f), "utf8"));
+  const an = (n) => win.pizzaThekeEmpfange(JSON.stringify(n));
+  an({ v: 1, op: "baum", wurzel: { id: "t", art: "takt", intervall: 100 } });
+  await new Promise((ok) => setTimeout(ok, 450));
+  post.length = 0;
+  an({ op: "warte" });
+  assert.equal(post.length, 1);
+  assert.equal(post[0].typ, "takt");
+  assert.ok(post[0].anzahl >= 2, "anzahl " + post[0].anzahl);
+  const n = post.length;
+  an({ op: "warte" });
+  assert.equal(post.length, n, "nichts blieb liegen");
+  win.close();
+});
+
 // ------------------------------------------------------------------ Bedienung im Browser: Umbau, Fokus, Eingabe
 const umbau = (t, ...aenderungen) => t.empfange({ v: 1, op: "aendere", aenderungen });
 const tippe = ({ win }, el, text, marke = text.length) => {

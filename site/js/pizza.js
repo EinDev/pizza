@@ -7228,6 +7228,7 @@
       this.titel = titel; this.breite = breite; this.hoehe = hoehe;
       this.offen = false; this.bildnummer = 0; this.schliessen = false; this.imRueckruf = false;
       this.uhrBasis = 0;   // Uhr.jetzt() bei „neu Herd“ (Sekunden)
+      this.pause = 0; this.zuSeit = null;   // Klangzeit ohne Fenster (K-181): Summe bisheriger Pausen, Uhrstand beim Zugehen (Sekunden)
       // Eingabe als Zustand (SPEC §18.3); vor* = Zustand vor dem letzten takt-Ereignis, erster = erster Takt des Ereignisses
       this.tasten = new Set(); this.vorTasten = this.tasten;
       this.mausX = 0; this.mausY = 0; this.knoepfe = 0; this.vorKnoepfe = 0; this.erster = false;
@@ -8252,6 +8253,7 @@
       if (this.onHerd !== null) { try { this.onHerd(art, daten); } catch (x) { /* Renderer-Fehler ignorieren */ } }
     },
     herdOeffne(h) {
+      if (h.zuSeit !== null) { h.pause += (this.schritte + this.offset) / 1000 - h.zuSeit; h.zuSeit = null; }   // K-181
       h.offen = true;
       this.hk.e.paket_voll();     // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
       this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
@@ -8261,6 +8263,7 @@
     herdFensterZu(h) {
       this.schallAus();
       h.offen = false;
+      h.zuSeit = (this.schritte + this.offset) / 1000;   // ab hier läuft die Klangzeit mit der Uhr (K-181)
       h.gefangen = false;
       this.klangFlush();
     },
@@ -8763,10 +8766,13 @@
     },
     // simulierte Zeit (Sekunden) einer Spur: mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt()). Für
     // Spuren von vor dem Herd läuft die Bildzeit ab dem Uhrstand bei „neu Herd“ weiter (herd.uhrBasis) – kein Sprung der Zeit.
+    // Nach dem Schließen des Fensters kommt die Uhrzeit seither dazu und bleibt beim nächsten backe erhalten (K-181).
     klangJetzt(s) {
       const h = this.herd;
-      if (h === null) return (this.schritte + this.offset) / 1000;
-      return s.vorHerd ? h.uhrBasis + h.bildnummer / 60 : h.bildnummer / 60;
+      const uhr = (this.schritte + this.offset) / 1000;
+      if (h === null) return uhr;
+      const t = h.bildnummer / 60 + (h.zuSeit === null ? h.pause : h.pause + (uhr - h.zuSeit));
+      return s.vorHerd ? h.uhrBasis + t : t;
     },
     klangLaeuft(s) { return !s.gestoppt && this.klangJetzt(s) < s.ende; },
     // Ereignis { typ: "klang", art, … }: mit offenem Herd-Fenster bis zum nächsten Bild (bzw. schliesse) gesammelt, damit ein Klang

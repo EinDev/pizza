@@ -3,6 +3,10 @@
  *   Seite → Host:  window.ipc.postMessage("<Ereignis-JSON>")            (wry-IPC)
  * Beim Start schickt die Seite einmal {"typ":"bereit"} – das ist KEIN Programm-Ereignis; der Host
  * puffert bis dahin seine Nachrichten und reicht "bereit" nicht ans Programm weiter.
+ * Neben dem Theke-Protokoll (v1) kennt die Hülle zwei Brücken-Nachrichten des Hosts (K-182), die der Renderer nie sieht:
+ *   {"op":"warte"}        das Programm wartet in bediene() → genau ein Ereignis schicken, sobald eines da ist
+ *   {"op":"geschlossen"}  der Nutzer hat das Fenster geschlossen → {"typ":"geschlossen"} hinter die wartenden Ereignisse
+ * Bis zum nächsten "warte" bleiben Ereignisse hier in der Schlange; der Renderer führt sie dort nach (optionen.unterwegs).
  */
 (function () {
   "use strict";
@@ -11,12 +15,28 @@
     if (window.ipc && typeof window.ipc.postMessage === "function") window.ipc.postMessage(json);
     else if (window.console) console.log("[Theke → Host]", json);
   }
+  var schlange = [], wartet = false;   // Ereignisse, die das Programm noch nicht abgeholt hat
+  function anzahl(e) { return typeof e.anzahl === "number" && e.anzahl >= 1 && e.anzahl % 1 === 0 ? e.anzahl : 1; }
+  function sende(ereignis) {
+    if (wartet) { wartet = false; posten(ereignis); return; }
+    var letztes = schlange[schlange.length - 1];
+    // K-084: gestaute Schläge desselben Takts zu einem zusammenfassen (wie im Playground)
+    if (letztes && ereignis.typ === "takt" && letztes.typ === "takt" && letztes.id === ereignis.id) {
+      schlange[schlange.length - 1] = { typ: "takt", id: letztes.id, anzahl: anzahl(letztes) + anzahl(ereignis) };
+    } else schlange.push(ereignis);
+  }
   var theke = window.PizzaTheke.erzeuge(document.getElementById("theke"), {
     thema: "auto",
-    sende: posten,
+    sende: sende,
+    unterwegs: function () { return schlange; },
     fenster: function (info) { document.title = info.titel || "Theke"; }
   });
-  window.pizzaThekeEmpfange = function (json) { theke.empfange(json); };
+  window.pizzaThekeEmpfange = function (json) {
+    if (json === '{"op":"warte"}') {
+      if (schlange.length) posten(schlange.shift()); else wartet = true;
+    } else if (json === '{"op":"geschlossen"}') theke.schliessen();
+    else theke.empfange(json);
+  };
   // Kein Browser-Kontextmenü („Neu laden“ leerte das Fenster für immer); in Textfeldern bleibt es für Kopieren/Einfügen.
   document.addEventListener("contextmenu", function (e) {
     var z = e.target;

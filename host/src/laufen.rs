@@ -339,7 +339,8 @@ pub enum Ui {
     /// Vorgegebene Ereignisse (`--ui-ereignisse`, JSON-Lines); erschöpft → `{"typ":"geschlossen"}`, danach -1.
     Vorgabe(VecDeque<String>),
     /// Echtes Fenster: `an` reicht Nachrichten an den Fenster-Thread, `von` liefert Renderer-Ereignisse
-    /// (Kanal zu → wie `geschlossen`).
+    /// (Kanal zu → wie `geschlossen`). Wartet das Programm und liegt nichts im Kanal, bekommt `an` einmal [`WARTE`] – danach ist
+    /// genau ein Ereignis zu liefern (K-182; die Hülle `site/js/theke/fenster.js` versteht die Nachricht direkt).
     Fenster { an: Box<dyn Fn(String) + Send>, von: std::sync::mpsc::Receiver<String> },
 }
 
@@ -351,6 +352,9 @@ impl std::fmt::Debug for Ui {
         }
     }
 }
+
+/// Brücken-Nachricht an das Fenster: `bediene()` wartet auf das nächste Ereignis (K-182, nicht Teil des Theke-Protokolls).
+pub const WARTE: &str = "{\"op\":\"warte\"}";
 
 const GESCHLOSSEN: &str = "{\"typ\":\"geschlossen\"}";
 
@@ -376,10 +380,13 @@ impl UiZustand {
         let e = match &mut self.ui {
             None => None,
             Some(Ui::Vorgabe(v)) => Some(v.pop_front().unwrap_or_else(|| GESCHLOSSEN.to_string())),
-            Some(Ui::Fenster { von, .. }) => {
+            Some(Ui::Fenster { an, von }) => {
                 let e = match self.vorgemerkt.take() {
                     Some(v) => v,
-                    None => von.recv().unwrap_or_else(|_| GESCHLOSSEN.to_string()),
+                    None => von.try_recv().unwrap_or_else(|_| {
+                        an(WARTE.to_string());
+                        von.recv().unwrap_or_else(|_| GESCHLOSSEN.to_string())
+                    }),
                 };
                 // K-084: gestaute Schläge desselben Takts direkt dahinter zu einem Ereignis zusammenfassen
                 // (Summe der `anzahl`, wie die Playground-Brücke); alles andere bleibt in Reihenfolge.
@@ -454,7 +461,7 @@ pub fn takt_zusammenfassen(erstes: String, _weitere: impl Iterator<Item = String
     (erstes, None)
 }
 
-fn ist_geschlossen(e: &str) -> bool {
+pub(crate) fn ist_geschlossen(e: &str) -> bool {
     let kompakt: String = e.chars().filter(|c| !c.is_whitespace()).collect();
     kompakt.contains("\"typ\":\"geschlossen\"")
 }
@@ -672,11 +679,14 @@ pub const INTERNER_FEHLER: &str = "Ungefangene Ananas – LaufzeitAnanas: Intern
 /// Gültige Exit-Codes (SPEC §12, K-046).
 const EXIT_CODES: [i32; 5] = [0, 1, 2, 3, 39];
 
+/// Überlauf des Wirt-Stapels (wasmi `StackOverflow`, auch in einem Koch): derselbe Text wie bei T > 1500 (SPEC §14.4).
+pub const STAPELUEBERLAUF: &str = "Ungefangene Ananas – LaufzeitAnanas: Zu viele Pizzen übereinander (Stapelüberlauf).";
+
 fn interner_fehler(detail: String) -> Ereignis {
     Ereignis::Fehler {
         code: "LaufzeitAnanas".into(),
         art: "ananas".into(),
-        text: INTERNER_FEHLER.into(),
+        text: if detail.contains("call stack exhausted") { STAPELUEBERLAUF } else { INTERNER_FEHLER }.into(),
         datei: None,
         zeile: None,
         spalte: None,

@@ -7,15 +7,20 @@
 //!   die CSP der Seite (`script-src 'self'`) passt – kein Server, kein Netzwerk.
 //! - Brücke (site/js/theke/README.md): Seite → Host `window.ipc.postMessage(json)`, zuerst einmal `{"typ":"bereit"}`
 //!   (nicht ans Programm); Host → Seite `pizzaThekeEmpfange(<JSON als JS-String>)`, gepuffert bis `bereit`.
-//! - Nutzer schließt das Fenster → Host schickt `{"typ":"geschlossen"}` an `ui_warte`; `op: "schliesse"` → Fenster zu.
+//! - Ereignisse warten in der Seite (`fenster.js`), bis `bediene()` wartet ([`WARTE`]); je Warten geht genau eines hinaus (K-182).
+//! - Nutzer schließt das Fenster → die Seite reiht `{"typ":"geschlossen"}` hinter die wartenden Ereignisse; bis das Programm es
+//!   abgeholt hat, bleibt das Fenster zu ([`Bruecke`]). `op: "schliesse"` → Fenster zu.
 //! - Programmende → Fenster zu, Prozess endet mit dem Exit-Code des Programms.
 //! - Kein Fenster möglich (keine Anzeige, WebView2/WebKitGTK fehlt) → verständliche Meldung, Exit 2 (K-096):
 //!   vorab per [`fenster_moeglich`] (main.rs, nur für Programme mit Theke), sonst beim Öffnen des Fensters.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::io::Write;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -24,14 +29,19 @@ use tao::window::WindowBuilder;
 use wry::http::{header::CONTENT_TYPE, Response, StatusCode};
 use wry::{WebContext, WebViewBuilder};
 
-use crate::laufen::Ui;
+use crate::laufen::{ist_geschlossen, Ui, WARTE};
 
 mod dateien {
     include!(concat!(env!("OUT_DIR"), "/theke_dateien.rs"));
 }
 
 const GESCHLOSSEN: &str = "{\"typ\":\"geschlossen\"}";
+/// Brücken-Nachricht an die Seite: der Nutzer hat das Fenster geschlossen (`fenster.js`, K-182).
+const X_GEDRUECKT: &str = "{\"op\":\"geschlossen\"}";
 const START_URL: &str = "theke://lokal/fenster.html";
+
+/// So lange darf die Seite nach dem X brauchen, bis sie dem wartenden Programm antwortet.
+const FRIST: Duration = Duration::from_secs(2);
 
 enum AnHaupt {
     Nachricht(String),
@@ -168,6 +178,95 @@ fn neue_groesse(letzte: &mut Option<(f64, f64)>, zu: bool, breite: Option<f64>, 
     neu
 }
 
+/// Stand der Brücke Seite ↔ Programm (K-182), nur im Hauptthread.
+#[derive(Default)]
+struct Bruecke {
+    /// Die Seite hat sich gemeldet (`bereit`).
+    bereit: bool,
+    /// Das Programm wartet auf ein Ereignis ([`WARTE`] ist gekommen, noch keines geliefert).
+    wartet: bool,
+    /// Der Nutzer hat das Fenster geschlossen, das Programm hat `geschlossen` noch nicht abgeholt.
+    x_offen: bool,
+    /// `geschlossen` ging nach [`FRIST`] an der Seite vorbei; meldet sie es doch noch, zählt es nicht ein zweites Mal.
+    ueberholt: bool,
+    /// Nachrichten bis `bereit`.
+    puffer: Vec<String>,
+}
+
+/// Was der Host daraufhin tut.
+#[derive(Debug, PartialEq)]
+enum Weiter {
+    Nichts,
+    /// Nachrichten der Reihe nach an die Seite.
+    Seite(Vec<String>),
+    /// `geschlossen` direkt ans Programm (die Seite ist noch nicht bereit, also kann kein Ereignis davor warten).
+    Geschlossen,
+}
+
+impl Bruecke {
+    fn seite(&mut self, m: &str) -> Weiter {
+        if self.bereit {
+            return Weiter::Seite(vec![m.to_string()]);
+        }
+        self.puffer.push(m.to_string());
+        Weiter::Nichts
+    }
+    fn direkt(&mut self) -> Weiter {
+        self.wartet = false;
+        self.x_offen = false;
+        Weiter::Geschlossen
+    }
+    /// Das Programm wartet.
+    fn warte(&mut self) -> Weiter {
+        self.wartet = true;
+        match (self.bereit, self.x_offen) {
+            (true, _) => self.seite(WARTE),
+            (false, true) => self.direkt(),
+            (false, false) => Weiter::Nichts, // `bereit` holt es nach
+        }
+    }
+    /// Der Nutzer schließt das Fenster.
+    fn x(&mut self) -> Weiter {
+        self.x_offen = true;
+        match (self.bereit, self.wartet) {
+            (true, _) => self.seite(X_GEDRUECKT),
+            (false, true) => self.direkt(),
+            (false, false) => Weiter::Nichts, // `bereit` oder das nächste `warte` holt es nach
+        }
+    }
+    /// Das Programm wartet auf das `geschlossen` der Seite – bleibt es aus, ist sie abgestürzt oder hängt.
+    fn schuldet(&self) -> bool {
+        self.bereit && self.x_offen && self.wartet
+    }
+    /// Die Frist ist um: das Schließen geht an der Seite vorbei.
+    fn frist_um(&mut self) -> Weiter {
+        self.ueberholt = true;
+        self.direkt()
+    }
+    fn bereit(&mut self) -> Weiter {
+        self.bereit = true;
+        let mut m = std::mem::take(&mut self.puffer);
+        if self.x_offen {
+            m.push(X_GEDRUECKT.to_string());
+        }
+        if self.wartet {
+            m.push(WARTE.to_string());
+        }
+        Weiter::Seite(m)
+    }
+    /// Die Seite liefert dem Programm ein Ereignis; `false` = nicht weiterreichen.
+    fn ereignis(&mut self, e: &str) -> bool {
+        if ist_geschlossen(e) {
+            if std::mem::take(&mut self.ueberholt) {
+                return false;
+            }
+            self.x_offen = false;
+        }
+        self.wartet = false;
+        true
+    }
+}
+
 enum Nie {}
 
 /// Öffnet Fenster + WebView und betreibt die Event-Loop (kehrt bei Erfolg nie zurück).
@@ -195,6 +294,8 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
     let mut kontext = WebContext::new(datenordner());
     let ipc_von = von.clone();
     let ipc_proxy = proxy.clone();
+    let bruecke = Rc::new(RefCell::new(Bruecke::default()));
+    let ipc_bruecke = bruecke.clone();
     let builder = WebViewBuilder::new_with_web_context(&mut kontext)
         .with_custom_protocol("theke".into(), |_id, req| ausliefern(req.uri().path()))
         .with_url(START_URL)
@@ -203,7 +304,7 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
             let kompakt: String = text.chars().filter(|c| !c.is_whitespace()).collect();
             if kompakt.contains("\"typ\":\"bereit\"") {
                 let _ = ipc_proxy.send_event(Fe::Bereit);
-            } else {
+            } else if ipc_bruecke.borrow_mut().ereignis(text) {
                 let _ = ipc_von.send(text.clone());
             }
         });
@@ -252,20 +353,34 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
     }
 
     // Host → Seite: Protokoll-JSON doppelt kodiert als JS-String (README der Theke).
-    let empfange = move |wv: &wry::WebView, m: &str| {
-        let js = format!("pizzaThekeEmpfange({});", serde_json::to_string(m).unwrap_or_else(|_| "\"\"".into()));
-        let _ = wv.evaluate_script(&js);
+    let tue = move |wv: &wry::WebView, w: Weiter| match w {
+        Weiter::Nichts => {}
+        Weiter::Seite(liste) => {
+            for m in liste {
+                let js = format!("pizzaThekeEmpfange({});", serde_json::to_string(&m).unwrap_or_else(|_| "\"\"".into()));
+                let _ = wv.evaluate_script(&js);
+            }
+        }
+        Weiter::Geschlossen => {
+            let _ = von.send(GESCHLOSSEN.to_string());
+        }
     };
 
-    let mut bereit = false;
-    let mut warteschlange: Vec<String> = Vec::new();
     let mut zu = false;
     let mut groesse: Option<(f64, f64)> = None;
+    let mut frist: Option<Instant> = None;
     let _ = proxy.send_event(Fe::Nachricht(erste));
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(Fe::Nachricht(m)) if m == WARTE => {
+                frist = None; // die Seite hat inzwischen geliefert
+                let w = bruecke.borrow_mut().warte();
+                tue(&webview, w);
+            }
+            // Hat das Programm das X noch nicht abgeholt (langsamer Rückruf), gilt seine Nachricht dem alten Fenster – es bleibt zu.
+            Event::UserEvent(Fe::Nachricht(_)) if bruecke.borrow().x_offen => {}
             Event::UserEvent(Fe::Nachricht(m)) => {
                 // Fenster-Steuerung aus der Nachricht (THEKE.md §3).
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&m) {
@@ -294,17 +409,12 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                         _ => {}
                     }
                 }
-                if bereit {
-                    empfange(&webview, &m);
-                } else {
-                    warteschlange.push(m);
-                }
+                let w = bruecke.borrow_mut().seite(&m);
+                tue(&webview, w);
             }
             Event::UserEvent(Fe::Bereit) => {
-                bereit = true;
-                for m in warteschlange.drain(..) {
-                    empfange(&webview, &m);
-                }
+                let w = bruecke.borrow_mut().bereit();
+                tue(&webview, w);
                 // Smoke-Test (CI/xvfb): ersten Knopf automatisch klicken → kompletter Rundweg über die WebView.
                 if std::env::var_os("PIZZA_THEKE_SMOKE").is_some() {
                     let _ = webview.evaluate_script(
@@ -323,17 +433,84 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                 fenster.set_visible(false);
                 if !zu {
                     zu = true;
-                    let _ = von.send(GESCHLOSSEN.to_string());
+                    let w = bruecke.borrow_mut().x();
+                    tue(&webview, w);
                 }
             }
             _ => {}
+        }
+        if !bruecke.borrow().schuldet() {
+            frist = None;
+        } else if Instant::now() >= *frist.get_or_insert_with(|| Instant::now() + FRIST) {
+            frist = None;
+            let w = bruecke.borrow_mut().frist_um();
+            tue(&webview, w);
+        }
+        if let Some(f) = frist {
+            *control_flow = ControlFlow::WaitUntil(f);
         }
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::neue_groesse;
+    use super::{neue_groesse, Bruecke, Weiter, GESCHLOSSEN, WARTE, X_GEDRUECKT};
+
+    fn seite(m: &[&str]) -> Weiter {
+        Weiter::Seite(m.iter().map(|x| x.to_string()).collect())
+    }
+
+    /// K-182: X während eines Rückrufs – bis das Programm `geschlossen` abgeholt hat, bleibt das Fenster zu.
+    #[test]
+    fn x_bleibt_offen_bis_abgeholt() {
+        let mut b = Bruecke::default();
+        assert_eq!(b.seite("baum"), Weiter::Nichts);
+        assert_eq!(b.warte(), Weiter::Nichts);
+        assert_eq!(b.bereit(), seite(&["baum", WARTE]));
+        b.ereignis(r#"{"typ":"klick","id":"z1"}"#);
+        assert_eq!(b.x(), seite(&[X_GEDRUECKT]));
+        assert!(b.x_offen);
+        assert_eq!(b.warte(), seite(&[WARTE]));
+        // erst kommt noch ein wartendes Ereignis, dann das Schließen
+        b.ereignis(r#"{"typ":"aenderung","id":"z2","wert":"\"typ\":\"geschlossen\""}"#);
+        assert!(b.x_offen);
+        b.warte();
+        b.ereignis(GESCHLOSSEN);
+        assert!(!b.x_offen && !b.wartet);
+    }
+
+    /// Kommt die Seite nie oder spät, beendet das X trotzdem das Warten.
+    #[test]
+    fn x_vor_bereit() {
+        let mut b = Bruecke::default();
+        b.warte();
+        assert_eq!(b.x(), Weiter::Geschlossen);
+        assert_eq!(b.bereit(), seite(&[]));
+        let mut b = Bruecke::default();
+        assert_eq!(b.x(), Weiter::Nichts);
+        assert_eq!(b.warte(), Weiter::Geschlossen);
+        assert!(!b.x_offen && !b.wartet);
+        let mut b = Bruecke::default();
+        b.x();
+        assert_eq!(b.bereit(), seite(&[X_GEDRUECKT]));
+    }
+
+    /// Stürzt die Seite ab, beendet das X das Programm trotzdem; eine nur langsame Seite schließt kein zweites Mal.
+    #[test]
+    fn x_ohne_antwort_der_seite() {
+        let mut b = Bruecke::default();
+        b.bereit();
+        b.x();
+        assert!(!b.schuldet());
+        b.warte();
+        assert!(b.schuldet());
+        assert_eq!(b.frist_um(), Weiter::Geschlossen);
+        assert!(!b.schuldet() && !b.x_offen);
+        b.warte();
+        assert!(!b.ereignis(GESCHLOSSEN) && b.wartet);
+        b.x();
+        assert!(b.ereignis(GESCHLOSSEN) && !b.x_offen);
+    }
 
     #[test]
     fn titel_aendert_die_groesse_nicht() {

@@ -1,0 +1,27 @@
+// Klang (K-181): Nach dem Schließen des Herd-Fensters kommt kein Bild mehr – die Klangzeit läuft dann mit der Uhr des Programms und
+// geht beim nächsten backe von dort in Bildzeit weiter, ohne zurückzuspringen.
+Klang kurz = Klang.ton(440, 0.1);
+Klang lang = Klang.ton(220, 1);
+Spur alt = lang.spiele(tonhoehe: 0.5);   // 2 s, von vor dem Herd
+Herd herd = neu Herd("Fenster zu", breite: 160, hoehe: 90);
+herd.backe(() -> { falls (herd.bildnummer() == 6) { herd.schliesse(); } });
+Spur a = kurz.spiele();
+Spur b = lang.spiele();
+Bote.sage(("zu: " + a.laeuft() + " " + b.laeuft() + " " + alt.laeuft()));
+Uhr.vorspulen(500ms);
+Bote.sage(("nach 0,5 s: " + a.laeuft() + " " + b.laeuft() + " " + alt.laeuft()));
+a.stoppe();                 // schon aus: kein Ereignis
+b.setzeTonhoehe(2);         // Rest ~0,5 s → ~0,25 s
+b.beimEnde(() -> { Bote.sage(("b zu Ende in Takt " + herd.bildnummer())); });
+alt.beimEnde(() -> { Bote.sage(("alt zu Ende in Takt " + herd.bildnummer())); });
+herd.backe(() -> { falls (herd.bildnummer() == 26) { herd.schliesse(); } });
+Bote.sage(("wieder zu: " + b.laeuft() + " " + alt.laeuft()));
+Uhr.vorspulen(700ms);
+Bote.sage(("nach 0,7 s: " + alt.laeuft()));
+Uhr.vorspulen(1s);
+Bote.sage(("nach 1,7 s: " + alt.laeuft()));
+herd.backe(() -> { });
+Spur c = kurz.spiele();     // vom Nutzer geschlossen: dasselbe
+Uhr.vorspulen(99ms);
+solange (c.laeuft()) { Uhr.vorspulen(1ms); }
+Bote.sage("c zu Ende");

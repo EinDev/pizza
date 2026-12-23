@@ -147,6 +147,12 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **`Uhr.vorspulen` (K-180)** über 2^53 ms hinaus wirft `RechenAnanas: So weit lässt sich die Uhr nicht vorspulen.`
 - **Endlose Rekursion über Felder und Konstruktoren (K-180)** endet auch im Browser mit der fangbaren Stapelüberlauf-Ananas;
   Feld-Initialisierer zählen dafür je Klasse eine Ebene.
+- **Klang ohne Herd-Fenster (K-181):** Nach `herd.schliesse()` (oder dem X) läuft die Klangzeit mit der Uhr des Programms weiter.
+  Ein danach gespielter Klang endet jetzt, statt für immer `laeuft()` = ja zu melden; das nächste `backe` zählt ohne Sprung weiter.
+- **Theke im eigenen Fenster (EXE/Linux, K-182):** Was während eines langsamen Rückrufs getippt wird, geht nicht mehr verloren, auch
+  wenn das Programm das Feld inzwischen ändert. Nach dem X bleibt das Fenster zu, auch wenn der laufende Rückruf `zeige()` ruft.
+- **Stapelüberlauf im nativen Host:** Läuft der Stapel des Hosts über, steht dort jetzt „Zu viele Pizzen übereinander
+  (Stapelüberlauf).“ statt „Interner Fehler im Ofen.“
 - **Wasm-Motor:** Speisekarten mit vielen Zahlen als Schlüssel sind deutlich schneller.
 - **Theke, dunkle Farbwelt:** Die Schrift auf roten (`tomate`) und grünen (`basilikum`) Knöpfen ist besser lesbar: Beide Farben
   sind etwas dunkler, der Kontrast liegt überall bei mindestens 4,5:1, auch beim Zeigen und Drücken.

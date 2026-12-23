@@ -114,6 +114,8 @@ Fenster geschlossen; Länge `> puffer_kap` → nichts geschrieben, Ereignis blei
 `optionen.onUiWarte` oder `optionen.uiEreignisse` gesetzt), `0` = keiner (→ `bediene()` meldet W0100 und kehrt zurück).
 Hosts ohne Theke implementieren `ui_senden` als No-Op (bzw. nur Ereignis) und `ui_warte` mit `-1` bzw. `0` für die Abfrage.
 Warten kostet keine Schritte. Die Laufzeit importiert beide Funktionen; Hosts müssen sie bereitstellen.
+Ein Host mit Fenster soll Ereignisse erst herausgeben, wenn `ui_warte` wartet, und dem Renderer die übrigen als `optionen.unterwegs`
+zeigen (K-182) – sonst überschreibt das Programm, was während eines langsamen Rückrufs getippt wurde.
 
 **`vorrat_lesen` / `vorrat_schreiben`** (K-079–K-081, K-106):
 - `name` ist die **Kennung** der Kammer (K-106): `name` ohne bzw. `namensraum/name` mit Namensraum (`pizza-imperium/spielstand`),
@@ -324,7 +326,7 @@ emit { typ: "ende", exitCode, schritte: inst.schritte(), zeitMs: inst.zeitMs() }
 - Pro Instanz wird `start` **höchstens einmal** aufgerufen.
 - **Trap** (Bug, Wasm-Stapelüberlauf, Speicher des Hosts erschöpft) während `start` (K-014): Der Host meldet
   `{ typ: "fehler", code: "LaufzeitAnanas", art: "ananas", text: "Ungefangene Ananas – LaufzeitAnanas: Interner Fehler im Ofen.", zeile: null, spalte: null, detail: "<Trap-Meldung>" }`
-  (fester Text; Details nur im optionalen Feld `detail`; ein Überlauf des Wirt-Stacks bekommt im JS-Host den Text
+  (fester Text; Details nur im optionalen Feld `detail`; ein Überlauf des Wirt-Stacks bekommt in allen Hosts den Text
   `… LaufzeitAnanas: Zu viele Pizzen übereinander (Stapelüberlauf).`, SPEC §14.4), Exit-Code **1**, danach `ende` mit `schritte()`/`zeitMs()`
   (nach einem Trap weiter aufrufbar). Ausnahme: der Host hat selbst in `panik` abgebrochen → Exit-Code 39 ohne Fehlerereignis.
 - Liefert `start` einen Exit-Code außerhalb {0, 1, 2, 3, 39}, behandelt der Host das wie einen Trap (K-046).

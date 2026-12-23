@@ -218,9 +218,10 @@ fn bereich(wo: &str, was: &str, w: f64, min: f64, max: f64) -> Option<f64> {
 // ---------------------------------------------------------------- Zeit, Ereignisse
 /// simulierte Zeit (Sekunden) einer Spur: mit Herd die Bildzeit (herd.zeit()), sonst die Uhr des Programms (Uhr.jetzt()). Für
 /// Spuren von vor dem Herd läuft die Bildzeit ab dem Uhrstand bei „neu Herd“ weiter – kein Sprung der Zeit.
+/// Nach dem Schließen des Fensters kommt die Uhrzeit seither dazu und bleibt beim nächsten backe erhalten (K-181).
 fn jetzt(vor_herd: bool) -> f64 {
     match crate::herd::bildzeit() {
-        Some((b, basis)) => if vor_herd { basis + b / 60.0 } else { b / 60.0 },
+        Some((t, basis)) => if vor_herd { basis + t } else { t },
         None => uhr(),
     }
 }

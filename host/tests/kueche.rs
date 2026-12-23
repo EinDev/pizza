@@ -2,11 +2,16 @@
 //! Retry (K-013), frühes Beenden (D3), Trap im Klon, verbotene Imports im Klon, `--koeche=1`, Chaos-Planung.
 
 use pizzahost::ereignis::{Ereignis, Senke};
-use pizzahost::laufen::{fuehre_aus, Optionen, INTERNER_FEHLER};
+use pizzahost::laufen::{fuehre_aus, Optionen, INTERNER_FEHLER, STAPELUEBERLAUF};
 
 /// Modul mit 4 Stücken. Stück i meldet Status 1, wenn i == `abbruch`; trappt, wenn i == `trap`; ruft `ausgabe`, wenn
 /// i == `ausgabe`. Bericht = u32 Status + Ziffer i + Ziffer des Merkers (in der Hauptinstanz vor dem Auftrag auf 7 gesetzt).
 fn modul(abbruch: i32, trap: i32, ausgabe: i32) -> Vec<u8> {
+    modul_mit(abbruch, trap, ausgabe, "unreachable")
+}
+
+/// Wie `modul`, mit dem Befehl `womit` als Trap (`$tief` ruft sich endlos selbst auf).
+fn modul_mit(abbruch: i32, trap: i32, ausgabe: i32, womit: &str) -> Vec<u8> {
     let src = format!(
         r#"(module
   (import "pizza" "ausgabe" (func $ausgabe (param i32 i32)))
@@ -14,8 +19,9 @@ fn modul(abbruch: i32, trap: i32, ausgabe: i32) -> Vec<u8> {
   (import "pizza" "kueche_bericht" (func $bericht (param i32 i32 i32) (result i32)))
   (memory (export "memory") 1)
   (data (i32.const 0) "-2inline")
+  (func $tief (call $tief))
   (func (export "kueche_stueck") (param $a i32) (param $i i32) (result i32 i32)
-    (if (i32.eq (local.get $i) (i32.const {trap})) (then unreachable))
+    (if (i32.eq (local.get $i) (i32.const {trap})) (then {womit}))
     (if (i32.eq (local.get $i) (i32.const {ausgabe})) (then (call $ausgabe (i32.const 0) (i32.const 2))))
     (i32.store (i32.const 2000) (i32.eq (local.get $i) (i32.const {abbruch})))
     (i32.store8 (i32.const 2004) (i32.add (i32.const 48) (local.get $i)))
@@ -93,6 +99,14 @@ fn trap_im_klon_ist_interner_fehler() {
     assert_eq!(code, 1);
     assert!(ausgaben(&e).is_empty());
     assert!(matches!(&e[0], Ereignis::Fehler { text, detail: Some(_), .. } if text == INTERNER_FEHLER), "{:?}", e);
+}
+
+/// SPEC §14.4: Läuft der Wirt-Stapel in einem Koch über, steht derselbe Text da wie in der Hauptinstanz.
+#[test]
+fn stapelueberlauf_im_klon() {
+    let (code, e) = lauf(&modul_mit(3, 2, 0, "(call $tief)"), 4, None);
+    assert_eq!(code, 1);
+    assert!(matches!(&e[0], Ereignis::Fehler { text, detail: Some(_), .. } if text == STAPELUEBERLAUF), "{:?}", e);
 }
 
 #[test]
