@@ -43,8 +43,8 @@ test("API-Oberfläche", mitUmgebung(({ PizzaTheke, t }) => {
   assert.equal(PizzaTheke.version, 1);
   for (const f of ["erzeuge", "registriere", "arten"]) assert.equal(typeof PizzaTheke[f], "function");
   for (const f of ["empfange", "zerstoere", "schliessen", "setzeThema"]) assert.equal(typeof t[f], "function");
-  assert.deepEqual(PizzaTheke.arten().sort(), ["abschnitt", "auswahl", "eingabe", "fortschritt", "haken", "knopf", "reihe", "reiter", "schild",
-    "stapel", "tabelle", "takt", "tastatur", "verweis"]);
+  assert.deepEqual(PizzaTheke.arten().sort(), ["abschnitt", "auswahl", "dialog", "eingabe", "fortschritt", "haken", "knopf", "raster", "reihe", "reiter",
+    "schild", "stapel", "tabelle", "takt", "tastatur", "ueberzug", "verweis"]);
 }));
 
 test("baum rendert alle v1-Zutaten mit echten Elementen", mitUmgebung(({ t, $ }) => {

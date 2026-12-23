@@ -27,7 +27,8 @@ class LaufzeitTypen {
         was = 'kein Zufall';
         break;
       case 'Theke': case 'Zutat': case 'Schild': case 'Knopf': case 'Eingabe': case 'Haken': case 'Stapel': case 'Reihe':
-      case 'Takt': case 'Fortschritt': case 'Abschnitt': case 'Tabelle': case 'Reiter': case 'Auswahl': case 'Tastatur': case 'Verweis': {
+      case 'Takt': case 'Fortschritt': case 'Abschnitt': case 'Tabelle': case 'Reiter': case 'Auswahl': case 'Tastatur': case 'Verweis':
+      case 'Raster': case 'Dialog': case 'Ueberzug': {
         if (this.klassen.has(typ.name) || v === null) {
           const k = this.klassen.get(typ.name);
           if (k === undefined || v === null || this.instanzVon(v, k)) return;
