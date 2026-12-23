@@ -39,7 +39,7 @@ async function starteBisEingabe(page) {
 e2e("Kopf: kein Knopf verdeckt einen anderen (320 … 1280 px, mit langem Projektnamen, auch im Lauf)", async ({ page, oeffne }) => {
   await oeffne();
   await page.$eval("#projekt-name", (e) => { e.textContent = "ein-projekt-mit-einem-wirklich-langen-namen"; });
-  for (const breite of [320, 360, 390, 430, 480, 700, 899, 900, 1000, 1024, 1100, 1150, 1199, 1200, 1280]) {
+  for (const breite of [320, 360, 390, 430, 480, 521, 560, 619, 620, 700, 899, 900, 1000, 1024, 1100, 1150, 1199, 1200, 1280]) {
     await page.setViewport({ width: breite, height: 740 });
     for (const laeuft of [false, true]) {
       await page.evaluate((an) => {

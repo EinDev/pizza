@@ -909,11 +909,12 @@ button.k-meldung:hover { border-color: currentColor; }
   .motor-wahl select { padding: 0 20px 0 26px; max-width: 108px; }
   .motor-badge { max-width: 150px; }
 }
-@media (max-width: 520px) {
+@media (max-width: 619.98px) { /* Motor nur als Symbol, sonst ragt „Doku & Beispiele“ aus dem Bild */
   .motor-wahl select { width: 32px; padding: 0; color: transparent; background-image: none; }
   .motor-wahl svg { left: 8px; }
-  .lauf-info { display: none; }
+  #knopf-palette { display: none; }
 }
+@media (max-width: 520px) { .lauf-info { display: none; } }
 /* Kopf auf Handys: Backen/Abbrechen, Motor und Werkzeuge passen nicht mehr nebeneinander und lagen übereinander (Tippen auf
    „Backen“ traf den Nachbarn). Es weichen: Programm-Download und – während eines Laufs – der Motor, dann das Logo, dann GitHub. */
 @media (max-width: 460px) {
@@ -1115,7 +1116,6 @@ button.k-meldung:hover { border-color: currentColor; }
 @media (max-width: 520px) {
   .marke.mit-bild .logo-bild { display: none; }
   .marke.mit-bild .logo { display: block; }
-  #knopf-palette { display: none; }
   .kopf-mitte .knopf, .kopf-mitte .motor-wahl { flex: none; }
   .kopf-mitte { gap: 6px; }
 }
