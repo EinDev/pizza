@@ -90,7 +90,7 @@ async function starteTeilen() {
   const daten = fs.mkdtempSync(path.join(tmp, "durchreiche-"));
   const dienst = await starteDurchreiche({
     host: "127.0.0.1", port: 0, umgebung: {}, log: () => {},
-    konfig: { daten, rateSchreiben: 0, rateBlobHoch: 0, rateFehlend: 0, loseJeIpBytes: 0, neueBytesJeIp: 0 },
+    konfig: { daten, rateSchreiben: 0, rateBlobHoch: 0, rateFehlend: 0, rateTischVerbinden: 0, rateTischBetreten: 0, rateTischRaum: 0, loseJeIpBytes: 0, neueBytesJeIp: 0 },
   });
   return { dienst, daten, basis: "http://127.0.0.1:" + dienst.port + "/" };
 }
@@ -194,6 +194,35 @@ export async function starteServer({ port = 0, wurzel = WURZEL, isolation = true
     if (istOrdner(datei) && istDatei(path.join(datei, "index.html"))) return lies(path.join(datei, "index.html"));
     return lies(path.join(wurzel, "index.html"));
   });
+  // Stammtisch wie nginx.conf „location = /api/stammtisch“: nur diese Kopfzeilen, Host der Seite als X-Forwarded-Host.
+  // tisch.trenne() kappt alle Leitungen (Netzausfall), tisch.zu = true lässt niemanden mehr durch.
+  const leitungen = new Set();
+  const tisch = {
+    zu: false,
+    dienst: t.dienst.tisch,
+    trenne: () => { for (const s of [...leitungen]) s.destroy(); },
+    get offen() { return leitungen.size; },
+  };
+  server.on("upgrade", (req, socket, kopf) => {
+    socket.on("error", () => {});
+    if (new URL(req.url, "http://x").pathname !== "/api/stammtisch" || tisch.zu || teilen.modus === "aus") return socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+    const h = { "X-Real-IP": "127.0.0.1", "X-Forwarded-Host": req.headers.host, Connection: "upgrade" };
+    for (const k of ["upgrade", "origin", "sec-websocket-key", "sec-websocket-version"]) if (req.headers[k] != null) h[k] = req.headers[k];
+    const weiter = http.request(t.basis + "api/stammtisch", { headers: h });
+    weiter.on("error", () => socket.destroy());
+    weiter.on("response", (a) => { socket.end("HTTP/1.1 " + a.statusCode + " Nein\r\nConnection: close\r\n\r\n"); a.resume(); });
+    weiter.on("upgrade", (a, innen, rest) => {
+      socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + a.headers["sec-websocket-accept"] + "\r\n\r\n");
+      if (rest.length) socket.write(rest);
+      if (kopf.length) innen.write(kopf);
+      leitungen.add(socket);
+      innen.on("error", () => {});
+      socket.on("close", () => { leitungen.delete(socket); innen.destroy(); });
+      innen.on("close", () => socket.destroy());
+      socket.pipe(innen); innen.pipe(socket);
+    });
+    weiter.end();
+  });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
@@ -204,9 +233,11 @@ export async function starteServer({ port = 0, wurzel = WURZEL, isolation = true
         csp,
         header: basisHeader,
         teilen,
+        tisch,
         isolation,
         anfragen,
         stop: async () => {
+          tisch.trenne();
           await new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); });
           await t.dienst.schliesse();
           fs.rmSync(t.daten, { recursive: true, force: true });
