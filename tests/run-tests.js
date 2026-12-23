@@ -979,6 +979,11 @@ function cli() {
     gleich([s.code, s.err], [2, "PizzaFehler P0001: Erwartet ';' nach Anweisung, gefunden 'Bote' (Zeile 1, Spalte 13)\n"]);
     const l = lauf(['--saat=1', '--schritte=50', datei('limit.pizza', 'solange (ja) { }\n')]);
     gleich([l.code, l.err], [3, 'PizzaFehler P0002: Die Pizza ist noch im Ofen. (Schrittlimit erreicht – Endlosschleife?) (Zeile 1, Spalte 1)\n']);
+    // vertipptes Limit wird gemeldet statt still durch das Standardlimit ersetzt (Text und Exit-Code wie pizza-host)
+    for (const o of ['--schritte=abc', '--schritte=1_000', '--schritte=']) {
+      const f = lauf(['--saat=1', o, p]);
+      gleich([f.code, f.out, f.err], [2, '', 'Ungültiges Schrittlimit: ' + o + '\n'], o);
+    }
   });
 
   test('-- beendet die Optionen: Rest unverändert an hauptgang(args), nur das erste -- zählt', () => {

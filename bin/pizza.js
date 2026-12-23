@@ -42,7 +42,11 @@ for (let i = 0; i < roh.length; i++) {
   if (datei === null && !optionenZu && a.startsWith('--')) {
     if (a === '--ast') optionen.ast = true;
     else if (a === '--info') optionen.info = true;
-    else if (a.startsWith('--schritte=')) optionen.schrittLimit = Number(a.slice(11));
+    else if (a.startsWith('--schritte=')) {
+      const n = Number(a.slice(11));
+      if (Number.isNaN(n) || a.slice(11).trim() === '') { console.error('Ungültiges Schrittlimit: ' + a); process.exit(2); }
+      optionen.schrittLimit = n;
+    }
     else if (a.startsWith('--saat=')) {
       const n = Number(a.slice(7));
       if (!Number.isInteger(n)) { console.error('--saat braucht eine Ganzzahl.'); process.exit(2); }

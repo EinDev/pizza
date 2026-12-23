@@ -1,6 +1,7 @@
 //! Ereignisse (Schema wie ARCHITEKTUR.md §1) und ihre Ausgabe als Text oder JSON-Zeilen.
 
 use std::io::{self, IsTerminal, Write};
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ereignis {
@@ -294,6 +295,27 @@ pub fn info_zeile(exit_code: i32, schritte: f64, zeit_ms: f64, koeche: Option<us
     t
 }
 
+/// Erster Schreibfehler auf stdout (Platte voll, Dateigröße begrenzt …).
+static AUSGABEFEHLER: OnceLock<String> = OnceLock::new();
+
+/// Merkt sich den ersten Schreibfehler auf stdout. Eine geschlossene Pipe (`… | head`) ist keiner: dort endet nur der Leser.
+pub fn merke_ausgabefehler(r: io::Result<()>) {
+    if let Err(e) = r {
+        if e.kind() != io::ErrorKind::BrokenPipe {
+            let _ = AUSGABEFEHLER.set(e.to_string());
+        }
+    }
+}
+
+/// Am Ende des Laufs: stdout leeren und verlorene Ausgabe melden – abgeschnittener Text darf nicht als Erfolg gelten.
+/// Liefert den Exit-Code (`code`, bei Schreibfehler 1 statt 0).
+pub fn ausgabe_abschliessen(code: i32) -> i32 {
+    merke_ausgabefehler(io::stdout().flush());
+    let Some(e) = AUSGABEFEHLER.get() else { return code };
+    let _ = writeln!(io::stderr(), "Ausgabe konnte nicht geschrieben werden: {}", e);
+    if code == 0 { 1 } else { code }
+}
+
 impl Senke {
     pub fn konsole(info: bool) -> Self {
         let farbe = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
@@ -303,7 +325,7 @@ impl Senke {
     /// Hinweiszeile der Hülle (kein Ereignis), z. B. `Saat: N` (K-077): Konsole → stderr (grau bei TTY),
     /// JSON → stderr ohne Farbe, Sammeln → verworfen.
     pub fn hinweis(&mut self, text: &str) {
-        let _ = io::stdout().flush();
+        merke_ausgabefehler(io::stdout().flush());
         match self {
             Senke::Sammeln(_) => {}
             Senke::Json => {
@@ -321,7 +343,7 @@ impl Senke {
     pub fn ende(&mut self, exit_code: i32, schritte: f64, zeit_ms: f64, koeche: Option<usize>) {
         match (&*self, koeche) {
             (Senke::Konsole { farbe, info: true, .. }, Some(_)) => {
-                let _ = io::stdout().flush();
+                merke_ausgabefehler(io::stdout().flush());
                 let t = info_zeile(exit_code, schritte, zeit_ms, koeche);
                 let t = if *farbe { format!("[90m{}[0m", t) } else { t };
                 let _ = writeln!(io::stderr(), "{}", t);
@@ -335,8 +357,8 @@ impl Senke {
             Senke::Sammeln(v) => v.push(e),
             Senke::Json => {
                 let mut out = io::stdout().lock();
-                let _ = writeln!(out, "{}", e.als_json());
-                let _ = out.flush();
+                merke_ausgabefehler(writeln!(out, "{}", e.als_json()));
+                merke_ausgabefehler(out.flush());
             }
             Senke::Konsole { farbe, info, debug } => {
                 let f = |code: &str, t: &str| {
@@ -350,10 +372,10 @@ impl Senke {
                     Ereignis::Ausgabe { text, umbruch } => {
                         let mut out = io::stdout().lock();
                         if *umbruch {
-                            let _ = writeln!(out, "{}", text);
+                            merke_ausgabefehler(writeln!(out, "{}", text));
                         } else {
-                            let _ = write!(out, "{}", text);
-                            let _ = out.flush();
+                            merke_ausgabefehler(write!(out, "{}", text));
+                            merke_ausgabefehler(out.flush());
                         }
                     }
                     // Kein Echo: das macht das Terminal. UI-Nachrichten gehen ans Fenster, nicht auf die Konsole.
@@ -363,20 +385,20 @@ impl Senke {
                     Ereignis::Leeren => {
                         let mut out = io::stdout().lock();
                         if out.is_terminal() {
-                            let _ = write!(out, "\x1b[2J\x1b[3J\x1b[H");
+                            merke_ausgabefehler(write!(out, "\x1b[2J\x1b[3J\x1b[H"));
                         }
-                        let _ = out.flush();
+                        merke_ausgabefehler(out.flush());
                     }
                     Ereignis::Fehlerausgabe { text } => {
-                        let _ = io::stdout().flush();
+                        merke_ausgabefehler(io::stdout().flush());
                         let _ = writeln!(io::stderr(), "{}", f("31", text));
                     }
                     Ereignis::Warnung { text, datei, zeile, spalte, .. } => {
-                        let _ = io::stdout().flush();
+                        merke_ausgabefehler(io::stdout().flush());
                         let _ = writeln!(io::stderr(), "{}", f("33", &meldung_text(text, datei.as_deref(), *zeile, *spalte)));
                     }
                     Ereignis::Fehler { text, datei, zeile, spalte, .. } => {
-                        let _ = io::stdout().flush();
+                        merke_ausgabefehler(io::stdout().flush());
                         let _ = writeln!(io::stderr(), "{}", f("1;31", &meldung_text(text, datei.as_deref(), *zeile, *spalte)));
                         if let (true, Ereignis::Fehler { detail: Some(d), .. }) = (*debug, &e) {
                             let _ = writeln!(io::stderr(), "{}", f("90", &format!("detail: {}", d)));
@@ -384,11 +406,11 @@ impl Senke {
                     }
                     Ereignis::Panik { text } => {
                         // Banner nach stderr wie bin/pizza.js und HOST-ABI §7 (Farbe nur bei TTY).
-                        let _ = io::stdout().flush();
+                        merke_ausgabefehler(io::stdout().flush());
                         let _ = writeln!(io::stderr(), "{}", f("1;33;41", text));
                     }
                     Ereignis::Ende { exit_code, schritte, zeit_ms } => {
-                        let _ = io::stdout().flush();
+                        merke_ausgabefehler(io::stdout().flush());
                         if *info {
                             let _ = writeln!(io::stderr(), "{}", f("90", &info_zeile(*exit_code, *schritte, *zeit_ms, None)));
                         }

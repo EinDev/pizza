@@ -9,10 +9,11 @@
 //! dieselben Optionen direkt hinter dem Programmnamen, alles ab dem ersten Nicht-Options-Argument geht an `hauptgang`;
 //! `--` beendet die Optionen (z. B. `programm.exe -- --x`), alles danach geht unverändert an `hauptgang`.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use pizzahost::ereignis::Senke;
+use pizzahost::ereignis::{self, Senke};
 use pizzahost::{karton, konsole, laufen};
 
 const OPTIONEN: &str = "Optionen:
@@ -78,6 +79,24 @@ fn beende(code: i32) -> ExitCode {
     ExitCode::from((code & 0xff) as u8)
 }
 
+/// Auskunft der Hülle auf stdout, danach Ende (`println!` bräche bei geschlossener Pipe oder voller Platte mit einer Panik ab).
+fn auskunft(text: &str) -> ExitCode {
+    use std::io::Write;
+    ereignis::merke_ausgabefehler(writeln!(std::io::stdout(), "{}", text));
+    beende(ereignis::ausgabe_abschliessen(0))
+}
+
+/// Führt das Programm aus; ging Ausgabe verloren, wird das gemeldet und aus Exit 0 wird 1.
+fn fuehre_aus(pkarton: &[u8], args: &[String], opt: laufen::Optionen, senke: &mut Senke) -> i32 {
+    ereignis::ausgabe_abschliessen(laufen::fuehre_aus(pkarton, args, opt, senke))
+}
+
+/// Rest eines Arguments hinter `anfang` Bytes ASCII (`--vorrat=`) – für Pfade, die kein gültiges UTF-8 sein müssen.
+fn os_rest(x: &OsStr, anfang: usize) -> OsString {
+    // SAFETY: geteilt wird direkt hinter einem geprüften ASCII-Text, der Rest ist damit selbst gültig kodiert.
+    unsafe { OsStr::from_encoded_bytes_unchecked(&x.as_encoded_bytes()[anfang..]) }.to_os_string()
+}
+
 /// Was `--vorrat-loeschen…` löschen soll (K-088).
 enum Loeschen {
     Eine(String),
@@ -94,7 +113,7 @@ struct Aufruf {
     vorrat_ordner: Option<PathBuf>,
     kein_vorrat: bool,
     loeschen: Option<Loeschen>,
-    datei: Option<String>,
+    datei: Option<OsString>,
     args: Vec<String>,
     /// `--herd-bilder=ordner`: Offscreen-PNGs statt Fenster.
     herd_bilder: Option<PathBuf>,
@@ -143,8 +162,9 @@ fn vorrat_standard_ordner() -> Option<PathBuf> {
 }
 
 /// Liest die Optionen (bis zum ersten Nicht-Options-Argument, wie bin/pizza.js). `eingebettet`: kein Dateiname,
-/// alle weiteren Argumente gehören dem Programm. `Err` = sofort mit diesem Code beenden (Hilfe/Fehler ausgegeben).
-fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode> {
+/// alle weiteren Argumente gehören dem Programm. Pfade bleiben, wie das System sie liefert; Optionen und Programmargumente
+/// mit ungültigem UTF-8 bekommen Ersatzzeichen (wie Node). `Err` = sofort mit diesem Code beenden (Hilfe/Fehler ausgegeben).
+fn lies_aufruf(argv: Vec<OsString>, eingebettet: bool) -> Result<Aufruf, ExitCode> {
     let mut a = Aufruf::default();
     let mut optionen_zu = false;
     let mut strich = false;
@@ -153,7 +173,8 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
         eprintln!("{}", t);
         Err(beende(2))
     };
-    while let Some(x) = argv.next() {
+    while let Some(roh) = argv.next() {
+        let x = roh.to_string_lossy().into_owned();
         // `--` beendet die Optionen (wie bin/pizza.js): das erste `--` vor dem ersten Programmargument wird verbraucht,
         // alles danach geht unverändert an `hauptgang(args)`; ein späteres `--` bleibt Argument.
         if x == "--" && !strich && a.args.is_empty() {
@@ -172,17 +193,18 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
                             let z = laufen::zeilen(&t).into_iter().filter(|l| !l.trim().is_empty()).collect();
                             a.opt.ui = Some(laufen::Ui::Vorgabe(z));
                         }
-                        Err(e) => return fehler(&format!("UI-Ereignisdatei nicht lesbar: {} ({})", pfad, e)),
+                        Err(e) => return fehler(&format!("UI-Ereignisdatei nicht lesbar: {} ({})", pfad.display(), e)),
                     }
                 }
                 s if s == "--eingabe" || s.starts_with("--eingabe=") => {
-                    let pfad = if s == "--eingabe" { argv.next().unwrap_or_default() } else { s[10..].to_string() };
+                    let pfad = if s == "--eingabe" { argv.next().unwrap_or_default() } else { os_rest(&roh, 10) };
                     if pfad.is_empty() {
                         return fehler("--eingabe braucht eine Datei.");
                     }
-                    match std::fs::read_to_string(&pfad) {
-                        Ok(t) => a.opt.eingabe = Some(laufen::zeilen(&t)),
-                        Err(e) => return fehler(&format!("Eingabedatei nicht lesbar: {} ({})", pfad, e)),
+                    // ungültiges UTF-8 → Ersatzzeichen (wie stdin und bin/pizza.js)
+                    match std::fs::read(&pfad) {
+                        Ok(b) => a.opt.eingabe = Some(laufen::zeilen(&String::from_utf8_lossy(&b))),
+                        Err(e) => return fehler(&format!("Eingabedatei nicht lesbar: {} ({})", pfad.display(), e)),
                     }
                 }
                 "--ereignisse-json" => a.json = true,
@@ -191,13 +213,13 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
                     if s.len() == 14 {
                         return fehler("--klang-datei braucht einen Dateinamen.");
                     }
-                    a.klang_datei = Some(PathBuf::from(&s[14..]));
+                    a.klang_datei = Some(PathBuf::from(os_rest(&roh, 14)));
                 }
                 s if s.starts_with("--herd-bilder=") => {
                     if s.len() == 14 {
                         return fehler("--herd-bilder braucht einen Ordner.");
                     }
-                    a.herd_bilder = Some(PathBuf::from(&s[14..]));
+                    a.herd_bilder = Some(PathBuf::from(os_rest(&roh, 14)));
                 }
                 s if s.starts_with("--herd-nur=") => {
                     let nr: Result<Vec<u64>, _> = s[11..].split(',').map(|n| n.trim().parse::<u64>()).collect();
@@ -211,13 +233,16 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
                 "--kein-vorrat" => a.kein_vorrat = true,
                 "--vorrat-loeschen-alle" => a.loeschen = Some(Loeschen::Alle),
                 s if s == "--vorrat-loeschen" || s.starts_with("--vorrat-loeschen=") => {
-                    let n = if s == "--vorrat-loeschen" { argv.next() } else { Some(s[18..].to_string()) };
+                    let n = if s == "--vorrat-loeschen" { argv.next().map(|n| n.to_string_lossy().into_owned()) } else { Some(s[18..].to_string()) };
                     let Some(n) = n else {
                         return fehler("--vorrat-loeschen braucht einen Kammernamen (alle Kammern: --vorrat-loeschen-alle).");
                     };
                     a.loeschen = Some(Loeschen::Eine(n));
                 }
-                s if s.starts_with("--vorrat=") => a.vorrat_ordner = Some(PathBuf::from(&s[9..])),
+                s if s.starts_with("--vorrat=") => {
+                    // leer (z. B. aus einer nicht gesetzten Shell-Variable) = nicht angegeben, wie bin/pizza.js
+                    a.vorrat_ordner = Some(PathBuf::from(os_rest(&roh, 9))).filter(|p| !p.as_os_str().is_empty());
+                }
                 s if s.starts_with("--saat=") => {
                     let n = js_number(&s[7..]);
                     if !n.is_finite() || n.fract() != 0.0 {
@@ -250,23 +275,24 @@ fn lies_aufruf(argv: Vec<String>, eingebettet: bool) -> Result<Aufruf, ExitCode>
                     Ok(n) => a.opt.kuechen_chaos = Some(n),
                     Err(_) => return fehler("--kuechen-chaos braucht eine Ganzzahl ≥ 0."),
                 },
-                s if s.starts_with("--schritte=") => match s[11..].parse::<f64>() {
-                    Ok(n) => a.opt.schritt_limit = Some(n),
-                    Err(_) => return fehler(&format!("Ungültiges Schrittlimit: {}", s)),
-                },
+                s if s.starts_with("--schritte=") => {
+                    let n = js_number(&s[11..]);
+                    if n.is_nan() || s[11..].trim().is_empty() {
+                        return fehler(&format!("Ungültiges Schrittlimit: {}", s));
+                    }
+                    a.opt.schritt_limit = Some(n);
+                }
                 "--hilfe" | "--help" => {
-                    println!("{}", hilfe(eingebettet));
-                    return Err(ExitCode::SUCCESS);
+                    return Err(auskunft(&hilfe(eingebettet)));
                 }
                 "--version" => {
-                    println!("{}", version(eingebettet));
-                    return Err(ExitCode::SUCCESS);
+                    return Err(auskunft(&version(eingebettet)));
                 }
                 _ => return fehler(&format!("Unbekannte Option: {}\n\n{}", x, hilfe(eingebettet))),
             }
         } else if !eingebettet && a.datei.is_none() {
             optionen_zu = true;
-            a.datei = Some(x);
+            a.datei = Some(roh);
         } else {
             optionen_zu = true;
             a.args.push(x);
@@ -308,8 +334,7 @@ fn vorrat_loeschen(ordner: Option<PathBuf>, was: Loeschen) -> ExitCode {
                     }
                 }
             }
-            println!("Alle Vorräte gelöscht.");
-            ExitCode::SUCCESS
+            auskunft("Alle Vorräte gelöscht.")
         }
         Loeschen::Eine(n) => {
             let Some(datei) = laufen::vorrat_pfad(&ordner, &n) else {
@@ -317,15 +342,13 @@ fn vorrat_loeschen(ordner: Option<PathBuf>, was: Loeschen) -> ExitCode {
                 return beende(2);
             };
             if !datei.exists() {
-                println!("Vorrat '{}' gibt es nicht.", n);
-                return ExitCode::SUCCESS;
+                return auskunft(&format!("Vorrat '{}' gibt es nicht.", n));
             }
             if std::fs::remove_file(&datei).is_err() {
                 eprintln!("Vorrat '{}' konnte nicht gelöscht werden.", n);
                 return beende(1);
             }
-            println!("Vorrat '{}' gelöscht.", n);
-            ExitCode::SUCCESS
+            auskunft(&format!("Vorrat '{}' gelöscht.", n))
         }
     }
 }
@@ -347,11 +370,11 @@ fn main() -> ExitCode {
     konsole::dialoge_abschalten_falls_gewuenscht();
     // Theke-EXE (Subsystem WINDOWS) aus einem Terminal gestartet → Ausgaben dorthin (vor jeder Ausgabe).
     konsole::anhaengen();
-    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let argv: Vec<OsString> = std::env::args_os().skip(1).collect();
 
     // Eigenständige EXE: angehängtes .pkarton gefunden → gleiche Optionen wie die CLI, der Rest gehört dem Programm.
     let eingebettet = karton::eingebettet();
-    if eingebettet.is_none() && argv.first().map(|s| s.as_str()) == Some("exe") {
+    if eingebettet.is_none() && argv.first().is_some_and(|s| s == "exe") {
         return exe_befehl(&argv[1..]);
     }
     let mut a = match lies_aufruf(argv, eingebettet.is_some()) {
@@ -374,7 +397,7 @@ fn main() -> ExitCode {
             match std::fs::read(&datei) {
                 Ok(b) => (b, a.json),
                 Err(e) => {
-                    eprintln!("Datei nicht lesbar: {} ({})", datei, e);
+                    eprintln!("Datei nicht lesbar: {} ({})", datei.display(), e);
                     return beende(2);
                 }
             }
@@ -442,7 +465,7 @@ fn ausfuehren_herd(pkarton: Vec<u8>, debug: bool, args: Vec<String>, mut opt: la
                 opt.ui = Some(laufen::Ui::Vorgabe(pizzahost::herd_fenster::offscreen_takte(bis)));
             }
             opt.herd = Some(pizzahost::herd_fenster::offscreen(ordner, herd.nur, messung));
-            return laufen::fuehre_aus(&pkarton, &args, opt, &mut senke);
+            return fuehre_aus(&pkarton, &args, opt, &mut senke);
         }
         let fenster_erlaubt = !matches!(senke, Senke::Json) || std::env::var("PIZZA_HERD").map(|v| v == "1").unwrap_or(false);
         if opt.ui.is_none() && fenster_erlaubt && !pizzahost::anzeige::herd_abgeschaltet() {
@@ -455,7 +478,7 @@ fn ausfuehren_herd(pkarton: Vec<u8>, debug: bool, args: Vec<String>, mut opt: la
                 let mut senke = senke;
                 opt.ui = Some(ui);
                 opt.herd = Some(anbindung);
-                laufen::fuehre_aus(&pkarton, &args, opt, &mut senke)
+                fuehre_aus(&pkarton, &args, opt, &mut senke)
             });
         }
     }
@@ -464,7 +487,7 @@ fn ausfuehren_herd(pkarton: Vec<u8>, debug: bool, args: Vec<String>, mut opt: la
         eprintln!("Dieser pizza-host wurde ohne Herd-Fenster gebaut (Feature herd) – --herd-bilder geht damit nicht.");
         return 2;
     }
-    laufen::fuehre_aus(&pkarton, &args, opt, &mut senke)
+    fuehre_aus(&pkarton, &args, opt, &mut senke)
 }
 
 /// Führt das Programm aus – mit Theke-Fenster (eigener Programm-Thread, Fenster im Hauptthread),
@@ -503,24 +526,24 @@ fn ausfuehren(pkarton: Vec<u8>, ist_exe: bool, debug: bool, args: Vec<String>, o
             let mut opt = opt;
             let mut senke = senke;
             opt.ui = ui;
-            laufen::fuehre_aus(&pkarton, &args, opt, &mut senke)
+            fuehre_aus(&pkarton, &args, opt, &mut senke)
         });
     }
     let mut senke = senke;
-    laufen::fuehre_aus(&pkarton, &args, opt, &mut senke)
+    fuehre_aus(&pkarton, &args, opt, &mut senke)
 }
 
-fn exe_befehl(args: &[String]) -> ExitCode {
-    let mut eingabe: Option<&str> = None;
+fn exe_befehl(args: &[OsString]) -> ExitCode {
+    let mut eingabe: Option<&Path> = None;
     let mut ausgabe: Option<PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
+        match args[i].to_string_lossy().as_ref() {
             "-o" if i + 1 < args.len() => {
                 ausgabe = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
             }
-            s if eingabe.is_none() && !s.starts_with('-') => eingabe = Some(s),
+            s if eingabe.is_none() && !s.starts_with('-') => eingabe = Some(Path::new(&args[i])),
             s => {
                 eprintln!("Unerwartetes Argument: {}\nAufruf: pizza-host exe programm.pkarton -o programm.exe", s);
                 return beende(2);
@@ -537,10 +560,15 @@ fn exe_befehl(args: &[String]) -> ExitCode {
         p.set_extension(std::env::consts::EXE_EXTENSION);
         p
     });
+    // Unter Linux haben EXEs keine Endung: ohne -o wäre bei `exe spiel` die Ausgabe die Eingabe selbst.
+    if karton::dieselbe_datei(eingabe, &ausgabe) {
+        eprintln!("Ausgabe und Eingabe sind dieselbe Datei: {} – bitte mit -o einen anderen Namen angeben.", ausgabe.display());
+        return beende(2);
+    }
     let pkarton = match std::fs::read(eingabe) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("Datei nicht lesbar: {} ({})", eingabe, e);
+            eprintln!("Datei nicht lesbar: {} ({})", eingabe.display(), e);
             return beende(2);
         }
     };

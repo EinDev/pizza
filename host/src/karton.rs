@@ -119,18 +119,42 @@ pub fn baue_exe(host: &[u8], pkarton: &[u8], theke: bool) -> Vec<u8> {
     o
 }
 
-/// Schreibt eine EXE aus dem laufenden Host-Binary + `.pkarton`.
+/// Bezeichnen beide Pfade dieselbe vorhandene Datei (auch über Verknüpfungen oder `./`)?
+pub fn dieselbe_datei(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Schreibt eine EXE aus dem laufenden Host-Binary + `.pkarton` – erst in eine Datei daneben, dann umbenannt: bricht das
+/// Schreiben ab (Platte voll), bleibt eine vorhandene Datei am Ziel heil.
 pub fn schreibe_exe(pkarton: &[u8], theke: bool, ziel: &Path) -> io::Result<()> {
-    let host = fs::read(eigenes_binary()?)?;
-    let exe = baue_exe(&host, pkarton, theke);
-    fs::write(ziel, exe)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut p = fs::metadata(ziel)?.permissions();
-        p.set_mode(0o755);
-        fs::set_permissions(ziel, p)?;
+    let eigenes = eigenes_binary()?;
+    if dieselbe_datei(&eigenes, ziel) {
+        return Err(io::Error::other("das ist der laufende pizza-host selbst"));
     }
+    let exe = baue_exe(&fs::read(eigenes)?, pkarton, theke);
+    // Vorhandenes Ziel auflösen (eine Verknüpfung bleibt bestehen); Geräte wie /dev/null direkt beschreiben.
+    let ziel = fs::canonicalize(ziel).unwrap_or_else(|_| ziel.to_path_buf());
+    if fs::metadata(&ziel).is_ok_and(|m| !m.is_file()) {
+        return fs::write(&ziel, exe);
+    }
+    let mut name = ziel.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = ziel.with_file_name(name);
+    let r = fs::write(&tmp, exe).and_then(|_| ausfuehrbar(&tmp)).and_then(|_| fs::rename(&tmp, &ziel));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
+}
+
+#[cfg(unix)]
+fn ausfuehrbar(datei: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(datei, fs::Permissions::from_mode(0o755))
+}
+
+#[cfg(not(unix))]
+fn ausfuehrbar(_datei: &Path) -> io::Result<()> {
     Ok(())
 }
 
