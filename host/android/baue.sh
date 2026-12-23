@@ -7,6 +7,7 @@
 #   PIZZA_ANDROID_ABIS     Standard "arm64-v8a armeabi-v7a x86_64"; Entwicklung am Emulator: x86_64
 #   PIZZA_ANDROID_PROFIL   Cargo-Profil, Standard release; `schnell` baut in einem Bruchteil der Zeit (größer, langsamer)
 #   PIZZA_ANDROID_JOBS     cargo -j
+#   PIZZA_ANDROID_NUR_RUST 1 = nur cargo, keine Vorlage (Docker baut so die Abhängigkeiten vorab)
 #   CARGO_TARGET_DIR       Standard host/android/target
 set -eu
 export TZ=UTC # touch und zip müssen dieselbe Zeitzone meinen
@@ -40,14 +41,16 @@ for abi in $abis; do
     *) echo "Unbekannte ABI: $abi" >&2; exit 2 ;;
   esac
   gross=$(echo "$tripel" | tr 'a-z-' 'A-Z_')
-  # 16-KB-Seiten (Android 15+); Pfade des Baurechners raus, damit gleiche Quellen die gleiche Vorlage ergeben
+  # 16-KB-Seiten (Android 15+); Verweistabellen gepackt (ab API 23, spart rund 6 %); Pfade des Baurechners raus, damit gleiche
+  # Quellen die gleiche Vorlage ergeben
   env "CARGO_TARGET_${gross}_LINKER=$llvm/$clang$MIN-clang" \
-      "CARGO_TARGET_${gross}_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,--build-id=none --remap-path-prefix=$(cd "$hier/../.." && pwd)=pizza --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" \
+      "CARGO_TARGET_${gross}_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,--pack-dyn-relocs=android -Clink-arg=-Wl,--build-id=none --remap-path-prefix=$(cd "$hier/../.." && pwd)=pizza --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" \
       "CC_$(echo "$tripel" | tr - _)=$llvm/$clang$MIN-clang" "AR_$(echo "$tripel" | tr - _)=$llvm/llvm-ar" \
       cargo build --manifest-path "$hier/Cargo.toml" --locked --profile "$profil" --target "$tripel" ${PIZZA_ANDROID_JOBS:+-j "$PIZZA_ANDROID_JOBS"}
   mkdir -p "$bau/apk/lib/$abi"
   cp "$ziel/$tripel/$profil/libpizza_host.so" "$bau/apk/lib/$abi/"
 done
+[ "${PIZZA_ANDROID_NUR_RUST:-0}" != 1 ] || exit 0
 
 # ---- Ressourcen und Manifest (PNG unverändert lassen: der Packer tauscht das Icon Byte für Byte)
 cp "$hier"/../../site/js/theke/fenster.html "$hier"/../../site/js/theke/*.js "$hier"/../../site/js/theke/*.css "$bau/assets/theke/"

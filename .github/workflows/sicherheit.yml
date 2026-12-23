@@ -45,7 +45,7 @@ jobs:
         run: cargo install --locked cargo-audit
       - run: |
           rot=0
-          for d in host herd laufzeit; do echo "── $d"; cargo audit --file "$d/Cargo.lock" || rot=1; done
+          for d in host host/android herd laufzeit; do echo "── $d"; cargo audit --file "$d/Cargo.lock" || rot=1; done
           exit $rot
 
   images:
@@ -86,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript, actions, rust]
+        language: [javascript-typescript, actions, rust, java-kotlin]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

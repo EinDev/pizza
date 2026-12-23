@@ -11,22 +11,26 @@
 #                wird der Starter: läuft ohne WebKitGTK, Theke-Programme melden dann verständlich, was fehlt (Exit 2).
 #                Herd-Programme führt der Starter selbst aus (winit/wgpu laden X11/Wayland/Vulkan/GL per dlopen, K-130) –
 #                geprüft per readelf: keine neue NEEDED-Bibliothek.
+#   android      drei ABIs                 NDK + Android-SDK  Vorlage-APK aus host/android/baue.sh (ohne Programm, unsigniert; der Packer in
+#                site/js/apk.js macht daraus die App), geprüft mit host/android/pruefe.sh. Braucht ANDROID_HOME, ANDROID_NDK_HOME
+#                (beides holt host/android/sdk.sh) und Java 17+.
 # Nur Varianten mit Theke-Fenster (Browser und nativ verhalten sich gleich); ohne Fenster wird nichts angeboten.
-# Beide Builds brauchen site/js/theke/ (wird per build.rs eingebettet). Scheitert linux-x64, wird es übersprungen
-# (außer STRICT_BUILD=1); windows-x64 muss gelingen.
+# Alle Builds brauchen site/js/theke/ (wird per build.rs eingebettet bzw. in die APK gelegt). Scheitern linux-x64 oder android,
+# werden sie übersprungen (außer STRICT_BUILD=1); windows-x64 muss gelingen.
 # Windows-SDK/MSVC-CRT: `xwin --accept-license splat` nach $XWIN_DIR/splat (einmalig, danach Cache; Lizenz vom
 # Nutzer freigegeben). Die Download-Rohdaten werden nach dem Entpacken gelöscht.
 # macOS wird nicht gebaut: ohne Apple-SDK/Codesignatur nicht sinnvoll (siehe host/README.md).
 #
 # Ausgabe (direkt in <ausgabeverzeichnis>):
-#   pizza-host-<ziel>-<sha12>[.exe]   (Dateiname enthält Inhalts-Hash → nginx darf "immutable" cachen)
-#   ziele.json  { version, format, trailer, ziele: [{ id, name, triple, datei, endung, groesse, sha256, theke, gruppen, voraussetzung }] }
+#   pizza-host-<ziel>-<sha12>[.exe|.apk]   (Dateiname enthält Inhalts-Hash → nginx darf "immutable" cachen)
+#   ziele.json  { version, format, trailer, ziele: [{ id, name, triple, datei, endung, groesse, sha256, art, theke, gruppen, voraussetzung }] }
+#               art = "apk": Vorlage für den APK-Packer; fehlt art, hängt exe.js das Programm mit Trailer an.
 #               gruppen = optionale Importgruppen, die dieser Host kennt (site/js/exe.js prüft sie vor dem Einbetten).
 set -eu
 
 HIER=$(cd "$(dirname "$0")" && pwd)
 AUS=${1:-${AUSGABE_DIR:-$HIER/ziele}}
-ZIELE=${PIZZA_ZIELE:-"windows-x64 linux-x64"}
+ZIELE=${PIZZA_ZIELE:-"windows-x64 linux-x64 android"}
 ZIELDIR=${CARGO_TARGET_DIR:-$HIER/target}
 STRIKT=${STRICT_BUILD:-0}
 
@@ -39,13 +43,22 @@ triple() {
   case "$1" in
     windows-x64) echo x86_64-pc-windows-msvc ;;
     linux-x64) echo x86_64-unknown-linux-gnu ;;
+    android) echo android ;;
     *) return 1 ;;
+  esac
+}
+# Rust-Ziele, die dafür installiert sein müssen
+rust_ziele() {
+  case "$1" in
+    android) echo aarch64-linux-android armv7-linux-androideabi x86_64-linux-android ;;
+    *) triple "$1" ;;
   esac
 }
 anzeigename() {
   case "$1" in
     windows-x64) echo "Windows (x64)" ;;
     linux-x64) echo "Linux (x64)" ;;
+    android) echo "Android (APK)" ;;
   esac
 }
 voraussetzung() {
@@ -53,9 +66,10 @@ voraussetzung() {
     windows-x64) echo "Windows 10/11 (x64). Theke-Fenster über die Microsoft-Edge-WebView2-Runtime (ab Windows 10/11 meist vorinstalliert), Herd-Spiele über DirectX 12." ;;
     # Installationsbefehle wortgleich mit WEBKIT_FEHLT in src/starter.rs (Meldung beim Start ohne WebKitGTK).
     linux-x64) echo "Linux x64 mit glibc ab 2.34 (z. B. Ubuntu 22.04+, Debian 12+, Fedora 36+). Programme mit Theke-Fenster brauchen WebKitGTK 4.1 (Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0, Fedora: sudo dnf install webkit2gtk4.1) – fehlt es, sagt das Programm das beim Start. Herd-Spiele brauchen einen Vulkan- oder OpenGL-Treiber (Mesa). Programme ohne Theke laufen auch ohne." ;;
+    android) echo "Android 8.0 oder neuer. Theke-Fenster über die Android System WebView (vorinstalliert), Herd-Spiele über Vulkan oder OpenGL ES 3." ;;
   esac
 }
-endung() { case "$1" in windows-*) echo ".exe" ;; *) echo "" ;; esac; }
+endung() { case "$1" in windows-*) echo ".exe" ;; android) echo ".apk" ;; *) echo "" ;; esac; }
 hat_ziel() { rustup target list --installed 2>/dev/null | grep -qx "$1"; }
 
 # MSVC-CRT + Windows-SDK für das msvc-Ziel bereitstellen (gibt das splat-Verzeichnis aus).
@@ -95,43 +109,51 @@ baue() {
           echo ">> FEHLER: Starter hängt direkt von WebKitGTK/GTK oder einer Fenster-/Grafikbibliothek ab" >&2; return 1
         fi
       fi ;;
+    android)
+      rm -rf "$ZIELDIR/android"
+      sh "$HIER/android/baue.sh" "$ZIELDIR/android" >/dev/null || return 1
+      mv "$ZIELDIR"/android/pizza-host-android-*.apk "$ZIELDIR/android/pizza-host.apk"
+      sh "$HIER/android/pruefe.sh" "$ZIELDIR/android/pizza-host.apk" ;;
     *) cargo "$@" ;;
   esac
 }
+# Fertige Datei nach baue()
+ergebnis() { case "$1" in android) echo "$ZIELDIR/android/pizza-host.apk" ;; *) echo "$ZIELDIR/$2/release/pizza-host$(endung "$1")" ;; esac; }
 
 eintraege=""
 gebaut=0
 for z in $ZIELE; do
   t=$(triple "$z") || { echo ">> Unbekanntes Ziel: $z" >&2; exit 2; }
-  if ! hat_ziel "$t"; then
-    echo ">> Ziel $t fehlt – versuche rustup target add …"
-    if ! rustup target add "$t" >/dev/null 2>&1; then
-      echo ">> FEHLER: Ziel $t nicht verfügbar." >&2
+  for r in $(rust_ziele "$z"); do
+    if hat_ziel "$r"; then continue; fi
+    echo ">> Ziel $r fehlt – versuche rustup target add …"
+    if ! rustup target add "$r" >/dev/null 2>&1; then
+      echo ">> FEHLER: Ziel $r nicht verfügbar." >&2
       exit 1
     fi
-  fi
+  done
   echo ">> Baue $z ($t) …"
   if ! baue "$z" "$t"; then
     if [ "$STRIKT" = "1" ]; then echo ">> FEHLER: $z fehlgeschlagen" >&2; exit 1; fi
     case "$z" in
-      linux-x64)
+      linux-x64 | android)
         echo ">> WARNUNG: $z fehlgeschlagen – übersprungen."
         continue ;;
       *) exit 1 ;;
     esac
   fi
   e=$(endung "$z")
-  quelle="$ZIELDIR/$t/release/pizza-host$e"
+  quelle=$(ergebnis "$z" "$t")
   [ -f "$quelle" ] || { echo ">> FEHLER: $quelle fehlt" >&2; exit 1; }
   sha=$(sha256sum "$quelle" | cut -d' ' -f1)
   kurz=$(printf '%s' "$sha" | cut -c1-12)
   datei="pizza-host-$z-$kurz$e"
   rm -f "$AUS"/pizza-host-"$z"-[0-9a-f]*
   cp "$quelle" "$AUS/$datei"
-  chmod 755 "$AUS/$datei"
+  chmod "$(case "$z" in android) echo 644 ;; *) echo 755 ;; esac)" "$AUS/$datei"
   groesse=$(wc -c < "$AUS/$datei" | tr -d ' ')
-  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", "theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang"], "voraussetzung": "%s" }' \
-    "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(voraussetzung "$z")")
+  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang"], "voraussetzung": "%s" }' \
+    "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(case "$z" in android) printf '"art": "apk", ' ;; esac)" "$(voraussetzung "$z")")
   if [ -z "$eintraege" ]; then eintraege="$eintrag"; else eintraege="$eintraege,
 $eintrag"; fi
   gebaut=$((gebaut + 1))
