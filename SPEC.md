@@ -534,6 +534,7 @@ Exit-Code: 39
 | `Vorratskammer` | persistenter Zustand über Läufe: `neu Vorratskammer(name[, namensraum])`, `lege`, `hole`, `hat`, `entferne`, `schlüssel`, `länge`, `leeren`, `name`, `namensraum` – §15.4 (K-079 … K-081, K-106) |
 | `Spiegel` | `felder(obj)` (§7.8) |
 | `Kiste` | Projektdateien lesen: `text(pfad)`, `zeilen(pfad)`, `gibts(pfad)`, `liste(ordner = "")` – §11.2 (K-146, offen) |
+| `Json` | JSON lesen und schreiben: `lies(text)`, `schreibe(wert, einzug: 0)` – §11.3 (K-188) |
 | Zahl | `währung(symbol)` → `8.währung("€")` = `"8,00 €"` (K-127), `runden()` / `runden(n)`, `abs()`, `alsText()`, `ganz()` (abschneiden) |
 | Text | `länge()`, `groß()`, `klein()`, `enthält(s)`, `zerlege(trenner)` → Blech, `ersetze(a, b)`, `trimme()`, `zeichen(i)` (ab 1), `wiederhole(n)`, `beginntMit(s)`, `alsZahl()` |
 | Blech | `länge()`, `stück(i)` (**ab 1**, außerhalb → `KeinStückAnanas`), `hinzu(x)` (gibt Blech zurück), `entferne(i)`, `setze(i, x)`, `enthält(x)`, `belege(fn)` (map), `filtere(fn)`, `zusammenklappen(fn)` / `zusammenklappen(fn, start)` (reduce), `summe()`, `erstes()`, `letztes()`, `umdrehen()`, `sortiere()` / `sortiere((a, b) -> ...)`, `verbinde(trenner)`, `istLeer()`, `schneide(n)` |
@@ -605,6 +606,51 @@ erreichbare Dateien. Nur lesend; Schreiben bleibt Sache der Vorratskammer (§15.
 - Argument kein Text → `TypAnanas: Kiste.text() braucht einen Text für 'pfad', nicht 5.` (ebenso `zeilen`, `gibts`, `liste` mit `'ordner'`).
 - Jeder Aufruf ist ein normaler Aufruf (keine größenabhängigen Schritte). Im `.pkarton` liegt die Kiste als Datensegment (HOST-ABI §1);
   ein EXE enthält damit auch die Quelltexte lesbar.
+
+### 11.3 `Json` – JSON lesen und schreiben (K-188)
+
+Eingebautes Modul wie `Bote` (eine eigene Klasse `Json` hat Vorrang), in Stücken einer `brigade` erlaubt. Jeder Aufruf ist ein normaler
+Aufruf (keine größenabhängigen Schritte). Kein Rückruf ins Programm: `alsText` wird beim Schreiben nicht benutzt.
+
+| Aufruf | Ergebnis |
+|---|---|
+| `Json.lies(text)` | der Wert: Objekt → neue Speisekarte, Array → neues Blech, Text, Zahl, `true`/`false` → `ja`/`nein`, `null` → `karton` |
+| `Json.schreibe(wert, einzug: 0)` | `margherita`: Speisekarte → Objekt, Blech → Array, Text, Zahl, `ja`/`nein` → `true`/`false`, `karton` → `null` |
+
+**Lesen**
+
+- Grammatik: genau RFC 8259 (keine Kommentare, keine Kommas am Ende, Leerraum nur Leerzeichen, Tab, `\n`, `\r`). Vor dem Wert darf **ein**
+  BOM (U+FEFF) stehen.
+- Alles andere → `LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen <n>).` `n` ist das erste Zeichen, mit dem der Text kein gültiges
+  JSON mehr werden kann, gezählt ab 1 wie `zeichen(i)` (Codepoints, ein BOM zählt mit). Hört der Text zu früh auf, ist `n` = Länge + 1.
+  Beispiele: `[1,]` → 4, `{"a":01}` → 7, `tru]` → 4, `"\x"` → 3, leerer Text → 1.
+- Speisekarten behalten die Reihenfolge des Texts (auch `"2"` vor `"1"`). Kommt ein Schlüssel mehrfach vor, gilt der letzte Wert, an der
+  Stelle des ersten (wie `lege`). Kein Schlüssel hat eine Sonderrolle (`__proto__`, leerer Text).
+- Zahlen: das nächstgelegene `funghi` (IEEE 754, zur geraden Zahl gerundet), bei jeder Zahl von Ziffern und jedem Exponenten. Zu große
+  Zahlen werden `Infinity` (K-005), zu kleine 0; `-0` ist 0 wie bei `alsZahl()`.
+- Texte: `\uXXXX` in Groß- oder Kleinschreibung, Surrogatpaare ergeben ein Zeichen. Ein einzelnes Surrogat ist kein Zeichen und wird
+  U+FFFD. Steuerzeichen unter U+0020 müssen als Escape geschrieben sein.
+- Argument kein Text → `TypAnanas: Json.lies() braucht einen Text für 'text', nicht 5.`
+
+**Schreiben**
+
+- `einzug` 0: ohne Leerraum. 1 … 8: Zeilenumbrüche und so viele Leerzeichen je Ebene, `": "` nach Schlüsseln, leere Behälter bleiben
+  `[]`/`{}` – Aufbau wie `JSON.stringify(wert, null, einzug)`. Sonst
+  `LaufzeitAnanas: Der Einzug von Json.schreibe() ist eine ganze Zahl von 0 bis 8, nicht 9.`
+- Zahlen in ihrer Textform (§14.11): der kürzeste Text, der wieder dieselbe Zahl ergibt (`0.1`, `1e+21`, `-0` → `0`).
+- Texte: `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, andere Zeichen unter U+0020 als `\u00xx` (klein); sonst bleibt alles lesbar
+  (Umlaute, Emoji, `/`). Enthält ein Text im Interpreter ein einzelnes Surrogat (nur von außen möglich), wird es `\udxxx`.
+- Was nicht geht, nennt den Ort: Schlüssel mit Punkt, Stellen ab 1, ungewöhnliche Schlüssel als `["…"]`, ab elf Ebenen nur die ersten und
+  letzten fünf mit `…` dazwischen; beim Wert selbst entfällt der Ort.
+  - Dauer, Objekt, Funktion und alles Übrige → `TypAnanas: Json.schreibe() kann Dauer nicht schreiben (bei faelle[2].datum).`
+  - Schlüssel kein Text → `TypAnanas: Schlüssel sind in JSON Texte, nicht salami (bei faelle[2]).`
+  - `NaN`, `±Infinity` → `LaufzeitAnanas: JSON kennt kein Infinity (bei preis).`
+  - Behälter, der sich selbst enthält → `LaufzeitAnanas: Json.schreibe() kann nichts schreiben, das sich selbst enthält (bei kinder[1]).`
+    Derselbe Behälter an mehreren Stellen ist erlaubt.
+- Geprüft wird in der Reihenfolge des Texts; der erste Fund zählt.
+
+`Json.lies(Json.schreibe(x))` hat denselben Inhalt wie `x`. Jeder offene Behälter zählt beim Lesen und Schreiben 1 in T (§14.4); darüber
+kommt der fangbare Stapelüberlauf.
 
 ## 12. Exit-Codes
 
@@ -712,7 +758,7 @@ regelt `EINGABE.md`.
     oder `b.länge()` zählen nur über ihren Aufrufknoten,
   - jeder Ebene der **Textform**: Blech, Speisekarte, Teig, Zustellung, Reste, Ofen-Rohling und Zettel zählen je 1, solange
     ihr Inhalt in Text gewandelt wird, ebenso das Umwandeln dessen, was ein `alsText` geliefert hat,
-  - jeder Ebene beim Ein- und Auslagern in der Vorratskammer und jedes Behälters im Zutatenbaum der Theke
+  - jeder Ebene beim Ein- und Auslagern in der Vorratskammer, bei `Json.lies` und `Json.schreibe` (§11.3) und jedes Behälters im Zutatenbaum der Theke
     (`zeige`, geänderte Kinder).
 - Behälter, die sich selbst enthalten, werfen damit in ihrer Textform, beim Einlagern und in der Theke die Ananas unten.
   Ein Blech wird mit dem Inhalt ausgegeben, den es zu Beginn seiner Textform hatte.

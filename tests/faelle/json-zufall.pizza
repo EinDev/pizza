@@ -1,0 +1,55 @@
+// Zufällige Werte (feste Saat): Json.lies(Json.schreibe(x)) hat denselben Inhalt wie x, mit und ohne Einzug
+Zufall z = neu Zufall(188);
+Blech<margherita> teile = ["a", "ä", "😀", "\"", "\\", "\n", "\t", "/", " ", "1", "{", "ß", "u0041"];
+margherita text() {
+    margherita t = "";
+    für (salami i = z.zahl(0, 5); i > 0; i--) { t += z.wähle(teile); }
+    serviere (t);
+}
+funghi zahl() {
+    funghi x = z.kommazahl() * Mathe.potenz(10, z.zahl(-30, 30));
+    serviere (wähle (z.zahl(1, 4)) { fall 1 -> z.zahl(-1000, 1000); fall 2 -> x; fall 3 -> -x; standard -> z.zahl(0, 100000) / 100; });
+}
+auto wert(salami tiefe) {
+    salami art = z.zahl(1, tiefe > 0 ? 8 : 4);
+    falls (art == 1) { serviere (z.wähle([ja, nein, karton])); }
+    falls (art == 2) { serviere (text()); }
+    falls (art < 5) { serviere (zahl()); }
+    salami n = z.zahl(0, 5);
+    falls (art < 7) {
+        Blech b = [];
+        für (salami i = 0; i < n; i++) { b.hinzu(wert(tiefe - 1)); }
+        serviere (b);
+    }
+    Speisekarte k = neu Speisekarte();
+    für (salami i = 0; i < n; i++) { k.lege(text(), wert(tiefe - 1)); }
+    falls (n > 2) { k.entferne(k.schlüssel().erstes()); }   // Lücken zählen nicht mit
+    serviere (k);
+}
+diavolo gleich(auto a, auto b) {
+    falls (a == b) { serviere (ja); }
+    falls (a == karton || b == karton) { serviere (nein); }
+    margherita s = Json.schreibe(a).zeichen(1);
+    falls (s != Json.schreibe(b).zeichen(1)) { serviere (nein); }
+    falls (s == "[") {
+        falls (a.länge() != b.länge()) { serviere (nein); }
+        für (salami i = 1; i <= a.länge(); i++) { falls (!gleich(a.stück(i), b.stück(i))) { serviere (nein); } }
+        serviere (ja);
+    }
+    falls (s == "{") {
+        falls (!gleich(a.schlüssel(), b.schlüssel())) { serviere (nein); }
+        serviere (gleich(a.werte(), b.werte()));
+    }
+    serviere (nein);
+}
+salami gut = 0;
+salami zeichen = 0;
+für (salami i = 1; i <= 400; i++) {
+    auto x = wert(4);
+    margherita t = Json.schreibe(x);
+    margherita lang = Json.schreibe(x, einzug: z.zahl(1, 8));
+    zeichen += t.länge() + lang.länge();
+    falls (gleich(x, Json.lies(t)) && gleich(x, Json.lies(lang)) && Json.schreibe(Json.lies(lang)) == t) { gut++; } sonst { Bote.sage(("anders: " + t)); }
+    falls (i % 40 == 0) { Bote.sage((t)); }
+}
+Bote.sage((gut + " von 400, " + zeichen + " Zeichen"));

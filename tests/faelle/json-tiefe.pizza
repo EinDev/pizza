@@ -1,0 +1,29 @@
+// Tief geschachteltes JSON zählt in T (SPEC §14.4): fangbarer Stapelüberlauf an derselben Stelle, nie einer des Wirts
+leer versuche(margherita name, auto f) {
+    probier { Bote.sage((name + ": " + f())); } verbrannt (LaufzeitAnanas a) { Bote.sage((name + ": " + a.nachricht())); }
+}
+für (salami n : [1000, 1484, 1485, 1486, 1487, 1488, 1489, 1500, 100000]) {
+    margherita t = "[".wiederhole(n) + "]".wiederhole(n);
+    versuche("Blech " + n, () -> "" + (Json.schreibe(Json.lies(t)) == t));
+    margherita s = "{\"a\":".wiederhole(n) + "1" + "}".wiederhole(n);
+    versuche("Speisekarte " + n, () -> "" + (Json.schreibe(Json.lies(s)) == s));
+}
+versuche("nur auf", () -> "" + Json.lies("[".wiederhole(3000000)));
+versuche("nur auf, flach genug", () -> "" + Json.lies("[".wiederhole(1000)));
+
+// von Hand gebaut: zu tief zum Schreiben, sehr tief, im Kreis
+Blech<Blech> tief = [];
+für (salami i = 0; i < 1600; i++) { tief = [tief]; }
+versuche("1601 Ebenen", () -> Json.schreibe(tief));
+für (salami i = 0; i < 100000; i++) { tief = [tief]; }
+versuche("101601 Ebenen", () -> Json.schreibe(tief));
+Blech<Blech> kreis = [];
+Blech<Blech> innen = kreis;
+für (salami i = 0; i < 1000; i++) { innen = [innen]; }
+kreis.hinzu(innen);
+versuche("Kreis", () -> Json.schreibe(kreis));
+versuche("in einer Küche", () -> "" + [1].brigade(x -> Json.schreibe(Json.lies("[".wiederhole(100) + "]".wiederhole(100))).länge()));
+
+// in tiefer Rekursion bleibt weniger Platz
+margherita runter(salami n) { falls (n == 0) { serviere (Json.schreibe(Json.lies("[[[[[[[[[[1]]]]]]]]]]"))); } serviere (runter(n - 1)); }
+für (salami n : [480, 490, 495, 498]) { versuche("Rekursion " + n, () -> runter(n)); }

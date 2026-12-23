@@ -1,0 +1,43 @@
+[1, 2.5, 0, 1000, 0.1]
+ä😀ä😀�
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 21).
+{2: nein, 1: karton}
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 1).
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 4).
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 8).
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 7).
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 7).
+LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen 5).
+Hawaii 17 ja ja
+{"pizzen":[{"name":"Hawaii","preis":9,"lieferbar":false,"rabatt":null,"größe":32}]}
+{
+  "pizzen": [
+    {
+      "name": "Hawaii",
+      "preis": 9,
+      "lieferbar": false,
+      "rabatt": null,
+      "größe": 32
+    }
+  ]
+}
+[[],{},"Zeile 1\nZeile 2\t\"\\/",0.3333333333333333,10,0]
+null"x"5
+LaufzeitAnanas: Der Einzug von Json.schreibe() ist eine ganze Zahl von 0 bis 8, nicht 9.
+LaufzeitAnanas: Der Einzug von Json.schreibe() ist eine ganze Zahl von 0 bis 8, nicht -1.
+LaufzeitAnanas: Der Einzug von Json.schreibe() ist eine ganze Zahl von 0 bis 8, nicht 1.5.
+LaufzeitAnanas: Der Einzug von Json.schreibe() ist eine ganze Zahl von 0 bis 8, nicht "2".
+LaufzeitAnanas: Der Einzug von Json.schreibe() ist eine ganze Zahl von 0 bis 8, nicht karton.
+TypAnanas: Json.schreibe() kann Dauer nicht schreiben (bei faelle[2].datum).
+TypAnanas: Json.schreibe() kann Dauer nicht schreiben.
+TypAnanas: Json.schreibe() kann Funktion nicht schreiben (bei [1]).
+LaufzeitAnanas: JSON kennt kein Infinity (bei [2]).
+LaufzeitAnanas: JSON kennt kein -Infinity (bei größe["a b"][1]).
+TypAnanas: Schlüssel sind in JSON Texte, nicht salami (bei [1]).
+TypAnanas: Json.lies() braucht einen Text für 'text', nicht {5: fünf}.
+TypAnanas: Json.lies() braucht einen Text für 'text', nicht karton.
+[[1],[1]]
+LaufzeitAnanas: Json.schreibe() kann nichts schreiben, das sich selbst enthält (bei [1][2][2]).
+[[1],[1]]
+[[| 1,| 2|], {| "a": 3|}]
+[[4], karton]

@@ -1,0 +1,7 @@
+chat: Das ist kein gültiges JSON (Zeichen 14).
+[faelle, version]
+Wohnung München: 320000,00 €, bezahlt 1234,56 €, fällig 2026-12-22, offen ja
+Haus "Am See": 449999,99 €, bezahlt 0,00 €, fällig karton, offen nein
+[{"id":"f1","name":"Wohnung München","kaufpreis":320000,"faellig":"2026-12-22","zahlungen":[{"am":"2027-01-15","betrag":1234.56}],"offen":true},{"id":"f2","name":"Haus \"Am See\"","kaufpreis":449999.99,"faellig":null,"zahlungen":[{"am":"2027-02-01","betrag":100}],"offen":false}]
+ja
+Wohnung München / ja

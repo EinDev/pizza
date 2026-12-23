@@ -1,0 +1,48 @@
+// Json.lies / Json.schreibe (SPEC §11.3, K-188) – läuft in Interpreter, Wasm und nativem Host
+leer versuche(auto f) {
+    probier { f(); } verbrannt (Ananas a) { Bote.sage((a.typ() + ": " + a.nachricht())); }
+}
+für (margherita t : ["[1, 2.50, -0, 1e3, 0.1]", "\"ä😀\\u00e4\\ud83d\\ude00\\ud83d\"", " { \"2\" : 1 , \"1\" : [ja] } ", "{\"2\":true,\"1\":null,\"2\":false}",
+        "", "[1,]", "[\"😀\", nein]", "{\"a\":01}", "\"offen", "[1] 2"]) {
+    versuche(() -> { Bote.sage((Json.lies(t))); });
+}
+
+// Werte sind gewöhnliche Speisekarten, Bleche, Zahlen …
+Speisekarte<margherita, Blech> karte = Json.lies("{\"pizzen\":[{\"name\":\"Hawaii\",\"preis\":8.5,\"lieferbar\":false,\"rabatt\":null}]}");
+Speisekarte<margherita, Speisekarte> pizza = karte.hole("pizzen").stück(1);
+Bote.sage((pizza.hole("name") + " " + pizza.hole("preis") * 2 + " " + !pizza.hole("lieferbar") + " " + (pizza.hole("rabatt") == karton)));
+pizza.lege("preis", 9).lege("größe", 32);
+Bote.sage((Json.schreibe(karte)));
+Bote.sage((Json.schreibe(karte, einzug: 2)));
+Bote.sage((Json.schreibe([[], neu Speisekarte<margherita, salami>(), "Zeile 1\nZeile 2\t\"\\/", 1.0 / 3, 10.0, -0.0], 0)));
+Bote.sage((Json.schreibe(karton) + Json.schreibe("x") + Json.schreibe(5)));
+
+// was nicht geht – mit Ort
+für (auto e : [9, -1, 1.5, "2", karton]) { versuche(() -> { Json.schreibe([1], einzug: e); }); }
+Speisekarte<margherita, Dauer> frist = neu Speisekarte<margherita, Dauer>();
+frist.lege("ok", 1).lege("datum", 5min);
+Speisekarte<margherita, Blech> buch = neu Speisekarte<margherita, Blech>();
+buch.lege("faelle", [ja, frist]);
+versuche(() -> { Json.schreibe(buch); });
+versuche(() -> { Json.schreibe(5min); });
+versuche(() -> { Json.schreibe([x -> x]); });
+versuche(() -> { Json.schreibe([1, Mathe.potenz(10, 400)]); });
+versuche(() -> { Json.schreibe(Json.lies("{\"größe\":{\"a b\":[-1e999]}}")); });
+Speisekarte<salami, margherita> nummern = neu Speisekarte<salami, margherita>();
+nummern.lege(5, "fünf");
+versuche(() -> { Json.schreibe([nummern]); });
+versuche(() -> { Json.lies(nummern); });
+versuche(() -> { Json.lies(); });
+
+// zweimal derselbe Wert geht, im Kreis nicht
+Blech<Blech> b = [[1]];
+b.hinzu(b.stück(1));
+Bote.sage((Json.schreibe(b)));
+b.stück(1).hinzu([2, b]);
+versuche(() -> { Json.schreibe(b); });
+b.stück(1).entferne(2);
+Bote.sage((Json.schreibe(b)));
+
+// in einer Küche und als Funktionswert
+Bote.sage((["[1,2]", "{\"a\":3}"].brigade(t -> Json.schreibe(Json.lies(t), 1).ersetze("\n", "|"))));
+Bote.sage((["[4]", "null"].belege(Json.lies)));
