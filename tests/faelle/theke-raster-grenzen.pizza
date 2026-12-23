@@ -1,0 +1,26 @@
+// K-193: Grenzfälle – vor dem Zeigen, mehrere Größen in einem Rückruf, Zelle hin und zurück, Animationsgrenze, gebundenes aktiv, Fokus
+Theke t = neu Theke("Grenzen");
+Raster r = neu Raster(64, 64, id: "r");
+Raster klein = neu Raster(1, 1, name: karton, id: "klein");
+Zettel frei = neu Zettel(ja);
+klein.binde("aktiv", () -> frei.wert());
+r.zelle(64, 64, zeichen: "Z").setzeFokus(64, 64).zelle(2, 2, farbe: "normal");
+Schild s = neu Schild("", id: "s").binde("text", () -> klein.liesZelle(1, 1, "farbe") + " " + klein.spalten() + " " + r.fokus());
+klein.beiKlick((z, sp) -> {
+    für (salami a = 1; a <= 64; a++) { für (salami b = 1; b <= 64; b++) { r.animiereZelle(a, b, "puls", 50ms, verzoegerung: 0ms); } }
+    r.animiereZelle(1, 1, "funkeln").animiere("wackeln");
+    für (salami i = 1; i <= 40; i++) { klein.animiere("puls"); }
+});
+r.beiKlick((z, sp) -> {
+    r.setzeGroesse(2, 3).zelle(2, 3, zeichen: "a").setzeGroesse(64, 64).zelle(1, 1, zeichen: "b").zelle(1, 1, zeichen: "");
+    klein.zelle(1, 1, farbe: "#ABCDEF").zelle(1, 1, farbe: "#abcdef").setzeGroesse(1, 2).zelle(1, 2, ecke: ja, zeichen: 1.5, hinweis: [1, "x"]);
+    frei.setze(nein);
+});
+r.beiFokus((z, sp) -> { r.setzeFokus(1, 1); });
+Stapel alles = neu Stapel([r, klein, s]);
+t.zeige(alles);
+t.bediene();
+Bote.sage([klein.liesZelle(1, 2, "ecke"), klein.liesZelle(1, 2, "zeichen"), klein.liesZelle(1, 2, "hinweis"), r.liesZelle(64, 64, "zeichen"), klein.aktiv()]);
+// nach dem Schließen: der Zustand läuft weiter, ein neues zeige nennt den ganzen Stand
+r.zelle(3, 3, zeichen: "neu");
+t.zeige(alles);

@@ -121,6 +121,8 @@ Ein Host mit Zurück-Taste liefert `{"typ":"zurueck"}` nur, wenn die letzte `fen
 `{"typ":"geschlossen"}` (K-186). Ein Klick auf einen Verweis ist kein Ereignis: Der Host öffnet die Adresse selbst (K-184, THEKE.md §4).
 Ein Host mit Fenster soll Ereignisse erst herausgeben, wenn `ui_warte` wartet, und dem Renderer die übrigen als `optionen.unterwegs`
 zeigen (K-182) – sonst überschreibt das Programm, was während eines langsamen Rückrufs getippt wurde.
+`{"typ":"groesse","breite","hoehe","vollbild","kann"}` nennt Platz und Vollbild des Fensters (K-198); ein Host, der das Fenster selbst umschaltet, tut es bei der
+Nachricht `op: "vollbild"` und meldet den neuen Stand auf diesem Weg. Ohne `groesse` gilt für das Programm die Größe des Konstruktors.
 
 **`zwischenablage_lege(ptr, len)`** (K-187): Der Host kopiert den Text, wartet auf das Ergebnis und emittiert danach
 `{ typ: "zwischenablage", text, ok }`. Mehr als 262144 Bytes → `0`, ohne es zu versuchen. Kann der Host nicht kopieren (keine

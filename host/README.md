@@ -230,6 +230,8 @@ Tests: `ui/test/android.mjs`, `e2e/tests/24-android-dialog.test.mjs` (künstlich
   Programm es abgeholt hat, bleibt das Fenster zu, auch wenn der laufende Rückruf `zeige()` ruft.
   **Verweis (K-184):** `{"typ":"oeffne","url":…}` geht nicht ans Programm. `src/verweis.rs` prüft die Adresse und startet ohne Shell
   `xdg-open` (Linux), `open` (macOS) bzw. `ShellExecuteW` (Windows). Die Seite selbst darf nicht wegnavigieren und keine Fenster öffnen.
+  **Vollbild (K-199):** `op: "vollbild"` schaltet das Fenster um (randlos auf dem aktuellen Bildschirm); den Stand bekommt die Seite mit
+  `{"op":"huelle","vollbild":…}`, Esc kommt von ihr als `{"typ":"vollbild","an":false}`.
   Ein erneutes `fenster` durch `setzeTitel` ändert die vom Nutzer gezogene Größe nicht. Kein Neuladen der Seite: Kontextmenü nur in
   Textfeldern (`fenster.js`), Browser-Tasten wie F5 aus (WebView2).
   `op: "schliesse"` → Fenster zu. **Programmende = Fenster zu**, Prozess endet mit dem Exit-Code.

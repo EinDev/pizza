@@ -18,6 +18,10 @@ const theke = PizzaTheke.erzeuge(container, {
   thema: "auto",               // "hell" | "dunkel" | "auto" (Standard)
   fenster(info) {},            // optional: {titel, breite?, hoehe?, zurueck?} bei jedem op "fenster" (auch setzeTitel)
   oeffne(url) {},              // optional: einen Verweis öffnen (K-184); ohne sie öffnet der Browser ein neues Fenster
+  vollbild: {                  // optional: Vollbild macht die Einbettung (K-198); fehlt es, das Vollbild des Browsers, false = keines
+    kann() {}, ist() {},       //   → true/false; nach jedem Wechsel theke.messe() rufen
+    setze(an) {},
+  },
   geschlossen() {},            // optional: Programm hat op "schliesse" gesendet → Fenster/Panel zumachen
   unterwegs() {},              // optional: Liste der gesendeten Ereignis-Objekte, die das Programm noch nicht abgeholt hat (s. eingabe)
   zeitgeber: {                 // optional (Tests): Uhr für takt & eigene Zutaten; fehlende Funktionen = Standard
@@ -30,6 +34,8 @@ const theke = PizzaTheke.erzeuge(container, {
 });
 theke.empfange(nachricht);     // Objekt oder JSON-String; wirft nie (Probleme → console.warn)
 theke.schliessen();            // Nutzer hat das Fenster geschlossen → sendet einmalig {"typ":"geschlossen"}
+theke.messe();                 // Größe und Vollbild neu messen und melden (sonst von selbst über ResizeObserver/fullscreenchange)
+theke.schliesseDialog();       // obersten offenen Dialog wie der Gast schließen → true, false = keiner offen (Zurück-Taste, K-194)
 theke.setzeThema("dunkel");    // Thema später wechseln
 theke.titel();                 // letzter Fenstertitel
 theke.element;                 // das erzeugte .theke-Element (füllt den Container: width/height 100 %)
@@ -55,17 +61,20 @@ Gemeinsam für alle Zutaten (in `baum`-Knoten **und** `aendere`-Einträgen, glei
 |---|---|---|
 | `schild` | `text` | – |
 | `knopf` | `text`, `aktiv` | `{"typ":"klick","id"}` (nicht wenn inaktiv) |
-| `eingabe` | `wert`, `platzhalter`, `aktiv`, `eingabeart` (`datum`, `zahl`, `ganzzahl`; nur beim Anlegen), `min`, `max` (nur `datum`) | `{"typ":"aenderung","id","wert":"…"}` bei jeder Eingabe, `{"typ":"enter","id","wert"}` |
+| `eingabe` | `wert`, `platzhalter`, `aktiv`, `eingabeart` (`datum`, `zahl`, `ganzzahl`; nur beim Anlegen), `min`, `max` (nur `datum`), `maxlaenge`, `nurlesen` (K-195) | `{"typ":"aenderung","id","wert":"…"}` bei jeder Eingabe, `{"typ":"enter","id","wert"}` |
 | `verweis` | `text` (leer → die Adresse), `url` | – (öffnet die Adresse, K-184) |
 | `haken` | `text`, `an`, `aktiv` | `{"typ":"aenderung","id","wert":true/false}` |
-| `stapel`, `reihe` | `kinder` (Liste von Knoten) | – |
+| `stapel`, `reihe` | `kinder` (Liste von Knoten); `reihe`: `umbruch` (nur beim Anlegen, K-197) | – |
+| `raster` (v8, K-193) | `zeilen`, `spalten`, `zellen` (`[[nummer, {z f s g r a t e k h}], …]`, Teil-Update; mit `zeilen`/`spalten`: alles andere leer), `name`, `fokus`, `hoert`, `aktiv` | `klick`, `ziehen` (+`erste`), `ueber`, `fokus`, `taste` (+`taste`) mit `z`, `s` ab 1; `ziehende` – nur was in `hoert` steht (`fokus` immer) |
+| `dialog` (v8, K-194) | `titel`, `dialogart` (`mitte`, `unten`, `klein`; nur beim Anlegen), `offen`, `kinder` | `{"typ":"aenderung","id","wert":false}`, wenn der Gast schließt |
+| `ueberzug` (v8, K-194) | `kinder` (unten, oben) | – |
 | `takt` | `intervall` (ms; < 100 → 100, ungültig → 1000 + Warnung), `aktiv` | `{"typ":"takt","id","anzahl":n}` (n ≥ 1, s. u.) |
 | `fortschritt` | `wert` (0…1, geklemmt; NaN/kein Zahl → 0), `text` (optional, mittig im Balken) | – |
 | `abschnitt` | `titel`, `kinder`, `klappbar` (bool, v4), `zu` (bool, v4) | `{"typ":"aenderung","id","wert":true/false}` (neuer `zu`-Zustand, nur wenn der Gast klappt) |
 | `tabelle` | `spalten` (Liste Texte), `zeilen` (Liste von Listen; Zellen per `String()`) | – |
 | `reiter` | `titel` (Liste; fehlend/leer → „Seite n“), `gewaehlt` (1-basiert, auf 1…n geklemmt), `kinder` (Seiten; `sichtbar:false` an einer Seite versteckt auch ihren Tab, v4) | `{"typ":"aenderung","id","wert":n}` |
-| `auswahl` (v4) | `optionen` (Liste Texte), `gewaehlt` (1-basiert, auf 1…n geklemmt; ungültig → 1 + Warnung), `aktiv` | `{"typ":"aenderung","id","wert":n}` |
-| `tastatur` (v4) | `aktiv` | `{"typ":"taste","id","taste":"…"}` je Tastendruck auf der Theke (s. u.) |
+| `auswahl` (v4) | `optionen` (Liste Texte), `gewaehlt` (1-basiert, auf 1…n geklemmt; ungültig → 1 + Warnung), `aktiv`, `auswahlart` (`liste` = `<select>`, nur beim Anlegen, K-195) | `{"typ":"aenderung","id","wert":n}` |
+| `tastatur` (v4) | `aktiv`, `kuerzel` (nur beim Anlegen, K-196) | `{"typ":"taste","id","taste":"…"}` je Tastendruck auf der Theke (s. u.) |
 
 v2-Zutaten (`THEKE-ERWEITERUNGEN.md`, Abschnitt „v2-Zutaten“ in `theke.js`):
 - **`takt`** ist unsichtbar (`hidden`, `aria-hidden`, per CSS nie angezeigt – auch nicht mit `sichtbar:true`) und läuft, solange
