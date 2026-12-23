@@ -1030,14 +1030,15 @@ async function start() {
   $("teilen-schluessel-feld").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); schluesselUebernehmen(); } });
   $("teilen-loeschen").addEventListener("click", async () => {
     const t = teilenGeteilt;
+    const projektId = teilenProjektId;   // vor dem Warten: der Dialog kann danach schon ein anderes Projekt zeigen
     if (!t || !t.schluessel) return;
     const ok = await frage("Link löschen?", "Der Link und alle seine Versionen werden vom Server gelöscht. Wer ihn hat, kann das Projekt danach nicht mehr öffnen. Dein Projekt hier bleibt erhalten.", "Link löschen");
     if (!ok) return;
     try {
       await loescheLink(teilenOpt, t.id, t.schluessel);
-      if (teilenProjektId) await projekte.setzeTeilen(null, teilenProjektId);
-      teilenGeteilt = null;
-      if (teilenDlg.open) teilenDlg.close();
+      if (projektId) await projekte.setzeTeilen(null, projektId);
+      if (teilenGeteilt === t) teilenGeteilt = null;
+      if (teilenDlg.open && teilenProjektId === projektId) teilenDlg.close();
       try { if (linkAusHash(location.hash)) { history.replaceState(null, "", location.pathname + location.search); letzterHash = location.hash; } } catch (e) { /* egal */ }
       toast("Link gelöscht.", "ok");
     } catch (e) {
@@ -1069,15 +1070,21 @@ async function start() {
    */
   async function ladeNeuereVersion(projektId, id, version) {
     try {
+      // Alles vom Server VOR dem Blick auf das Projekt holen: Während des Wartens kann weiter getippt oder gewechselt werden
       const g = await ladeGeteilt(teilenOpt, id, version);
+      const vorab = projekte.liste().find((p) => p.id === projektId);
+      const bisher = vorab && vorab.teilen && vorab.teilen.version;
+      const alt = bisher ? await holeLink(teilenOpt, id, bisher).catch(() => null) : null;
       if (projekte.aktiv.id !== projektId) await projekte.wechsle(projektId);
       const P = projekte.aktiv;
       if (P.id !== projektId) return;   // inzwischen gelöscht
-      const bisher = P.teilen && P.teilen.version;
       const projekt = { hauptdatei: P.hauptdatei, dateien: projekte.alleInhalte() };
-      const alt = bisher ? await holeLink(teilenOpt, id, bisher).catch(() => null) : null;
+      const geteilt = (await istStand(projekt, g.manifest)) || !!(alt && await istStand(projekt, alt.manifest));
+      if (projekte.aktiv.id !== projektId) { await ladeNeuereVersion(projektId, id, version); return; }   // beim Vergleichen gewechselt
+      const jetzt = projekte.alleInhalte();
+      const unberuehrt = Object.keys(jetzt).length === Object.keys(projekt.dateien).length && Object.entries(jetzt).every(([p, i]) => projekt.dateien[p] === i);
       let kopie = null;
-      if (!(await istStand(projekt, g.manifest)) && !(alt && await istStand(projekt, alt.manifest))) {
+      if (!geteilt || !unberuehrt) {
         const ok = await frage("Ungeteilte Änderungen", "„" + P.name + "“ hat Änderungen, die nicht geteilt sind. Version v" + version +
           " ersetzt alle Dateien des Projekts – deine Änderungen bleiben als Kopie in einem eigenen Projekt erhalten.", "Kopie behalten und laden");
         if (!ok) { if (projekte.aktiv.id === projektId) bieteNeuereVersionAn(projektId, id, version); return; }
@@ -1088,7 +1095,7 @@ async function start() {
         const nachher = projekte.alleInhalte();
         const vollstaendig = Object.entries(vorher).every(([p, i]) => (typeof i === "string" ? nachher[p] === i : nachher[p] != null && nachher[p].length === i.length));
         await projekte.wechsle(projektId);
-        if (!vollstaendig) throw new TeilenFehler("Die Kopie ließ sich nicht speichern – es wurde nichts ersetzt.");
+        if (!vollstaendig || projekte.aktiv.id !== projektId) throw new TeilenFehler("Die Kopie ließ sich nicht speichern – es wurde nichts ersetzt.");
       }
       await projekte.ersetzeDateien(ohneErzeugteProjektdatei(g.dateien, g), { hauptdatei: g.hauptdatei });
       await projekte.setzeTeilen({ ...projekte.aktiv.teilen, version: g.version });
