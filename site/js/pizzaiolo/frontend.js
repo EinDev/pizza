@@ -24,10 +24,10 @@
   const KLASSEN_BASIS = ANANAS_BAUM.length + 1; // 17 (16 Ananas + Kniff)
   // eingebaute Methoden der Basisklasse Kniff (SPEC §18.4): ein unqualifizierter Aufruf in einer Klasse geht über den Kontext
   const KNIFF_NAMEN = new Set(['teil', 'start', 'takt', 'beimBetreten', 'beimVerlassen', 'beimKlick', 'beimEntfernen']);
-  const THEKE = new Set(['Theke', 'Schild', 'Knopf', 'Eingabe', 'Haken', 'Stapel', 'Reihe', 'Zutat', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Zettel']);
+  const THEKE = new Set(['Theke', 'Schild', 'Knopf', 'Eingabe', 'Haken', 'Stapel', 'Reihe', 'Zutat', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel']);
   const UNTERSTUETZTE_TYPEN = new Set(['salami', 'funghi', 'margherita', 'diavolo', 'Dauer', 'Blech', 'Speisekarte',
     'Teig', 'Lieferung', 'Zustellung', 'Reste', 'Rohling', 'hawaii', 'Theke', 'Zutat', 'Schild', 'Knopf', 'Eingabe',
-    'Haken', 'Stapel', 'Reihe', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Zettel', 'Zufall', 'Vorratskammer', 'Kniff', 'Klang', 'Spur']);
+    'Haken', 'Stapel', 'Reihe', 'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel', 'Zufall', 'Vorratskammer', 'Kniff', 'Klang', 'Spur']);
   // Eingebaute Typen der Referenz, die der Compiler noch nicht kennt → ehrlicher Fallback
   const TYPEN_REFERENZ = new Set((typeof require === 'function' && typeof module === 'object' ? (function () { try { return require('../pizza.js').TYPEN; } catch (e) { return []; } })() : ((typeof self !== 'undefined' && self.PizzaLang && self.PizzaLang.TYPEN) || [])));
   // Herd (SPEC §18): Klassennamen nur für die Importgruppe `herd` – Verhalten und Komponenten kommen zur Laufzeit

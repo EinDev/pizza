@@ -2,8 +2,8 @@ Die Theke ist leer.
 Ein Rohling ist nicht essbar.
 Es gibt nur eine Theke pro Programm.
 Die ID 'x' gibt es schon.
-Stil 'css' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.
-Wert 'pink' ist für Stil 'farbe' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal.
+Stil 'css' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.
+Wert 'pink' ist für Stil 'farbe' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal oder #rrggbb.
 Stil 'breite' braucht eine Zahl ≥ 0, nicht -1.
 zeige() braucht eine Zutat, nicht 5.
 Die Zutat 'x' liegt schon woanders auf der Theke.
@@ -46,7 +46,7 @@ ok
 'gestern' ist kein Datum (JJJJ-MM-TT).
 '2026-06-31' ist kein Datum (JJJJ-MM-TT).
 'max' von Eingabe(d) ist gebunden – setze den Zettel, nicht die Zutat.
-'art' lässt sich an Eingabe(d) nicht binden. Bindbar: wert, min, max, sichtbar, hinweis, marke.
+'art' lässt sich an Eingabe(d) nicht binden. Bindbar: wert, min, max, aktiv, nurlesen, sichtbar, hinweis, marke.
 datum 2026-12-22 2026-01-01 
 ok
 min und max gibt es nur bei einer Eingabe mit art: "datum".
@@ -96,7 +96,7 @@ Ein Verweis braucht eine https-Adresse, nicht 'http://a'.
 Ein Verweis braucht eine https-Adresse, nicht 'ftp://a'.
 'ziel' lässt sich an Verweis(z71) nicht binden. Bindbar: text, url, sichtbar, hinweis, marke.
 Verweis(z71) x https://a
-Wert 'rot' ist für Stil 'hintergrund' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal.
+Wert 'rot' ist für Stil 'hintergrund' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal oder #rrggbb.
 Wert 'kursiv' ist für Stil 'schrift' nicht erlaubt. Erlaubt: klein, normal, gross, mono, riesig, fett.
 ok
 Eine Bindung rechnet nur – 'zeigeDich' ist darin nicht erlaubt.

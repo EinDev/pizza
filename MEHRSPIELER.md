@@ -26,11 +26,16 @@ Quadratische Zellen, füllt die verfügbare Breite, bleibt ganz sichtbar (auch i
 - `aktiv(d)`: gesperrt = keine Klick-/Zieh-/Tastenrückrufe, `beiUeber` bleibt.
 - Protokoll: Zellen kompakt und als Teil-Update (nur geänderte Zellen); `role=grid`, je Zelle Vorlesetext.
 
+- **Umgesetzt** (SPEC §16.12): `zelle`, `leereZellen`, `setzeGroesse`, `animiereZelle` und `setzeFokus` liefern das Raster. Falsche Zelle → `KeinStückAnanas`, falsche Größe,
+  Eigenschaft oder Farbe → `LaufzeitAnanas`; dann bleibt die Zelle, wie sie ist. Ein Druck auf eine Zelle setzt auch den Fokus. `beiFokus` läuft auch gesperrt.
+  Kürzel mit Strg/Alt, Tab und F-Tasten gehen nie an `beiTaste`, sondern an eine `Tastatur`.
+
 ### 1.2 `Dialog(titel, inhalt, art: "mitte")` (K-194)
 Zutat über der übrigen Theke. `art`: `"mitte"` (Abdunklung), `"unten"` (Blatt von unten, für Telefone), `"klein"` (Aufklappfeld ohne
 Abdunklung). `oeffne()`, `schliesse()`, `offen()`, `beiSchliessen(fn())` (X, Esc, Klick daneben), `setzeTitel`. Fokus wandert hinein und
 zurück, `role=dialog`. Liegt irgendwo im Baum und nimmt dort keinen Platz ein. Mehrere übereinander möglich. Langer Inhalt rollt.
 Zusätzlich `Ueberzug(unten, oben)`: zwei Zutaten übereinander, `oben` zentriert (z. B. „Gelöst!“ über dem Brett); `oben` unsichtbar = weg.
+- **Umgesetzt:** `Dialog` ist ein Behälter (`hinzu`, `leeren`), `titel` und `offen` sind bindbar, `beiSchliessen` läuft nicht bei `schliesse()`. `klein` hängt am Knopf, der es öffnet.
 
 ### 1.3 Kleinere Ergänzungen (K-195 … K-198)
 - `Auswahl(optionen, gewaehlt: 1, art: "leiste")`: `art: "liste"` = Aufklappliste (natives select); dazu `aktiv(d)`.
@@ -42,6 +47,8 @@ Zusätzlich `Ueberzug(unten, oben)`: zwei Zutaten übereinander, `oben` zentrier
   einer Reihe) ; `Reihe(…, umbruch: ja)` bricht auf schmalen Fenstern um.
 - `theke.fensterBreite()`, `theke.fensterHoehe()` (px, bindbar; vor dem ersten Ereignis `breite`/`hoehe` des Konstruktors),
   `theke.beiGroesse(fn(b, h))`; `theke.vollbild(d)`, `theke.vollbild()`, `theke.kannVollbild()`.
+- **Umgesetzt:** Der Renderer meldet die Größe von selbst nach dem ersten Bild. `vollbild(ja)` ist eine Bitte, die nur kurz nach einem Klick oder Tastendruck gelingt.
+  Umbruch unter 600 px. Native Fenster: K-199.
 
 
 ## 2. `Stammtisch` – Räume für mehrere Gäste (K-200 … K-204, Importgruppe `stammtisch`)

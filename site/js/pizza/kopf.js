@@ -18,7 +18,7 @@ const KW = new Set(KEYWORDS);
 const TYPEN = ['salami', 'funghi', 'margherita', 'diavolo', 'Dauer', 'Blech', 'Speisekarte',
   'Teig', 'Lieferung', 'Zustellung', 'Reste', 'Rohling', 'hawaii',
   'Theke', 'Zutat', 'Schild', 'Knopf', 'Eingabe', 'Haken', 'Stapel', 'Reihe',
-  'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Zettel', 'Zufall', 'Vorratskammer'];
+  'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel', 'Zufall', 'Vorratskammer'];
 
 const BUILTINS = ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste',
   'Json', 'Zwischenablage', 'Link'];

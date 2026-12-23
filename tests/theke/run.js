@@ -43,8 +43,8 @@ test("API-Oberfläche", mitUmgebung(({ PizzaTheke, t }) => {
   assert.equal(PizzaTheke.version, 1);
   for (const f of ["erzeuge", "registriere", "arten"]) assert.equal(typeof PizzaTheke[f], "function");
   for (const f of ["empfange", "zerstoere", "schliessen", "setzeThema"]) assert.equal(typeof t[f], "function");
-  assert.deepEqual(PizzaTheke.arten().sort(), ["abschnitt", "auswahl", "eingabe", "fortschritt", "haken", "knopf", "reihe", "reiter", "schild",
-    "stapel", "tabelle", "takt", "tastatur", "verweis"]);
+  assert.deepEqual(PizzaTheke.arten().sort(), ["abschnitt", "auswahl", "dialog", "eingabe", "fortschritt", "haken", "knopf", "raster", "reihe", "reiter",
+    "schild", "stapel", "tabelle", "takt", "tastatur", "ueberzug", "verweis"]);
 }));
 
 test("baum rendert alle v1-Zutaten mit echten Elementen", mitUmgebung(({ t, $ }) => {
@@ -2101,3 +2101,243 @@ test("fenster: zurueck nur, wenn das Programm die Zurück-Taste will (K-186)", (
     assert.deepEqual(infos, [{ titel: "a", breite: 1, hoehe: 2 }, { titel: "a", breite: 1, hoehe: 2, zurueck: true }]);
   }, { fenster: (i) => infos.push(i) });
 })());
+
+// ------------------------------------------------------------------ Theke v8: Raster, Dialog, Ueberzug, Fenster (K-193 … K-198)
+const RASTER = (mehr) => ({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [
+  { id: "r", art: "raster", zeilen: 3, spalten: 4, zellen: [[0, { z: "D", g: 1, h: "Dame" }], [5, { f: "#112233", e: "3", k: "tomate", r: "basilikum", a: "doppelt" }]], name: "Brett", hoert: ["klick", "ziehen", "ueber", "taste"], ...mehr },
+  { id: "t", art: "tastatur" },
+] } });
+const zellenVon = (el) => [...el.querySelectorAll(".theke-zelle")];
+/** jsdom kennt keine Größen: das Brett ist hier 400 × 300 px, jede Zelle 100 × 100. */
+function zeigerAuf({ win, $ }) {
+  const brett = $("r").querySelector(".theke-raster-brett");
+  brett.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300 });
+  return (typ, x, y, id = 1) => {
+    const e = new win.MouseEvent(typ, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+    Object.defineProperty(e, "pointerId", { value: id });
+    brett.dispatchEvent(e);
+  };
+}
+const druecke = (win, el, key, mehr = {}) => { const e = new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mehr }); el.dispatchEvent(e); return e; };
+
+test("Raster: Aufbau, Zellen, Gruppenlinien, Ansage (K-193)", mitUmgebung(({ t, $, warnungen }) => {
+  t.empfange(RASTER());
+  const el = $("r"), z = zellenVon(el);
+  assert.deepEqual([el.getAttribute("role"), el.getAttribute("aria-label"), el.getAttribute("aria-rowcount"), el.getAttribute("aria-colcount"), z.length], ["grid", "Brett", "3", "4", 12]);
+  assert.equal(z[0].querySelector(".theke-zelle-inhalt").textContent, "D");
+  assert.equal(z[0].getAttribute("aria-label"), "Zeile 1, Spalte 1: Dame");
+  assert.equal(z[5].getAttribute("aria-label"), "Zeile 2, Spalte 2: leer, 3");
+  assert.equal(z[5].querySelector(".theke-zelle-ecke").textContent, "3");
+  assert.ok(z[5].classList.contains("theke-zelle-rahmen-doppelt"));
+  // Gruppe 1 allein in der Ecke: dick am Rand und zu beiden Nachbarn, deren Gegenseite auch
+  const dick = (e) => ["oben", "unten", "links", "rechts"].filter((s) => e.classList.contains("theke-zelle-" + s));
+  assert.deepEqual([dick(z[0]), dick(z[1]), dick(z[4]), dick(z[11])], [["oben", "unten", "links", "rechts"], ["links"], ["oben"], []]);
+  umbau(t, { id: "r", zellen: [[1, { g: 1 }]] });
+  assert.deepEqual([dick(z[0]), dick(z[1])], [["oben", "unten", "links"], ["oben", "unten", "rechts"]]);
+  assert.deepEqual(warnungen, []);
+}));
+
+test("Raster: eine Änderung fasst nur die genannten Zellen an (Teil-Updates)", (() => {
+  return async () => {
+    const u = umgebung();
+    try {
+      const { t, $, win } = u;
+      t.empfange(RASTER({ zeilen: 12, spalten: 12, zellen: [] }));
+      const el = $("r"), vorher = zellenVon(el), beruehrt = new Set();
+      const mo = new win.MutationObserver((l) => l.forEach((m) => { const c = (m.target.nodeType === 1 ? m.target : m.target.parentNode).closest(".theke-zelle"); beruehrt.add(c ? vorher.indexOf(c) : "außen"); }));
+      mo.observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
+      umbau(t, { id: "r", zellen: [[30, { z: "x" }], [77, { f: "tomate" }], [78, {}]] });
+      await new Promise((ok) => setTimeout(ok, 0));
+      assert.deepEqual([...beruehrt], [30, 77]);
+      assert.ok(zellenVon(el).every((c, i) => c === vorher[i]));
+    } finally { u.ende(); }
+  };
+})());
+
+test("Raster: neue Größe leert und baut neu, gleiche Größe leert nur", mitUmgebung(({ t, $ }) => {
+  t.empfange(RASTER({ fokus: 11 }));
+  const alt = zellenVon($("r"));
+  assert.ok(alt[11].classList.contains("theke-zelle-fokus"));
+  umbau(t, { id: "r", zeilen: 3, spalten: 4, zellen: [[2, { z: "x" }]] });
+  assert.deepEqual(zellenVon($("r")).map((c) => c.textContent), ["", "", "x", "", "", "", "", "", "", "", "", ""]);
+  assert.equal(zellenVon($("r"))[0], alt[0]);
+  umbau(t, { id: "r", zeilen: 2, spalten: 2, fokus: 0, zellen: [[3, { z: "n" }]] });
+  assert.deepEqual(zellenVon($("r")).map((c) => c.textContent), ["", "", "", "n"]);
+  assert.equal($("r").getAttribute("aria-activedescendant"), zellenVon($("r"))[0].id);
+}));
+
+test("Raster: Klick, Ziehen ohne Lücken, Loslassen, Überfahren", mitUmgebung((u) => {
+  const { t, ereignisse } = u;
+  t.empfange(RASTER());
+  const z = zeigerAuf(u);
+  z("pointerdown", 150, 150); z("pointerup", 155, 150);
+  assert.deepEqual(ereignisse.splice(0), [{ typ: "fokus", id: "r", z: 2, s: 2 }, { typ: "klick", id: "r", z: 2, s: 2 }]);
+  // ein einziger großer Sprung: alle Zellen dazwischen kommen
+  z("pointerdown", 50, 50); z("pointermove", 350, 50); z("pointermove", 350, 60); z("pointerup", 350, 60);
+  const ohneUeber = (l) => l.filter((e) => e.typ !== "ueber");
+  assert.deepEqual(ohneUeber(ereignisse.splice(0)), [{ typ: "fokus", id: "r", z: 1, s: 1 },
+    { typ: "ziehen", id: "r", z: 1, s: 1, erste: true }, { typ: "ziehen", id: "r", z: 1, s: 2, erste: false },
+    { typ: "ziehen", id: "r", z: 1, s: 3, erste: false }, { typ: "ziehen", id: "r", z: 1, s: 4, erste: false }, { typ: "ziehende", id: "r" }]);
+  // zweiter Finger zählt nicht, Abbruch ist kein Klick
+  z("pointerdown", 50, 50); z("pointerdown", 150, 50, 2); z("pointerup", 150, 50, 2); z("pointercancel", 50, 50);
+  assert.deepEqual(ohneUeber(ereignisse.splice(0)), [{ typ: "fokus", id: "r", z: 1, s: 1 }].slice(1));
+  // gesperrt: kein Klick, kein Ziehen
+  umbau(t, { id: "r", aktiv: false });
+  z("pointerdown", 50, 50); z("pointerup", 50, 50); z("pointerdown", 50, 50); z("pointermove", 250, 50); z("pointerup", 250, 50);
+  assert.deepEqual(ohneUeber(ereignisse), []);
+}));
+
+test("Raster: ohne beiZiehen ist ein Zug weder Ziehen noch Klick", mitUmgebung((u) => {
+  u.t.empfange(RASTER({ hoert: ["klick"] }));
+  const z = zeigerAuf(u);
+  z("pointerdown", 50, 50); z("pointermove", 250, 50); z("pointermove", 50, 50); z("pointerup", 50, 50);
+  assert.deepEqual(u.ereignisse, []);
+}));
+
+test("Raster: Pfeile bewegen den Fokus, andere Tasten kommen mit der Zelle, Tastatur hört sie nicht doppelt", mitUmgebung(({ t, $, win, ereignisse }) => {
+  t.empfange(RASTER());
+  const el = $("r");
+  el.focus();
+  assert.equal(druecke(win, el, "ArrowRight").defaultPrevented, true);
+  druecke(win, el, "ArrowDown");
+  druecke(win, el, "ArrowLeft"); druecke(win, el, "ArrowLeft");      // am Rand bleibt er stehen
+  druecke(win, el, "x"); druecke(win, el, " "); druecke(win, el, "Shift");
+  assert.equal(druecke(win, el, "Tab").defaultPrevented, false);      // geht am Raster vorbei wie an jeder Zutat (K-110)
+  assert.deepEqual(ereignisse.splice(0), [{ typ: "fokus", id: "r", z: 1, s: 2 }, { typ: "fokus", id: "r", z: 2, s: 2 }, { typ: "fokus", id: "r", z: 2, s: 1 },
+    { typ: "taste", id: "r", z: 2, s: 1, taste: "x" }, { typ: "taste", id: "r", z: 2, s: 1, taste: "Leertaste" },
+    { typ: "taste", id: "t", taste: "Tab" }]);
+  // ohne beiTaste klicken Enter und Leertaste, der Rest geht an die Tastatur
+  umbau(t, { id: "r", hoert: ["klick"] });
+  druecke(win, el, "Enter"); druecke(win, el, "y");
+  assert.deepEqual(ereignisse, [{ typ: "klick", id: "r", z: 2, s: 1 }, { typ: "taste", id: "t", taste: "y" }]);
+}));
+
+const DIALOGE = { v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [
+  { id: "k", art: "knopf", text: "Auf" }, { id: "t", art: "tastatur" },
+  { id: "d", art: "dialog", titel: "Frage", kinder: [{ id: "e", art: "eingabe", wert: "" }, { id: "ja", art: "knopf", text: "Ja" }] },
+  { id: "d2", art: "dialog", titel: "", dialogart: "klein", kinder: [{ id: "s", art: "schild", text: "Tipp" }] },
+] } };
+test("Dialog: Rolle, Fokus hinein und zurück, dahinter ruht, X und Esc melden einmal (K-194)", mitUmgebung(({ t, $, win, doc, container, ereignisse }) => {
+  t.empfange(DIALOGE);
+  const offen = () => [...container.querySelectorAll("[role=dialog]")].filter((d) => d.parentNode.closest(".theke-dialog-ort") === null);
+  assert.equal(offen().length, 0);
+  $("k").focus();
+  umbau(t, { id: "d", offen: true });
+  const d = offen()[0];
+  assert.deepEqual([offen().length, d.getAttribute("aria-modal"), doc.getElementById(d.getAttribute("aria-labelledby")).textContent], [1, "true", "Frage"]);
+  assert.ok(d.contains(doc.activeElement));
+  assert.ok($("k").closest("[inert]"), "die übrige Theke ruht");
+  druecke(win, doc.activeElement, "y");
+  assert.deepEqual(ereignisse, [], "die Tastatur dahinter hört nichts");
+  druecke(win, $("e"), "Escape");
+  druecke(win, container.querySelector(".theke"), "Escape");
+  assert.deepEqual(ereignisse.splice(0).filter((e) => e.typ === "aenderung"), [{ typ: "aenderung", id: "d", wert: false }]);
+  assert.equal(offen().length, 0);
+  assert.equal(doc.activeElement, $("k"));
+  // Mausklick auf einen Knopf im Dialog: der Fokus bleibt im Dialog und kommt danach zurück
+  umbau(t, { id: "d", offen: true });
+  $("ja").focus();
+  $("ja").dispatchEvent(new win.MouseEvent("click", { bubbles: true, detail: 1 }));
+  assert.equal(doc.activeElement, offen()[0]);
+  umbau(t, { id: "d", offen: false });
+  assert.equal(doc.activeElement, $("k"));
+  ereignisse.length = 0;
+  // vom Programm geschlossen: keine Meldung; X meldet
+  umbau(t, { id: "d", offen: true }); umbau(t, { id: "d", offen: false });
+  assert.deepEqual(ereignisse, []);
+  umbau(t, { id: "d", offen: true });
+  offen()[0].querySelector(".theke-dialog-zu").click();
+  assert.deepEqual(ereignisse, [{ typ: "aenderung", id: "d", wert: false }]);
+}));
+
+test("Dialog: mehrere übereinander, Esc und schliesseDialog() nehmen den obersten", mitUmgebung(({ t, win, container, ereignisse, $ }) => {
+  t.empfange(DIALOGE);
+  umbau(t, { id: "d", offen: true });
+  umbau(t, { id: "d2", offen: true });
+  druecke(win, $("ja"), "Escape");
+  assert.equal(t.schliesseDialog(), true);
+  assert.equal(t.schliesseDialog(), false);
+  assert.deepEqual(ereignisse, [{ typ: "aenderung", id: "d2", wert: false }, { typ: "aenderung", id: "d", wert: false }]);
+  assert.equal(container.querySelectorAll("[inert]").length, 0);
+}));
+
+test("Ueberzug, Reihe umbruch, Auswahl liste, maxlaenge/nurlesen/aktiv, neue Stile (K-194, K-195, K-197)", mitUmgebung(({ t, $, win, ereignisse, warnungen }) => {
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [
+    { id: "u", art: "ueberzug", kinder: [{ id: "a", art: "schild", text: "unten" }, { id: "b", art: "schild", text: "oben" }] },
+    { id: "r", art: "reihe", umbruch: true, stil: { hoechsthoehe: 200, rollen: "ende", hintergrund: "#112233" }, kinder: [{ id: "e", art: "eingabe", wert: "abc", maxlaenge: 5, nurlesen: true, aktiv: false, stil: { anteil: 2 } }] },
+    { id: "l", art: "auswahl", optionen: ["leicht", "schwer"], gewaehlt: 2, auswahlart: "liste" },
+    { id: "h", art: "haken", text: "ok", an: false, aktiv: false },
+  ] } });
+  assert.equal($("a").closest(".theke-ueberzug"), $("u"));
+  assert.ok($("r").className.includes("umbruch"));
+  assert.deepEqual([$("e").maxLength, $("e").readOnly, $("e").disabled], [5, true, true]);
+  assert.equal($("h").querySelector("input").disabled, true);
+  const s = $("l").tagName === "SELECT" ? $("l") : $("l").querySelector("select");
+  assert.deepEqual([[...s.options].map((o) => o.textContent), s.selectedIndex], [["leicht", "schwer"], 1]);
+  s.selectedIndex = 0;
+  s.dispatchEvent(new win.Event("change", { bubbles: true }));
+  assert.deepEqual(ereignisse, [{ typ: "aenderung", id: "l", wert: 1 }]);
+  umbau(t, { id: "e", nurlesen: false, aktiv: true }, { id: "h", aktiv: true });
+  assert.deepEqual([$("e").readOnly, $("e").disabled, $("h").querySelector("input").disabled], [false, false, false]);
+  assert.deepEqual(warnungen, []);
+}));
+
+test("Tastatur kuerzel: Strg/⌘/Alt mit Namen, Browsergriffe bleiben beim Browser (K-196)", mitUmgebung(({ t, win, container, ereignisse }) => {
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [{ id: "t", art: "tastatur", kuerzel: true }] } });
+  const el = container.querySelector(".theke");
+  assert.equal(druecke(win, el, "z", { ctrlKey: true }).defaultPrevented, true);
+  druecke(win, el, "Z", { metaKey: true, shiftKey: true });
+  druecke(win, el, "x", { altKey: true });
+  assert.equal(druecke(win, el, "c", { ctrlKey: true }).defaultPrevented, false, "Kopieren wirkt weiter");
+  for (const k of ["w", "t", "n", "r", "l"]) assert.equal(druecke(win, el, k, { ctrlKey: true }).defaultPrevented, false);
+  druecke(win, el, "a");
+  assert.deepEqual(ereignisse.map((e) => e.taste), ["Strg+z", "Strg+Umschalt+z", "Alt+x", "Strg+c", "a"]);
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [{ id: "t2", art: "tastatur" }] } });
+  ereignisse.length = 0;
+  druecke(win, el, "z", { ctrlKey: true });
+  assert.deepEqual(ereignisse.map((e) => e.taste), ["z"], "ohne kuerzel wie bisher: nur der Buchstabe");
+}));
+
+test("Fenster: groesse nach dem Baum und bei Änderung, Vollbild über die Einbettung (K-198)", async () => {
+  const stand = { an: false, gesetzt: [] };
+  const u = umgebung({ vollbild: { kann: () => true, ist: () => stand.an, setze: (an) => { stand.gesetzt.push(an); stand.an = an; } } });
+  try {
+    const el = u.container.querySelector(".theke");
+    let breite = 480;
+    Object.defineProperty(el, "offsetWidth", { get: () => breite }); Object.defineProperty(el, "offsetHeight", { value: 360 });
+    const warte = () => new Promise((ok) => setTimeout(ok, 60));
+    u.t.empfange({ v: 1, op: "fenster", titel: "x", breite: 480, hoehe: 360 });
+    u.t.empfange(BAUM);
+    await warte();
+    assert.deepEqual(u.ereignisse.splice(0), [{ typ: "groesse", breite: 480, hoehe: 360, vollbild: false, kann: true }]);
+    u.t.empfange({ v: 1, op: "vollbild", an: true });
+    breite = 1000; u.t.messe(); u.t.messe();
+    await warte();
+    assert.deepEqual(stand.gesetzt, [true]);
+    assert.deepEqual(u.ereignisse.splice(0), [{ typ: "groesse", breite: 1000, hoehe: 360, vollbild: true, kann: true }]);
+    u.t.messe();
+    await warte();
+    assert.deepEqual(u.ereignisse, [], "nichts Neues, keine Meldung");
+  } finally { u.ende(); }
+});
+
+test("fenster.js: Zurück schließt zuerst einen Dialog; Vollbild meldet der Host, Esc verlässt es (K-194, K-198)", () => {
+  const fs = require("node:fs");
+  const dir = path.dirname(THEKE);
+  const dom = new JSDOM('<!doctype html><div id="theke"></div>', { runScripts: "outside-only", pretendToBeVisual: true });
+  const win = dom.window, post = [];
+  win.ipc = { postMessage: (t) => post.push(JSON.parse(t)) };
+  for (const f of ["theke.js", "fenster.js"]) win.eval(fs.readFileSync(path.join(dir, f), "utf8"));
+  const an = (n) => win.pizzaThekeEmpfange(JSON.stringify(n));
+  an({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [{ id: "d", art: "dialog", titel: "D", offen: true, kinder: [] }] } });
+  post.length = 0;
+  an({ op: "zurueck" }); an({ op: "zurueck" });
+  an({ op: "warte" }); an({ op: "warte" });
+  assert.deepEqual(post.splice(0), [{ typ: "aenderung", id: "d", wert: false }, { typ: "zurueck" }]);
+  druecke(win, win.document.body, "Escape");
+  assert.deepEqual(post, [], "kein Vollbild, nichts zu verlassen");
+  an({ op: "huelle", vollbild: true });
+  druecke(win, win.document.body, "Escape");
+  assert.deepEqual(post, [{ typ: "vollbild", an: false }]);
+  win.close();
+});

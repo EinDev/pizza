@@ -72,14 +72,23 @@ const EREIGNIS_REKORDER = () => {
   // Wecker: Warte-Helfer (warteAufBediene) melden sich hier an und prüfen sofort bei jedem neuen Ereignis –
   // statt im 20-ms-Takt zu pollen (beim Pizza-Imperium mit >1000 Theke-Ereignissen sonst ~20 s reines Warten je Lauf).
   window.__ereignisWecker = new Set();
+  // K-198: Die Theke meldet ihre Größe von selbst, wann immer sie sich ändert. Die Warte-Helfer zählen aber, wie oft das Programm
+  // eine Handlung des Tests verarbeitet hat – an der Übergabe ans Programm (ausfuehrung.js) mitzählen und herausrechnen.
+  let groesse = 0;
+  const kodiere = TextEncoder.prototype.encode;
+  TextEncoder.prototype.encode = function (t) {
+    if (typeof t === "string" && t.startsWith('{"typ":"groesse"')) groesse++;
+    return kodiere.apply(this, arguments);
+  };
   window.Worker = class extends W {
     constructor(...a) {
       super(...a);
       this.addEventListener("message", (m) => {
         const d = m.data;
         if (!d || typeof d !== "object") return;
-        if (d.typ === "batch" && Array.isArray(d.ereignisse)) window.__ereignisse.push(...d.ereignisse);
-        else window.__ereignisse.push(d);
+        const neu = d.typ === "batch" && Array.isArray(d.ereignisse) ? d.ereignisse : [d];
+        // Das Programm hat nur die Fenstergröße gehört und wartet weiter: kein neues Warten im Sinn der Helfer
+        for (const e of neu) if (e && e.typ === "ui-warte" && groesse > 0) groesse--; else window.__ereignisse.push(e);
         for (const f of [...window.__ereignisWecker]) f();
       });
     }
@@ -766,6 +775,22 @@ function klickPlan(sel, ev) {
 export async function thekeEreignis(page, ev) {
   if (ev.typ === "geschlossen") { await page.click(VORSCHAU_ZU); return; }
   const sel = `${VORSCHAU.split(",")[1].trim()} [data-theke-id="${ev.id}"]`;
+  // Raster (v8, K-193): echter Mausklick auf die Mitte der Zelle. Ist es nicht die Fokuszelle, meldet der Renderer erst fokus, dann
+  // klick – das Programm wartet also zweimal, und erst danach ist der Klick verarbeitet.
+  if (ev.typ === "klick" && ev.z !== undefined) {
+    const ort = await page.evaluate((s, z, sp) => {
+      const r = document.querySelector(s), zellen = r ? r.querySelectorAll(".theke-raster-zeile")[z - 1] : null, c = zellen ? zellen.children[sp - 1] : null;
+      if (!c) return null;
+      c.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const b = c.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+      return c.contains(document.elementFromPoint(x, y)) ? { x, y, fokus: c.classList.contains("theke-zelle-fokus") } : null;
+    }, sel, ev.z, ev.s);
+    if (!ort) throw new Error("Zelle nicht zu treffen: " + JSON.stringify(ev));
+    const { zahl } = await bedieneStand(page, 0, 8000);
+    await page.mouse.click(ort.x, ort.y);
+    if (!ort.fokus) await warteAufBediene(page, zahl + 1);
+    return;
+  }
   // Schneller Weg für alle Klick-Ereignisse (Knopf, Klapp-Kopf, Auswahl-Option, Haken, Reiter-Tab): Ziel suchen, prüfen und in
   // den sichtbaren Bereich holen in EINEM Seitenaufruf, dann ein echter Mausklick (Input.dispatchMouseEvent) auf seine Mitte –
   // wie ElementHandle.click(), aber ohne ein halbes Dutzend CDP-Rundreisen je Ereignis (Pizza-Imperium: >900 Klicks je Lauf).
@@ -797,7 +822,12 @@ export async function thekeEreignis(page, ev) {
     const TASTEN = { Leertaste: "Space", Links: "ArrowLeft", Rechts: "ArrowRight", Hoch: "ArrowUp", Runter: "ArrowDown",
       "Rücktaste": "Backspace", Entfernen: "Delete", Pos1: "Home", Ende: "End", BildHoch: "PageUp", BildRunter: "PageDown" };
     await el.evaluate((e) => { const w = e.closest(".theke"); w.focus(); });
-    await page.keyboard.press(TASTEN[ev.taste] || ev.taste);
+    // Kürzel (v8, K-196): „Strg+Umschalt+z“ → Umschalter halten, Taste drücken
+    const teile = ev.taste.length > 1 ? ev.taste.split("+") : [ev.taste];
+    const halten = teile.slice(0, -1).map((t) => ({ Strg: "Control", Alt: "Alt", Umschalt: "Shift" })[t]);
+    for (const t of halten) await page.keyboard.down(t);
+    await page.keyboard.press(TASTEN[teile.at(-1)] || teile.at(-1));
+    for (const t of halten.reverse()) await page.keyboard.up(t);
   } else if (ev.typ === "aenderung" && typeof ev.wert === "boolean" && (await el.evaluate((e) => e.matches(".theke-abschnitt")))) {
     // Klappbarer Abschnitt (v4, K-108): wert = neuer zu-Zustand; Klick auf den Kopf, nur wenn er sich ändert
     const kopf = await el.$(":scope > .theke-abschnitt-titel > .theke-abschnitt-knopf");

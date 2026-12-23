@@ -12,6 +12,8 @@
 //!   abgeholt hat, bleibt das Fenster zu ([`Bruecke`]). `op: "schliesse"` → Fenster zu.
 //! - Klick auf einen Verweis → `{"typ":"oeffne","url":…}` (nicht ans Programm): der Browser des Systems öffnet ihn ([`crate::verweis`],
 //!   K-184). Das Fenster selbst lädt nie etwas anderes als seine eigene Seite.
+//! - `op: "vollbild"` und `{"typ":"vollbild","an":false}` (Esc in der Seite) schalten das Fenster um; den Stand meldet [`huelle`] der
+//!   Seite, nach `bereit` und nach jedem Wechsel (K-198).
 //! - Programmende → Fenster zu, Prozess endet mit dem Exit-Code des Programms.
 //! - Kein Fenster möglich (keine Anzeige, WebView2/WebKitGTK fehlt) → verständliche Meldung, Exit 2 (K-096):
 //!   vorab per [`fenster_moeglich`] (main.rs, nur für Programme mit Theke), sonst beim Öffnen des Fensters.
@@ -27,7 +29,7 @@ use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::WindowBuilder;
+use tao::window::{Fullscreen, WindowBuilder};
 use wry::http::{header::CONTENT_TYPE, Response, StatusCode};
 use wry::{WebContext, WebViewBuilder};
 
@@ -50,6 +52,17 @@ fn eigene_seite(url: &str) -> bool {
     url.starts_with("theke://lokal/") || url.starts_with("http://theke.localhost/")
 }
 
+/// Brücken-Nachricht an die Seite: Diese Hülle kann Vollbild, so steht es gerade (`fenster.js`, K-198).
+fn huelle(vollbild: bool) -> String {
+    format!("{{\"op\":\"huelle\",\"vollbild\":{vollbild}}}")
+}
+
+/// Bitte der Seite, das Vollbild zu verlassen (Esc, K-198); kein Ereignis fürs Programm.
+fn vollbild_wunsch(json: &str) -> Option<bool> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    (v.get("typ")?.as_str()? == "vollbild").then(|| v.get("an").and_then(|a| a.as_bool()).unwrap_or(false))
+}
+
 /// Adresse aus der Brücken-Nachricht `oeffne`; `None` = etwas anderes (ein Ereignis fürs Programm).
 fn oeffne_adresse(json: &str) -> Option<String> {
     let v = serde_json::from_str::<serde_json::Value>(json).ok()?;
@@ -65,6 +78,7 @@ enum AnHaupt {
 enum Fe {
     Nachricht(String),
     Bereit,
+    Vollbild(bool),
     Fertig(i32),
 }
 
@@ -319,6 +333,8 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                 let _ = ipc_proxy.send_event(Fe::Bereit);
             } else if let Some(url) = oeffne_adresse(text) {
                 crate::verweis::oeffne(&url);
+            } else if let Some(an) = vollbild_wunsch(text) {
+                let _ = ipc_proxy.send_event(Fe::Vollbild(an));
             } else if ipc_bruecke.borrow_mut().ereignis(text) {
                 let _ = ipc_von.send(text.clone());
             }
@@ -384,6 +400,7 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
     };
 
     let mut zu = false;
+    let mut vollbild = false;
     let mut groesse: Option<(f64, f64)> = None;
     let mut frist: Option<Instant> = None;
     let _ = proxy.send_event(Fe::Nachricht(erste));
@@ -419,8 +436,12 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                                 fenster.set_focus();
                             }
                         }
+                        Some("vollbild") => {
+                            let _ = proxy.send_event(Fe::Vollbild(v.get("an").and_then(|a| a.as_bool()).unwrap_or(false)));
+                        }
                         Some("schliesse") => {
                             zu = true;
+                            let _ = proxy.send_event(Fe::Vollbild(false));
                             fenster.set_visible(false);
                         }
                         _ => {}
@@ -429,7 +450,16 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                 let w = bruecke.borrow_mut().seite(&m);
                 tue(&webview, w);
             }
+            Event::UserEvent(Fe::Vollbild(an)) => {
+                if an != vollbild {
+                    vollbild = an;
+                    fenster.set_fullscreen(an.then_some(Fullscreen::Borderless(None)));
+                    let w = bruecke.borrow_mut().seite(&huelle(an));
+                    tue(&webview, w);
+                }
+            }
             Event::UserEvent(Fe::Bereit) => {
+                tue(&webview, Weiter::Seite(vec![huelle(vollbild)]));
                 let w = bruecke.borrow_mut().bereit();
                 tue(&webview, w);
                 // Smoke-Test (CI/xvfb): ersten Knopf oder Verweis automatisch klicken → kompletter Rundweg über die WebView.
@@ -471,7 +501,7 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{eigene_seite, neue_groesse, oeffne_adresse, Bruecke, Weiter, GESCHLOSSEN, WARTE, X_GEDRUECKT};
+    use super::{eigene_seite, huelle, neue_groesse, oeffne_adresse, vollbild_wunsch, Bruecke, Weiter, GESCHLOSSEN, WARTE, X_GEDRUECKT};
 
     fn seite(m: &[&str]) -> Weiter {
         Weiter::Seite(m.iter().map(|x| x.to_string()).collect())
@@ -527,6 +557,15 @@ mod tests {
         assert!(!b.ereignis(GESCHLOSSEN) && b.wartet);
         b.x();
         assert!(b.ereignis(GESCHLOSSEN) && !b.x_offen);
+    }
+
+    /// K-198: Esc in der Seite ist eine Bitte an den Host, und `fenster.js` vergleicht die Nachricht Zeichen für Zeichen.
+    #[test]
+    fn vollbild() {
+        assert_eq!(huelle(true), r#"{"op":"huelle","vollbild":true}"#);
+        assert_eq!(huelle(false), r#"{"op":"huelle","vollbild":false}"#);
+        assert_eq!(vollbild_wunsch(r#"{"typ":"vollbild","an":false}"#), Some(false));
+        assert_eq!(vollbild_wunsch(r#"{"typ":"klick","id":"vollbild"}"#), None);
     }
 
     /// K-184: nur `oeffne` geht am Programm vorbei, und das Fenster bleibt auf seiner Seite.

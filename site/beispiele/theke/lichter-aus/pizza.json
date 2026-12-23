@@ -1,0 +1,6 @@
+{
+  "pizza": 1,
+  "name": "Lichter aus",
+  "hauptdatei": "hauptgang.pizza",
+  "beschreibung": "Knobelspiel auf einem Raster: Jeder Klick schaltet einen Ofen und seine Nachbarn um. Sind alle aus, ist Feierabend."
+}

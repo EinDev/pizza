@@ -1,0 +1,10 @@
+Raster(feld) 3×4 [1, 1]
+[D, #C0FFEE, 1, karton, einfach, , letzte Zelle]
+über 2,2
+Fokus 2,2 [2, 2]
+ziehen 1,1 ja
+ziehen 1,2 nein
+Ende
+a auf 1,3
+Fokus 3,4 [3, 4]
+[1, 1]  ja

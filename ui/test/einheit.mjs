@@ -56,9 +56,9 @@ assert.ok(!toks("belag X auf Pizza { }").some(([, b]) => b === "keyword"));   //
   for (const m of ["log", "log10", "log2", "exp", "E", "potenz"]) assert.ok(W.MITGLIEDER.Mathe.includes(m), "Mathe." + m);
   assert.deepEqual(W.MITGLIEDER.Zettel, ["aus"]);
   for (const m of ["wert", "setze", "binde", "bindeStil", "marke", "namensraum", "beiTaste", "setzeOptionen", "klappbar", "zu", "waehle",
-    "setzeMin", "setzeMax", "setzeUrl", "zeigeDich", "beiZurueck"])
+    "setzeMin", "setzeMax", "setzeUrl", "zeigeDich", "beiZurueck", "zelle", "beiZiehEnde", "oeffne", "vollbild"])
     assert.ok(W.ALLE_METHODEN.includes(m), "Methode " + m);
-  for (const z of ["Zettel", "Auswahl", "Tastatur", "Verweis", "Vorratskammer"]) assert.ok(W.TYPEN.has(z), z);
+  for (const z of ["Zettel", "Auswahl", "Tastatur", "Verweis", "Raster", "Dialog", "Ueberzug", "Vorratskammer"]) assert.ok(W.TYPEN.has(z), z);
   const v = (s) => { const r = W.textArgumentVorschlaege(s); return r && { von: r.von, liste: r.liste }; };
   assert.deepEqual(v('r.stil("sen').liste, W.STIL_SCHLUESSEL);
   assert.equal(v('r.stil("sen').von, 'r.stil("'.length);
@@ -67,6 +67,10 @@ assert.ok(!toks("belag X auf Pizza { }").some(([, b]) => b === "keyword"));   //
   assert.ok(v('s.binde("ma').liste.includes("marke"));
   assert.ok(v('e.binde("m').liste.includes("max"));
   assert.deepEqual(v('neu Eingabe("", art: "da'), { von: 'neu Eingabe("", art: "'.length, liste: ["text", "datum", "zahl", "ganzzahl"] });
+  assert.deepEqual(v('neu Dialog("Titel", inhalt, art: "').liste, ["mitte", "unten", "klein"]);
+  assert.deepEqual(v('neu Auswahl(["a"], 1, art: "li').liste, ["leiste", "liste"]);
+  assert.deepEqual(v('r.zelle(1, 2, zeichen: "x", rahmenart: "').liste, ["einfach", "doppelt", "gestrichelt"]);
+  assert.deepEqual(v('r.zelle(1, 2, toenung: "to').liste, W.STIL_WERTE.farbe);
   assert.equal(v('neu Knopf(art: "da'), null);
   assert.equal(v('stil("breite", "'), null);
   assert.equal(v('Bote.sage(("hallo'), null);

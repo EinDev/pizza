@@ -3,12 +3,14 @@
  *   Seite → Host:  window.ipc.postMessage("<Ereignis-JSON>")            (wry-IPC)
  * Beim Start schickt die Seite einmal {"typ":"bereit"} – das ist KEIN Programm-Ereignis; der Host
  * puffert bis dahin seine Nachrichten und reicht "bereit" nicht ans Programm weiter.
- * Neben dem Theke-Protokoll (v1) kennt die Hülle drei Brücken-Nachrichten des Hosts (K-182, K-186), die der Renderer nie sieht:
+ * Neben dem Theke-Protokoll (v1) kennt die Hülle vier Brücken-Nachrichten des Hosts (K-182, K-186, K-198), die der Renderer nie sieht:
  *   {"op":"warte"}        das Programm wartet in bediene() → genau ein Ereignis schicken, sobald eines da ist
  *   {"op":"geschlossen"}  der Nutzer hat das Fenster geschlossen → {"typ":"geschlossen"} hinter die wartenden Ereignisse
- *   {"op":"zurueck"}      Zurück-Taste der Hülle → {"typ":"zurueck"} hinter die wartenden Ereignisse (K-186)
- * Umgekehrt ist {"typ":"oeffne","url":"https://…"} (Klick auf einen Verweis, K-184) eine Bitte an den Host, kein Programm-Ereignis;
- * sie geht sofort hinaus, auch wenn das Programm gerade rechnet.
+ *   {"op":"zurueck"}      Zurück-Taste der Hülle → {"typ":"zurueck"} hinter die wartenden Ereignisse (K-186); ein offener Dialog geht zuerst zu (K-194)
+ *   {"op":"huelle","vollbild":<ja/nein>}   der Host kann Vollbild und nennt den Stand: nach "bereit" und nach jedem Wechsel (K-198).
+ *                         Ohne sie ist kannVollbild() nein. Umschalten tut der Host selbst, er sieht {"op":"vollbild"} des Programms ja.
+ * Umgekehrt sind {"typ":"oeffne","url":"https://…"} (Klick auf einen Verweis, K-184) und {"typ":"vollbild","an":false} (Esc im Vollbild,
+ * K-198) Bitten an den Host, keine Programm-Ereignisse; sie gehen sofort hinaus, auch wenn das Programm gerade rechnet.
  * Bis zum nächsten "warte" bleiben Ereignisse hier in der Schlange; der Renderer führt sie dort nach (optionen.unterwegs).
  */
 (function () {
@@ -28,18 +30,25 @@
       schlange[schlange.length - 1] = { typ: "takt", id: letztes.id, anzahl: anzahl(letztes) + anzahl(ereignis) };
     } else schlange.push(ereignis);
   }
+  var vollbild = null;   // null = der Host kann es nicht
   var theke = window.PizzaTheke.erzeuge(document.getElementById("theke"), {
     thema: "auto",
     sende: sende,
     unterwegs: function () { return schlange; },
     oeffne: function (url) { posten({ typ: "oeffne", url: url }); },
+    vollbild: { kann: function () { return vollbild !== null; }, ist: function () { return vollbild === true; }, setze: function () {} },
     fenster: function (info) { document.title = info.titel || "Theke"; }
+  });
+  // Esc verlässt das Vollbild wie im Browser, wenn niemand sonst die Taste nimmt (Dialog, Tastatur)
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && vollbild === true && !e.defaultPrevented) posten({ typ: "vollbild", an: false });
   });
   window.pizzaThekeEmpfange = function (json) {
     if (json === '{"op":"warte"}') {
       if (schlange.length) posten(schlange.shift()); else wartet = true;
     } else if (json === '{"op":"geschlossen"}') theke.schliessen();
-    else if (json === '{"op":"zurueck"}') sende({ typ: "zurueck" });
+    else if (json === '{"op":"zurueck"}') { if (!theke.schliesseDialog()) sende({ typ: "zurueck" }); }
+    else if (json === '{"op":"huelle","vollbild":true}' || json === '{"op":"huelle","vollbild":false}') { vollbild = json.indexOf("true") > 0; theke.messe(); }
     else theke.empfange(json);
   };
   // Kein Browser-Kontextmenü („Neu laden“ leerte das Fenster für immer); in Textfeldern bleibt es für Kopieren/Einfügen.

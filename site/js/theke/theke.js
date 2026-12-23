@@ -3,6 +3,7 @@
  *   var t = PizzaTheke.erzeuge(container, { sende: function (ereignis) {}, thema: "auto", fenster: function (info) {} });
  *     // optional: unterwegs: function () { return [ereignis, …]; } – gesendete, vom Programm noch nicht abgeholte Ereignisse
  *     // optional: oeffne: function (url) {} – öffnet einen Verweis (K-184); ohne sie öffnet der Browser ein neues Fenster
+ *     // optional: vollbild: { kann: function () {}, ist: function () {}, setze: function (an) {} } – Vollbild macht die Einbettung (K-198)
  *   t.empfange(nachricht);   // Objekt oder JSON-String (Programm → Renderer)
  *   t.schliessen();          // Einbettung schließt das Fenster → sendet einmalig {"typ":"geschlossen"}
  *   t.zerstoere();           // räumt Listener und DOM auf (sendet nichts)
@@ -11,7 +12,9 @@
  *                                 aktualisiere: function (element, felder, ctx) {},
  *                                 felder?: ["text", …],      // bekannte Felder (sonst einmalige Warnung)
  *                                 kindSichtbar?: function (element, kindEl, ctx) {},   // v4: ein Kind hat sichtbar (v6: oder marke) gewechselt
- *                                 taste?: function (element, taste, ctx, e) { return aktiv; } });   // v4: Tastendruck (K-110)
+ *                                 taste?: function (element, taste, ctx, e) { return aktiv; },      // v4: Tastendruck (K-110)
+ *                                 flaeche?: function (element) { return el; },        // v8: worauf Stil, Hinweis und Animationen wirken (K-194)
+ *                                 teil?: function (element, eintrag) { return el; } });   // v8: Teil, den eine Animation meint (K-193)
  *
  * Reines DOM, keine Abhängigkeiten, kein Netzwerk, kein eval, keine Inline-Handler (strikte CSP).
  * Arbeitet ausschließlich mit container.ownerDocument – keine Annahmen über die umgebende Seite.
@@ -46,6 +49,31 @@
     senkrecht: ["oben", "mitte", "unten", "strecken"]
   };
 
+  // v8 (K-197): eigene Farben #rrggbb – Schrift darauf schwarz oder weiß, je nachdem, was besser zu lesen ist
+  var HEX = /^#[0-9a-f]{6}$/i;
+  function istHex(w) { return typeof w === "string" && HEX.test(w); }
+  function hexTeile(w) { return [parseInt(w.slice(1, 3), 16), parseInt(w.slice(3, 5), 16), parseInt(w.slice(5, 7), 16)]; }
+  function leuchtdichte(rgb) {
+    var f = [0.2126, 0.7152, 0.0722], l = 0;
+    for (var i = 0; i < 3; i++) { var c = rgb[i] / 255; l += f[i] * (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); }
+    return l;
+  }
+  /** Schwarz oder Weiß auf einer Farbe (Kontrast nach WCAG, immer mindestens 4,5:1). */
+  function schriftAuf(rgb) { return leuchtdichte(rgb) > 0.179 ? [0, 0, 0] : [255, 255, 255]; }
+  function rgb(t, deckung) { return "rgb(" + t.join(" ") + (deckung === undefined ? "" : " / " + deckung) + ")"; }
+  var EIGEN_FARBE = ["--theke-eigen", "--theke-eigen-text", "--theke-eigen-flaeche", "--theke-eigen-rand"];
+  var EIGEN_GRUND = ["--theke-eigen-grund", "--theke-eigen-schrift", "--theke-eigen-schrift-2", "--theke-eigen-hauch", "--theke-eigen-linie"];
+  /** Stil farbe/hintergrund: Themenfarbe → Klasse, #rrggbb → Klasse …-eigen und berechnete Custom-Properties. */
+  function setzeStilFarbe(el, k, w) {
+    var namen = k === "farbe" ? EIGEN_FARBE : EIGEN_GRUND, werte = [];
+    if (istHex(w)) {
+      var f = hexTeile(w), s = schriftAuf(f);
+      werte = k === "farbe" ? [w, rgb(s), rgb(f, 0.12), rgb(f, 0.4)] : [w, rgb(s), rgb(s, 0.78), rgb(s, 0.09), rgb(s, 0.28)];
+    }
+    for (var i = 0; i < namen.length; i++) { if (werte.length) el.style.setProperty(namen[i], werte[i]); else el.style.removeProperty(namen[i]); }
+    setzeKlasse(el, "theke-" + k + "-", werte.length ? "eigen" : w);
+  }
+
   /** Länge: Zahl (px) oder "voll"/"auto". Liefert CSS-Wert oder null. */
   function laenge(w) {
     if (typeof w === "number" && isFinite(w)) return Math.max(0, Math.min(GROESSE_MAX, w)) + "px";
@@ -78,9 +106,9 @@
         el.style.setProperty("--theke-abstand", Math.max(0, Math.min(200, w)) + "px");
         el.classList.add("theke-hat-abstand");
       } else if (k === "schrift" || k === "farbe" || k === "hintergrund") {
-        if (weg || w === "normal") { setzeKlasse(el, "theke-" + k + "-", null); continue; }
-        if (STIL[k].indexOf(w) < 0) { warne("Ungültiger Wert für stil." + k + ":", w); continue; }
-        setzeKlasse(el, "theke-" + k + "-", w);
+        if (!weg && STIL[k].indexOf(w) < 0 && !(k !== "schrift" && istHex(w))) { warne("Ungültiger Wert für stil." + k + ":", w); continue; }
+        if (weg || w === "normal") w = null;
+        if (k === "schrift") setzeKlasse(el, "theke-schrift-", w); else setzeStilFarbe(el, k, w);
       } else if (k === "senkrecht") {
         if (weg) { setzeKlasse(el, "theke-senkrecht-", null); continue; }
         if (STIL.senkrecht.indexOf(w) < 0) { warne("Ungültiger Wert für stil.senkrecht:", w); continue; }
@@ -106,12 +134,22 @@
         spaltenGewichte.set(el, w.slice());
         el.classList.add("theke-hat-spalten");
         setzeSpalten(el);
-      } else if (k === "mindestbreite") {
-        // v4 (K-113): nie schmaler als … (min-width), darf wachsen – für jede Zutat.
+      } else if (k === "mindestbreite" || k === "hoechsthoehe") {
+        // v4 (K-113): nie schmaler als … (min-width), darf wachsen – für jede Zutat. v8 (K-197): höchstens so hoch, der Inhalt rollt.
         var mb = weg ? null : laenge(w);
-        if (!weg && mb === null) { warne("Ungültiger Wert für stil.mindestbreite:", w); continue; }
-        if (mb === null) { el.style.removeProperty("--theke-mindestbreite"); el.classList.remove("theke-hat-mindestbreite"); }
-        else { el.style.setProperty("--theke-mindestbreite", mb); el.classList.add("theke-hat-mindestbreite"); }
+        if (!weg && mb === null) { warne("Ungültiger Wert für stil." + k + ":", w); continue; }
+        if (mb === null) { el.style.removeProperty("--theke-" + k); el.classList.remove("theke-hat-" + k); }
+        else { el.style.setProperty("--theke-" + k, mb); el.classList.add("theke-hat-" + k); }
+      } else if (k === "rollen") {
+        // v8 (K-197): rollt und bleibt beim Wachsen am Ende (Verlauf, Chat) – die Engine rollt nach jeder Nachricht nach
+        if (!weg && w !== "ende") { warne("Ungültiger Wert für stil.rollen:", w); continue; }
+        setzeKlasse(el, "theke-rollen-", w);
+      } else if (k === "anteil") {
+        // v8 (K-197): Anteil an der Breite einer Reihe
+        if (weg) { el.style.removeProperty("--theke-anteil"); el.classList.remove("theke-hat-anteil"); continue; }
+        if (typeof w !== "number" || !isFinite(w) || w <= 0) { warne("Ungültiger Wert für stil.anteil:", w); continue; }
+        el.style.setProperty("--theke-anteil", String(w));
+        el.classList.add("theke-hat-anteil");
       } else {
         warne("Unbekannter Stil-Schlüssel ignoriert (" + art + "):", k);
       }
@@ -124,10 +162,12 @@
 
   // K-115: Ein vollständiger Knoten (mit art) in einer kinder-Liste ist der ganze Zustand der Zutat. Felder, die das Programm nur
   // bei Abweichung vom Standard sendet, gelten dort als Standard – auch wenn das Element wiederverwendet wird (Zutat wandert).
-  var STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund"];
+  var STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund",
+    "hoechsthoehe", "rollen", "anteil"];
   var STANDARD_FELDER = {
     knopf: { aktiv: true }, takt: { aktiv: true }, auswahl: { aktiv: true }, tastatur: { aktiv: true },
-    eingabe: { platzhalter: "", eingabeart: "text", min: "", max: "" }, fortschritt: { text: "" }, abschnitt: { klappbar: false, zu: false }
+    eingabe: { platzhalter: "", eingabeart: "text", min: "", max: "", maxlaenge: 0, nurlesen: false, aktiv: true }, haken: { aktiv: true },
+    raster: { name: "", fokus: 0, hoert: [], aktiv: true }, dialog: { offen: false }, fortschritt: { text: "" }, abschnitt: { klappbar: false, zu: false }
   };
   function mitStandard(k) {
     var f = { sichtbar: true, hinweis: "", uebergang: false, marke: "" }, x;
@@ -151,7 +191,9 @@
       /** v4: optional – ein direktes Kind (auch in einem inneren Bereich) hat sichtbar gewechselt → Behälter zeichnet nach. */
       kindSichtbar: typeof def.kindSichtbar === "function" ? def.kindSichtbar : null,
       /** v4: optional – Tastendruck auf der Theke (K-110); true zurückgeben = aktiv angenommen (Baumreihenfolge). */
-      taste: typeof def.taste === "function" ? def.taste : null
+      taste: typeof def.taste === "function" ? def.taste : null,
+      flaeche: typeof def.flaeche === "function" ? def.flaeche : null,
+      teil: typeof def.teil === "function" ? def.teil : null
     };
   }
   function zutatArten() { return Object.keys(registry); }
@@ -285,7 +327,7 @@
   var TASTATUREN = { zahl: "decimal", ganzzahl: "numeric" };      // K-183: nur die Bildschirmtastatur, der Text bleibt, wie er ist
 
   registriere("eingabe", {
-    felder: ["wert", "platzhalter", "aktiv", "eingabeart", "min", "max"],
+    felder: ["wert", "platzhalter", "aktiv", "eingabeart", "min", "max", "maxlaenge", "nurlesen"],
     erzeuge: function (k, ctx) {
       var el = ctx.dokument.createElement("input"), datum = k.eingabeart === "datum";
       el.type = datum ? "date" : "text";
@@ -295,6 +337,10 @@
       if (hat.call(TASTATUREN, k.eingabeart)) el.setAttribute("inputmode", TASTATUREN[k.eingabeart]);
       var z = { ctx: ctx, el: el, programm: "", gesendet: [], komponiert: false, gehalten: null, datum: datum };
       eingabeZustand.set(el, z);
+      // K-195: ein Feld nur zum Lesen ist zum Kopieren da – Tab oder Klick wählt alles aus
+      function waehleAlles() { if (el.readOnly && !datum) el.select(); }
+      ctx.bei("focus", waehleAlles);
+      ctx.bei("click", waehleAlles);
       if (datum) { el.max = "9999-12-31"; datumFeld(z); return el; }
       ctx.bei("input", function () { meldeEingabe(z, "aenderung"); });
       ctx.bei("compositionstart", function () { z.komponiert = true; });
@@ -314,6 +360,8 @@
         if (hat.call(f, "min")) el.min = alsText(f.min);
         if (hat.call(f, "max")) el.max = alsText(f.max) || "9999-12-31";   // sonst nähme das Feld sechsstellige Jahre an
       }
+      if (hat.call(f, "maxlaenge") && !z.datum) { if (f.maxlaenge > 0) el.maxLength = f.maxlaenge; else el.removeAttribute("maxlength"); }
+      if (hat.call(f, "nurlesen")) el.readOnly = f.nurlesen === true;
       if (hat.call(f, "wert")) (z.datum ? setzeDatum : setzeEingabeWert)(z, alsText(f.wert));
       if (hat.call(f, "platzhalter")) {
         var p = alsText(f.platzhalter);
@@ -381,7 +429,16 @@
     };
   }
   registriere("stapel", behaelter("theke-stapel"));
-  registriere("reihe", behaelter("theke-reihe"));
+  var REIHE = behaelter("theke-reihe");
+  registriere("reihe", {
+    felder: ["kinder", "umbruch"],
+    erzeuge: REIHE.erzeuge,
+    aktualisiere: function (el, f, ctx) {
+      if (f.art === "reihe" || hat.call(f, "umbruch")) el.classList.toggle("theke-reihe-umbruch", f.umbruch === true);   // K-197
+      REIHE.aktualisiere(el, f, ctx);
+    }
+  });
+  registriere("ueberzug", behaelter("theke-ueberzug"));   // K-194: zweites Kind liegt mittig über dem ersten (theke.css)
 
   // ------------------------------------------------------------------ v2-Zutaten (THEKE-ERWEITERUNGEN.md)
   // Ebenfalls nur über registriere/ctx gebaut. Zustand je Element in WeakMaps (Felder kommen einzeln über aendere).
@@ -786,10 +843,11 @@
   var auswahlZustand = new WeakMap();
 
   registriere("auswahl", {
-    felder: ["optionen", "gewaehlt", "aktiv"],
+    felder: ["optionen", "gewaehlt", "aktiv", "auswahlart"],
     erzeuge: function (k, ctx) {
       var d = ctx.dokument;
       var el = d.createElement("div");
+      if (k.auswahlart === "liste") return auswahlListe(el, ctx);
       el.className = "theke-auswahl";
       el.setAttribute("role", "radiogroup");
       var z = { ctx: ctx, optionen: [], gewaehlt: 1, aktiv: true, el: el };
@@ -831,7 +889,32 @@
   });
   /** Gewählte Option, auf 1…n geklemmt (wie beim Reiter; gewaehlt bleibt roh). */
   function auswahlAktuell(z) { return Math.max(1, Math.min(z.gewaehlt, z.optionen.length)); }
+  /** K-195: art "liste" – die Aufklappliste des Browsers bzw. Handys. */
+  function auswahlListe(el, ctx) {
+    var s = ctx.dokument.createElement("select");
+    el.className = "theke-auswahl-liste";
+    s.className = "theke-auswahl-feld";
+    el.appendChild(s);
+    var z = { ctx: ctx, optionen: [], gewaehlt: 1, aktiv: true, el: el, liste: s };
+    auswahlZustand.set(el, z);
+    ctx.bei("change", function () {
+      if (!z.aktiv || s.selectedIndex < 0 || s.selectedIndex + 1 === auswahlAktuell(z)) return;
+      z.gewaehlt = s.selectedIndex + 1;
+      ctx.sende("aenderung", { wert: z.gewaehlt });
+    }, s);
+    return el;
+  }
+  function zeichneListe(z) {
+    var s = z.liste, d = z.ctx.dokument, i;
+    while (s.options.length > z.optionen.length) s.removeChild(s.lastChild);
+    while (s.options.length < z.optionen.length) s.appendChild(d.createElement("option"));
+    for (i = 0; i < z.optionen.length; i++) if (s.options[i].textContent !== z.optionen[i]) s.options[i].textContent = z.optionen[i];
+    if (s.selectedIndex !== auswahlAktuell(z) - 1) s.selectedIndex = auswahlAktuell(z) - 1;
+    s.disabled = !z.aktiv;
+    z.el.classList.toggle("theke-inaktiv", !z.aktiv);
+  }
   function zeichneAuswahl(z) {
+    if (z.liste) { zeichneListe(z); return; }
     var d = z.ctx.dokument, n = z.optionen.length, g = auswahlAktuell(z), el = z.el;
     while (el.children.length > n) el.removeChild(el.lastChild);
     while (el.children.length < n) {
@@ -866,26 +949,406 @@
   // im Baum (Baumreihenfolge). Der keydown-Listener hängt am Theke-Wurzelelement (Engine), Tastennamen s. tastenName.
   var tastaturZustand = new WeakMap();
 
+  /** K-196: Name eines Kürzels ("Strg+z", "Strg+Umschalt+z", "Alt+x"); ohne Strg/Alt der gewöhnliche Tastenname. ⌘ zählt als Strg,
+   *  AltGr (Strg+Alt unter Windows) tippt nur ein Zeichen. null = das bleibt beim Browser. */
+  var NUR_BROWSER = ["w", "t", "n", "r", "l", "q", "+", "-", "=", "0", "Tab"];
+  function kuerzelName(e, name) {
+    var strg = e.ctrlKey || e.metaKey;
+    if (!(strg || e.altKey) || (e.getModifierState && e.getModifierState("AltGraph"))) return name;
+    var k = name.length === 1 ? name.toLowerCase() : name;
+    if (strg && NUR_BROWSER.indexOf(k) >= 0 || /^F\d+$/.test(k)) return null;
+    return (strg ? "Strg+" : "") + (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Umschalt+" : "") + k;
+  }
+  var KOPIEREN = ["Strg+c", "Strg+x", "Strg+v", "Strg+a"];   // kommen an, wirken aber weiter
+
   registriere("tastatur", {
-    felder: ["aktiv"],
+    felder: ["aktiv", "kuerzel"],
     erzeuge: function (k, ctx) {
       var el = ctx.dokument.createElement("div");
       el.className = "theke-tastatur";
       el.hidden = true;
       el.setAttribute("aria-hidden", "true");
-      tastaturZustand.set(el, { aktiv: true });
+      tastaturZustand.set(el, { aktiv: true, kuerzel: k.kuerzel === true });
       return el;
     },
     aktualisiere: function (el, f) {
       var z = tastaturZustand.get(el);
       if (z && hat.call(f, "aktiv")) z.aktiv = f.aktiv !== false;
     },
-    taste: function (el, name, ctx) {
+    taste: function (el, name, ctx, e) {
       var z = tastaturZustand.get(el);
       if (!z || !z.aktiv) return false;
+      if (z.kuerzel) {
+        var k = kuerzelName(e, name);
+        if (k === null) return false;
+        if (k !== name && KOPIEREN.indexOf(k) < 0) e.preventDefault();   // sonst machte der Browser etwas Eigenes daraus
+        name = k;
+      }
       ctx.sende("taste", { taste: name });
       return true;
     }
+  });
+
+  // ------------------------------------------------------------------ v8: Raster (K-193) – Spielbrett aus quadratischen Zellen
+  // Zellen kommen als [Nummer, {z, f, s, g, r, a, t, e, k, h}] (Nummer ab 0, zeilenweise; je Eintrag der ganze Zustand der Zelle).
+  // Eine Änderung zeichnet nur die genannten Zellen neu; Linien zwischen Gruppen auch an den vier Nachbarn.
+  var rasterZustand = new WeakMap();
+  var RASTER_MAX = 64;
+  var ZELL_TEXTE = ["z", "e", "h"], ZELL_FARBEN = ["f", "s", "r", "t", "k"];
+  var ZELL_RAHMEN = ["einfach", "doppelt", "gestrichelt"];
+  var LEERE_ZELLE = { z: "", f: null, s: null, g: 0, r: null, a: "einfach", t: null, e: "", k: null, h: "" };
+  var RICHTUNG = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+
+  function leseZelle(o) {
+    var n = {}, i, k;
+    for (k in LEERE_ZELLE) n[k] = LEERE_ZELLE[k];
+    if (!istObjekt(o)) return n;
+    for (i = 0; i < ZELL_TEXTE.length; i++) if (hat.call(o, ZELL_TEXTE[i])) n[ZELL_TEXTE[i]] = alsText(o[ZELL_TEXTE[i]]);
+    for (i = 0; i < ZELL_FARBEN.length; i++) {
+      k = ZELL_FARBEN[i];
+      if (hat.call(o, k) && o[k] !== null && o[k] !== "normal") { if (STIL.farbe.indexOf(o[k]) >= 0 || istHex(o[k])) n[k] = o[k]; else warne("Ungültige Farbe einer Zelle:", o[k]); }
+    }
+    if (typeof o.g === "number" && isFinite(o.g)) n.g = o.g;
+    if (ZELL_RAHMEN.indexOf(o.a) >= 0) n.a = o.a;
+    return n;
+  }
+  function gleicheZelle(a, b) { for (var k in LEERE_ZELLE) if (a[k] !== b[k]) return false; return true; }
+  /** CSS-Wert einer Zellenfarbe; teil: "" (Fläche), "-text" (Schrift auf der Fläche), "-schrift" (farbige Schrift). */
+  function zellFarbe(w, teil) {
+    if (w === null) return null;
+    if (istHex(w)) return teil === "-text" ? rgb(schriftAuf(hexTeile(w))) : w;
+    return "var(--theke-" + w + teil + ")";
+  }
+  function setzeVar(el, name, w) { if (w === null) el.style.removeProperty(name); else el.style.setProperty(name, w); }
+  /** Länge in sichtbaren Zeichen (ungefähr: Emoji-Folgen zählen einmal) – längere Texte werden kleiner. */
+  function zeichenZahl(t) { return Array.from(t.replace(/[\uFE0E\uFE0F]|[\u{1F3FB}-\u{1F3FF}]|\u200D./gu, "")).length; }
+
+  function zeichneZelle(z, nr) {
+    var c = z.zellen[nr], el = z.els[nr], inhalt = el.firstChild;
+    if (inhalt.textContent !== c.z) inhalt.textContent = c.z;
+    var n = zeichenZahl(c.z);
+    setzeVar(el, "--theke-laenge", n > 1 ? String(n) : null);
+    // Schrift passt zur Fläche; liegt eine eigene Tönung darüber, zählt die Mischung
+    var schrift = zellFarbe(c.f, "-text");
+    if (istHex(c.t) && (istHex(c.f) || c.f === null)) {
+      var t = hexTeile(c.t), f = istHex(c.f) ? hexTeile(c.f) : null;
+      if (f) schrift = rgb(schriftAuf([0, 1, 2].map(function (i) { return Math.round((t[i] + f[i]) / 2); })));
+    }
+    setzeVar(el, "--theke-zelle-grund", zellFarbe(c.f, ""));
+    setzeVar(el, "--theke-zelle-schrift", c.s === null ? schrift : zellFarbe(c.s, "-schrift"));
+    setzeVar(el, "--theke-zelle-ton", zellFarbe(c.t, ""));
+    el.classList.toggle("theke-zelle-getoent", c.t !== null);
+    setzeVar(el, "--theke-zelle-rahmen", zellFarbe(c.r, ""));
+    setzeKlasse(el, "theke-zelle-rahmen-", c.r === null ? null : c.a);
+    var ecke = el.children[1];
+    if (c.e !== "") {
+      if (!ecke) { ecke = z.ctx.dokument.createElement("span"); ecke.className = "theke-zelle-ecke"; ecke.setAttribute("aria-hidden", "true"); el.appendChild(ecke); }
+      if (ecke.textContent !== c.e) ecke.textContent = c.e;
+      setzeVar(ecke, "--theke-ecke-grund", zellFarbe(c.k, ""));
+      setzeVar(ecke, "--theke-ecke-schrift", zellFarbe(c.k, "-text"));
+      ecke.classList.toggle("theke-zelle-ecke-farbig", c.k !== null);
+    } else if (ecke) el.removeChild(ecke);
+    var ansage = "Zeile " + (Math.floor(nr / z.s) + 1) + ", Spalte " + (nr % z.s + 1) + ": " + (c.h || c.z || "leer") + (!c.h && c.e ? ", " + c.e : "");
+    if (el.getAttribute("aria-label") !== ansage) el.setAttribute("aria-label", ansage);
+  }
+  /** Dicke Linien (K-193): zwischen Zellen verschiedener Gruppen und am Brettrand einer Zelle mit Gruppe. */
+  function zeichneLinien(z, nr) {
+    var y = Math.floor(nr / z.s), x = nr % z.s, g = z.zellen[nr].g, el = z.els[nr];
+    function dick(ny, nx) { return ny < 0 || nx < 0 || ny >= z.z || nx >= z.s ? g !== 0 : z.zellen[ny * z.s + nx].g !== g; }
+    el.classList.toggle("theke-zelle-oben", dick(y - 1, x));
+    el.classList.toggle("theke-zelle-unten", dick(y + 1, x));
+    el.classList.toggle("theke-zelle-links", dick(y, x - 1));
+    el.classList.toggle("theke-zelle-rechts", dick(y, x + 1));
+  }
+  function baueBrett(z) {
+    var d = z.ctx.dokument, y, x, nr = 0;
+    z.ctx.stoppeAnimationen(z.brett);
+    z.brett.textContent = "";
+    z.els = [];
+    z.brett.style.setProperty("--theke-zeilen-zahl", String(z.z));
+    z.brett.style.setProperty("--theke-spalten-zahl", String(z.s));
+    z.el.setAttribute("aria-rowcount", String(z.z));
+    z.el.setAttribute("aria-colcount", String(z.s));
+    for (y = 0; y < z.z; y++) {
+      var reihe = d.createElement("div");
+      reihe.className = "theke-raster-zeile";
+      reihe.setAttribute("role", "row");
+      for (x = 0; x < z.s; x++, nr++) {
+        var c = d.createElement("div"), i = d.createElement("span");
+        c.className = "theke-zelle";
+        c.id = z.vorsatz + nr;
+        c.setAttribute("role", "gridcell");
+        c.setAttribute("data-theke-zelle", String(nr));
+        i.className = "theke-zelle-inhalt";
+        i.setAttribute("aria-hidden", "true");
+        c.appendChild(i);
+        reihe.appendChild(c);
+        z.els.push(c);
+      }
+      z.brett.appendChild(reihe);
+    }
+  }
+  function zeigeFokusZelle(z) {
+    var alt = z.brett.querySelector(".theke-zelle-fokus");
+    if (alt) alt.classList.remove("theke-zelle-fokus");
+    if (!z.els[z.fokus]) return;
+    z.els[z.fokus].classList.add("theke-zelle-fokus");
+    z.el.setAttribute("aria-activedescendant", z.els[z.fokus].id);
+  }
+  function wo(z, nr) { return { z: Math.floor(nr / z.s) + 1, s: nr % z.s + 1 }; }
+  /** Der Gast bewegt den Fokus: sofort zeigen, einmal melden. */
+  function waehleZelle(z, nr) {
+    if (nr === z.fokus) return;
+    z.fokus = nr;
+    zeigeFokusZelle(z);
+    z.ctx.sende("fokus", wo(z, nr));
+  }
+  function hoert(z, was) { return z.hoert.indexOf(was) >= 0; }
+  /** Zelle unter einem Punkt des Fensters (Nummer) oder -1; gerechnet statt gesucht, damit auch Zwischenpunkte billig sind. */
+  function zelleBei(z, r, x, y) {
+    var sp = Math.floor((x - r.left) / (r.width / z.s)), ze = Math.floor((y - r.top) / (r.height / z.z));
+    return r.width > 0 && r.height > 0 && sp >= 0 && ze >= 0 && sp < z.s && ze < z.z ? ze * z.s + sp : -1;
+  }
+  function rasterZeiger(z) {
+    var ctx = z.ctx, brett = z.brett, el = z.el;
+    var zug = null;       // { zeiger, start, letzte, weg (Startzelle verlassen), x, y }
+    var ueber = -1, ueberNeu = -1, ueberTimer = null, ueberEreignis = null;
+
+    function meldeUeber() {
+      ueberTimer = null;
+      if (ueberNeu === ueber) return;
+      ueber = ueberNeu;
+      if (ueber < 0) return;
+      // Kommt das Programm nicht nach, zählt nur die neueste Zelle
+      var p = wo(z, ueber), offen = ctx.unterwegs();
+      if (ueberEreignis && offen && offen.indexOf(ueberEreignis) >= 0) { ueberEreignis.z = p.z; ueberEreignis.s = p.s; return; }
+      ueberEreignis = ctx.sende("ueber", p);
+    }
+    function merkeUeber(nr) {
+      if (!hoert(z, "ueber")) return;
+      ueberNeu = nr;
+      if (ueberTimer !== null) return;
+      if (ueber < 0) meldeUeber();       // die erste Zelle gleich, danach höchstens eine je Bild
+      ueberTimer = ctx.zeitgeber.nach(meldeUeber, 16);
+    }
+    function ziehe(nr) {
+      if (nr < 0 || nr === zug.letzte) return;
+      zug.letzte = nr;
+      if (!z.aktiv || !hoert(z, "ziehen")) { zug.weg = true; return; }
+      if (!zug.weg) {
+        zug.weg = true;
+        zug.gemeldet = true;
+        var a = wo(z, zug.start); a.erste = true;
+        ctx.sende("ziehen", a);
+      }
+      if (!zug.gemeldet) return;
+      var b = wo(z, nr); b.erste = false;
+      ctx.sende("ziehen", b);
+    }
+    function ende(e, klick) {
+      if (!zug || e.pointerId !== zug.zeiger) return;
+      var alt = zug;
+      zug = null;
+      if (alt.gemeldet) { ctx.sende("ziehende"); return; }
+      if (!klick || alt.weg || !z.aktiv || !hoert(z, "klick")) return;
+      if (zelleBei(z, brett.getBoundingClientRect(), e.clientX, e.clientY) === alt.start) ctx.sende("klick", wo(z, alt.start));
+    }
+    ctx.bei("pointerdown", function (e) {
+      el.classList.remove("theke-raster-tasten");
+      if (zug || e.button !== 0 || e.isPrimary === false) return;
+      var nr = zelleBei(z, brett.getBoundingClientRect(), e.clientX, e.clientY);
+      if (nr < 0) return;
+      zug = { zeiger: e.pointerId, start: nr, letzte: nr, weg: false, gemeldet: false, x: e.clientX, y: e.clientY };
+      try { brett.setPointerCapture(e.pointerId); } catch (err) { /* Zeiger schon weg */ }
+      waehleZelle(z, nr);
+    }, brett);
+    ctx.bei("pointermove", function (e) {
+      var r = brett.getBoundingClientRect();
+      if (!zug || e.pointerId !== zug.zeiger) { if (!zug) merkeUeber(zelleBei(z, r, e.clientX, e.clientY)); return; }
+      // Schnelle Züge: alle Zwischenpunkte des Browsers und die Strecke dazwischen – keine Zelle wird übersprungen
+      var punkte = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+      if (!punkte.length) punkte = [e];
+      var schritt = Math.max(1, Math.min(r.width / z.s, r.height / z.z) / 4);
+      for (var i = 0; i < punkte.length; i++) {
+        var dx = punkte[i].clientX - zug.x, dy = punkte[i].clientY - zug.y;
+        var n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / schritt));
+        for (var k = 1; k <= n; k++) ziehe(zelleBei(z, r, zug.x + dx * k / n, zug.y + dy * k / n));
+        zug.x = punkte[i].clientX; zug.y = punkte[i].clientY;
+      }
+      merkeUeber(zelleBei(z, r, e.clientX, e.clientY));
+    }, brett);
+    ctx.bei("pointerup", function (e) { ende(e, true); }, brett);
+    ctx.bei("pointercancel", function (e) { ende(e, false); }, brett);
+    ctx.bei("pointerleave", function () { if (!zug) merkeUeber(-1); }, brett);
+    // Langes Drücken auf dem Handy öffnet kein Menü
+    ctx.bei("contextmenu", function (e) { if (zug) e.preventDefault(); }, brett);
+    // Klick ohne Zeiger (Vorlesehilfe, element.click())
+    ctx.bei("click", function (e) {
+      var c = e.detail === 0 && e.target.closest ? e.target.closest(".theke-zelle") : null;
+      if (!c) return;
+      var nr = z.els.indexOf(c);
+      waehleZelle(z, nr);
+      if (z.aktiv && hoert(z, "klick")) ctx.sende("klick", wo(z, nr));
+    }, brett);
+    ctx.beimEntfernen(function () { if (ueberTimer !== null) ctx.zeitgeber.loescheNach(ueberTimer); });
+    return { abbrechen: function () { zug = null; ueber = ueberNeu = -1; } };
+  }
+  function rasterTasten(z, e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (hat.call(RICHTUNG, e.key)) {
+      var y = Math.floor(z.fokus / z.s) + RICHTUNG[e.key][0], x = z.fokus % z.s + RICHTUNG[e.key][1];
+      e.preventDefault();
+      z.el.classList.add("theke-raster-tasten");
+      if (y >= 0 && x >= 0 && y < z.z && x < z.s) waehleZelle(z, y * z.s + x);
+      return;
+    }
+    if (!z.aktiv) return;
+    var name = TASTEN_DEUTSCH[e.key] || e.key, p = wo(z, z.fokus);
+    if (hoert(z, "taste")) {
+      // Tab und F-Tasten bleiben beim Browser; Escape schließt zuerst einen offenen Dialog
+      if (name === "Tab" || /^F\d+$/.test(name) || (name === "Escape" && z.ctx.imDialog())) return;
+      if (tastenName(e) !== null) { p.taste = name; z.ctx.sende("taste", p); } else if (!e.repeat) return;
+      e.preventDefault();
+    } else if ((name === "Enter" || name === "Leertaste") && hoert(z, "klick")) {
+      e.preventDefault();
+      if (!e.repeat) z.ctx.sende("klick", p);
+    } else return;
+    z.el.classList.add("theke-raster-tasten");
+  }
+
+  registriere("raster", {
+    felder: ["zeilen", "spalten", "zellen", "name", "fokus", "hoert", "aktiv"],
+    erzeuge: function (k, ctx) {
+      var d = ctx.dokument, el = d.createElement("div"), brett = d.createElement("div");
+      el.className = "theke-raster";
+      el.tabIndex = 0;
+      el.setAttribute("role", "grid");
+      brett.className = "theke-raster-brett";
+      brett.setAttribute("role", "presentation");
+      el.appendChild(brett);
+      var z = { ctx: ctx, el: el, brett: brett, z: 0, s: 0, zellen: [], els: [], fokus: 0, hoert: [], aktiv: true, vorsatz: ctx.eigeneId() + "-z" };
+      rasterZustand.set(el, z);
+      z.zeiger = rasterZeiger(z);
+      ctx.bei("keydown", function (e) { rasterTasten(z, e); });
+      ctx.bei("focus", function () {
+        var tasten = false;
+        try { tasten = el.matches(":focus-visible"); } catch (e) { /* alte Engine */ }
+        el.classList.toggle("theke-raster-tasten", tasten);
+      });
+      ctx.bei("blur", function () { el.classList.remove("theke-raster-tasten"); });
+      return el;
+    },
+    aktualisiere: function (el, f, ctx) {
+      var z = rasterZustand.get(el), i, nr;
+      var alles = false, neu = new Map();       // Nummer → neuer Zustand
+      if (hat.call(f, "zeilen") || hat.call(f, "spalten")) {
+        var gz = hat.call(f, "zeilen") ? f.zeilen : z.z, gs = hat.call(f, "spalten") ? f.spalten : z.s;
+        if (!(gz >= 1 && gz <= RASTER_MAX && gs >= 1 && gs <= RASTER_MAX && gz % 1 === 0 && gs % 1 === 0)) { ctx.warne("Ungültige Rastergröße (" + ctx.id + "):", gz, gs); return; }
+        // Eine Größe leert das Brett; bleibt sie gleich, bleiben die Elemente stehen (K-115)
+        if (gz !== z.z || gs !== z.s) {
+          z.z = gz; z.s = gs; z.zellen = []; z.fokus = 0;
+          z.zeiger.abbrechen();
+          baueBrett(z);
+          for (i = 0; i < gz * gs; i++) z.zellen.push(LEERE_ZELLE);
+          alles = true;
+        } else for (i = 0; i < z.zellen.length; i++) neu.set(i, LEERE_ZELLE);
+      }
+      if (Array.isArray(f.zellen)) {
+        for (i = 0; i < f.zellen.length; i++) {
+          var c = f.zellen[i];
+          if (Array.isArray(c) && z.els[c[0]]) neu.set(c[0], leseZelle(c[1]));
+          else ctx.warne("Ungültige Zelle ignoriert (" + ctx.id + "):", c);
+        }
+      }
+      var malen = [], linien = Object.create(null);
+      neu.forEach(function (c, nr) {
+        var alt = z.zellen[nr];
+        if (gleicheZelle(alt, c)) return;
+        z.zellen[nr] = c;
+        malen.push(nr);
+        if (alt.g === c.g) return;
+        var x = nr % z.s;
+        linien[nr] = true;
+        if (x > 0) linien[nr - 1] = true;
+        if (x < z.s - 1) linien[nr + 1] = true;
+        if (nr >= z.s) linien[nr - z.s] = true;
+        if (nr + z.s < z.els.length) linien[nr + z.s] = true;
+      });
+      if (alles) for (nr = 0, malen = []; nr < z.els.length; nr++) { malen.push(nr); linien[nr] = true; }
+      for (i = 0; i < malen.length; i++) zeichneZelle(z, malen[i]);
+      for (nr in linien) zeichneLinien(z, Number(nr));
+      if (hat.call(f, "name")) { if (alsText(f.name)) el.setAttribute("aria-label", alsText(f.name)); else el.removeAttribute("aria-label"); }
+      if (hat.call(f, "hoert")) z.hoert = Array.isArray(f.hoert) ? f.hoert.map(alsText) : [];
+      if (hat.call(f, "aktiv")) {
+        z.aktiv = f.aktiv !== false;
+        if (z.aktiv) el.removeAttribute("aria-disabled"); else el.setAttribute("aria-disabled", "true");
+      }
+      el.classList.toggle("theke-raster-klickbar", z.aktiv && (hoert(z, "klick") || hoert(z, "ziehen")));
+      el.classList.toggle("theke-raster-ziehbar", z.aktiv && hoert(z, "ziehen"));
+      if (hat.call(f, "fokus") && z.els[f.fokus]) z.fokus = f.fokus;
+      if (alles || hat.call(f, "fokus")) zeigeFokusZelle(z);
+    },
+    teil: function (el, eintrag) {
+      var z = rasterZustand.get(el);
+      return hat.call(eintrag, "zelle") ? z.els[eintrag.zelle] || null : el;
+    }
+  });
+
+  // ------------------------------------------------------------------ v8: Dialog (K-194)
+  // Im Baum steht nur ein unsichtbarer Platzhalter. Offen wandert die Hülle samt Kindern in die Dialog-Ebene der Theke
+  // (ctx.oeffneDialog) – so liegt der Dialog über allem, egal in welchem Behälter oder auf welcher Reiter-Seite er steht.
+  var dialogZustand = new WeakMap();
+  var DIALOG_ARTEN = ["mitte", "unten", "klein"];
+
+  registriere("dialog", {
+    felder: ["titel", "dialogart", "offen", "kinder"],
+    erzeuge: function (k, ctx) {
+      var d = ctx.dokument, el = d.createElement("div");
+      el.className = "theke-dialog-ort";
+      var art = DIALOG_ARTEN.indexOf(k.dialogart) >= 0 ? k.dialogart : "mitte";
+      var huelle = d.createElement("div"); huelle.className = "theke-dialog-huelle theke-dialog-huelle-" + art;
+      var fl = d.createElement("section"); fl.className = "theke-dialog theke-dialog-" + art;
+      fl.setAttribute("role", "dialog");
+      if (art !== "klein") fl.setAttribute("aria-modal", "true");
+      fl.tabIndex = -1;
+      var kopf = d.createElement("div"); kopf.className = "theke-dialog-kopf";
+      var titel = d.createElement("h2"); titel.className = "theke-dialog-titel"; titel.id = ctx.eigeneId() + "-titel";
+      var zu = d.createElement("button"); zu.type = "button"; zu.className = "theke-dialog-zu"; zu.textContent = "✕"; zu.setAttribute("aria-label", "Schließen");
+      var inhalt = d.createElement("div"); inhalt.className = "theke-behaelter theke-stapel theke-dialog-inhalt";
+      kopf.appendChild(titel); kopf.appendChild(zu);
+      fl.appendChild(kopf); fl.appendChild(inhalt);
+      huelle.appendChild(fl); el.appendChild(huelle);
+      var z = { el: el, huelle: huelle, flaeche: fl, kopf: kopf, titel: titel, inhalt: inhalt, art: art, modal: art !== "klein", offen: false, sichtbar: true };
+      /** Der Gast schließt (X, Esc, daneben): sofort zu, dann dem Programm melden. */
+      z.zu = function () {
+        if (!z.offen) return;
+        z.offen = false;
+        ctx.schliesseDialog(z);
+        ctx.sende("aenderung", { wert: false });
+      };
+      dialogZustand.set(el, z);
+      ctx.bei("click", z.zu, zu);
+      var daneben = false;     // nur ein Klick, der auch daneben begonnen hat (kein Markieren, das über den Rand hinausgeht)
+      ctx.bei("mousedown", function (e) { daneben = e.target === huelle; }, huelle);
+      ctx.bei("click", function (e) { if (daneben && e.target === huelle) z.zu(); daneben = false; }, huelle);
+      ctx.beimEntfernen(function () { z.offen = false; ctx.schliesseDialog(z); });
+      return el;
+    },
+    aktualisiere: function (el, f, ctx) {
+      var z = dialogZustand.get(el);
+      if (hat.call(f, "titel")) {
+        var t = alsText(f.titel);
+        z.titel.textContent = t;
+        z.kopf.hidden = t === "" && z.art === "klein";
+        if (t) { z.flaeche.setAttribute("aria-labelledby", z.titel.id); z.flaeche.removeAttribute("aria-label"); }
+        else { z.flaeche.removeAttribute("aria-labelledby"); z.flaeche.setAttribute("aria-label", "Dialog"); }
+      }
+      if (hat.call(f, "kinder")) ctx.setzeKinder(z.inhalt, f.kinder);
+      if (hat.call(f, "offen")) z.offen = f.offen === true;
+      if (hat.call(f, "sichtbar")) z.sichtbar = f.sichtbar !== false;
+      if (z.offen && z.sichtbar) ctx.oeffneDialog(z); else ctx.schliesseDialog(z);
+    },
+    flaeche: function (el) { return dialogZustand.get(el).flaeche; }
   });
 
   /** Tastenname nach K-110 aus einem keydown-Ereignis; null = nicht senden (Modifikator, Dead, Komposition, Wiederholung). */
@@ -910,13 +1373,13 @@
     return tag === "TEXTAREA" || tag === "SELECT" || ziel.isContentEditable === true;
   }
   /** Bedienelemente der Theke, die Leertaste/Enter selbst auslösen (K-114). */
-  var BEDIENELEMENTE = ".theke-knopf, .theke-abschnitt-knopf, .theke-haken-box, .theke-reiter-tab, .theke-auswahl-option, .theke-verweis";
+  var BEDIENELEMENTE = ".theke-knopf, .theke-abschnitt-knopf, .theke-haken-box, .theke-reiter-tab, .theke-auswahl-option, .theke-verweis, .theke-dialog-zu";
   function bedienelement(ziel) {
     return !!(ziel && ziel.nodeType === 1 && typeof ziel.closest === "function" && ziel.closest(BEDIENELEMENTE));
   }
 
   /** Was zeigeDich (K-185) fokussiert, je Art. */
-  var FOKUS_ZIEL = { eingabe: "input", haken: "input", auswahl: '[tabindex="0"]' };
+  var FOKUS_ZIEL = { eingabe: "input", haken: "input", auswahl: '[tabindex="0"], select', raster: ".theke-raster" };
 
   // ------------------------------------------------------------------ v3: Animations-Registry (K-090 … K-092, SPEC §16.6)
   // Animationen sind Ereignisse, kein Zustand: aendere.animationen wird nach aenderungen abgespielt. Eingebaute Arten laufen
@@ -945,6 +1408,10 @@
   }
   function animationsArten() { return Object.keys(animRegistry); }
   function klemmeDauer(ms) { return Math.max(ANIM_MIN, Math.min(ANIM_MAX, Math.round(ms))); }
+
+  /** Arten, die eine Zutat erst erscheinen lassen: bis zum verzögerten Start (K-193) ist sie noch nicht zu sehen. */
+  var ERSCHEINT = ["einblenden", "aufpoppen"];
+  var WARTE_MAX = 10000;
 
   /** Eingebaute Bewegungs-Animation: eine @keyframes-Klasse am Element; bei reduzierter Bewegung entfällt sie (K-092). */
   function bewegung(art, dauer) {
@@ -984,7 +1451,7 @@
       var t = ctx.teil("theke-schwebe" + (ctx.reduziert ? " theke-schwebe-ruhig" : ""), wo);
       t.textContent = alsText(eintrag.text);
       var farbe = eintrag.farbe;
-      if (typeof farbe === "string" && farbe !== "normal" && STIL.farbe.indexOf(farbe) >= 0) t.classList.add("theke-farbe-" + farbe);
+      if (typeof farbe === "string" && farbe !== "normal" && (STIL.farbe.indexOf(farbe) >= 0 || istHex(farbe))) setzeStilFarbe(t, "farbe", farbe);
       // Gleichzeitige Texte am selben Anker: Platz 0, 1, 2, … (kleinster freier) → je eine Zeile höher, seitlich reihum (K-092).
       var versatz = SCHWEBE_VERSATZ[ctx.nummer % SCHWEBE_VERSATZ.length];
       var hoch = ctx.nummer * SCHWEBE_ZEILE;
@@ -1038,6 +1505,7 @@
   }
 
   // ------------------------------------------------------------------ Instanz
+  var THEKE_NR = "theke", instanzen = 0;
   function erzeuge(container, optionen) {
     if (!container || !container.ownerDocument) throw new TypeError("PizzaTheke.erzeuge: container muss ein DOM-Element sein");
     optionen = optionen || {};
@@ -1048,6 +1516,7 @@
     var gewarnt = Object.create(null);
     var imBau = Object.create(null);
     var geschlossen = false, zerstoert = false;
+    var nummerTheke = ++instanzen;
     var titel = "";
     var zeitgeber = baueZeitgeber(optionen.zeitgeber, dok);
     var unterwegsFn = typeof optionen.unterwegs === "function" ? optionen.unterwegs : function () { return null; };
@@ -1057,9 +1526,20 @@
     wurzelEl.setAttribute("tabindex", "-1");   // v4 (K-110): fokussierbar, Tastatur-Listener hängt hier
     wurzelEl.addEventListener("keydown", tastenDruck);
     wurzelEl.addEventListener("click", zeigerKlick);
+    wurzelEl.addEventListener("pointerdown", daneben, true);
+    wurzelEl.addEventListener("click", schluckeKlick, true);
+    wurzelEl.addEventListener("scroll", ordneDialoge);
     var inhalt = dok.createElement("div");
     inhalt.className = "theke-inhalt";
     wurzelEl.appendChild(inhalt);
+    // Dialog-Ebene (v8, K-194): deckt den sichtbaren Ausschnitt ab; darin je offenem Dialog eine Hülle, die letzte liegt oben
+    var dialogEbene = dok.createElement("div");
+    dialogEbene.className = "theke-dialog-ebene";
+    wurzelEl.appendChild(dialogEbene);
+    var dialoge = [];             // offene Dialoge { huelle, flaeche, modal, zu, … } in Öffnungsreihenfolge
+    var letzterKlick = null;      // { el, zeit }: Knopf, der einen kleinen Dialog öffnet – darunter erscheint er
+    var schlucke = null;          // Knopf, dessen Klick nur den kleinen Dialog schließt
+    var eigeneIds = 0;
     // Schwebe-Ebene (v3): deckt den Inhalt ab (auch gescrollt), schneidet ab, fängt keine Klicks, ändert kein Layout.
     var ebene = dok.createElement("div");
     ebene.className = "theke-ebene";
@@ -1068,6 +1548,12 @@
     var baumDa = false;
     var neueKinder = null;        // während def.aktualisiere: neu hinzugekommene Kinder eines uebergang-Behälters (K-091)
     container.appendChild(wurzelEl);
+    var ansicht = dok.defaultView;
+    var bekannt = { breite: 0, hoehe: 0, vollbild: false, kann: false };   // was das Programm vom Fenster weiß (K-198)
+    var groesseEreignis = null, groesseTimer = null;
+    var beobachter = ansicht && typeof ansicht.ResizeObserver === "function" ? new ansicht.ResizeObserver(messe) : null;
+    if (beobachter) beobachter.observe(wurzelEl);
+    dok.addEventListener("fullscreenchange", messe);
     setzeThema(optionen.thema);
     zeigeLeer("Die Theke wird vorbereitet …");
 
@@ -1097,27 +1583,34 @@
     function tastenDruck(e) {
       if (geschlossen || zerstoert || !baumDa) return;
       var name = tastenName(e);
-      if (name === null || inEingabe(e.target)) return;
+      if (name === null) return;
+      var oben = dialoge[dialoge.length - 1];
+      if (oben && name === "Escape" && !e.defaultPrevented) { e.preventDefault(); oben.zu(); return; }   // K-194, auch aus einem Feld heraus
+      if (inEingabe(e.target)) return;
       // K-114: eine Taste gehört genau einem Empfänger. Was ein fokussiertes Bedienelement selbst verarbeitet (Leertaste/Enter
       // klicken es, Pfeile/Pos1/Ende wandern in Reiter/Auswahl – deren Handler haben preventDefault gerufen), erreicht keine Tastatur.
       if (e.defaultPrevented) return;
       var link = !!(e.target.closest && e.target.closest(".theke-verweis"));   // ein Link kennt nur Enter
       if ((name === "Enter" || (name === "Leertaste" && !link)) && e.target !== wurzelEl && bedienelement(e.target)) return;
-      var alle = inhalt.querySelectorAll(".theke-zutat"), aktiv = false;
+      // K-194: solange ein Dialog alles andere sperrt, hören nur die Tastaturen darin
+      var modal = obersterModaler(), alle = (modal ? modal.flaeche : wurzelEl).querySelectorAll(".theke-zutat"), aktiv = false;
       for (var i = 0; i < alle.length; i++) {
         var en = eintragVon.get(alle[i]);
         if (!en || !en.def.taste) continue;
         try { if (en.def.taste(alle[i], name, en.ctx, e)) aktiv = true; }
         catch (err) { warne("Zutat „" + en.art + "“: taste() fehlgeschlagen:", err); }
       }
-      if (aktiv && e.target === wurzelEl && SCROLL_TASTEN.indexOf(name) >= 0) e.preventDefault();
+      if (aktiv && (e.target === wurzelEl || dialogFlaeche(e.target) || e.target.classList.contains("theke-raster")) && SCROLL_TASTEN.indexOf(name) >= 0) e.preventDefault();
     }
     /** K-114: Nach einem Zeigerklick (Maus/Touch, e.detail > 0) auf ein Bedienelement bleibt der Fokus nicht dort, sondern geht
-     *  an die Wurzel – sonst klickte die nächste Leertaste/Enter den Knopf erneut. Tastatur-Aktivierung (detail 0) bleibt unberührt. */
+     *  an die Wurzel (in einem Dialog an dessen Fläche, K-194) – sonst klickte die nächste Leertaste/Enter den Knopf erneut.
+     *  Tastatur-Aktivierung (detail 0) bleibt unberührt. */
     function zeigerKlick(e) {
       if (zerstoert || !(e.detail > 0) || !bedienelement(e.target)) return;
-      if (dok.activeElement === wurzelEl) return;
-      try { wurzelEl.focus({ preventScroll: true }); } catch (err) { try { wurzelEl.focus(); } catch (err2) { /* egal */ } }
+      for (var i = dialoge.length - 1; i >= 0; i--) {
+        if (dialoge[i].huelle.contains(e.target)) { dialoge[i].flaeche.focus({ preventScroll: true }); return; }
+      }
+      if (dok.activeElement !== wurzelEl) fokusAnWurzel();
     }
     /** Beim baum: Wurzel fokussieren, wenn nichts anderes fokussiert ist (nativ sofort; Playground ohne Fokusdiebstahl). */
     function fokussiereWurzel() {
@@ -1127,6 +1620,132 @@
     }
     function fokusAnWurzel() {
       try { wurzelEl.focus({ preventScroll: true }); } catch (e) { try { wurzelEl.focus(); } catch (e2) { /* egal */ } }
+    }
+
+    // -------------------------------------------------------------- v8: Dialoge (K-194)
+    function obersterModaler() {
+      for (var i = dialoge.length - 1; i >= 0; i--) if (dialoge[i].modal) return dialoge[i];
+      return null;
+    }
+    function dialogFlaeche(el) { for (var i = 0; i < dialoge.length; i++) if (dialoge[i].flaeche === el) return true; return false; }
+    /** Alles unter dem obersten modalen Dialog ist gesperrt (inert), die Theke rollt nicht. */
+    function sperreDarunter() {
+      var modal = obersterModaler(), k = modal ? dialoge.indexOf(modal) : -1;
+      function inert(el, an) { if (an) el.setAttribute("inert", ""); else el.removeAttribute("inert"); }
+      inert(inhalt, k >= 0);
+      for (var i = 0; i < dialoge.length; i++) inert(dialoge[i].huelle, i < k);
+      wurzelEl.classList.toggle("theke-gesperrt", k >= 0);
+    }
+    /** Ebene auf den sichtbaren Ausschnitt legen, kleine Dialoge an ihren Anker. */
+    function ordneDialoge() {
+      if (!dialoge.length) return;
+      var hoch = wurzelEl.clientHeight, breit = wurzelEl.clientWidth;
+      setzePx(dialogEbene, "--theke-y", wurzelEl.scrollTop); setzePx(dialogEbene, "--theke-x", wurzelEl.scrollLeft);
+      setzePx(dialogEbene, "--theke-b", breit); setzePx(dialogEbene, "--theke-h", hoch);
+      for (var i = 0; i < dialoge.length; i++) {
+        var d = dialoge[i];
+        if (d.modal) continue;
+        var e = dialogEbene.getBoundingClientRect(), a = d.anker && gezeigt(d.anker) ? d.anker.getBoundingClientRect() : null;
+        var b = d.flaeche.offsetWidth, h = d.flaeche.offsetHeight;
+        var x = a ? a.left - e.left : (breit - b) / 2, y = a ? a.bottom - e.top + 6 : (hoch - h) / 2;
+        if (a && y + h > hoch - 8 && a.top - e.top - 6 - h >= 8) y = a.top - e.top - 6 - h;    // unten kein Platz: darüber
+        setzePx(d.flaeche, "--theke-x", Math.max(8, Math.min(x, breit - b - 8)));
+        setzePx(d.flaeche, "--theke-y", Math.max(8, Math.min(y, hoch - h - 8)));
+      }
+    }
+    function oeffneDialog(d) {
+      if (dialoge.indexOf(d) >= 0) return;
+      var a = dok.activeElement;
+      d.fokusVorher = a && a !== wurzelEl && wurzelEl.contains(a) ? a : null;
+      d.ausloeser = letzterKlick && zeitgeber.jetzt() - letzterKlick.zeit < 1000 && gezeigt(letzterKlick.el) ? letzterKlick.el : null;
+      d.anker = d.ausloeser;
+      for (var v = d.el.previousElementSibling; v && !d.anker; v = v.previousElementSibling) if (v.offsetWidth) d.anker = v;
+      dialogEbene.appendChild(d.huelle);
+      dialoge.push(d);
+      sperreDarunter();
+      ordneDialoge();
+      // Fokus hinein – außer der Gast arbeitet gerade außerhalb der Theke (Editor)
+      if (!a || a.contains(wurzelEl) || wurzelEl.contains(a)) d.flaeche.focus({ preventScroll: true });
+    }
+    function schliesseDialog(d) {
+      var i = dialoge.indexOf(d);
+      if (i < 0) return;
+      var a = dok.activeElement, innen = !a || a === dok.body || a === wurzelEl || d.huelle.contains(a);
+      dialoge.splice(i, 1);
+      d.el.appendChild(d.huelle);
+      sperreDarunter();
+      if (!innen || geschlossen || zerstoert) return;
+      var oben = obersterModaler();
+      if (d.fokusVorher && bedienbar(d.fokusVorher) && !(oben && !oben.huelle.contains(d.fokusVorher))) d.fokusVorher.focus({ preventScroll: true });
+      else if (oben) oben.flaeche.focus({ preventScroll: true });
+      else fokusAnWurzel();
+    }
+    /** Ein Druck neben kleine Dialoge schließt sie und wirkt sonst wie immer; nur der Knopf, der ihn geöffnet hat, öffnet nicht gleich neu. */
+    function daneben(e) {
+      schlucke = null;
+      for (var i = dialoge.length - 1; i >= 0 && !dialoge[i].modal; i--) {
+        var d = dialoge[i];
+        if (d.huelle.contains(e.target)) return;
+        if (d.ausloeser && d.ausloeser.contains(e.target)) schlucke = d.ausloeser;
+        d.zu();
+      }
+    }
+    function schluckeKlick(e) {
+      var s = schlucke;
+      schlucke = null;
+      if (s && s.contains(e.target)) { e.preventDefault(); e.stopPropagation(); return; }
+      var k = e.target.closest ? e.target.closest(".theke-knopf") : null;
+      letzterKlick = k ? { el: k, zeit: zeitgeber.jetzt() } : null;
+    }
+
+    // -------------------------------------------------------------- v8: Fenstergröße und Vollbild (K-198)
+    var vollbildFn = istObjekt(optionen.vollbild) ? optionen.vollbild : optionen.vollbild === false ? { kann: function () { return false; }, ist: function () { return false; }, setze: function () {} } : {
+      kann: function () { return dok.fullscreenEnabled === true && typeof wurzelEl.requestFullscreen === "function"; },
+      ist: function () { return dok.fullscreenElement === wurzelEl; },
+      setze: function (an) {
+        // Der Browser erlaubt es nur kurz nach einem Klick oder Tastendruck; sagt er nein, bleibt alles, wie es ist
+        var v = an ? wurzelEl.requestFullscreen() : dok.fullscreenElement === wurzelEl ? dok.exitFullscreen() : null;
+        if (v && typeof v.catch === "function") v.catch(function (e) { warne("Vollbild geht gerade nicht:", e && e.message); });
+      }
+    };
+    /** Nach jeder Größenänderung (gebündelt): Raster anpassen, Dialoge legen, dem Programm die neue Größe melden. */
+    function messe() {
+      if (zerstoert) return;
+      var hoch = wurzelEl.clientHeight;
+      if (hoch > 0) wurzelEl.style.setProperty("--theke-sicht-hoehe", hoch + "px");
+      if (wurzelEl.clientWidth > 0 && wurzelEl.clientWidth < 600) wurzelEl.setAttribute("data-schmal", ""); else wurzelEl.removeAttribute("data-schmal");
+      ordneDialoge();
+      rolleNach();
+      if (groesseTimer === null) groesseTimer = zeitgeber.nach(meldeGroesse, 16);
+    }
+    function meldeGroesse() {
+      groesseTimer = null;
+      if (!baumDa || geschlossen || zerstoert) return;
+      var b = Math.round(wurzelEl.offsetWidth), h = Math.round(wurzelEl.offsetHeight);
+      if (!(b > 0 && h > 0)) return;            // gerade versteckt
+      var g = { breite: b, hoehe: h, vollbild: vollbildFn.ist() === true, kann: vollbildFn.kann() === true };
+      if (g.breite === bekannt.breite && g.hoehe === bekannt.hoehe && g.vollbild === bekannt.vollbild && g.kann === bekannt.kann) return;
+      bekannt = g;
+      var offen = unterwegsFn();
+      if (!(groesseEreignis && offen && offen.indexOf(groesseEreignis) >= 0)) { groesseEreignis = { typ: "groesse", breite: b, hoehe: h, vollbild: g.vollbild, kann: g.kann }; sende(groesseEreignis); return; }
+      groesseEreignis.breite = b; groesseEreignis.hoehe = h; groesseEreignis.vollbild = g.vollbild; groesseEreignis.kann = g.kann;
+    }
+
+    // -------------------------------------------------------------- v8: Stil rollen (K-197)
+    var rollende = new Map();     // Element → { amEnde, fn }
+    /** Nach jeder Nachricht: neue Zutaten mit diesem Stil beobachten, alle am Ende stehenden wieder ans Ende rollen. */
+    function rolleNach() {
+      var alle = wurzelEl.querySelectorAll(".theke-rollen-ende");
+      rollende.forEach(function (r, el) { if (!wurzelEl.contains(el) || !el.classList.contains("theke-rollen-ende")) { el.removeEventListener("scroll", r.fn); rollende.delete(el); } });
+      for (var i = 0; i < alle.length; i++) {
+        if (!rollende.has(alle[i])) beobachteRollen(alle[i]);
+        if (rollende.get(alle[i]).amEnde) alle[i].scrollTop = alle[i].scrollHeight;
+      }
+    }
+    function beobachteRollen(el) {
+      var r = { amEnde: true, fn: function () { r.amEnde = el.scrollHeight - el.scrollTop - el.clientHeight < 12; } };
+      rollende.set(el, r);
+      el.addEventListener("scroll", r.fn);
     }
 
     function bedienbar(el) { return gezeigt(el) && !el.disabled; }
@@ -1148,7 +1767,8 @@
       if (!bedienbar(ziel)) ziel = vorher.gruppe && vorher.gruppe.querySelector('[tabindex="0"]');
       if (ziel && bedienbar(ziel)) {
         if (a !== ziel) ziel.focus({ preventScroll: true });
-      } else if (inhalt.querySelector(".theke-tastatur")) fokusAnWurzel();
+      } else if (obersterModaler()) obersterModaler().flaeche.focus({ preventScroll: true });
+      else if (inhalt.querySelector(".theke-tastatur")) fokusAnWurzel();
     }
 
     /** K-185: Zutat ins Bild holen; ein Bedienelement bekommt den Fokus – außer der Gast ist gerade außerhalb der Theke. */
@@ -1169,10 +1789,10 @@
     }
     /** Liegt die Zutat sichtbar auf der Theke? (nicht hidden, nicht ausblendend, keine nicht gewählte Reiter-Seite, kein Takt) */
     function gezeigt(el) {
-      if (!el || !inhalt.contains(el)) return false;
-      for (var n = el; n && n !== inhalt; n = n.parentNode) {
+      if (!el || !wurzelEl.contains(el)) return false;
+      for (var n = el; n && n !== inhalt && n !== dialogEbene; n = n.parentNode) {
         if (n.nodeType !== 1) continue;
-        if (n.hidden || n.classList.contains("theke-reiter-aus") || n.classList.contains("theke-takt") ||
+        if (n.hidden || n.classList.contains("theke-reiter-aus") || n.classList.contains("theke-dialog-ort") || n.classList.contains("theke-takt") ||
             n.classList.contains("theke-tastatur") || n.classList.contains("theke-ueb-aus")) return false;
       }
       return true;
@@ -1233,7 +1853,7 @@
         /** Startet die @keyframes-Klasse am Element (gleiche Klasse → Neustart); Dauer als --theke-anim-dauer. */
         klasse: function (ziel, name) {
           ziel.classList.remove(name);
-          void ziel.offsetWidth;            // Stil neu berechnen → gleiche Animation startet wirklich neu
+          if (l.neustart) void ziel.offsetWidth;   // Stil neu berechnen → gleiche Animation startet wirklich neu
           ziel.style.setProperty("--theke-anim-dauer", dauer + "ms");
           ziel.classList.add(name);
           l.stop.push(function () { ziel.classList.remove(name); ziel.style.removeProperty("--theke-anim-dauer"); });
@@ -1256,8 +1876,9 @@
     }
 
     function starteAnimation(def, art, el, eintrag, dauer, anker) {
-      if (!def.ebene) { var alt = laeufe.get(el); if (alt) beendeLauf(alt); }
-      var l = { art: art, el: el, ebene: def.ebene, stop: [], timer: null, fertig: false, anker: anker, platz: 0 };
+      var alt = def.ebene ? null : laeufe.get(el);
+      if (alt) beendeLauf(alt);
+      var l = { art: art, el: el, ebene: def.ebene, stop: [], timer: null, fertig: false, anker: anker, platz: 0, neustart: !!alt };
       var nummer = 0;
       if (def.ebene) {
         while (ebenenLaeufe.length >= SCHWEBE_MAX) beendeLauf(ebenenLaeufe[0]);   // der älteste weicht (sein Platz wird frei)
@@ -1265,6 +1886,18 @@
         ebenenLaeufe.push(l);
       } else {
         laeufe.set(el, l);
+        // v8 (K-193): verzögerter Start; was erst erscheinen soll, ist bis dahin nicht zu sehen
+        var warte = typeof eintrag.verzoegerung === "number" && eintrag.verzoegerung > 0 ? Math.min(WARTE_MAX, eintrag.verzoegerung) : 0;
+        if (warte) {
+          if (ERSCHEINT.indexOf(art) >= 0 && !reduziert()) { el.classList.add("theke-anim-wartet"); l.stop.push(function () { el.classList.remove("theke-anim-wartet"); }); }
+          l.timer = zeitgeber.nach(function () {
+            l.timer = null;
+            if (l.fertig) return;
+            beendeLauf(l);
+            starteAnimation(def, art, el, { id: eintrag.id, art: art }, dauer, anker);
+          }, warte);
+          return;
+        }
       }
       try {
         var r = def.spiele(el, eintrag, animCtx(l, dauer, nummer));
@@ -1294,9 +1927,10 @@
         var el = null, anker = "mitte";
         if (a.id !== undefined && a.id !== null) {
           var e = knoten.get(String(a.id));
-          if (!e || !gezeigt(e.el)) continue;
-          el = e.el;
-          anker = "id " + e.id;
+          if (!e) continue;
+          el = e.def.teil ? e.def.teil(e.el, a) : flaecheVon(e);
+          if (!el || !gezeigt(el)) continue;
+          anker = "id " + e.id + (hat.call(a, "zelle") ? " " + a.zelle : "");
         } else if (!def.ebene) continue;
         if (def.leer && def.leer(a)) continue;   // z. B. schwebe mit leerem Text: nichts zu zeigen (K-093)
         var dauer = typeof a.dauer === "number" && isFinite(a.dauer) ? klemmeDauer(a.dauer) : def.dauer;
@@ -1370,9 +2004,19 @@
     }
 
     // -------------------------------------------------------------- Knoten bauen / entfernen
+    /** Element, auf das Stil, Hinweis und Animationen wirken (bei einem Dialog seine Fläche). */
+    function flaecheVon(e) { return e.def && e.def.flaeche ? e.def.flaeche(e.el) || e.el : e.el; }
+    /** Alle Zutaten in el, auch die in offenen Dialogen darunter (deren Hülle liegt in der Dialog-Ebene). */
+    function zutatenIn(el, els) {
+      els.push(el);
+      var innen = el.querySelectorAll(".theke-zutat");
+      for (var i = 0; i < innen.length; i++) els.push(innen[i]);
+      for (var d = 0; d < dialoge.length; d++) if (dialoge[d].el === el || el.contains(dialoge[d].el)) zutatenIn(dialoge[d].huelle, els);
+      return els;
+    }
     function entferneRekursiv(el) {
       if (!el || el.nodeType !== 1) return;
-      var els = [el].concat([].slice.call(el.querySelectorAll(".theke-zutat")));
+      var els = zutatenIn(el, []);
       for (var i = 0; i < els.length; i++) {
         var e = eintragVon.get(els[i]);
         if (!e) continue;
@@ -1383,8 +2027,7 @@
     }
     /** Einziger Ausgang einer Zutat: Listener lösen, beimEntfernen-Rückrufe (Timer o. Ä.) aufrufen. */
     function raeumeAuf(e) {
-      var lauf = e.el ? laeufe.get(e.el) : null;
-      if (lauf) beendeLauf(lauf);
+      if (e.el) stoppeAnimationen(e.def && (e.def.teil || e.def.flaeche) ? e.el : null, e.el);
       if (e.ausblenden !== undefined && e.ausblenden !== null) { try { zeitgeber.loescheNach(e.ausblenden); } catch (err) { /* egal */ } e.ausblenden = null; }
       if (e.teile) {                             // Teil-Elemente (ctx.blende): Timer und Einblend-Läufe beenden
         e.teile.forEach(function (ziel) {
@@ -1400,6 +2043,12 @@
       for (var j = 0; j < fns.length; j++) {
         try { fns[j](); } catch (err) { warne("Zutat „" + e.art + "“: beimEntfernen-Rückruf fehlgeschlagen:", err); }
       }
+    }
+
+    /** Läufe an einem Element beenden; mit bereich auch alle darin (Zellen eines Rasters). */
+    function stoppeAnimationen(bereich, el) {
+      if (el && laeufe.has(el)) beendeLauf(laeufe.get(el));
+      if (bereich) laeufe.forEach(function (l, k) { if (bereich.contains(k)) beendeLauf(l); });
     }
 
     function platzhalter(k, grund) {
@@ -1450,7 +2099,15 @@
         oeffne: typeof optionen.oeffne === "function" ? function (url) {
           try { optionen.oeffne(url); } catch (e) { warne("oeffne() hat geworfen:", e); }
         } : null,
-        warne: warne
+        warne: warne,
+        // v8
+        /** Im Dokument eindeutige id für aria-Verweise. */
+        eigeneId: function () { return THEKE_NR + "-" + nummerTheke + "-" + (++eigeneIds); },
+        /** Laufende Animationen an Teilen von el beenden (vor dem Neubau). */
+        stoppeAnimationen: function (el) { stoppeAnimationen(el, null); },
+        oeffneDialog: oeffneDialog,
+        schliesseDialog: schliesseDialog,
+        imDialog: function () { return dialoge.length > 0; }
       };
     }
 
@@ -1512,10 +2169,10 @@
     function aktualisiereEintrag(e, felder) {
       if (hat.call(felder, "uebergang")) e.uebergang = felder.uebergang === true;
       if (hat.call(felder, "sichtbar")) setzeSichtbar(e, felder.sichtbar !== false);
-      if (hat.call(felder, "stil")) wendeStilAn(e.el, felder.stil, e.art);
+      if (hat.call(felder, "stil")) wendeStilAn(flaecheVon(e), felder.stil, e.art);
       if (hat.call(felder, "hinweis")) {
         var h = alsText(felder.hinweis);
-        if (h) e.el.setAttribute("title", h); else e.el.removeAttribute("title");
+        if (h) flaecheVon(e).setAttribute("title", h); else flaecheVon(e).removeAttribute("title");
       }
       if (hat.call(felder, "marke")) {
         // v6 (K-124): die Marke zeigt der Reiter am Tab dieser Seite; sonst wird sie nur gemerkt
@@ -1595,11 +2252,13 @@
     function leereAlles() {
       stoppeAlleLaeufe();
       baumDa = false;
+      letzterKlick = schlucke = null;
       var alle = [];
       eintragVon.forEach(function (e) { alle.push(e); });
       eintragVon.clear();
       knoten.clear();
       for (var i = 0; i < alle.length; i++) raeumeAuf(alle[i]);
+      dialogEbene.textContent = "";
       inhalt.textContent = "";
       ebene.textContent = "";
       inhalt.appendChild(ebene);
@@ -1614,6 +2273,7 @@
         var info = { titel: titel };
         if (typeof n.breite === "number" && isFinite(n.breite)) info.breite = n.breite;
         if (typeof n.hoehe === "number" && isFinite(n.hoehe)) info.hoehe = n.hoehe;
+        if (!baumDa) bekannt = { breite: info.breite || 0, hoehe: info.hoehe || 0, vollbild: false, kann: false };   // K-198: bis zur ersten Meldung gilt der Konstruktor
         if (n.zurueck === true) info.zurueck = true;   // K-186: das Programm will die Zurück-Taste
         if (info.breite) wurzelEl.style.setProperty("--theke-fenster-breite", info.breite + "px");
         if (info.hoehe) wurzelEl.style.setProperty("--theke-fenster-hoehe", info.hoehe + "px");
@@ -1629,6 +2289,7 @@
         if (!istObjekt(n.wurzel)) { warne("baum ohne wurzel"); zeigeLeer("Die Theke ist leer."); return; }
         inhalt.insertBefore(baue(n.wurzel), ebene);
         baumDa = true;
+        messe();
         fokussiereWurzel();
       },
       aendere: function (n) {
@@ -1643,9 +2304,16 @@
           try { aktualisiereEintrag(e, a); } catch (err) { warne("Änderung fehlgeschlagen:", err); }
         }
         retteFokus(fokus);
+        rolleNach();
+        ordneDialoge();
         zeigeZutat(n.zeige);
         // v3: erst alle Änderungen, dann die Animationen (eine Nachricht = ein Bild; einblenden auf ein neues Kind wirkt).
         spieleAnimationen(n.animationen);
+      },
+      /** K-198: Bitte des Programms; der Zustand folgt mit dem nächsten groesse-Ereignis. */
+      vollbild: function (n) {
+        if (geschlossen || vollbildFn.kann() !== true) return;
+        try { vollbildFn.setze(n.an === true); } catch (e) { warne("Vollbild fehlgeschlagen:", e); }
       },
       schliesse: function () {
         schliesseIntern();
@@ -1656,6 +2324,7 @@
     };
 
     function schliesseIntern() {
+      if (!geschlossen && vollbildFn.ist() === true) { try { vollbildFn.setze(false); } catch (e) { /* egal */ } }
       geschlossen = true;
       leereAlles();
       wurzelEl.classList.add("theke-geschlossen");
@@ -1688,6 +2357,14 @@
         sende({ typ: "geschlossen" });
       },
       setzeThema: setzeThema,
+      /** Größe neu messen und melden – für Einbettungen mit eigenem Vollbild (optionen.vollbild) nach jedem Wechsel. */
+      messe: messe,
+      /** Offenen Dialog schließen wie mit Esc (Zurück-Taste der Hülle, K-186/K-194); false = es war keiner offen. */
+      schliesseDialog: function () {
+        var d = dialoge[dialoge.length - 1];
+        if (d) d.zu();
+        return !!d;
+      },
       titel: function () { return titel; },
       zerstoere: function () {
         if (zerstoert) return;
@@ -1695,6 +2372,12 @@
         zerstoert = true;
         wurzelEl.removeEventListener("keydown", tastenDruck);
         wurzelEl.removeEventListener("click", zeigerKlick);
+        wurzelEl.removeEventListener("pointerdown", daneben, true);
+        wurzelEl.removeEventListener("click", schluckeKlick, true);
+        wurzelEl.removeEventListener("scroll", ordneDialoge);
+        dok.removeEventListener("fullscreenchange", messe);
+        if (beobachter) beobachter.disconnect();
+        if (groesseTimer !== null) zeitgeber.loescheNach(groesseTimer);
         if (wurzelEl.parentNode) wurzelEl.parentNode.removeChild(wurzelEl);
       }
     };

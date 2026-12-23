@@ -1,0 +1,23 @@
+// K-194: Dialog und Ueberzug
+Theke t = neu Theke("Dialoge");
+Eingabe name = neu Eingabe("", id: "name");
+Dialog frage = neu Dialog("Neues Spiel?", neu Stapel([name, neu Schild("innen", id: "innen")]), id: "frage");
+Dialog blatt = neu Dialog("", art: "unten", id: "blatt");
+Dialog klein = neu Dialog(karton, neu Schild("Tipp"), art: "klein", id: "klein");
+Bote.sage([frage.art(), blatt.art(), klein.art(), frage.offen(), frage.titel(), klein.titel()]);
+frage.beiSchliessen(() -> Bote.sage("zu, offen: " + frage.offen()));
+Zettel z = neu Zettel(nein);
+klein.binde("offen", () -> z.wert());
+Schild stand = neu Schild("", id: "stand").binde("text", () -> frage.offen() + " " + frage.titel());
+Ueberzug u = neu Ueberzug(neu Schild("unten", id: "u"), neu Schild("oben", id: "o"));
+Knopf auf = neu Knopf("Auf", id: "auf").beiKlick(() -> { frage.oeffne().setzeTitel("Wirklich?"); blatt.hinzu(neu Schild("Blatt")).oeffne().stil("breite", 300); });
+Knopf ab = neu Knopf("Ab", id: "ab").beiKlick(() -> { frage.schliesse(); blatt.schliesse(); z.setze(ja); });
+t.zeige(neu Stapel([auf, ab, stand, frage, blatt, klein, u]));
+t.bediene();
+probier { klein.oeffne(); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { neu Dialog("x", 5); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { neu Dialog("x", art: "rund"); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { neu Ueberzug(neu Schild("a")); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { neu Ueberzug(name, neu Schild("a")); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { neu Schild("a").binde("text", () -> { frage.oeffne(); serviere (""); }); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { frage.beiSchliessen(5); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
