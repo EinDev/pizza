@@ -121,6 +121,7 @@ klasse Gruebler {
         serviere (nein);
     }
     leer sammleOpfer() {
+        lage.ordneZiele();
         für (salami t = 1; t <= lage.engeZahl; t++) {
             salami l = (lage.engeNach - 1) * b.n + lage.ziele.stück(t);
             für (salami f = 1; f <= lage.linienlaenge(l); f++) {

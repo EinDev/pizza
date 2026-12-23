@@ -272,6 +272,18 @@ klasse Lage {
         }
         serviere (nein);
     }
+    // Bringt die Ziele in die Reihenfolge, in der sie beim Durchgehen der Quellen Feld für Feld auftauchen.
+    leer ordneZiele() {
+        salami da = 0;
+        für (salami t = 1; t <= engeZahl; t++) {
+            salami l = (engeVon - 1) * n + quellen.stück(t);
+            für (salami f = 1; f <= linienlaenge(l); f++) {
+                salami i = feldAuf(l, f);
+                salami z = linieVon(i, engeNach) - (engeNach - 1) * n;
+                falls (frei.stück(i) && !istZiel(z, da)) { da++; ziele.setze(da, z); }
+            }
+        }
+    }
     leer streicheOpfer() {
         für (salami t = 1; t <= engeZahl; t++) {
             salami l = (engeNach - 1) * n + ziele.stück(t);
