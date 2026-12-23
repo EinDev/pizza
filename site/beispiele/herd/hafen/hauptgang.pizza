@@ -72,12 +72,18 @@ kiste(-3.5, 0.5, -5, 10, 0, 0);
 herd.kamera().setzeLage(4, 3.4, 15).schaueAuf(-1, 0.3, -4);
 funghi blick = 0;
 salami wurf = 0;
+Blech<Teil> geworfen = [];
 herd.backe(() -> {
     falls (herd.gedrueckt("Leertaste")) {
         wurf++;
-        kiste(-5.6, 1.4, 6 - (wurf % 5) * 3, wurf * 37, 3, 2);
+        geworfen.hinzu(kiste(-5.6, 1.4, 6 - (wurf % 5) * 3, wurf * 37, 3, 2));
+        // höchstens 30 geworfene Kisten treiben im Becken: die älteste geht
+        falls (geworfen.länge() > 30) {
+            geworfen.stück(1).entferne();
+            geworfen.entferne(1);
+        }
     }
-    falls (herd.gedrueckt("w")) {
+    falls (herd.gedrueckt("w") || herd.gedrueckt("W")) {
         wasser.setzeWellen(wasser.wellen() < 0.3 ? 0.45 : 0.14);
     }
     falls (herd.taste("Links")) { blick = blick - 0.6; }

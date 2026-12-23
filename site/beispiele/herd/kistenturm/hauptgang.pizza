@@ -38,7 +38,7 @@ land.mit(neu Fuehler(form: "netz", ausloeser: nein));
 Teil tisch = herd.koerper(Form.wuerfel(), 0, 0.3, 0, farbe: "#8a5a34", glanz: 0.2).setzeGroesse(3, 0.6, 3);
 tisch.mit(neu Fuehler(ausloeser: nein));
 
-// Der Turm: 16 Pizzakartons, jede Lage etwas weiter gedreht; obendrauf eine Pyramide aus Teigbällen
+// Der Turm: 16 Pizzakartons, genau aufeinander, damit er steht, bis ihn etwas trifft; obendrauf eine Pyramide aus Teigbällen
 funghi KARTON_HOEHE = 0.22;
 Blech<Teil> turm = [];
 Rezept baue = () -> {
@@ -47,7 +47,7 @@ Rezept baue = () -> {
     für (salami i = 0; i < 16; i++) {
         Teil schachtel = herd.koerper(Form.wuerfel(), 0, 0.6 + KARTON_HOEHE / 2 + i * (KARTON_HOEHE + 0.005), 0,
                                    farbe: i % 2 == 0 ? "#d9b07a" : "#c79a5e", glanz: 0.15)
-                           .setzeGroesse(1.3, KARTON_HOEHE, 1.3).setzeDrehung(i * 6);
+                           .setzeGroesse(1.3, KARTON_HOEHE, 1.3);
         schachtel.mit(neu Fuehler(form: "kasten", ausloeser: nein));
         schachtel.mit(neu Schwung(schwerkraft: 9.81, masse: 0.5, reibung: 0.6));
         turm.hinzu(schachtel);

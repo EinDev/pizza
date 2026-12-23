@@ -1,7 +1,7 @@
 // Die hungrige Salami – Snake auf einem 12×8-Blech.
 // Rundenbasiert: Du steuerst mit w/a/s/d (mehrere Tasten auf einmal gehen auch, z. B. „ddds“).
 // Friss 5 Pizzastücke ▲, ohne gegen den Rand oder dich selbst zu rollen.
-// Pizzastücke erscheinen per Zufall – der ist in pizza deterministisch (Seed 42).
+// Pizzastücke erscheinen per Zufall – mit gleicher Saat an denselben Stellen.
 
 quattrostagioni Richtung { NORD, OST, SÜD, WEST }
 

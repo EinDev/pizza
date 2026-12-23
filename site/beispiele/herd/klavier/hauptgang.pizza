@@ -13,6 +13,7 @@ herd.text("Klick die Tasten oder spiel mit A S D F G H J K", 260, 48, groesse: 1
 Blech<margherita> NOTEN = ["C4", "D4", "E4", "F4", "G4", "A4", "H4", "C5"];
 Blech<funghi> FREQUENZ = [261.63, 293.66, 329.63, 349.23, 392, 440, 493.88, 523.25];
 Blech<margherita> TASTEN = ["a", "s", "d", "f", "g", "h", "j", "k"];
+Blech<margherita> GROSS = ["A", "S", "D", "F", "G", "H", "J", "K"];         // dieselben Tasten mit Feststell- oder Umschalttaste
 
 // je Taste ein Klang: Dreieck plus leise Oktave darüber, Hüllkurve wie ein gezupfter Ton, sanft gefiltert
 Klang klavierton(funghi f) {
@@ -47,7 +48,7 @@ leer spiele(salami i) {
 
 herd.backe(() -> {
     für (salami i : [1 .. 8]) {
-        falls (TASTER.stück(i).geklickt() || herd.gedrueckt(TASTEN.stück(i))) { spiele(i); }
+        falls (TASTER.stück(i).geklickt() || herd.gedrueckt(TASTEN.stück(i)) || herd.gedrueckt(GROSS.stück(i))) { spiele(i); }
     }
     falls (melodieKnopf.geklickt()) {
         Spur m = MELODIE.spiele();

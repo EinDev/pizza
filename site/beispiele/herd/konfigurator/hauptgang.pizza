@@ -30,6 +30,13 @@ Teil status = herd.text("Bereit für den Ofen", 0, 112, groesse: 15, farbe: "moz
 salami stuecke = 0;
 diavolo imOfen = nein;
 
+// Ofen aus, Teig wieder roh
+leer zurueckAusDemOfen() {
+    backofen.setzeWert(0);
+    teig.kreis().setzeFarbe("teig");
+    status.text().setzeInhalt("Bereit für den Ofen");
+}
+
 // Belag an der nächsten Stelle einer Spirale (Goldener Winkel), damit sich nichts stapelt
 Teil lege(margherita art) {
     funghi w = Mathe.bogen(stuecke * 137.5);
@@ -43,10 +50,13 @@ Teil lege(margherita art) {
         t.mit(neu Vieleck(punkte: [0, -8, 5, 0, 0, 8, -5, 0], farbe: "basilikum"));
     }
     stuecke++;
+    falls (backofen.wert() >= 1) { zurueckAusDemOfen(); }              // frisch belegt: noch einmal backen
     serviere (t);
 }
 
 herd.backe(() -> {
+    // Die Tafel bleibt greifbar: Wer sie aus dem Bild zieht, behält einen Zipfel samt Titel
+    tafel.setzeLage(Mathe.min(Mathe.max(tafel.x(), 40), 440), Mathe.min(Mathe.max(tafel.y(), 150), 480));
     // Regler wirken sofort: Größe skaliert die ganze Pizza, der Käse wächst mit seiner Menge
     falls (groesse.geaendert()) { pizza.setzeGroesse((groesse.wert() / 90)); }
     falls (kaesemenge.geaendert()) {
@@ -59,9 +69,7 @@ herd.backe(() -> {
         falls (leeren.geklickt()) {
             für (Teil t : belag.kinder()) { t.entferne(); }
             stuecke = 0;
-            backofen.setzeWert(0);
-            teig.kreis().setzeFarbe("teig");
-            status.text().setzeInhalt("Bereit für den Ofen");
+            zurueckAusDemOfen();
         }
         falls (backen.geklickt() && backofen.wert() < 1) {
             imOfen = ja;
@@ -74,9 +82,9 @@ herd.backe(() -> {
             imOfen = nein;
             für (Taster k : [salami, basilikum, leeren, backen]) { k.setzeAktiv(ja); }
             teig.kreis().setzeFarbe("#e0a860");
-            status.text().setzeInhalt(("Fertig: " + stuecke + " Beläge, " + groesse.wert().runden(0) + " mm"));
+            status.text().setzeInhalt(("Fertig: " + stuecke + (stuecke == 1 ? " Belag, " : " Beläge, ") + groesse.wert().runden(0) + " mm"));
         }
     }
 });
-Bote.sage(("Pizza mit " + stuecke + " Belägen, Größe " + groesse.wert().runden(1) + ", Käse " + kaesemenge.wert().runden(2)
+Bote.sage(("Pizza mit " + stuecke + (stuecke == 1 ? " Belag" : " Belägen") + ", Größe " + groesse.wert().runden(1) + ", Käse " + kaesemenge.wert().runden(2)
     + ", Ofen " + backofen.wert().runden(2) + ", Tafel bei " + tafel.x() + "/" + tafel.y()));

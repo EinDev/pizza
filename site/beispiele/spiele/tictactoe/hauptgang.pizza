@@ -144,6 +144,8 @@ klasse Partie {
 
 Speisekarte<margherita, salami> stand = neu Speisekarte<margherita, salami>();
 stand.lege("Du", 0); stand.lege("Diavolo", 0); stand.lege("Remis", 0);
+salami partien = 0;
+salami FEIERABEND = 10;             // so viele Partien durchdenkt Diavolo je Lauf – danach wäre der Ofen (Schrittlimit) bald aus
 diavolo duFängstAn = ja;
 solange (ja) {
     margherita erg = Partie.spiele(duFängstAn);
@@ -151,6 +153,8 @@ solange (ja) {
     margherita wer = erg == "M" ? "Du" : erg == "D" ? "Diavolo" : "Remis";
     stand.lege(wer, stand.hole(wer) + 1);
     Bote.sage(("Stand: " + stand));
+    partien++;
+    falls (partien == FEIERABEND) { Bote.sage(("Feierabend nach " + partien + " Partien – Diavolo raucht der Kopf. Endstand: " + stand)); abbrechen; }
     margherita nochmal = karton;
     solange (nochmal == karton) {
         margherita a = Bestellannahme.frage(("Noch eine Partie? (j/n): "));

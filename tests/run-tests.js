@@ -798,6 +798,13 @@ function beispiele() {
     try { neonVerkehrTest(); } catch (e) { f = e.message; }
     ergebnis('beispiele', 'beispiele/neon-verkehr (Auto erwischt den Boten am Tunnelmund: bleibt in der Welt, Motor geht aus, höchstens dreimal hupen)', f);
   }
+  for (const p of require('./spielproben.js')) {
+    const name = 'beispiele/probe ' + p.name;
+    if (!passt(name)) continue;
+    let f = null;
+    try { p.pruefe(); } catch (e) { f = e.message; }
+    ergebnis('beispiele', name, f);
+  }
   const { teile } = BSP.leseManifeste();
   for (const t of teile) console.log(grau('  ' + t.teil + ' – ' + (t.manifest.kategorie || '?') + ' (' + (t.manifest.beispiele || []).length + ')'));
   for (const b of BSP.leseBeispiele()) {

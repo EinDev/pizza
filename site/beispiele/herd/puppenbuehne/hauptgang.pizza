@@ -39,7 +39,7 @@ herd.backe(() -> {
         falls (herd.gedrueckt(ZIFFERN.stück(i)) && i <= FOLGEN.länge()) { waehle(i); }
     }
     falls (herd.gedrueckt("0")) { waehle(0); }
-    falls (herd.gedrueckt("l")) { puppe.setzeTempo((puppe.tempo() == 1 ? 0.25 : 1)); }
+    falls (herd.gedrueckt("l") || herd.gedrueckt("L")) { puppe.setzeTempo((puppe.tempo() == 1 ? 0.25 : 1)); }
     margherita name = (nummer == 0 ? "Ruhelage" : puppe.folge());
     anzeige.text().setzeInhalt(name + " · " + puppe.zeit().runden(2) + " / " + puppe.dauer().runden(2) + " s" + (puppe.fertig() ? " · Runde!" : ""));
 });

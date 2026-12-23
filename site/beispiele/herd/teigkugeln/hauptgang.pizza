@@ -23,6 +23,7 @@ holz.mit(neu Fuehler(ausloeser: nein));
 Wucht rollen = holz.mit(neu Wucht(art: "kinematisch", tempoX: 80));
 
 Blech<Teil> kugeln = [];
+salami geworfen = 0;
 Teil anzeige = herd.text("", 16, 16, groesse: 18, farbe: "ofen");
 herd.text("Klick: Teigkugel werfen · Leertaste: rütteln", 624, 16, groesse: 14, farbe: "ofen", ausrichtung: "rechts");
 
@@ -33,16 +34,25 @@ leer kugelWerfen(funghi x, funghi y, funghi tempoX) {
     k.mit(neu Fuehler(ausloeser: nein));
     k.mit(neu Wucht(schwerkraft: 1200, abprall: 0.4, reibung: 0.6, tempoX: tempoX));
     kugeln.hinzu(k);
+    geworfen++;
+    // höchstens 40 Kugeln: die älteste geht
+    falls (kugeln.länge() > 40) {
+        kugeln.stück(1).entferne();
+        kugeln.entferne(1);
+    }
 }
 
 herd.backe(() -> {
-    falls (herd.klick() && kugeln.länge() < 40) { kugelWerfen(herd.mausX(), herd.mausY(), 0); }
-    falls (herd.bildnummer() % 60 == 1 && kugeln.länge() < 40) {
+    falls (herd.klick()) { kugelWerfen(herd.mausX(), herd.mausY(), 0); }
+    falls (herd.bildnummer() % 60 == 1) {
         kugelWerfen(200 + (herd.bildnummer() * 37) % 240, 40, (herd.bildnummer() % 5 - 2) * 40);
     }
     falls (herd.gedrueckt("Leertaste")) {
         für (Teil k : kugeln) { k.wucht().setzeStossY(-500); }
     }
+    // neben der Schachtel vom Tisch gefallen
+    für (Teil k : kugeln) { falls (k.y() > 400) { k.entferne(); } }
+    kugeln = kugeln.filtere((k) -> !k.entfernt());
     // Nudelholz wendet an den Rändern der Schachtel
     falls (holz.x() < 220) { rollen.setzeTempoX(80); }
     falls (holz.x() > 420) { rollen.setzeTempoX(-80); }
@@ -51,4 +61,4 @@ herd.backe(() -> {
     anzeige.text().setzeInhalt(("Kugeln: " + kugeln.länge() + " · liegen: " + liegen));
 });
 salami drin = kugeln.filtere((k) -> k.x() > 164 && k.x() < 476 && k.y() < 306).länge();
-Bote.sage((kugeln.länge() + " Teigkugeln geworfen, " + drin + " davon in der Schachtel."));
+Bote.sage((geworfen + " Teigkugeln geworfen, " + drin + " davon in der Schachtel."));

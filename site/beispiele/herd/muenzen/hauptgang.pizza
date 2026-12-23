@@ -42,6 +42,8 @@ herd.backe(() -> {
     falls (herd.taste("Rechts")) { bote.verschiebe(4, 0); }
     falls (herd.taste("Hoch")) { bote.verschiebe(0, -4); }
     falls (herd.taste("Runter")) { bote.verschiebe(0, 4); }
+    // auf der Wiese bleiben
+    bote.setzeLage(Mathe.min(Mathe.max(bote.x(), 16), 624), Mathe.min(Mathe.max(bote.y(), 76), 344));
 
     // Die Olive kehrt an den Rändern um
     falls (olive.x() < 120 || olive.x() > 520) { kullern.setzeTempoX(-kullern.tempoX()); }

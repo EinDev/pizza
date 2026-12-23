@@ -26,8 +26,8 @@ Bote.sage(("Dienstag: " + dienstag.wert() + ", matschig? " + dienstag.istMatschi
 // Drei Tage später: abgelaufen! Alter Wert sofort, aber matschig –
 // und der Kühlschrank wird direkt neu befüllt.
 Uhr.vorspulen(3d);
-Reste<margherita> samstag = luigisDrucker.holeKarte.mikrowelle("deutsch");
-Bote.sage(("Samstag: " + samstag.wert() + ", matschig? " + samstag.istMatschig()));
+Reste<margherita> freitag = luigisDrucker.holeKarte.mikrowelle("deutsch");
+Bote.sage(("Freitag: " + freitag.wert() + ", matschig? " + freitag.istMatschig()));
 Bote.sage(("Gleich danach: " + luigisDrucker.holeKarte("deutsch")));
 
 // Nichts im Kühlschrank? Dann wird eben gedruckt.

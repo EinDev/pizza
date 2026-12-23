@@ -47,7 +47,8 @@ herd.modell(farn, 1.0, 0, 1.6).setzeDrehung(70);
 herd.licht(0.3, 1.6, 0.8, farbe: "#ffd9a8", reichweite: 4).licht().setzeStaerke(1.4);
 
 Teil deckel = offen.finde("wooden_crate_01_lid");
-funghi winkel = 20, abstand = 3.6, ziehX = -1, deckelZiel = 0;
+funghi winkel = 20, abstand = 3.6, ziehX = 0, deckelZiel = 0;
+diavolo zieht = nein;
 herd.backe(() -> {
     falls (herd.taste("Links")) { winkel -= 1.5; }
     falls (herd.taste("Rechts")) { winkel += 1.5; }
@@ -55,17 +56,18 @@ herd.backe(() -> {
     falls (herd.taste("Runter")) { abstand = Mathe.min(7, abstand + 0.04); }
     abstand = Mathe.min(7, Mathe.max(1.4, abstand - herd.mausrad() * 0.25));
     falls (herd.maus(1)) {
-        falls (ziehX >= 0) { winkel += (herd.mausX() - ziehX) * 0.3; }
+        falls (zieht) { winkel += (herd.mausX() - ziehX) * 0.3; }
         ziehX = herd.mausX();
-    } sonst { ziehX = -1; }
-    falls (herd.gedrueckt("n")) {
+        zieht = ja;
+    } sonst { zieht = nein; }
+    falls (herd.gedrueckt("n") || herd.gedrueckt("N")) {
         funghi s = holz.normalStaerke() == 1 ? 0 : 1;
         holz.setzeNormalStaerke(s);
         blatt.setzeNormalStaerke(s);
         bank.setzeNormalStaerke(s);
     }
-    falls (herd.gedrueckt("f")) { blatt.setzeBeidseitig(!blatt.beidseitig()); }
-    falls (herd.gedrueckt("l")) { deckelZiel = deckelZiel == 0 ? -70 : 0; }
+    falls (herd.gedrueckt("f") || herd.gedrueckt("F")) { blatt.setzeBeidseitig(!blatt.beidseitig()); }
+    falls (herd.gedrueckt("l") || herd.gedrueckt("L")) { deckelZiel = deckelZiel == 0 ? -70 : 0; }
     deckel.setzeNeigung(deckel.neigung() + (deckelZiel - deckel.neigung()) * 0.15);
     funghi b = Mathe.bogen(winkel);
     herd.kamera().setzeLage(Mathe.sin(b) * abstand, 1.7, Mathe.cos(b) * abstand).schaueAuf(0, 0.6, 0);

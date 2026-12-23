@@ -22,6 +22,7 @@ herd.backe(() -> {
     diavolo rechts = herd.taste("Rechts");
     falls (links) { bote.verschiebe(-4, 0); bote.bild().setzeSpiegeln(ja); }
     falls (rechts) { bote.verschiebe(4, 0); bote.bild().setzeSpiegeln(nein); }
+    bote.setzeLage(Mathe.min(Mathe.max(bote.x(), 20), 620), bote.y());   // im Bild bleiben
     falls ((links || rechts) != laufen.laeuft()) { laufen.setzeLaeuft(links || rechts); }
 
     // Springen: Tempo nach oben, Schwerkraft zieht zurück; auf dem Boden anhalten
@@ -31,7 +32,7 @@ herd.backe(() -> {
     falls (herd.klick()) {
         blatt.kopie().setzeLage(herd.mausX(), herd.mausY()).setzeDrehung(blaetter * 40);
         blaetter++;
-        info.text().setzeInhalt(("Maus: " + herd.mausX() + ", " + herd.mausY() + " – " + blaetter + " Blätter"));
+        info.text().setzeInhalt(("Maus: " + Mathe.runden(herd.mausX()) + ", " + Mathe.runden(herd.mausY()) + " – " + blaetter + (blaetter == 1 ? " Blatt" : " Blätter")));
     }
 });
-Bote.sage(("Der Bote steht bei x = " + bote.x() + ", " + blaetter + " Basilikumblätter liegen herum."));
+Bote.sage(("Der Bote steht bei x = " + bote.x() + ", " + blaetter + (blaetter == 1 ? " Basilikumblatt liegt" : " Basilikumblätter liegen") + " herum."));

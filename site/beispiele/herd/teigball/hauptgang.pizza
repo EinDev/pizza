@@ -84,10 +84,10 @@ herd.backe(() -> {
     funghi ax = 0;
     funghi az = 0;
     falls (!faellt && !fertig) {
-        falls (herd.taste("Links") || herd.taste("a")) { ax = ax - SCHUB; }
-        falls (herd.taste("Rechts") || herd.taste("d")) { ax = ax + SCHUB; }
-        falls (herd.taste("Hoch") || herd.taste("w")) { az = az - SCHUB; }
-        falls (herd.taste("Runter") || herd.taste("s")) { az = az + SCHUB; }
+        falls (herd.taste("Links") || herd.taste("a") || herd.taste("A")) { ax = ax - SCHUB; }
+        falls (herd.taste("Rechts") || herd.taste("d") || herd.taste("D")) { ax = ax + SCHUB; }
+        falls (herd.taste("Hoch") || herd.taste("w") || herd.taste("W")) { az = az - SCHUB; }
+        falls (herd.taste("Runter") || herd.taste("s") || herd.taste("S")) { az = az + SCHUB; }
     }
     falls (ax != altX) { lauf.setzeBeschleunigungX(ax); altX = ax; }
     falls (az != altZ) { lauf.setzeBeschleunigungZ(az); altZ = az; }
@@ -108,7 +108,7 @@ herd.backe(() -> {
     falls (!faellt && bx * bx + bz * bz > 8.9 * 8.9) {
         faellt = ja;
         lauf.setzeBeschleunigungY(-30);
-        melde("Runter vom Teller!  +5 s", 90);
+        falls (!fertig) { melde("Runter vom Teller!  +5 s", 90); }   // nach dem Sieg bleibt das Ergebnis stehen
     }
     falls (faellt && ball.y() < -3.5) {
         faellt = nein;
@@ -124,7 +124,7 @@ herd.backe(() -> {
     sonst falls (kugel.trifft(frucht)) {
         lauf.setzeTempoX((bx - ananas.x()) * 9).setzeTempoZ((bz - ananas.z()) * 9);
         stoss = 30;
-        melde("Ananas? Nicht auf meiner Pizza!", 90);
+        falls (!fertig) { melde("Ananas? Nicht auf meiner Pizza!", 90); }
     }
 
     // Beläge einsammeln: sie fliegen jubelnd nach oben und verschwinden

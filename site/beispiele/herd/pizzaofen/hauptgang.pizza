@@ -46,6 +46,8 @@ herd.backe(() -> {
         p.entferne();
         geliefert = geliefert + 1;
     }
+    // von der Theke gefallen: weg damit, sonst belegt sie ihren Platz für immer
+    für (Teil p : pizzen) { falls (!p.entfernt() && p.y() > 400) { p.entferne(); } }
     pizzen = pizzen.filtere((p) -> !p.entfernt());
     anzeige.text().setzeInhalt(("Unterwegs: " + pizzen.länge() + " · geliefert: " + geliefert));
 });

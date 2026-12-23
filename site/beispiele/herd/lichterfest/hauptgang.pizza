@@ -63,7 +63,10 @@ Rezept faerben = () -> {
 
 herd.backe(() -> {
     funghi t = herd.zeit();
-    herd.kamera().setzeLage(Mathe.sin(t * 0.4) * 0.6, 1.7, 13 - t * 0.9).schaueAuf(0, 2.6, -12 - t * 0.9);
+    // 30 Sekunden hin, ebenso lange zurück – die Kamera kehrt um, bevor die Gasse zu Ende ist
+    funghi weg = t % 60;
+    falls (weg > 30) { weg = 60 - weg; }
+    herd.kamera().setzeLage(Mathe.sin(t * 0.4) * 0.6, 1.7, 13 - weg * 0.9).schaueAuf(0, 2.6, -12 - weg * 0.9);
     falls (herd.gedrueckt("Leertaste")) {
         bunt = 1 - bunt;
         faerben();

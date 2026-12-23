@@ -110,8 +110,8 @@ herd.backe(() -> {
     // Steuerung: Tempo der Pizza nur ändern, wenn sich die Richtung ändert – die Engine schiebt sie
     salami r = 0;
     falls (!vorbei) {
-        falls (herd.taste("Links") || herd.taste("a")) { r = r - 1; }
-        falls (herd.taste("Rechts") || herd.taste("d")) { r = r + 1; }
+        falls (herd.taste("Links") || herd.taste("a") || herd.taste("A")) { r = r - 1; }
+        falls (herd.taste("Rechts") || herd.taste("d") || herd.taste("D")) { r = r + 1; }
     }
     funghi sx = schieber.x();
     falls ((sx < 70 && r < 0) || (sx > 570 && r > 0)) { r = 0; }

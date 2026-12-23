@@ -89,7 +89,8 @@ salami farbe = 1;
 Bote.sage(("Herd-Modell: " + herdzeile.namen() + ", Kühlschrank: " + kuehlschrank.namen() + ", Karton: " + schachtel.namen()));
 Bote.sage(("Tisch " + tisch.breite().runden(2) + " × " + tisch.hoehe().runden(2) + " × " + tisch.tiefe().runden(2) + " m, " + tisch.belaege().länge() + " Belag"));
 
-funghi winkel = 25, abstand = 3.4, ziehX = -1;
+funghi winkel = 25, abstand = 3.4, ziehX = 0;
+diavolo zieht = nein;
 funghi ofenZiel = 0, kuehlZiel = 0, deckelZiel = 0;
 herd.backe(() -> {
     falls (herd.taste("Links")) { winkel -= 1.5; }
@@ -98,13 +99,14 @@ herd.backe(() -> {
     falls (herd.taste("Runter")) { abstand = Mathe.min(6, abstand + 0.04); }
     abstand = Mathe.min(6, Mathe.max(1.6, abstand - herd.mausrad() * 0.25));
     falls (herd.maus(1)) {
-        falls (ziehX >= 0) { winkel += (herd.mausX() - ziehX) * 0.3; }
+        falls (zieht) { winkel += (herd.mausX() - ziehX) * 0.3; }
         ziehX = herd.mausX();
-    } sonst { ziehX = -1; }
-    falls (herd.gedrueckt("o")) { ofenZiel = ofenZiel == 0 ? -80 : 0; }
-    falls (herd.gedrueckt("k")) { kuehlZiel = kuehlZiel == 0 ? -100 : 0; }
+        zieht = ja;
+    } sonst { zieht = nein; }
+    falls (herd.gedrueckt("o") || herd.gedrueckt("O")) { ofenZiel = ofenZiel == 0 ? -80 : 0; }
+    falls (herd.gedrueckt("k") || herd.gedrueckt("K")) { kuehlZiel = kuehlZiel == 0 ? -100 : 0; }
     falls (herd.gedrueckt("Leertaste")) { deckelZiel = deckelZiel == 0 ? 100 : 0; }
-    falls (herd.gedrueckt("t")) {
+    falls (herd.gedrueckt("t") || herd.gedrueckt("T")) {
         farbe = farbe % FARBEN.länge() + 1;
         tischBelag.setzeFarbe(FARBEN.stück(farbe));
     }
