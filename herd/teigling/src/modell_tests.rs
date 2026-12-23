@@ -234,6 +234,8 @@ fn uri_aufloesen() {
     assert_eq!(gltf::loese("modelle/a.gltf", "b.bin").as_deref(), Some("modelle/b.bin"));
     assert_eq!(gltf::loese("modelle/a.gltf", "../bilder/x.png").as_deref(), Some("bilder/x.png"));
     assert_eq!(gltf::loese("modelle/a.gltf", "./t%20x.bin").as_deref(), Some("modelle/t x.bin"));
+    // Der Import schreibt Dateinamen klein, die URI im Modell bleibt, wie sie ist
+    assert_eq!(gltf::loese("modelle/a.gltf", "Textures/Color%4Dap.PNG").as_deref(), Some("modelle/textures/colormap.png"));
     assert_eq!(gltf::loese("a.gltf", "../x.bin"), None);
     assert_eq!(gltf::loese("a.gltf", "http://x/y.bin"), None);
     assert_eq!(gltf::loese("a.gltf", "/y.bin"), None);
