@@ -4,6 +4,9 @@ import { dateiArt, dekodiereText, istPruefung, pruefePfad } from "./projekt.js";
 
 export const BASIS = "beispiele/";
 
+/** ID eines Beispiels in Adressen (`#app=beispiel/<id>`, K-207) – nur zum Nachschlagen im Manifest, nie als Pfad. */
+export const BEISPIEL_ID = /^[a-z0-9-]{1,40}$/;
+
 /** Quelle eines Galerie-Projekts (gleiche Quelle → in die unveränderte Kopie springen, §3.3). */
 export const beispielQuelle = (b) => "beispiel:" + (b.id || b.ordner);
 
@@ -32,4 +35,12 @@ export async function ladeBeispielDateien(b, holen = (u, o) => fetch(u, o)) {
     return [p, d.text];
   }));
   return { name: b.titel || b.id || b.ordner.split("/").pop(), dateien: Object.fromEntries(inhalte), hauptdatei: null };
+}
+
+/** Manifest-Eintrag zur ID über index.json → null, wenn es das Beispiel nicht gibt. Wirft bei HTTP-/JSON-Fehlern. */
+export async function findeBeispiel(id, holen = (u, o) => fetch(u, o)) {
+  if (!BEISPIEL_ID.test(String(id))) return null;
+  const json = async (datei) => JSON.parse(new TextDecoder().decode(await holeBytes(holen, BASIS + datei)));
+  const teile = await Promise.all((await json("index.json")).teile.map(json));
+  return teile.flatMap((t) => (t && Array.isArray(t.beispiele) ? t.beispiele : [])).find((b) => istGalerieEintrag(b) && b.id === id) || null;
 }

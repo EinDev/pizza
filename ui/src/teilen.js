@@ -6,13 +6,15 @@
 // `Authorization: Bearer <schlüssel>` (neue Version; `?bekannt=<n>` = neueste bekannte Version, sonst 409 „neuer“). Laden: `GET api/teilen/<id>[@n]` → Blobs per `GET api/blob/<sha>`, jeder
 // Blob wird gegen Hash und Größe geprüft, Texte streng als UTF-8 gelesen (§1.3).
 //
-// Links (E21): `#h=<id>`, `#h=<id>@<n>`, `#app=<id>`, `#app=<id>@<n>`; alte Hastebin-Schlüssel (10 Kleinbuchstaben) verfallen
+// Links (E21): `#h=<id>`, `#h=<id>@<n>`, `#app=<id>`, `#app=<id>@<n>`; mitgelieferte Beispiele `#app=beispiel/<id>` und
+// `#h=beispiel/<id>` (K-207), dahinter Werte für das Programm (`&raum=ABCD`, K-205); alte Hastebin-Schlüssel (10 Kleinbuchstaben) verfallen
 // mit klarer Meldung (F6). Die Wiederholung bei 429 ist sanft: ohne `Retry-After` (nginx `limit_req`) wartet der Client 1, 2, 4,
 // 8 s; nennt der Dienst selbst eine lange Wartezeit, wird nicht wiederholt, sondern seine Meldung gezeigt.
 import {
   ausDateien, dateiArt, dekodiereText, erzeugeProjektdatei, formatGroesse, groesse, istPruefung, mitProjektdatei,
   leseProjektdateiLokal, normalisiereText, pruefeGrenzen, pruefePfad, PROJEKTDATEI, GRENZEN,
 } from "./projekt.js";
+import { BEISPIEL_ID, beispielQuelle } from "./beispiel-laden.js";
 
 export const FORMAT = "pizza-projekt/1";
 export const ID_MUSTER = /^[0-9A-Za-z]{12}$/;
@@ -33,9 +35,10 @@ export class TeilenFehler extends Error {
 
 // ───────────────────────────── Links ─────────────────────────────
 
-/** Wert hinter `h=`/`app=` → { id, version } | { alt: true } | null (ungültig). `@` darf URL-kodiert (%40) kommen. */
+/** Wert hinter `h=`/`app=` → { id, version } | { beispiel } | { alt: true } | null (ungültig). `@` und `/` dürfen URL-kodiert kommen. */
 export function leseLinkWert(wert) {
-  const w = String(wert == null ? "" : wert).replace(/%40/gi, "@");
+  const w = String(wert == null ? "" : wert).replace(/%40/gi, "@").replace(/%2F/gi, "/");
+  if (w.startsWith("beispiel/")) { const id = w.slice(9); return BEISPIEL_ID.test(id) ? { beispiel: id } : null; }
   if (ALT_MUSTER.test(w)) return { alt: true };
   const m = /^([0-9A-Za-z]{12})(?:@([1-9][0-9]{0,5}))?$/.exec(w);
   return m ? { id: m[1], version: m[2] ? Number(m[2]) : null } : null;
@@ -46,6 +49,36 @@ export function linkAusHash(hash) {
   return m ? { art: m[1], wert: m[2], link: leseLinkWert(m[2]) } : null;
 }
 export const linkWert = (id, version = null) => id + (version ? "@" + version : "");
+/** { id, version } | { beispiel } → Wert hinter `h=`/`app=`. */
+export const linkWertVon = (link) => (link.beispiel ? "beispiel/" + link.beispiel : linkWert(link.id, link.version));
+
+export const WERT_ZEICHEN_MAX = 500, WERTE_ZEICHEN_MAX = 8192;
+const WERT_SCHLUESSEL = /^[a-z][a-z0-9-]{0,31}$/;
+/**
+ * Werte für das Programm aus `location.hash` (K-205): [[schlüssel, text] …] in der Reihenfolge der Adresse, `app`/`h` nie. Was nicht
+ * passt (Schlüssel, Kodierung, Länge), fehlt einfach; beim zweiten Mal zählt der erste Wert. Regeln wie Link.mit (std/link.js).
+ */
+export function linkWerte(hash) {
+  const teile = String(hash || "").replace(/^#/, "").split("&").filter((t) => !/^(?:app|h)(?:=|$)/.test(t));
+  if (teile.join("&").length > WERTE_ZEICHEN_MAX) return [];
+  const werte = new Map();
+  for (const t of teile) {
+    const i = t.indexOf("="), k = t.slice(0, i);
+    if (i < 1 || !WERT_SCHLUESSEL.test(k) || werte.has(k)) continue;
+    let w;
+    try { w = decodeURIComponent(t.slice(i + 1)); } catch (e) { continue; }
+    if ([...w].length <= WERT_ZEICHEN_MAX) werte.set(k, w);
+  }
+  return [...werte];
+}
+/** Adresse eines App-Links ohne Werte (`Link.mit`): `basis` = Seite ohne `#…`. */
+export const appAdresse = (basis, link) => basis + "#app=" + linkWertVon(link);
+/** App-Link, unter dem dieses Projekt schon zu haben ist: geteilt → sein Link (neueste Version), Beispiel → seine feste Adresse; sonst null. */
+export function appLinkVon(projekt) {
+  if (projekt.teilen && projekt.teilen.id) return { id: projekt.teilen.id, version: null };
+  const q = String(projekt.quelle || "");
+  return q.startsWith("beispiel:") && BEISPIEL_ID.test(q.slice(9)) ? { beispiel: q.slice(9) } : null;
+}
 /** Alle vier Adressen eines Links (E21). */
 export function linkAdressen(basis, id, version) {
   return {
@@ -55,8 +88,9 @@ export function linkAdressen(basis, id, version) {
 }
 /** Projekt-Quelle eines geöffneten Code-Links (PROJEKTE §3.2): `teilen:<id>@<n>`. */
 export const teilenQuelle = (id, version) => "teilen:" + id + "@" + version;
-/** Gehört das Projekt zu diesem Link ({ id, version }): eigener Link oder geöffnete Kopie? Mit `@n` nur die Kopie genau dieser Version. */
-export function gehoertZuLink(projekt, { id, version }) {
+/** Gehört das Projekt zu diesem Link ({ id, version } | { beispiel }): eigener Link oder geöffnete Kopie? Mit `@n` nur die Kopie genau dieser Version. */
+export function gehoertZuLink(projekt, { id, version, beispiel }) {
+  if (beispiel) return projekt.quelle === beispielQuelle({ id: beispiel });
   if (version) return projekt.quelle === teilenQuelle(id, version);
   return !!(projekt.teilen && projekt.teilen.id === id) || String(projekt.quelle || "").startsWith("teilen:" + id + "@");
 }

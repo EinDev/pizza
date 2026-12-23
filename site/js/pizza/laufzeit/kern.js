@@ -89,6 +89,11 @@ class Laufzeit {
     this.vorratOpt = opt.vorrat !== null && typeof opt.vorrat === 'object' ? opt.vorrat : null;
     this.onVorrat = typeof opt.onVorrat === 'function' ? opt.onVorrat : null;
     this.onZwischenablage = typeof opt.onZwischenablage === 'function' ? opt.onZwischenablage : null;   // K-187
+    // K-205 … K-207: { basis, werte } der Hülle und Rückruf für Link.setze (std/link.js); gelesen beim ersten Zugriff
+    this.linkOpt = opt.link !== null && typeof opt.link === 'object' ? opt.link : null;
+    this.onLink = typeof opt.onLink === 'function' ? opt.onLink : null;
+    this.linkBasis = null;
+    this.linkAktuell = null;
     this.kammern = new Map();
     this.w0101 = false;
     // Küchenbrigade: aktuelle Küche (null = Hauptküche); kuechenChaos (nur Tests) permutiert die Stück-Reihenfolge
@@ -133,6 +138,7 @@ class Laufzeit {
       ['Kiste', new Modul('Kiste', KISTE_M, null)],
       ['Json', new Modul('Json', JSON_M, null)],
       ['Zwischenablage', new Modul('Zwischenablage', ZWISCHENABLAGE_M, null)],
+      ['Link', new Modul('Link', LINK_M, null)],
       ['Klang', new Modul('Klang', KLANG_MOD_M, null)],
       ['teig', new NativFn('teig', function (pos) { return new Teig(L.funktionArg(pos[0], 'teig')); })],
       ['bestelle', new NativFn('bestelle', function (pos) {

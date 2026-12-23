@@ -137,4 +137,16 @@ hawaii h = 1;
       return i >= 0 && i === e.length - 2 && e[i + 1].typ === "ende" ? undefined : "panik ist nicht das vorletzte Ereignis";
     },
   }),
+
+  api(A, "optionen.link/onLink: Werte lesen, Adresse bilden, setze meldet nur Änderungen (SPEC §11.5)", (L) => {
+    const rufe = [];
+    const r = L.run(`Bote.sage((Link.wert("raum", "?")));
+Bote.sage((Link.mit(Link.werte())));
+Link.setze(Link.werte());
+Link.setze(neu Speisekarte<margherita, margherita>().lege("raum", "ä b"));
+Bote.sage((Link.wert("raum")));`, { link: { basis: "https://p/#app=beispiel/x", werte: [["raum", "ABCD"]] }, onLink: (t) => { rufe.push(t); return true; } });
+    const ist = JSON.stringify([r.exitCode, r.ereignisse.filter((e) => e.typ === "ausgabe").map((e) => e.text), rufe]);
+    const soll = JSON.stringify([0, ["ABCD", "https://p/#app=beispiel/x&raum=ABCD", "ä b"], ["raum=%C3%A4%20b"]]);
+    return ist === soll ? undefined : ist;
+  }),
 ];

@@ -420,6 +420,8 @@ nach Anlegen, Umbenennen oder Löschen einer Datei). Die Dateien lädt der Playg
 
 - **EXE:** Projekt kompilieren (alle Dateien + vorgebackene Bilder, §5.6) → `PizzaExe.baue(pkarton, ziel)` wie heute; Dateiname aus `name`.
   Fehlende Importgruppen (`PizzaExe.fehlendeGruppen`) wie heute.
+- **Werte und Beispiele (SPEC §11.5, K-205 … K-207):** `#app=<id>[@n]&raum=ABCD` gibt dem Programm Werte mit; `#app=beispiel/<id>` und
+  `#h=beispiel/<id>` laden ein mitgeliefertes Beispiel statt der Durchreiche.
 - **App-Link** `#app=<id>[@n]`: lädt das Manifest und die Blobs (§4), baut die Sammlung, startet wie heute im Vollbild; Titel = `name`.
   „Code ansehen“ öffnet `#h=<id>[@n]` (Projekt im Playground).
 - **Code-Link** `#h=<id>[@n]`: öffnet das geteilte Projekt als lokale Kopie (`quelle: "teilen:<id>@<n>"`); ist die ID die eines eigenen

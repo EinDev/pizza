@@ -6,7 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { starte } from "../../durchreiche/server.mjs";
 import {
-  leseLinkWert, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, appTitel, leseKonfig, dauerText, datumText, ablaufAb,
+  leseLinkWert, linkWertVon, linkWerte, appLinkVon, appAdresse, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, appTitel, leseKonfig, dauerText, datumText, ablaufAb,
   umfangText, sha256Js, sha256Hex, baueManifest, pruefeTeilenGrenzen, teile, holeLink, ladeGeteilt, loescheLink, holeKonfig,
   ohneErzeugteProjektdatei, gehoertZuLink, neuerSchluessel, istStand, TeilenFehler, ALT_TEXT, FORMAT,
 } from "../src/teilen.js";
@@ -25,6 +25,24 @@ assert.deepEqual(linkAdressen("https://pizza.example.com/", "Ab3dEf7hIj9k", 4), 
   code: "https://pizza.example.com/#h=Ab3dEf7hIj9k", app: "https://pizza.example.com/#app=Ab3dEf7hIj9k",
   codeFest: "https://pizza.example.com/#h=Ab3dEf7hIj9k@4", appFest: "https://pizza.example.com/#app=Ab3dEf7hIj9k@4",
 });
+// mitgelieferte Beispiele (K-207): nur eine ID, nie ein Pfad
+assert.deepEqual(leseLinkWert("beispiel/meow-queens"), { beispiel: "meow-queens" });
+assert.deepEqual(leseLinkWert("beispiel%2Fmeow"), { beispiel: "meow" });
+for (const x of ["beispiel/", "beispiel/a/b", "beispiel/../x", "beispiel/a@2", "beispiel/A", "beispiel/a.b", "beispiel/" + "a".repeat(41), "beispiel/<b>", "beispiel/%2e%2e", "Beispiel/a"]) assert.equal(leseLinkWert(x), null, x);
+for (const w of ["Ab3dEf7hIj9k", "Ab3dEf7hIj9k@3", "beispiel/x"]) assert.equal(linkWertVon(leseLinkWert(w)), w);
+assert.equal(appAdresse("https://p/", { beispiel: "x" }), "https://p/#app=beispiel/x");
+assert.deepEqual(appLinkVon({ quelle: "beispiel:x", teilen: null }), { beispiel: "x" });
+assert.deepEqual(appLinkVon({ quelle: "beispiel:x", teilen: { id: "Ab3dEf7hIj9k", version: 4 } }), { id: "Ab3dEf7hIj9k", version: null }, "geteilt geht vor, neueste Version");
+for (const quelle of [null, "doku:x", "beispiel:grundlagen/x.pizza"]) assert.equal(appLinkVon({ quelle, teilen: null }), null);
+assert.equal(gehoertZuLink({ quelle: "beispiel:x", teilen: null }, { beispiel: "x" }), true);
+assert.equal(gehoertZuLink({ quelle: "beispiel:y", teilen: { id: "Ab3dEf7hIj9k" } }, { beispiel: "x" }), false);
+// Werte hinter dem Link (K-205): was nicht passt, fehlt
+assert.deepEqual(linkAusHash("#app=beispiel/x&raum=ABCD").link, { beispiel: "x" });
+assert.deepEqual(linkWerte("#app=Ab3dEf7hIj9k@2&raum=ABCD&name=K%C3%A4se%20%3Cb%3E&leer=&a=b=c+d"), [["raum", "ABCD"], ["name", "Käse <b>"], ["leer", ""], ["a", "b=c+d"]]);
+assert.deepEqual(linkWerte("#app=x&h=y&app&Raum=1&9a=1&=1&ohne&k=%&k=%FF&" + "a".repeat(33) + "=1&raum=1&raum=2&__proto__=1"), [["raum", "1"]]);
+assert.deepEqual(linkWerte("#a=" + "%C3%A4".repeat(500) + "&b=" + "x".repeat(501)), [["a", "ä".repeat(500)]], "500 Zeichen je Wert");
+assert.deepEqual(linkWerte("#" + Array.from({ length: 20 }, (_, i) => "k" + i + "=" + "x".repeat(450)).join("&")), [], "mehr als 8192 Zeichen");
+for (const h of ["", "#", null, "#app=x"]) assert.deepEqual(linkWerte(h), []);
 assert.equal(teilenQuelle("Ab3dEf7hIj9k", 2), "teilen:Ab3dEf7hIj9k@2");
 const S43 = "A".repeat(42) + "_";
 assert.equal(pruefeSchluessel("  " + S43 + "\n"), S43);

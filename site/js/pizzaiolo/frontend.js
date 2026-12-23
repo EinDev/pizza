@@ -106,6 +106,7 @@
         if ((n.k === 'MCall' || n.k === 'Mem') && n.obj && n.obj.k === 'Name' && (n.obj.n === 'Form' || n.obj.n === 'Herd' || n.obj.n === 'Bildchen' || n.obj.n === 'Modell')) this.herdStatisch.add(n.obj.n);
         if (n.k === 'Name' && n.n === 'Klang') this.klangStatisch = true;   // K-153: Gruppe klang, auch für das Modul als Wert (belag k = Klang)
         if (n.k === 'Name' && n.n === 'Zwischenablage') this.nutztAblage = true;   // K-187: Gruppe zwischenablage, auch für das Modul als Wert
+        if (n.k === 'Name' && n.n === 'Link') this.nutztLink = true;   // K-205: Gruppe link, ebenso
         if (n.k === 'Name' && (n.n === 'Kiste' || n.n === 'Bildchen' || n.n === 'Modell')) this.nutztKiste = true;   // Kiste/Bildchen.laden/Modell.laden: Datensegment nötig
         // Klang.laden (H-K19a); Klang als Wert (nicht vor einem Punkt) kann überall laden
         if ((n.k === 'MCall' || n.k === 'Mem') && n.obj && n.obj.k === 'Name' && n.obj.n === 'Klang') { if (n.name === 'laden') this.nutztKiste = true; klangDirekt.add(n.obj); }
@@ -338,6 +339,7 @@
         || Array.from(this.herdStatisch).some(t => !this.klassenNamen.has(t))) g.push('herd');
       if (this.klangPflicht || (this.klangStatisch && !this.klassenNamen.has('Klang'))) g.push('klang');   // K-153
       if (this.nutztAblage && !this.klassenNamen.has('Zwischenablage')) g.push('zwischenablage');   // K-187
+      if (this.nutztLink && !this.klassenNamen.has('Link')) g.push('link');   // K-205
       return g;
     }
 

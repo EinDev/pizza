@@ -123,7 +123,7 @@ function sende(ereignis) {
   var t = jetzt();
   if (t - fensterStart >= FENSTER_MS) { fensterStart = t; gesendet = 0; }
   if (gesendet < DIREKT) { gesendet++; flush(); return; }
-  if (ereignis.typ === "vorrat-speichern" || ereignis.typ === "ablage-lege" || ereignis.typ === "panik" || ereignis.typ === "ende" || ereignis.typ === "fehler" || ereignis.typ === "motor" || ereignis.typ === "leeren" || puffer.length >= BATCH) flush();
+  if (ereignis.typ === "vorrat-speichern" || ereignis.typ === "ablage-lege" || ereignis.typ === "link" || ereignis.typ === "panik" || ereignis.typ === "ende" || ereignis.typ === "fehler" || ereignis.typ === "motor" || ereignis.typ === "leeren" || puffer.length >= BATCH) flush();
 }
 function jetzt() { return (self.performance && performance.now) ? performance.now() : Date.now(); }
 function meldung(e) { return e && e.message ? e.message : String(e); }
@@ -406,6 +406,10 @@ function starte(d, pool, brigade) {
     onVorrat: d.vorratAktiv ? vorratRueckruf(typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer ? d.eingabePuffer : null) : undefined,
     onEingabe: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? eingabeRueckruf(d.eingabePuffer) : undefined,
     onZwischenablage: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? ablageRueckruf(d.eingabePuffer) : undefined,
+    // Link (K-205 … K-207): Basis und Werte von der Seite; Link.setze sagt nur im App-Link zu (linkSetzbar) – das Ereignis link
+    // ({ werte, ok: true }) trägt die neuen Werte zur Seite, der Worker wartet nicht
+    link: d.link && typeof d.link === "object" ? d.link : undefined,
+    onLink: d.linkSetzbar === true ? function () { return true; } : undefined,
     koeche: pool || undefined,
     onUiWarte: uiWarte,
     herdKern: typeof WebAssembly !== "undefined" && d.herdKern instanceof WebAssembly.Module ? d.herdKern : undefined,

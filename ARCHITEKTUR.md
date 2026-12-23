@@ -69,7 +69,7 @@ Keine Zeichenketten über Zeilengrenzen (der Bau prüft das).
 | `laufzeit/namen.js` | Namen und Felder |
 | `laufzeit/aufrufe.js` | Aufrufe, Kühlschrank, Objekte |
 | `laufzeit/auswertung.js` | Lieferung & Ofen, Ausdrücke, Anweisungen |
-| `std/basis.js` · `std/mathe.js` · `std/zufall.js` · `std/vorrat.js` · `std/spiegel.js` · `std/kiste.js` · `std/json.js` · `std/zwischenablage.js` | Standardbibliothek (Methodentabellen; Vorratskammer, Kiste und Json mit Laufzeit-Teil) |
+| `std/basis.js` · `std/mathe.js` · `std/zufall.js` · `std/vorrat.js` · `std/spiegel.js` · `std/kiste.js` · `std/json.js` · `std/zwischenablage.js` · `std/link.js` | Standardbibliothek (Methodentabellen; Vorratskammer, Kiste und Json mit Laufzeit-Teil) |
 | `theke/tabellen.js` · `theke/laufzeit.js` | Theke: Klassen, Stil, Tabellen · Fenster, Zettel, Bindungen |
 | `std/register.js` | `TABELLEN`, Sperren `nurRechnen`/`nurHauptkueche` (nach allen Tabellen) |
 | `kueche.js` | Küchenbrigade |
@@ -102,6 +102,8 @@ PizzaLang.run(quelle, optionen)
   //                       onUi?(nachricht), onUiWarte?(), uiEreignisse?: object[],    // Theke: SPEC §16 (aus THEKE.md)
   //                       zufallsSaat?: number, vorrat?: object, onVorrat?(kennung, eintraege),  // SPEC §15.4 (K-077 … K-081, K-106: Kennung = name | namensraum/name)
   //                       onZwischenablage?(text) → boolean,           // Zwischenablage.lege: SPEC §11.4 (K-187); nur true = kopiert, fehlt/wirft → nein
+  //                       link?: { basis: string|null, werte: [[k, v], …] },    // Link: SPEC §11.5 (K-205); unbrauchbare Einträge fallen weg
+  //                       onLink?(werte) → boolean,                    // Link.setze (kodierte Werte); nur true = Adresse geändert, fehlt/wirft → bleibt
   //                       koeche?: number | "auto", kuechenChaos?: number,       // Küchenbrigade: SPEC §17 (K-100)
   //                       herdKern?: WebAssembly.Module | ArrayBuffer | Uint8Array,  // Herd: SPEC §18, K-128 – Node ohne Option: site/js/herd/kern.wasm
   //                       onHerd?(art, daten), herdSpion?(kernExporte),            // Herd-Renderer (Bildpaket-Bytes nur hier); herdSpion nur Werkzeuge
@@ -173,6 +175,7 @@ Alle Werte sind Kopien; Änderungen daran wirken nicht auf den Interpreter zurü
 { typ: "ui",            nachricht }                             // Theke-Protokollnachricht Programm → Renderer (SPEC §16; nicht in .erwartet, sondern .ui-erwartet)
 { typ: "vorrat",        name, schluessel, wert }                // Vorratskammer-Änderung (SPEC §15.4, K-080; name = Kennung `raum/name`, K-106; nicht in .erwartet)
 { typ: "zwischenablage", text, ok }                              // Zwischenablage.lege (SPEC §11.4, K-187; nicht in .erwartet); ok = kopiert
+{ typ: "link",          werte, ok }                             // Link.setze mit Änderung (SPEC §11.5, K-205; nicht in .erwartet); werte kodiert, ok = Adresse geändert
 { typ: "herd",          art: "fenster", titel, breite, hoehe }  // Herd (SPEC §18.7; nicht in .erwartet, sondern .herd-erwartet ohne typ); onHerd("fenster", {titel, breite, hoehe})
 { typ: "herd",          art: "bild", bildnummer, szene, paket } // szene/paket = FNV-1a-64-Hex vom Kern; onHerd("bild", {bildnummer, szene, paket, bytes: Uint8Array}) – Bytes nie im Ereignis
 { typ: "herd",          art: "schliesse" }                      // onHerd("schliesse", {}); Kern fehlt → fehler { code: "HOST", art: "intern", text: "PizzaFehler HOST: Der Herd-Kern fehlt (kern.wasm)." }, Exit 2
@@ -223,6 +226,8 @@ Alle Werte sind Kopien; Änderungen daran wirken nicht auf den Interpreter zurü
   kompiliert), `herdPort` (MessagePort zum Render-Worker, übertragen) und `herdPuffer` (SAB, Takt-Weg). Der Worker reicht sie als
   `optionen.herdKern`/`onHerd`/`onUiWarte` an Interpreter **und** Wasm-Motor; Bildpakete gehen nur über den Port, an die UI nur
   `herd/fenster` und `herd/schliesse`.
+- **Link (SPEC §11.5):** `start` trägt `link: { basis, werte }` und im App-Link `linkSetzbar: true`. Der Worker nimmt `Link.setze` sofort an
+  (kein Warten, kein `SharedArrayBuffer`); die Seite ändert die Adresse beim Ereignis `link` mit `history.replaceState`.
 - Bei `panik`: **keine Sonderbehandlung** (Nutzerentscheidung, KLAERUNGEN K-012) – der Banner wird als normale Fehlerausgabe
   in der Konsole gezeigt, der Exit-Code 39 wie jeder andere; der Worker endet regulär mit `ende`. CLI/Host/EXE schreiben den Banner nach **stderr**.
 

@@ -344,7 +344,7 @@ function api() {
     for (const k of ['belag', 'auf']) ja(!P.KEYWORDS.includes(k), "'" + k + "' ist kein Keyword mehr (K-105)");
     // K-105: kein eingebauter Pizza-/Stück-/Belag-Typ mehr; `Belag` gibt es seit Herd H-K2 nur als Herd-Komponente (aus schema.json)
     for (const t of ['Pizza', 'Stück', 'Belag']) ja(!P.TYPEN.includes(t) || (t === 'Belag' && P.intern.HERD_TYPEN.includes(t)), 'TYPEN ohne ' + t + ' (K-105)');
-    gleich(P.BUILTINS.slice().sort(), ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste', 'Json', 'Zwischenablage'].sort(), 'BUILTINS');
+    gleich(P.BUILTINS.slice().sort(), ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste', 'Json', 'Zwischenablage', 'Link'].sort(), 'BUILTINS');
     ja(P.BELAEGE === undefined, 'BELAEGE entfällt (K-105)');
     // Reihenfolge verbindlich (SPEC §8, K-105) – die Wasm-Laufzeit spiegelt die Klassenindizes
     gleich(P.ANANAS, ['Ananas', 'GeprüfteAnanas', 'VerbranntAnanas', 'LieferAnanas', 'LaufzeitAnanas', 'StreitAnanas', 'RechenAnanas',
@@ -743,6 +743,58 @@ function api() {
     const passt = gross(''), zuGross = gross('x');
     gleich([passt.gerufen.length, passt.r.ereignisse[1].text], [1, 'ja']);
     gleich([zuGross.gerufen.length, zuGross.r.ereignisse[0].ok, zuGross.r.ereignisse[0].text.length, zuGross.r.ereignisse[1].text], [0, false, 131073, 'nein']);
+  });
+
+  test('Link (K-205 … K-207): Basis und Werte der Hülle, mit kodiert, setze ruft onLink nur bei Änderung – Wasm gleich', () => {
+    const Z = require(path.join(ROOT, 'site', 'js', 'pizzaiolo.js'));
+    const beide = (q, link, onLink) => {
+      const lauf = (M, x) => {
+        const gerufen = [];
+        const r = M.run(q, Object.assign({}, x, { link }, onLink ? { onLink: (t) => { gerufen.push(t); return onLink(t); } } : {}));
+        return { exit: r.exitCode, schritte: r.schritte, gerufen, ereignisse: r.ereignisse.filter(e => e.typ !== 'motor' && e.typ !== 'ende') };
+      };
+      const a = lauf(P, {});
+      gleich(lauf(Z, { motor: 'wasm' }), a, 'Wasm wie Interpreter');
+      return a;
+    };
+    const link = { basis: 'https://p.example/#app=Ab3dEf7hIj9k', werte: [['raum', 'ABCD'], ['name', 'Käse "\\ 🍕']] };
+    const q = `
+Speisekarte karte(belag k, belag v) { serviere (neu Speisekarte<belag, belag>().lege(k, v)); }
+Bote.sage((Link.werte()));
+Bote.sage((Link.wert("raum") + Link.wert("fehlt", "-")));
+Link.werte().lege("raum", "nur die Kopie");
+Bote.sage((Link.mit()));
+Bote.sage((Link.mit(Link.werte())));
+Bote.sage((Link.mit(karte("n", 2.5).lege("leer", "").lege("weg", karton).lege("z", "a-b_c.d~e!'()*+/?#%&= \\n"))));
+Link.setze(Link.werte());
+Link.setze(karte("raum", "WXYZ"));
+Link.setze(karte("raum", "WXYZ"));
+Bote.sage((Link.werte()));
+Link.setze();
+Bote.sage((Link.werte()));`;
+    const texte = (r) => r.ereignisse.filter(e => e.typ === 'ausgabe').map(e => e.text);
+    const vorne = [
+      '{raum: ABCD, name: Käse "\\ 🍕}', 'ABCD-',
+      'https://p.example/#app=Ab3dEf7hIj9k',
+      'https://p.example/#app=Ab3dEf7hIj9k&raum=ABCD&name=K%C3%A4se%20%22%5C%20%F0%9F%8D%95',
+      'https://p.example/#app=Ab3dEf7hIj9k&n=2.5&leer=&z=a-b_c.d~e%21%27%28%29%2A%2B%2F%3F%23%25%26%3D%20%0A',
+    ];
+    const app = beide(q, link, () => true);
+    gleich([app.exit, app.gerufen], [0, ['raum=WXYZ', '']], 'dieselben Werte: kein Ruf');
+    gleich(texte(app), vorne.concat(['{raum: WXYZ}', '{}']));
+    gleich(app.ereignisse.filter(e => e.typ === 'link'), [{ typ: 'link', werte: 'raum=WXYZ', ok: true }, { typ: 'link', werte: '', ok: true }]);
+    // ohne onLink (Playground), abgelehnt oder geworfen: die Werte bleiben
+    for (const f of [undefined, () => false, () => 'ja', () => { throw new Error('zu'); }]) {
+      const r = beide(q, link, f);
+      gleich(texte(r).slice(5), [vorne[0], vorne[0]]);
+      gleich(r.ereignisse.filter(e => e.typ === 'link').map(e => e.ok), [false, false, false]);
+    }
+    // großer Stand (Puffer der Laufzeit wächst) und unbrauchbare Angaben
+    const viele = Array.from({ length: 30 }, (_, i) => ['k' + i, 'ä'.repeat(500)]);
+    gleich(texte(beide('Bote.sage((Link.werte().länge() + "/" + Link.wert("k29").länge()));', { basis: '', werte: viele })), ['30/500']);
+    for (const l of [undefined, null, 5, {}, { basis: 5, werte: 'x' }, { basis: null, werte: [['a'], [1, 'b'], ['c', 2], null] }]) {
+      gleich(texte(beide('Bote.sage((Link.werte())); Bote.sage((Link.mit()));', l)), ['{}', 'karton']);
+    }
   });
 
   test('Vorratskammer: onVorrat erhält die vollständige Kammer (Kopie), Fehlschlag → LaufzeitAnanas, kein W0101', () => {

@@ -285,11 +285,11 @@
     abi: 2,
     laufOptionen: Object.freeze(['args', 'schrittLimit', 'speicherMiB', 'onEvent', 'eingabe', 'onEingabe', 'zufallsSaat',
       'vorrat', 'onVorrat', 'echtzeit', 'zone', 'uiEreignisse', 'onUi', 'onUiWarte', 'motor', 'koeche', 'kuechenChaos', 'herdKern', 'onHerd',
-      'herdAnsicht', 'klangKern', 'onKlang', 'teiglinge', 'vorbacker', 'onZwischenablage']),
-    importgruppen: Object.freeze(['basis', 'theke', 'vorrat', 'echtzeit', 'kueche', 'herd', 'klang', 'zwischenablage']),
+      'herdAnsicht', 'klangKern', 'onKlang', 'teiglinge', 'vorbacker', 'onZwischenablage', 'link', 'onLink']),
+    importgruppen: Object.freeze(['basis', 'theke', 'vorrat', 'echtzeit', 'kueche', 'herd', 'klang', 'zwischenablage', 'link']),
     features: Object.freeze(['theke', 'theke-v2', 'takt', 'zufall', 'vorratskammer', 'zahlformat', 'uhr-echt', 'uhr-zone',
       'schrittlimit-je-rueckruf', 'eingabe', 'interaktiv', 'brigade', 'herd', 'projekte', 'kiste', 'bildchen-laden', 'klang']),
-    ereignisse: Object.freeze(['ausgabe', 'fehlerausgabe', 'leeren', 'warnung', 'fehler', 'panik', 'eingabe', 'ui', 'vorrat', 'herd', 'klang', 'zwischenablage', 'motor', 'ende']),
+    ereignisse: Object.freeze(['ausgabe', 'fehlerausgabe', 'leeren', 'warnung', 'fehler', 'panik', 'eingabe', 'ui', 'vorrat', 'herd', 'klang', 'zwischenablage', 'link', 'motor', 'ende']),
     motoren: Object.freeze(['auto', 'wasm', 'interpreter']),
   });
 

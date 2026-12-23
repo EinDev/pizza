@@ -77,6 +77,9 @@ pruefe('optionale Importgruppen (HOST-ABI §2)', () => {
   const ablage = (q) => imp(q).split(',').includes('zwischenablage_lege');
   if (!ablage('Zwischenablage.lege("a");') || !ablage('leer f() { Zwischenablage.lege(text: "a"); }')) throw new Error('Zwischenablage fehlt');
   if (ablage('Bote.sage(("Zwischenablage"));')) throw new Error('Zwischenablage zu viel');
+  const link = (q) => imp(q).split(',').filter(n => n.startsWith('link_')).join(',');
+  if (link('Link.setze();') !== 'link_lies,link_setze' || link('belag l = Link;') !== 'link_lies,link_setze') throw new Error('Link fehlt');
+  if (link('Bote.sage(("Link"));') !== '' || link('klasse Link { } neu Link();') !== '') throw new Error('Link zu viel');
 });
 
 const faelle = korpus.alle().concat(eigeneFaelle());

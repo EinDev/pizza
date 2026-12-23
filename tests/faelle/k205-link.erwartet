@@ -1,0 +1,23 @@
+Link
+{}
+karton
+neu|-
+karton
+karton
+0
+LaufzeitAnanas: Ungültiger Link-Schlüssel 'Raum' (erlaubt: a–z, 0–9, '-', 1–32 Zeichen, am Anfang a–z).
+LaufzeitAnanas: Ungültiger Link-Schlüssel '9a' (erlaubt: a–z, 0–9, '-', 1–32 Zeichen, am Anfang a–z).
+LaufzeitAnanas: Ungültiger Link-Schlüssel '' (erlaubt: a–z, 0–9, '-', 1–32 Zeichen, am Anfang a–z).
+karton
+LaufzeitAnanas: Ungültiger Link-Schlüssel 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' (erlaubt: a–z, 0–9, '-', 1–32 Zeichen, am Anfang a–z).
+LaufzeitAnanas: Der Link-Schlüssel 'app' ist vergeben.
+LaufzeitAnanas: Der Link-Schlüssel 'h' ist vergeben.
+TypAnanas: Schlüssel eines Links müssen Texte sein, nicht 5.
+TypAnanas: Link.setze() braucht eine Speisekarte, nicht 5.
+TypAnanas: Link.setze() braucht eine Speisekarte, nicht karton.
+TypAnanas: Schlüssel eines Links müssen Texte sein, nicht karton.
+karton
+LaufzeitAnanas: Der Link-Wert für 'a' ist zu lang (höchstens 500 Zeichen).
+LaufzeitAnanas: Der Link ist zu lang (höchstens 8192 Zeichen für alle Werte).
+KüchenAnanas: Link gibt es nur in der Hauptküche.
+LaufzeitAnanas: Methode 'lies' gibt es bei Link nicht.

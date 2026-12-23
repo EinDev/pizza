@@ -318,6 +318,20 @@
         emit({ typ: 'zwischenablage', text, ok });
         return ok ? 1 : 0;
       },
+      // Gruppe link (HOST-ABI §2, K-205 … K-207): Stand der Hülle als JSON (0 = keiner), neue Werte an onLink (1 = Adresse geändert)
+      link_lies: (p, kap) => {
+        if (optionen.link === null || typeof optionen.link !== 'object') return 0;
+        const b = enk.encode(JSON.stringify({ basis: optionen.link.basis, werte: optionen.link.werte }));
+        if (b.length <= kap) mem().set(b, p);
+        return b.length;
+      },
+      link_setze: (p, n) => {
+        const werte = t(p, n);
+        let ok = false;
+        if (typeof optionen.onLink === 'function') { try { ok = optionen.onLink(werte) === true; } catch (x) { ok = false; } }
+        emit({ typ: 'link', werte, ok });
+        return ok ? 1 : 0;
+      },
     };
     const klangImporte = klang !== null ? klang : klangPlatzhalter(laufzeitModul);
     // Modul „herd“: die Exporte von kern.wasm direkt (numerische Aufrufe ohne JS dazwischen); ohne Kern Platzhalter

@@ -39,6 +39,17 @@ function neuerWorker(vorbereiten) {
 }
 const ausgabe = (ev) => ev.filter((e) => e.typ === "ausgabe").map((e) => e.text).join("\n");
 
+// Link (K-205 … K-207): Werte und Basis von der Seite; setze gelingt nur mit linkSetzbar und wartet nicht
+{
+  const code = 'Bote.sage((Link.wert("raum")));\nLink.setze(neu Speisekarte<belag, belag>().lege("raum", "ä"));\nBote.sage((Link.mit(Link.werte())));';
+  const link = { basis: "https://p/#app=beispiel/x", werte: [["raum", "ABCD"]] };
+  for (const linkSetzbar of [true, undefined]) {
+    const ev = await neuerWorker().sende({ typ: "start", code, motor: "interpreter", link, linkSetzbar });
+    assert.deepEqual({ ...ev.find((e) => e.typ === "link") }, { typ: "link", werte: "raum=%C3%A4", ok: linkSetzbar === true });
+    assert.equal(ausgabe(ev), "ABCD\nhttps://p/#app=beispiel/x&raum=" + (linkSetzbar ? "%C3%A4" : "ABCD"));
+  }
+}
+
 // Zwischenablage (K-187): Worker meldet „ablage-lege“ sofort und wartet auf die Seite; ohne geteilten Puffer nein (keine Option)
 {
   const code = 'Bote.sage((Zwischenablage.lege("ä\\nb")));\nBote.sage(("weiter"));';

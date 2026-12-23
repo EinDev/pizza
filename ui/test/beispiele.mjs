@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { ladeBeispielDateien, beispielQuelle, istGalerieEintrag, BASIS } from "../src/beispiel-laden.js";
+import { findeBeispiel, BEISPIEL_ID, ladeBeispielDateien, beispielQuelle, istGalerieEintrag, BASIS } from "../src/beispiel-laden.js";
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "site");
 globalThis.PizzaLang = createRequire(import.meta.url)(path.join(SITE, "js", "pizza.js"));
@@ -74,6 +74,17 @@ await assert.rejects(ladeBeispielDateien({ ...mehr, dateien: ["kaputt.txt"] }, a
 const log = [];
 await ladeBeispielDateien({ ...mehr, dateien: ["pizza.json", "pruefung/erwartet"] }, ausObjekt(mehrDateien, log));
 assert.deepEqual(log, ["beispiele/herd/teigball/pizza.json"], "pruefung/ wird nie geladen");
+
+// ---------- Beispiel per Adresse (#app=beispiel/<id>, K-207): jede ID eindeutig und als Adresse gültig ----------
+const ids = index.teile.flatMap((t) => JSON.parse(fs.readFileSync(path.join(SITE, "beispiele", t), "utf8")).beispiele.map((b) => b.id));
+assert.equal(new Set(ids).size, ids.length, "IDs eindeutig");
+for (const id of ids) assert.ok(BEISPIEL_ID.test(id), id);
+assert.equal((await findeBeispiel("hallo-theke", vonPlatte())).ordner, "theke/hallo-theke");
+assert.equal(await findeBeispiel("gibt-es-nicht", vonPlatte()), null);
+const nie = [];
+assert.equal(await findeBeispiel("../index", vonPlatte(nie)), null);
+assert.deepEqual(nie, [], "ungültige ID: keine Anfrage");
+await assert.rejects(findeBeispiel("x", ausObjekt({})), /index\.json: HTTP 404/);
 
 // ---------- Galerie-Filter ----------
 assert.equal(istGalerieEintrag({ id: "x", ordner: "a/b", dateien: [] }), false, "Ordner ohne Dateien");

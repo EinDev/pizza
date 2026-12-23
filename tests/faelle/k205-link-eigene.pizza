@@ -1,0 +1,6 @@
+// Eigene Klasse namens Link geht vor (K-205), auch in Küchen.
+klasse Link {
+    speisekarte tiefkühl margherita werte(margherita t) { serviere ("eigene: " + t); }
+}
+Bote.sage((Link.werte("a")));
+Bote.sage(([1, 2].brigade((x) -> Link.werte(("" + x)))));

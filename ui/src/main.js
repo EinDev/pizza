@@ -12,6 +12,7 @@ import { programmText, pizzaPfadAusName, projektNameAus, ladePruefung, dateiArt,
 import { erstelleVorbacker, pruefeBild } from "./bilder.js";
 import { erstelleDoku } from "./doku.js";
 import { erstelleBeispiele } from "./beispiele.js";
+import { findeBeispiel, ladeBeispielDateien, beispielQuelle } from "./beispiel-laden.js";
 import { ausInterpreterErgaenzen, herdSchemaErgaenzen } from "./woerter.js";
 import { erstelleTabs } from "./tabs.js";
 import { erstellePalette } from "./palette.js";
@@ -25,7 +26,7 @@ import { startApp } from "./app.js";
 import { menueOffen, schliesseMenue } from "./menue.js";
 import {
   teile, ladeGeteilt, holeLink, loescheLink, holeKonfig, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, dauerText, umfangText,
-  ohneErzeugteProjektdatei, gehoertZuLink, neuerSchluessel, istStand, TeilenFehler, ALT_TEXT,
+  ohneErzeugteProjektdatei, gehoertZuLink, appLinkVon, appAdresse, neuerSchluessel, istStand, TeilenFehler, ALT_TEXT,
 } from "./teilen.js";
 import { leseKoeche, speichereKoeche, koecheFuerLauf, koecheMoeglich, KOECHE_SCHLUESSEL } from "./koeche.js";
 
@@ -161,6 +162,7 @@ async function start() {
   const projektmenue = erstelleProjektmenue({
     knopf: $("knopf-projekt"), namenEl: $("projekt-name"), banner: $("projekt-banner"), projekte, frage, fragText, toast, tabs,
     beiExe: () => exe.oeffnen(), beiTeilen: () => $("knopf-teilen").click(), beiNeu: () => neuesProjekt(),
+    appLink: () => (appLinkVon(projekte.aktiv) ? appLinkKopieren : null),
   });
   baum = erstelleDateibaum({
     wurzel: $("dateibaum"), umschalter: $("knopf-dateibaum"), projekte, tabs, frage, toast, schmal, speicher, vorbacker,
@@ -168,6 +170,16 @@ async function start() {
   });
   tabs.laden();
   baum.zeichne();
+  /** App-Link des aktiven Projekts kopieren (Projektmenü, Befehlspalette) – nur, wenn es schon einen hat (K-207). */
+  async function appLinkKopieren() {
+    const P = projekte.aktiv, l = appLinkVon(P);
+    if (!l) return;
+    const url = appAdresse(location.href.split("#")[0], l);
+    const ok = await kopiere(url);   // zuerst: der Browser verlangt den frischen Klick
+    const geaendert = l.beispiel && !(await projekte.istUnveraendert(P.id));
+    if (!ok) toast("Kopieren geht hier nicht – der App-Link ist " + url, "fehler");
+    else toast("App-Link kopiert." + (geaendert ? " Er startet das Beispiel ohne deine Änderungen – für deine Fassung nimm „Teilen“." : l.beispiel ? "" : " Er startet die zuletzt geteilte Version."), "ok");
+  }
   async function neuesProjekt() {
     await projekte.neu({});
     editor.view.focus();
@@ -578,6 +590,8 @@ async function start() {
       ...(herdLauf ? herdLauf.extra : {}),
       ...klangLauf,
       ...bildLauf,
+      // Link (K-206/K-207): geteilte Projekte und Beispiele kennen ihren App-Link, Werte gibt es nur dort
+      ...(appLinkVon(P) ? { link: { basis: appAdresse(location.href.split("#")[0], appLinkVon(P)), werte: [] } } : {}),
       ...festeUhr(),
     });
     herd.lauf(herdLauf && herdLauf.kontext);
@@ -1128,13 +1142,23 @@ async function start() {
   const bieteNeuereVersionAn = (projektId, id, version) => zeigeTeilenBanner(
     "Auf dem Server gibt es eine neuere Version (v" + version + ") dieses Projekts – laden?", () => ladeNeuereVersion(projektId, id, version));
 
-  // Geteilte Links (#h=<id>[@n]) öffnen das Projekt als lokale Kopie (quelle teilen:<id>@<n>) bzw. das eigene Projekt
+  // Geteilte Links (#h=<id>[@n]) öffnen das Projekt als lokale Kopie (quelle teilen:<id>@<n>) bzw. das eigene Projekt,
+  // #h=beispiel/<id> (K-207, „App bearbeiten“) den Tab des Beispiels
   let letzterHash = location.hash;
   async function hashLaden() {
     const h = linkAusHash(location.hash);
     if (!h || h.art !== "h") return false;
     if (h.link && h.link.alt) { toast(ALT_TEXT, "fehler"); return false; }
     if (!h.link) { toast("Dieser geteilte Link ist ungültig.", "fehler"); return false; }
+    if (h.link.beispiel) {
+      try {
+        const b = await findeBeispiel(h.link.beispiel);
+        if (!b) { toast("Dieses Beispiel gibt es nicht (mehr).", "fehler"); return false; }
+        const g = await ladeBeispielDateien(b);
+        await oeffneAlsProjekt(g.dateien, g.name, beispielQuelle(b));
+        return "beispiel";
+      } catch (e) { console.error(e); toast("Das Beispiel kann gerade nicht geladen werden.", "fehler"); return false; }
+    }
     const { id, version } = h.link;
     try {
       // Eigenes Projekt mit Schlüssel (§3.5): dieses fokussieren, nicht kopieren
@@ -1161,7 +1185,8 @@ async function start() {
     }
   }
   const nachHashLaden = (ok) => {
-    if (ok === "eigen") toast("Dein geteiltes Projekt ist geöffnet.", "ok");
+    if (ok === "beispiel") toast("„" + projekte.aktiv.name + "“ ist geöffnet. Strg+Enter zum Backen.", "ok");
+    else if (ok === "eigen") toast("Dein geteiltes Projekt ist geöffnet.", "ok");
     else if (ok) toast("Geteilter Code als Projekt geöffnet.", "ok");
   };
   window.addEventListener("hashchange", () => {
@@ -1175,16 +1200,16 @@ async function start() {
   // Die Adresse nennt nur einen Link, zu dem das aktive Projekt gehört – sonst spränge jedes Neuladen in das alte Projekt zurück
   projekte.an("wechsel", () => {
     const h = linkAusHash(location.hash);
-    if (!h || h.art !== "h" || (h.link && h.link.id && gehoertZuLink(projekte.aktiv, h.link))) return;
+    if (!h || h.art !== "h" || (h.link && !h.link.alt && gehoertZuLink(projekte.aktiv, h.link))) return;
     try { history.replaceState(null, "", location.pathname + location.search); letzterHash = location.hash; } catch (e) { /* egal */ }
   });
   /** Neu geladen (F5) mit einer geänderten Kopie dieses Links: einfach weiterarbeiten statt jedes Mal zu fragen. */
   function bleibtBeiKopie() {
     const h = linkAusHash(location.hash);
     const nav = performance.getEntriesByType("navigation")[0];
-    if (!h || h.art !== "h" || !h.link || !h.link.id || !nav || nav.type !== "reload") return false;
+    if (!h || h.art !== "h" || !h.link || h.link.alt || !nav || nav.type !== "reload") return false;
     const P = projekte.aktiv;
-    const eigener = !!(P.teilen && P.teilen.schluessel && P.teilen.id === h.link.id);   // dort nach einer neueren Version sehen
+    const eigener = !!(P.teilen && P.teilen.schluessel && h.link.id && P.teilen.id === h.link.id);   // dort nach einer neueren Version sehen
     return !eigener && gehoertZuLink(P, h.link) && !projekte.unveraendert();
   }
   if (!bleibtBeiKopie()) hashLaden().then(nachHashLaden);
@@ -1241,6 +1266,7 @@ async function start() {
       { id: "argumente", icon: "terminal", gruppe: "Ofen", titel: "Argumente für hauptgang(args) bearbeiten", aktion: () => laufOptionenOeffnen(true) },
       { id: "feste-saat", icon: "sliders", gruppe: "Ofen", titel: "Feste Saat 42 " + (document.getElementById("feste-saat").checked ? "ausschalten" : "einschalten"), aktion: () => { const b = $("feste-saat"); b.checked = !b.checked; b.dispatchEvent(new Event("change")); toast(b.checked ? "Feste Saat 42 ist an." : "Jeder Lauf bekommt wieder eine echte Zufallssaat.", "info"); } },
       { id: "teilen", icon: "share",  gruppe: "Teilen", titel: "Projekt teilen …", aktion: () => $("knopf-teilen").click() },
+      { id: "app-link", icon: "copy", gruppe: "Teilen", titel: "App-Link kopieren", aktion: appLinkKopieren, verfuegbar: () => !!appLinkVon(projekte.aktiv) },
       { id: "panel", icon: "panel",  gruppe: "Ansicht", titel: "Seitenpanel ein-/ausblenden", kuerzel: K("Strg+B"), aktion: panelUmschalten },
       { id: "doku", icon: "book",  gruppe: "Ansicht", titel: "Doku anzeigen", aktion: () => { setzePanel(true); waehleTab("doku", true); } },
       { id: "beispiele", icon: "pizza",  gruppe: "Ansicht", titel: "Beispiele anzeigen", aktion: () => { setzePanel(true); waehleTab("beispiele", true); } },

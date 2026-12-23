@@ -549,6 +549,7 @@ Exit-Code: 39
 | `Kiste` | Projektdateien lesen: `text(pfad)`, `zeilen(pfad)`, `gibts(pfad)`, `liste(ordner = "")` – §11.2 (K-146, offen) |
 | `Json` | JSON lesen und schreiben: `lies(text)`, `schreibe(wert, einzug: 0)` – §11.3 (K-188) |
 | `Zwischenablage` | Text kopieren: `lege(text)` → `ja` = kopiert – §11.4 (K-187) |
+| `Link` | Werte aus der Adresse eines App-Links: `werte()`, `wert(schlüssel[, ersatz])`, `mit([speisekarte])`, `setze([speisekarte])` – §11.5 (K-205 … K-207) |
 | Zahl | `währung(symbol)` → `8.währung("€")` = `"8,00 €"` (K-127), `runden()` / `runden(n)`, `abs()`, `alsText()`, `ganz()` (abschneiden) |
 | Text | `länge()`, `groß()`, `klein()`, `enthält(s)`, `zerlege(trenner)` → Blech, `ersetze(a, b)`, `trimme()`, `zeichen(i)` (ab 1), `wiederhole(n)`, `beginntMit(s)`, `alsZahl()` |
 | Blech | `länge()`, `stück(i)` (**ab 1**, außerhalb → `KeinStückAnanas`), `hinzu(x)` (gibt Blech zurück), `entferne(i)`, `setze(i, x)`, `enthält(x)`, `belege(fn)` (map), `filtere(fn)`, `zusammenklappen(fn)` / `zusammenklappen(fn, start)` (reduce), `summe()`, `erstes()`, `letztes()`, `umdrehen()`, `sortiere()` / `sortiere((a, b) -> ...)`, `verbinde(trenner)`, `istLeer()`, `schneide(n)` |
@@ -685,6 +686,37 @@ Lesen gibt es nicht. Eingebautes Modul wie `Bote` (eine eigene Klasse oder Varia
 - **CLI (`bin/pizza.js`), Tests, JSON-Modus:** immer `nein`.
 - **Ereignis** nach jedem Aufruf, auch bei `nein`: `{ typ: "zwischenablage", text, ok }`. Option `onZwischenablage(text)` → nur `true`
   zählt als kopiert; fehlt sie oder wirft sie, `nein`.
+
+### 11.5 `Link` – App-Links mit Werten (K-205 … K-207)
+
+Ein App-Link kann hinter der Kennung Werte tragen: `…/#app=<id>[@n]&raum=ABCD&name=K%C3%A4se`. Das Programm liest sie, bildet Adressen zum
+Weitergeben und schreibt neue Werte in die eigene Adresse. Eingebautes Modul wie `Bote` (eine eigene Klasse oder Variable `Link` hat Vorrang).
+
+| Aufruf | Ergebnis |
+|---|---|
+| `Link.werte()` | Speisekarte Text → Text in der Reihenfolge der Adresse; jedes Mal eine neue Kopie |
+| `Link.wert(schlüssel, ersatz)` | der Wert oder `ersatz` (ohne Angabe `karton`) |
+| `Link.mit(werte)` | Adresse dieses Programms mit **genau** diesen Werten, ohne Argument ohne Werte; `karton`, wenn es keine hat |
+| `Link.setze(werte)` | ersetzt alle Werte in der Adresse, ohne neu zu laden; ohne Argument leert es sie; liefert nichts |
+
+- **Schlüssel:** Text nach `[a-z][a-z0-9-]{0,31}`; `app` und `h` sind vergeben. **Werte** werden Text wie bei `Bote.sage`, höchstens
+  500 Zeichen (Codepunkte); ein Wert `karton` lässt den Schlüssel weg. Kodiert wird UTF-8 mit `%XX`, unverändert bleiben nur
+  `A–Z a–z 0–9 - _ . ~`. Alle Werte zusammen (`a=1&b=2`) höchstens 8192 Zeichen in der Adresse. Reihenfolge = Speisekarte.
+- **Verstöße** sind Ananas, auch wenn es keine Adresse gibt: `LaufzeitAnanas` bei Schlüssel, Wert oder Länge, `TypAnanas` bei einem
+  Schlüssel, der kein Text ist, oder einem Argument, das keine Speisekarte ist (auch `karton`).
+- **Werte sind fremde Eingaben:** Jeder kann einen Link ändern. Beim Lesen fehlt still, was nicht passt (Schlüssel, Kodierung, Länge;
+  über 8192 Zeichen fehlen alle), von doppelten Schlüsseln gilt der erste, `+` bleibt `+`.
+- **`setze`** wirkt nur, wenn das Programm als App-Link läuft: Die Adresszeile ändert sich ohne Eintrag im Verlauf, `werte()` liefert
+  danach die neuen Werte, „Nochmal“ und Neuladen ebenso. Sonst passiert nichts, auch keine Ananas. Die Seite schreibt höchstens etwa
+  dreimal je Sekunde; der letzte Stand kommt immer an. Ändert sich die Adresse von außen, startet das Programm neu.
+- **Wo gibt es eine Adresse?** App-Link: seine eigene (mit `@n`, wenn der Link eine Version nennt). Playground: geteilte Projekte
+  `#app=<id>` (neueste Version), Tabs mitgelieferter Beispiele `#app=beispiel/<id>`; `werte()` ist dort leer. Nicht geteilt, CLI,
+  Tests, EXE und Android: `mit` → `karton`, `werte()` leer.
+- **Mitgelieferte Apps:** `#app=beispiel/<id>` startet ein Beispiel (id aus dem Manifest) wie einen App-Link, `#h=beispiel/<id>` öffnet
+  es im Playground. Versionen (`@n`) gibt es dort nicht. Kammern ohne Namensraum teilt es sich mit dem Beispiel-Tab.
+- Nur in der Hauptküche (§17.3 S4). Ein normaler Aufruf, keine größenabhängigen Schritte.
+- **Ereignis** nach jedem `setze`, das die Werte ändern will: `{ typ: "link", werte: "raum=ABCD", ok }` (kodiert). Option
+  `link: { basis, werte: [[k, v], …] }` und `onLink(werte)` → nur `true` zählt als geändert; fehlt sie oder wirft sie, bleibt alles.
 
 ## 12. Exit-Codes
 

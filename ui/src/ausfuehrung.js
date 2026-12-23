@@ -51,7 +51,7 @@ export function reiheUiEreignisEin(schlange, ereignis) {
   return schlange;
 }
 
-export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, beiMotor, beiEingabeAnfrage, beiEingabeEnde, beiUi, beiVorrat, beiHerd, beiKlang }) {
+export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, beiMotor, beiEingabeAnfrage, beiEingabeEnde, beiUi, beiVorrat, beiHerd, beiKlang, beiLink }) {
   let worker = null, laeuft = false, start = 0, laufId = 0;
   let uiWartet = false, uiSchlange = [];
   let grosseAntwort = null;   // passt nicht in den Puffer: liegt hier, bis der Worker einen größeren schickt
@@ -133,6 +133,8 @@ export function erstelleAusfuehrung({ beiEreignis, beiStart, beiEnde, beiPanik, 
       if (puffer) kopiere(ev.text).then((ok) => { if (sab === puffer) signal(ok ? 1 : 2); });
       return;
     }
+    // Link.setze (K-205): Der Worker hat zugesagt (linkSetzbar), die Seite ändert die Adresse
+    if (ev.typ === "link") { if (ev.ok === true && beiLink) beiLink(String(ev.werte)); return; }
     if (ev.typ === "ui-warte") {
       if (!sab) return;
       if (uiSchlange.length) { signal(1, kodierer.encode(JSON.stringify(uiSchlange.shift()))); return; }

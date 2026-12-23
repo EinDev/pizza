@@ -1044,6 +1044,45 @@
       ]
     },
     {
+      id: "std-link",
+      gruppe: STD,
+      ordnung: 589,
+      titel: "Link – App-Links mit Werten",
+      tier: 1,
+      inhalt: [
+        { art: "kurz", md: "Ein App-Link kann Werte tragen: `…/#app=<id>&raum=ABCD`. Mit `Link` liest dein Programm sie, bildet Links zum Einladen und ändert die eigene Adresse." },
+        {
+          art: "code",
+          ausfuehrbar: true,
+          tier: 1,
+          code: z(
+            "margherita raum = Link.wert(\"raum\", \"NEU1\");",
+            "Bote.sage((\"Raum \" + raum));",
+            "",
+            "Speisekarte<margherita, margherita> werte = neu Speisekarte<>();",
+            "werte.lege(\"raum\", raum);",
+            "Link.setze(werte);                       // Neuladen landet wieder in diesem Raum",
+            "",
+            "margherita einladung = Link.mit(werte);  // karton, wenn das Programm keinen Link hat",
+            "Bote.sage((einladung == karton ? \"Teile das Projekt, dann gibt es einen Link.\" : einladung));"
+          )
+        },
+        { art: "ausgabe", text: "Raum NEU1\nTeile das Projekt, dann gibt es einen Link." },
+        {
+          art: "tabelle",
+          kopf: ["Aufruf", "Bedeutung"],
+          zeilen: [
+            ["`Link.wert(schlüssel, ersatz)`", "ein Wert aus der Adresse, sonst `ersatz` (ohne Angabe `karton`)"],
+            ["`Link.werte()`", "alle Werte als Speisekarte Text → Text"],
+            ["`Link.mit(werte)`", "Adresse dieses Programms mit genau diesen Werten, sonst `karton`"],
+            ["`Link.setze(werte)`", "ersetzt die Werte in der Adresse, ohne neu zu laden (nur im App-Link)"]
+          ]
+        },
+        { art: "text", md: "- **Schlüssel:** Kleinbuchstaben `a–z`, Ziffern und `-`, höchstens 32 Zeichen, vorn ein Buchstabe. `app` und `h` sind vergeben.\n- **Werte** werden zu Text und dürfen 500 Zeichen lang sein, alle zusammen 8192 (in der Adresse). `karton` lässt den Schlüssel weg. Passt etwas nicht, gibt es eine `LaufzeitAnanas`.\n- **Ohne Argument** bedeuten `mit()` und `setze()`: keine Werte.\n- **Eine Adresse** haben App-Links, geteilte Projekte und Beispiele im Playground. Im Terminal, in der EXE und in der Android-App gibt es keine.\n- In einer Küche (`brigade`) gibt es eine `KüchenAnanas`." },
+        { art: "hinweis", ton: "warnung", md: "**Werte sind fremde Eingaben:** Jeder kann einen Link ändern. Prüfe sie wie eine Eingabe und schreib keine Geheimnisse hinein." }
+      ]
+    },
+    {
       id: "std-theke",
       gruppe: STD,
       ordnung: 590,
@@ -1775,7 +1814,7 @@
           ]
         },
         { art: "text", md: "Dazu kommen die Typen der Pizza-Funktionen (`Teig<T>`, `Lieferung<T>`, `Zustellung<T>`, `Reste<T>`), die Theke-Zutaten und **deine eigenen Klassen** – jede Klasse ist auch ein Typ." },
-        { art: "text", md: "**Eingebaute Funktionen und Objekte** – ebenfalls keine Keywords: `teig`, `bestelle`, `schieb`, `zwischenstand` sowie `Bote` (`sage`, `schreibe`, `fehler`, `leeren`), `Bestellannahme` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`), `Uhr`, `Mathe`, `Zufall` (auch `neu Zufall(saat)`), `Spiegel`, `Vorratskammer`, `Json` (`lies`, `schreibe`), `Zwischenablage` (`lege`) – und für Fenster die Theke-Zutaten `Theke`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe`, `Abschnitt`, `Reiter`, `Fortschritt`, `Tabelle`, `Takt`, `Auswahl`, `Tastatur`. `auto` ist ein ganz gewöhnlicher Name." },
+        { art: "text", md: "**Eingebaute Funktionen und Objekte** – ebenfalls keine Keywords: `teig`, `bestelle`, `schieb`, `zwischenstand` sowie `Bote` (`sage`, `schreibe`, `fehler`, `leeren`), `Bestellannahme` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`), `Uhr`, `Mathe`, `Zufall` (auch `neu Zufall(saat)`), `Spiegel`, `Vorratskammer`, `Json` (`lies`, `schreibe`), `Zwischenablage` (`lege`), `Link` (`werte`, `wert`, `mit`, `setze`) – und für Fenster die Theke-Zutaten `Theke`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe`, `Abschnitt`, `Reiter`, `Fortschritt`, `Tabelle`, `Takt`, `Auswahl`, `Tastatur`. `auto` ist ein ganz gewöhnlicher Name." },
         { art: "text", md: "**Einstieg `hauptgang`:** Es zählt nur der Name. Gestartet wird der `hauptgang` der ersten Klasse im Quelltext, gibt es keinen, eine Top-Level-Funktion `hauptgang`. Er darf ohne Parameter auskommen; hat er einen, bekommt der das `Blech<margherita>` der Programm-Argumente. Mehr als ein Parameter ist ein Fehler, ein Rückgabewert wird ignoriert." }
       ]
     },
@@ -2218,7 +2257,7 @@
           titel: "Projekt teilen",
           inhalt: [
             { art: "text", md: "Der Knopf **„Teilen“** erstellt einen Link zu deinem **Projekt** – mit allen Dateien, auch Bildern. Dafür wird es **auf unserem Server gespeichert** – erst, wenn du im Dialog auf **„Link erstellen“** klickst. Der Link bleibt eine Weile nach der letzten Version gültig (das Datum steht im Dialog); jede neue Version verlängert ihn. Jeder mit dem Link kann den Code lesen – auch ältere Versionen." },
-            { art: "text", md: "Du bekommst **zwei Links**, jeden mit eigenem Kopieren-Knopf; der App-Link landet gleich in der Zwischenablage. Der Projektname wird mitgespeichert.\n\n- **App starten** (`…/#app=<id>`) – zeigt nur einen Ladebalken, übersetzt das Programm im Browser (Motor *Auto*) und startet es sofort im Vollbild: Eine Theke füllt das ganze Fenster, ein Konsolenprogramm bekommt eine Vollbild-Konsole mit Eingabe. Seitentitel ist der Projektname (eine Theke nimmt ihren Fenstertitel). Das dezente **×** oben rechts beendet eine Theke-App wie das Schließen des Programmfensters. Am Ende stehen die Ausgabe und die Knöpfe **„Nochmal“** und **„Code ansehen“** da. Der Spielstand (Vorratskammer) ist derselbe wie bei geteilten Projekten im Playground.\n- **Code öffnen** (`…/#h=<id>`) – öffnet das Projekt im Playground als deine eigene Kopie." },
+            { art: "text", md: "Du bekommst **zwei Links**, jeden mit eigenem Kopieren-Knopf; der App-Link landet gleich in der Zwischenablage. Der Projektname wird mitgespeichert.\n\n- **App starten** (`…/#app=<id>`) – zeigt nur einen Ladebalken, übersetzt das Programm im Browser (Motor *Auto*) und startet es sofort im Vollbild: Eine Theke füllt das ganze Fenster, ein Konsolenprogramm bekommt eine Vollbild-Konsole mit Eingabe. Seitentitel ist der Projektname (eine Theke nimmt ihren Fenstertitel). Das dezente **×** oben rechts beendet eine Theke-App wie das Schließen des Programmfensters. Am Ende stehen die Ausgabe und die Knöpfe **„Nochmal“** und **„Code ansehen“** da. Der Spielstand (Vorratskammer) ist derselbe wie bei geteilten Projekten im Playground.\n- **Code öffnen** (`…/#h=<id>`) – öffnet das Projekt im Playground als deine eigene Kopie.\n\nEin App-Link kann dem Programm Werte mitgeben, etwa `…/#app=<id>&raum=ABCD` (siehe *Link*). Auch jedes Beispiel hat eine feste Adresse: `…/#app=beispiel/<id>`. Du kopierst sie im Projektmenü mit **„App-Link kopieren“**." },
             { art: "text", md: "**Neue Versionen:** Teilst du dasselbe Projekt noch einmal, kannst du **„Neue Version teilen (Link bleibt gleich)“** wählen – beide Links zeigen dann die neueste Version, die App „aktualisiert sich“. Unter **„Diese Version fest verlinken“** stehen Links mit `@3` am Ende, die immer genau Version 3 zeigen. Dafür braucht es den **Bearbeitungsschlüssel**: Den bekommst nur du beim Erstellen, er liegt in deinem Browser. Willst du auf einem anderen Gerät weiterteilen, kopiere ihn dort hinein (**„Bearbeitungsschlüssel kopieren“** → Code-Link auf dem anderen Gerät öffnen → **„Teilen“** → **„Schlüssel eingeben“**). Mit dem Schlüssel kannst du den Link samt allen Versionen auch **löschen**." },
             { art: "hinweis", ton: "warnung", md: "Teile keine Passwörter oder anderen Geheimnisse – auch nicht als Kommentar im Code." }
           ]

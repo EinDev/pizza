@@ -50,6 +50,8 @@ so bei allen Programmen aus genau einer `.pizza`-Datei (SPEC §2.6). Der Host se
 | `vorrat_lesen` | `(name_ptr i32, name_len i32, puffer_ptr i32, puffer_kap i32) -> i32` | Vorratskammer: gespeicherten Inhalt lesen (K-081), siehe unten |
 | `vorrat_schreiben` | `(name_ptr i32, name_len i32, json_ptr i32, json_len i32, ereignis_ptr i32, ereignis_len i32) -> i32` | Vorratskammer: Änderung melden + speichern; Ereignis `{ typ: "vorrat", name, schluessel, wert }` |
 | `zwischenablage_lege` | `(ptr i32, len i32) -> i32` | `Zwischenablage.lege` (SPEC §11.4, K-187): Text (UTF-8) in die Zwischenablage, `1` = kopiert, sonst `0`; siehe unten |
+| `link_lies` | `(puffer_ptr i32, puffer_kap i32) -> i32` | `Link` (SPEC §11.5, K-205): Adresse und Werte des App-Links als JSON, siehe unten |
+| `link_setze` | `(ptr i32, len i32) -> i32` | `Link.setze`: neue Werte, fertig kodiert (`raum=ABCD&name=…`); `1` = Adresse geändert, sonst `0`; siehe unten |
 
 ### Basis-Importe und optionale Importgruppen (abwärtskompatibel)
 
@@ -69,6 +71,7 @@ Ein `.pkarton` importiert **nur, was das Programm braucht**:
   `klang_senden` – nur wenn das Programm `Klang` nennt (`Klang.…` oder als Wert, ohne eigene Klasse `Klang`). Siehe unten „Klang“.
 - **Gruppe `zwischenablage` (SPEC §11.4, K-187):** `zwischenablage_lege` – nur wenn das Programm `Zwischenablage` nennt (ohne eigene Klasse
   dieses Namens).
+- **Gruppe `link` (SPEC §11.5, K-205):** `link_lies`, `link_setze` – nur wenn das Programm `Link` nennt (ohne eigene Klasse dieses Namens).
 - **Gruppe `kueche` (SPEC §17, K-100, K-104):** `kueche_auftrag`, `kueche_bericht` – nur wenn das Programm `brigade` aufruft
   (Methodenaufruf oder Methodenreferenz `….brigade`); dazu der Export `kueche_stueck` (§3). Siehe unten „Küchenbrigade“.
 - Künftige Gruppen und neue Importe in bestehenden Gruppen werden genauso ergänzt (additiv; sie ändern `abi_version` nicht). Die
@@ -127,6 +130,13 @@ zeigen (K-182) – sonst überschreibt das Programm, was während eines langsame
 Zwischenablage, abgelehnt, CLI, Tests), ist das `0`, nie ein Trap. JS-Host: Option `onZwischenablage(text)`, nur `true` zählt; fehlt sie
 oder wirft sie → `0`. pizza-host: `Optionen.zwischenablage` (Rückruf der Hülle, `src/zwischenablage.rs`), `None` → `0`.
 
+**`link_lies(puffer_ptr, puffer_kap)`** (K-205): schreibt `{"basis":<Text oder null>,"werte":[["raum","ABCD"],…]}` (UTF-8) und liefert die
+Länge; `0` = keine Adresse, keine Werte. Mehr als `puffer_kap` = benötigte Größe, nichts geschrieben (die Laufzeit ruft noch einmal).
+Gelesen wird einmal je Lauf, beim ersten Zugriff. Die Werte prüft der Host, nicht die Laufzeit.
+**`link_setze(ptr, len)`**: Die Laufzeit hat die Werte geprüft und kodiert und ruft nur, wenn sie sich ändern. Der Host ändert die
+Adresse und emittiert danach `{ typ: "link", werte, ok }`; nie ein Trap. JS-Host: Optionen `link: { basis, werte }` und `onLink(werte)`,
+nur `true` zählt. pizza-host und Android: keine Adresse, beide liefern `0` (das Ereignis kommt trotzdem).
+
 **`vorrat_lesen` / `vorrat_schreiben`** (K-079–K-081, K-106):
 - `name` ist die **Kennung** der Kammer (K-106): `name` ohne bzw. `namensraum/name` mit Namensraum (`pizza-imperium/spielstand`),
   beide Teile `[a-z0-9-]{1,40}`. Der Host **prüft die Kennung selbst** (höchstens ein `/`, Teile einzeln) und baut Pfade nur aus
@@ -173,7 +183,7 @@ oder wirft sie → `0`. pizza-host: `Optionen.zwischenablage` (Rückruf der Hül
 - **Klon-Instanzen** rufen `ausgabe`, `schreibe`, `fehlerausgabe`, `leeren`, `warnung`, `fehler` und `panik` **nie** auf (das
   Modul schreibt Ereignisse und Abbruchstatus in den Bericht; die Hauptinstanz gibt sie beim Zusammenführen über die normalen
   Imports aus). Hosts behandeln solche Aufrufe in Klonen als Trap (K-014), **nie** als Lauf-Abbruch – auch `panik` nicht.
-  In Klonen gilt: `eingabe` → `-1`, `ui_warte` → `-1`/`0`, `ui_senden`, `vorrat_*` und `zwischenablage_lege` → Trap (S4 verhindert Aufrufe),
+  In Klonen gilt: `eingabe` → `-1`, `ui_warte` → `-1`/`0`, `ui_senden`, `vorrat_*`, `zwischenablage_lege` und `link_*` → Trap (S4 verhindert Aufrufe),
   `echtzeit_ms` und `zone_ms` wie sonst, `kueche_auftrag` → `-1` (innere Brigaden laufen im Klon sequentiell).
 - Trap in einem Klon → das Stück gilt als Abbruch „interner Fehler“ (Text K-014, `detail` = Trap-Meldung), Zusammenführen nach D3.
 - Die Anzahl der Köche (`koeche`, §7) wählt der Host; sie darf nie ein Ereignis, einen Exit-Code, `schritte` oder `zeitMs` ändern.

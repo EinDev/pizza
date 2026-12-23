@@ -63,7 +63,7 @@ export function zipDateien(projekte) {
   return { dateien, hinweis: ohne ? "Für eine pizza.json ist im Projekt kein Platz mehr – wähle nach dem Import „" + projekt.hauptdatei + "“ wieder als Hauptdatei." : null };
 }
 
-export function erstelleProjektmenue({ knopf, namenEl, banner, projekte, frage, fragText, toast, tabs, beiExe, beiTeilen, beiNeu }) {
+export function erstelleProjektmenue({ knopf, namenEl, banner, projekte, frage, fragText, toast, tabs, beiExe, beiTeilen, beiNeu, appLink = () => null }) {
   function zeichneKnopf() {
     namenEl.textContent = projekte.aktiv.name;
     knopf.title = "Projekt „" + projekte.aktiv.name + "“ – Projekte wechseln, anlegen, exportieren …";
@@ -155,6 +155,7 @@ export function erstelleProjektmenue({ knopf, namenEl, banner, projekte, frage, 
         { text: "ZIP importieren …", icon: "upload", aktion: zipDialog, testid: "projekt-zip-import" },
         { text: "Als Programm herunterladen …", icon: "monitor", aktion: () => beiExe(), testid: "projekt-exe" },
         { text: "Teilen …", icon: "share", aktion: () => beiTeilen(), testid: "projekt-teilen" },
+        ...(appLink() ? [{ text: "App-Link kopieren", icon: "copy", aktion: appLink(), testid: "projekt-app-link" }] : []),
         "-",
         { ueberschrift: "Projekte (" + alle.length + ")" },
       ];

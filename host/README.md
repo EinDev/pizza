@@ -65,6 +65,7 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
   `LaufzeitAnanas: Die Vorratskammer 'x' konnte nicht gespeichert werden.` (macht das Modul). Ordner nicht beschreibbar (Probedatei beim
   ersten `neu Vorratskammer`) → W0101, nur im Speicher. Vorhandene, aber unlesbare Datei → Hinweis auf stderr, die Kammer gilt als leer,
   vor dem ersten Speichern wird die alte Datei zu `<name>.json.kaputt` (Leseregel: HOST-ABI, wie `bin/pizza.js`).
+- **Link (K-205):** Eine EXE hat keine Adresse: `link_lies` und `link_setze` liefern immer `0`.
 - **Zwischenablage (K-187, `src/zwischenablage.rs`):** Import `zwischenablage_lege` ruft `Optionen.zwischenablage` (`Ablage`: Text → kopiert?)
   im Programm-Thread. `pizza-host`/EXE nehmen `zwischenablage::system()` (`arboard`: Windows, macOS, Linux mit X11 oder Wayland), geöffnet
   beim ersten `lege` und offen bis zum Ende – unter Linux liefert der Prozess den Inhalt selbst. Mit `--ereignisse-json`, `--ui-ereignisse`

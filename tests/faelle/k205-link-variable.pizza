@@ -1,0 +1,5 @@
+// Eine eigene Variable namens Link geht vor (K-205).
+Blech<margherita> Link = ["a"];
+Link = ["a", "b"];
+Bote.sage((Link.länge()));
+Bote.sage((Link));
