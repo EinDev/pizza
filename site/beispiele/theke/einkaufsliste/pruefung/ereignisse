@@ -1,0 +1,9 @@
+{"typ":"aenderung","id":"name","wert":"Anna"}
+{"typ":"aenderung","id":"code","wert":"abc"}
+{"typ":"klick","id":"los"}
+{"typ":"aenderung","id":"code","wert":"ab2d"}
+{"typ":"klick","id":"los"}
+{"typ":"enter","id":"ware","wert":"Tomaten"}
+{"typ":"enter","id":"text","wert":"Ich hole die Tomaten"}
+{"typ":"klick","id":"aufraeumen"}
+{"typ":"geschlossen"}

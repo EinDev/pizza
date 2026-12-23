@@ -1,0 +1,14 @@
+null
+null
+null
+null
+null
+{"typ":"verbunden","nr":1}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"raum","code":"AB2D","ich":"anna","marke":"0123456789012345678901","neu":false,"bestaetigt":0,"gaeste":[{"id":"bert","platz":1,"profil":"Bert","zuschauen":false},{"id":"anna","platz":2,"profil":"Anna","zuschauen":false}],"stand":[["Mehl",false]]}}
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":1,"ok":true}}
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"nachricht","von":"bert","wert":"Ich bin am Regal"}}
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"zustand","von":"bert","paare":[["Mehl",true]]}}
+null
+{"typ":"dienst","nr":1,"n":{"v":1,"typ":"quittung","nr":2,"ok":true}}

@@ -916,12 +916,13 @@ export async function taktIntervall(page, id) {
 
 /**
  * Feste Wanduhr/Zeitzone eines Beispiels (Manifestfelder echtzeit/zone, K-087/K-154) für die folgenden Läufe setzen – die Seite
- * reicht window.__laufUhr an den Worker (wie tests/run-tests.js laufFelder). Ohne Felder: Systemzeit (null).
+ * reicht window.__laufUhr an den Worker (wie tests/run-tests.js laufFelder); ebenso pruefung/stammtisch. Ohne Felder: Systemzeit (null).
  */
 export function setzeLaufUhr(page, b) {
   const u = {};
   if (b && typeof b.echtzeit === "number") u.echtzeit = b.echtzeit;
   if (b && typeof b.zone === "number") u.zone = b.zone;
+  if (b && b.leser && b.leser.stammtisch) u.stammtisch = b.leser.stammtisch;   // vorgegebene Ereignisse statt des Dienstes (SPEC §19)
   return page.evaluate((x) => { window.__laufUhr = Object.keys(x).length ? x : null; }, u);
 }
 

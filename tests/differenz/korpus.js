@@ -147,6 +147,7 @@ function pruefstand(warn) {
       if (f.args) opt.args = f.args;
       if (f.schrittLimit != null) opt.schrittLimit = f.schrittLimit;
       if (Array.isArray(f.uiEreignisse)) opt.uiEreignisse = f.uiEreignisse;
+      if (Array.isArray(f.stammtischEreignisse)) opt.stammtischEreignisse = f.stammtischEreignisse;
       Object.assign(opt, laufFelder(f));
       if (f.eingabe != null) opt.eingabe = Array.isArray(f.eingabe) ? f.eingabe : zeilen(f.eingabe);
       // Prüfstand-Erwartungen stammen aus der SPEC, nicht vom Interpreter – hier nur Differenz, keine Exit-Prüfung.

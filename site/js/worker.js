@@ -453,6 +453,8 @@ function starte(d, pool, brigade) {
     onVorrat: d.vorratAktiv ? vorratRueckruf(typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer ? d.eingabePuffer : null) : undefined,
     onEingabe: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? eingabeRueckruf(d.eingabePuffer) : undefined,
     onZwischenablage: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? ablageRueckruf(d.eingabePuffer) : undefined,
+    // pruefung/stammtisch eines Beispiels (E2E: window.__laufUhr) ersetzt den Dienst
+    stammtischEreignisse: Array.isArray(d.stammtischEreignisse) ? d.stammtischEreignisse : undefined,
     onStammtisch: tisch ? tisch.tu : undefined,
     onStammtischLies: tisch ? tisch.lies : undefined,
     koeche: pool || undefined,

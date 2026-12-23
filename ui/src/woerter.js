@@ -10,7 +10,7 @@ export const TYPEN = new Set(["salami", "funghi", "margherita", "diavolo", "Daue
   "Speisekarte", "Teig", "Lieferung", "Zustellung", "Reste", "Rohling", "hawaii",
   // Theke (SPEC §16.1, §16.5, §16.7, §16.8) – eingebaute Klassen; Zufall/Vorratskammer (§15.4)
   "Theke", "Zutat", "Schild", "Knopf", "Eingabe", "Haken", "Stapel", "Reihe",
-  "Takt", "Fortschritt", "Abschnitt", "Tabelle", "Reiter", "Auswahl", "Tastatur", "Verweis", "Zettel", "Zufall", "Vorratskammer",
+  "Takt", "Fortschritt", "Abschnitt", "Tabelle", "Reiter", "Auswahl", "Tastatur", "Verweis", "Zettel", "Zufall", "Vorratskammer", "Stammtisch",
   // Herd (SPEC §18.1, §18.6) – Klassen und Komponenten v1 (weitere Komponenten ergänzt window.PizzaLang.TYPEN aus dem Schema)
   "Herd", "Teil", "Form", "Bildchen", "Modell",
   "Rechteck", "Kreis", "Text", "Bild", "Koerper", "Licht", "Kamera", "Bewegung", "Animation", "Partikel"]);
@@ -56,6 +56,9 @@ export const ALLE_METHODEN = [...new Set([
   "leeren", "namensraum",
   // Zufall-Objekt (§15.4) und Funktionen (funktion.rufe)
   "zahl", "kommazahl", "wahr", "wähle", "mische", "saat", "rufe",
+  // Stammtisch (§19)
+  "beiStatus", "beiGaesten", "beiNachricht", "beiAenderung", "betrete", "verlasse", "status", "grund", "code", "ich", "istNeu", "gaeste",
+  "setzeProfil", "setzeZuschauen", "sende", "legeAlle", "legeWennFrei",
   // Theke v1 (§16.1): Theke und Zutaten
   "zeige", "bediene", "schliesse", "titel", "setzeTitel", "text", "setzeText", "beiKlick", "aktiv",
   "setzeWert", "beiAenderung", "beiEnter", "an", "setzeAn", "id", "sichtbar", "stil",

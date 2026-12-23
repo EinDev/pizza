@@ -232,6 +232,7 @@ function beispielFälle() {
     const ev = b.ereignisse, ue = b.uiErwartet, he = b.herdErwartet;   // herd-erwartet: SPEC §18.7 / K-134
     if (ev) f.uiEreignisse = ev;
     if (ue) f.ui = ue;
+    if (b.stammtisch) f.stammtischEreignisse = b.stammtisch;   // SPEC §19.6 / K-204
     if (he) f.herd = he;
     if (b.klangErwartet) f.klang = b.klangErwartet;   // klang-erwartet: SPEC §18.8 / K-153
     // Manifestfelder feste Wanduhr/Zeitzone (K-087/K-154) wie tests/run-tests.js
@@ -271,6 +272,7 @@ function dokuFälle() {
             // SPEC §16.4 / K-074: Theke-Blöcke dürfen uiEreignisse (Ereignisobjekte) und uiErwartet (ui-Nachrichten) tragen
             if (Array.isArray(b.uiEreignisse)) f.uiEreignisse = b.uiEreignisse;
             if (Array.isArray(b.uiErwartet)) f.ui = b.uiErwartet;
+            if (Array.isArray(b.stammtischEreignisse)) f.stammtischEreignisse = b.stammtischEreignisse;   // SPEC §19.6 / K-204
             if (Array.isArray(b.herdErwartet)) f.herd = b.herdErwartet;   // SPEC §18.7 / K-134
             // SPEC §15.4 / K-077, K-080, K-087: feste Saat, Vorrat-Eingangszustand, feste Wanduhr für Doku-Blöcke
             if (typeof b.zufallsSaat === "number") f.zufallsSaat = b.zufallsSaat;
@@ -342,6 +344,7 @@ async function teilA() {
         if (f.args) optionen.args = f.args;
         if (f.eingabe) optionen.eingabe = f.eingabe;
         if (f.uiEreignisse) optionen.uiEreignisse = f.uiEreignisse;
+        if (f.stammtischEreignisse) optionen.stammtischEreignisse = f.stammtischEreignisse;   // SPEC §19.6
         if (f.zufallsSaat !== undefined) optionen.zufallsSaat = f.zufallsSaat;   // K-077
         if (f.vorrat !== undefined) optionen.vorrat = f.vorrat;                 // K-080
         if (f.echtzeit !== undefined) optionen.echtzeit = f.echtzeit;           // K-087

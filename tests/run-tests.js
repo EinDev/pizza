@@ -1096,6 +1096,7 @@ function doku() {
         const opt = {};
         if (Array.isArray(item.eingabe)) opt.eingabe = item.eingabe;
         if (Array.isArray(item.uiEreignisse)) opt.uiEreignisse = item.uiEreignisse;
+        if (Array.isArray(item.stammtischEreignisse)) opt.stammtischEreignisse = item.stammtischEreignisse;
         Object.assign(opt, laufFelder(item));
         const r = P.run(programm, opt);
         const soll = typeof item.exitCode === 'number' ? item.exitCode : 0;
