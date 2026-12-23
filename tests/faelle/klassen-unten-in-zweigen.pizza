@@ -1,0 +1,23 @@
+// unten(…) auf jedem Weg durch den Konstruktor: Basis und Feld-Initialisierer laufen genau einmal, an dieser Stelle (§14.9)
+klasse A { A(salami x) { Bote.sage("A(" + x + ")"); } }
+klasse B erbt A {
+  Blech<salami> l = init();
+  B(diavolo b) { falls (b) { unten(1); } sonst { unten(2); } Bote.sage("Rumpf " + l); }
+  B(salami n, salami m) {
+    Bote.sage("vorher");
+    { wähle (n) { fall 1 -> unten(10); fall 2 -> { unten(20); } standard -> falls (m > 0) { unten(30); } sonst falls (m < 0) { unten(40); } sonst { unten(50); } } }
+  }
+  B(salami a, salami b, salami c) {
+    probier { unten(a / b); } verbrannt (RechenAnanas x) { unten(c); } 
+  }
+  Blech<salami> init() { Bote.sage("init"); serviere ([1]); }
+}
+neu B(ja);
+neu B(nein);
+neu B(1, 0);
+neu B(2, 0);
+neu B(3, 1);
+neu B(3, -1);
+neu B(3, 0);
+neu B(6, 2, 0);
+neu B(6, 0, 9);

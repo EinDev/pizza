@@ -1,6 +1,21 @@
 // pizza-Interpreter · Deklarationen registrieren und Startprüfungen (SPEC §14.7)
 // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
 
+// Ruft jeder Weg durch diese Anweisungen unten(…)? Dann entfällt der Basiskonstruktor ohne Argumente (§14.9). Auch vom Compiler genutzt.
+function untenSicher(body) {
+  const arm = (b) => untenSicher(b.k === 'Block' ? b.body : [b]);
+  return body.some(st => {
+    switch (st.k) {
+      case 'AusdrAnw': return st.e.k === 'UntenCall';
+      case 'Block': return untenSicher(st.body);
+      case 'Falls': return st.sonst !== null && arm(st.dann) && arm(st.sonst);
+      case 'Waehle': return st.faelle.some(c => c.labels === null) && st.faelle.every(c => arm(c.body));
+      case 'Probier': return (st.rand !== null && arm(st.rand)) || (arm(st.block) && st.faenge.every(f => arm(f.block)));
+    }
+    return false;
+  });
+}
+
 // Laufzeit: Deklarationen und Startprüfung
 class LaufzeitPruefung {
   registriere(d) {
@@ -30,7 +45,7 @@ class LaufzeitPruefung {
         for (const kd of d.ktoren) {
           const m = new Methode(kd, k);
           m.statisch = false;
-          m.hatUnten = kd.body.body.some(st => st.k === 'AusdrAnw' && st.e.k === 'UntenCall');
+          m.hatUnten = untenSicher(kd.body.body);
           k.ktoren.push(m);
         }
         this.klassen.set(d.name, k);
@@ -56,7 +71,7 @@ class LaufzeitPruefung {
         this.alleMethoden.push(m);
         const v = this.global.vars.get(d.name);
         if (v && v.w instanceof Gebunden) v.w.liste.push(m);
-        else this.global.vars.set(d.name, new Var(new Gebunden(null, [m], d.name), null, false));
+        else this.global.vars.set(d.name, new Var(new Gebunden(null, [m], d.name, null, null), null, false));
         break;
       }
     }

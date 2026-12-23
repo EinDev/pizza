@@ -1,0 +1,26 @@
+// Überladung über die Vererbung hinweg (§14.5): eine passende geerbte Überladung bleibt erreichbar
+klasse A {
+  leer m() { Bote.sage("A0"); }
+  leer m(salami x) { Bote.sage("A1"); }
+  leer t() { m(); m(1); }
+  tiefkühl leer s() { Bote.sage("As0"); }
+  margherita alsText() { serviere ("Text von A"); }
+}
+klasse B erbt A {
+  @PizzaÜberschreibt leer m(salami x) { Bote.sage("B1"); unten.m(); }
+  leer m(salami x, salami y) { Bote.sage("B2"); m(x: 1); }
+  tiefkühl leer s(salami x) { Bote.sage("Bs1"); s(); }
+  margherita alsText(salami breite) { serviere ("breit"); }
+}
+B b = neu B();
+b.m();
+b.m(1);
+b.m(1, 2);
+b.t();
+Rezept r = b.m;
+r();
+r(1);
+B.s();
+B.s(1);
+Bote.sage(b);
+probier { b.m(1, 2, 3); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.nachricht()); }

@@ -76,7 +76,8 @@ pub use crate::karte::Karte;
 #[repr(C)] pub struct EnumW { pub art: u32, pub e: u32, pub name: W, pub pos: f64 }
 #[repr(C)] pub struct Ref { pub art: u32, pub id: u32 }
 #[repr(C)] pub struct Funktion { pub art: u32, pub fnid: u32, pub dies: W, pub unten: W, pub n: u32, pub _r: u32 }
-#[repr(C)] pub struct Gebunden { pub art: u32, pub klasse: i32, pub obj: W, pub name: u32, pub global: u32 }
+/// `ctxk`: Klasse, die die Referenz erzeugt hat (-1 = außerhalb) – der Aufruf hat ihre Rechte
+#[repr(C)] pub struct Gebunden { pub art: u32, pub klasse: i32, pub obj: W, pub name: u32, pub global: u32, pub ctxk: i32, pub _r: u32 }
 #[repr(C)] pub struct Nativ { pub art: u32, pub was: u32, pub empf: W, pub name: u32, pub modul: u32 }
 #[repr(C)] pub struct Teig { pub art: u32, pub fertig: u32, pub auf: u32, pub _r: u32, pub fnw: W, pub wert: W }
 /// K-127: `prio` ordnet die wennDa-Phase (kein Budgetfaktor).

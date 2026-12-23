@@ -1,0 +1,27 @@
+// Sichtbarkeit gilt auch für Konstruktoren (§3): neu von außen, unten(…) und der Basiskonstruktor ohne Aufruf
+klasse Einzel {
+  tiefkühl salami n = 0;
+  geheimrezept Einzel() { n++; }
+  Einzel(salami x) { n += x; }
+  tiefkühl Einzel hole() { serviere (neu Einzel()); }
+}
+klasse Familie { familienrezept Familie() { Bote.sage("Familie"); } }
+klasse Kind erbt Familie { }
+klasse Kind2 erbt Familie { Kind2() { unten(); Familie f = neu Familie(); } }
+klasse Erbe erbt Einzel { }
+klasse Erbe2 erbt Einzel { Erbe2() { unten(); } }
+klasse Erbe3 erbt Einzel { Erbe3() { unten(5); } }
+klasse Erbe4 erbt Einzel { Erbe4() { } }
+leer versuch(Rezept r) { probier { r(); Bote.sage("ok"); } verbrannt (ZugriffsAnanas a) { Bote.sage(a.nachricht()); } }
+versuch(() -> neu Einzel());
+Einzel.hole();
+versuch(() -> neu Einzel(10));
+Bote.sage(Einzel.n);
+versuch(() -> neu Familie());
+versuch(() -> neu Kind());
+versuch(() -> neu Kind2());
+versuch(() -> neu Erbe());
+versuch(() -> neu Erbe2());
+versuch(() -> neu Erbe3());
+versuch(() -> neu Erbe4());
+Bote.sage(Einzel.n);

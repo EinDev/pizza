@@ -1457,8 +1457,7 @@ fn kniff_entferne(tid: i32, knoten: i32) {
 /// überschriebener Rückruf? (die Basisklasse Kniff hat keine Methoden-Deklarationen – ihre Rückrufe sind leer)
 fn kniff_hat(ko: W, n: usize) -> bool { finde_methode_liste(obj::<Obj>(ko).klasse as i32, unsafe { KNIFF_N[n] }).is_some() }
 fn kniff_rufe(ko: W, n: usize, args: &[W], knoten: i32) {
-    if let Some((_, l)) = finde_methode_liste(obj::<Obj>(ko).klasse as i32, unsafe { KNIFF_N[n] }) {
-        let m = waehle(l, args.len());
+    if let Some(m) = finde_methode(obj::<Obj>(ko).klasse as i32, unsafe { KNIFF_N[n] }, args.len(), -1) {
         rufe_decl(m, ko, args, &[], knoten, 0);
     }
 }

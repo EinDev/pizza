@@ -127,7 +127,7 @@ class LaufzeitAuswertung {
       case 'Bin': r = this.binaer(n.op, this.ausw(n.l, sc), this.ausw(n.r, sc), n); break;
       case 'MCall': r = this.aMCall(n, sc); break;
       case 'NCall': r = this.namenAufruf(n, sc); break;
-      case 'Mem': r = this.mitglied(this.ausw(n.obj, sc), n.name, n, sc); break;
+      case 'Mem': r = n.obj.k === 'Unten' ? this.untenMitglied(this.ausw(n.obj, sc), n.name, n, sc) : this.mitglied(this.ausw(n.obj, sc), n.name, n, sc); break;
       case 'Log': r = this.aLog(n, sc); break;
       case 'Un': r = this.aUn(n, sc); break;
       case 'Tern': r = this.aTern(n, sc); break;
@@ -187,7 +187,7 @@ class LaufzeitAuswertung {
     if (!ctx.ktor || ctx.klasse === null || !(ctx.dies instanceof Obj)) throw this.ananas('LaufzeitAnanas', 'unten(…) geht nur im Konstruktor.');
     const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
     const k = ctx.klasse;
-    if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben, n);
+    if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben, n, k);
     else if (pos.length) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keine Basisklasse für unten(…).');
     this.feldInit(k, ctx.dies);
     return null;
@@ -238,7 +238,7 @@ class LaufzeitAuswertung {
     const k = this.klassen.get(tn);
     if (k === undefined) throw this.ananas('UnbekanntePizzaAnanas', 'Klasse \'' + tn + '\' steht nicht auf der Speisekarte.');
     if (!(k instanceof Klasse)) throw this.ananas('RohlingAnanas', '\'' + tn + '\' kann man nicht mit neu backen.');
-    return this.instanziiere(k, pos, ben, n);
+    return this.instanziiere(k, pos, ben, n, sc.ctx.klasse);
   }
   aBlech(n, sc) {
     const e = n.elemente;
@@ -296,8 +296,8 @@ class LaufzeitAuswertung {
     if (o === null || o === undefined) throw this.leer();
     let v = null;
     if (o instanceof Obj) {
-      v = o.felder.get(ziel.name);
-      if (v === undefined) v = this.statischesFeld(o.klasse, ziel.name);
+      v = this.objFeld(o, ziel.name, sc.ctx.klasse);
+      if (v === null) v = this.statischesFeld(o.klasse, ziel.name);
       if (v === null) throw this.ananas('LaufzeitAnanas', 'Feld \'' + ziel.name + '\' gibt es auf ' + o.klasse.name + ' nicht.');
       if (v.mod !== null) this.pruefeZugriff(v, o, sc.ctx, ziel.name);
     } else if (o instanceof Klasse) {

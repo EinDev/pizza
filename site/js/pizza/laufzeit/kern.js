@@ -362,7 +362,7 @@ class Laufzeit {
     if (haupt) {
       this.z = haupt.decl.z; this.s = haupt.decl.s; this.d = haupt.decl.di;
       const pos = haupt.params.length ? [this.args.slice()] : [];
-      const dies = haupt.statisch || haupt.klasse === null ? null : this.instanziiere(haupt.klasse, [], null, null);
+      const dies = haupt.statisch || haupt.klasse === null ? null : this.instanziiere(haupt.klasse, [], null, null, haupt.klasse);
       this.rufeDecl(haupt, dies, pos, null, null, 'normal');
     }
     this.lieferungenNachEnde();

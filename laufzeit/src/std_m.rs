@@ -151,6 +151,7 @@ pub fn ananas_obj_methode(o: W, id: u32, _pos: &[W], _ben: &Ben, knoten: i32) ->
 pub fn nativ_rufen(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
     let n = obj::<Nativ>(fw);
     match n.was {
+        WAS_UNTEN => crate::programm::unten_methode(n.name, pos, ben, knoten, n.empf, n.modul as i32),
         0 => {
             let o = n.empf;
             match art(o) {
@@ -305,7 +306,10 @@ pub fn modul_methode(m: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W 
             }
             if obj::<Obj>(o).zugeklappt != 0 { wirf_ananas(K_ZUGEKLAPPT, "Die Calzone ist zu. Nutze aufklappen()."); return KARTON; }
             let r = crate::karte::neu_karte();
-            for fe in obj::<Obj>(o).felder.iter() { crate::karte::lege(crate::karte::karte(r), name_text(finfo(fe.info).name), if fe.w == WEG { KARTON } else { fe.w }); }
+            for fe in obj::<Obj>(o).felder.iter() {
+                if ist_verdeckt(o, fe) { continue; }
+                crate::karte::lege(crate::karte::karte(r), name_text(finfo(fe.info).name), if fe.w == WEG { KARTON } else { fe.w });
+            }
             r
         }
         _ if crate::kiste::ist_modul(m) && crate::kiste::modul_hat(m, name) => crate::kiste::modul_methode(name, pos, ben),
@@ -411,8 +415,7 @@ pub fn tabellen_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32, _sc: b
                 let modus = if id == N_MIKROWELLE { 1 } else { 2 };
                 if art(o) == A_GEBUNDEN {
                     let g = obj::<Gebunden>(o);
-                    let l = gebunden_liste(g);
-                    return rufe_decl(waehle(l, anzahl(pos, ben)), g.obj, pos, ben, knoten, modus);
+                    return match waehle_gebunden(g, anzahl(pos, ben)) { Some(m) => rufe_decl(m, g.obj, pos, ben, knoten, modus), None => KARTON };
                 }
                 let r = rufe(o, pos, ben, knoten);
                 if modus == 1 { if sig() { return KARTON; } neu_w(Reste { art: A_RESTE, matschig: 0, wert: r }) } else { r }

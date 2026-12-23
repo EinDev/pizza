@@ -1,0 +1,57 @@
+// Ein Geheimrezept der Basisklasse gilt für ihren eigenen Code auch dann, wenn eine Unterklasse den Namen neu vergibt (§14.9)
+klasse A {
+  geheimrezept salami x = 1;
+  geheimrezept gebacken salami fest;
+  tiefkühl geheimrezept salami anzahl = 0;
+  geheimrezept Rezept f = () -> ("A.f");
+  A() { fest = 7; anzahl++; dies.x += 10; }
+  geheimrezept leer log() { Bote.sage("A.log"); }
+  geheimrezept leer log(salami n) { Bote.sage("A.log " + n); }
+  tiefkühl geheimrezept margherita s() { serviere ("A.s"); }
+  leer lauf() { log(); dies.log(); log(n: 5); Rezept r = dies.log; r(); r(6); Bote.sage(s()); Bote.sage(dies.s()); }
+  salami holeA() { serviere (x); }
+  salami holeDies() { serviere (dies.x + dies.fest); }
+  margherita rufF() { serviere (dies.f() + f()); }
+  leer setze(salami w) { x = w; dies.x++; Rezept r = () -> { x++; }; r(); }
+  tiefkühl salami wieviele() { serviere (anzahl); }
+  salami uebersObjekt(A a) { serviere (a.x + a.anzahl); }
+}
+klasse B erbt A {
+  geheimrezept salami x = 2;
+  margherita fest = "B";
+  salami anzahl = 100;
+  Rezept f = () -> ("B.f");
+  geheimrezept leer log() { Bote.sage("B.log"); }
+  tiefkühl margherita s() { serviere ("B.s"); }
+  salami holeB() { serviere (x); }
+  leer laufB() { log(); Bote.sage(s()); }
+}
+klasse C erbt B {
+  salami x = 3;
+  leer log() { Bote.sage("C.log"); }
+}
+für (A a : [neu A(), neu B(), neu C()]) {
+  a.lauf();
+  a.setze(20);
+  Bote.sage(a.holeA() + " " + a.holeDies() + " " + a.rufF() + " " + a.uebersObjekt(a));
+}
+Bote.sage(A.wieviele());
+C c = neu C();
+c.laufB();
+c.log();
+Bote.sage(c.holeA() + " " + c.holeB() + " " + c.x + " " + c.fest + " " + c.anzahl + " " + c.f());
+Bote.sage(Spiegel.felder(c).schlüssel());
+// von außen bleibt alles beim Alten
+probier { neu B().x; } verbrannt (ZugriffsAnanas a) { Bote.sage(a.nachricht()); }
+probier { neu B().log(); } verbrannt (ZugriffsAnanas a) { Bote.sage(a.nachricht()); }
+// Kopie in der Küchenbrigade: auch die verdeckten Felder kommen mit
+klasse D { geheimrezept salami x = 1; salami holeD() { serviere (x); } leer setze(salami w) { x = w; } }
+klasse E erbt D { geheimrezept salami x = 2; salami holeE() { serviere (x); } }
+E e = neu E();
+e.setze(50);
+für (E k : [e, e].brigade(b -> { E n = neu E(); n.setze(b.holeD() + 7); serviere (n); })) { Bote.sage(k.holeD() + " " + k.holeE()); }
+für (E k : [e].brigade(b -> b)) { k.setze(k.holeD() + 1); Bote.sage(k.holeD() + " " + k.holeE() + " " + e.holeD()); }
+// auch mit anderem Typ: der Initialisierer der Basisklasse wird gegen ihre eigene Deklaration geprüft
+klasse F { salami x = 1; }
+klasse G erbt F { margherita x = "g"; }
+Bote.sage(neu G().x);

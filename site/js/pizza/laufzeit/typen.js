@@ -152,11 +152,8 @@ class LaufzeitTypen {
   }
 
   objText(o) {
-    const l = this.findeMethodeListe(o.klasse, 'alsText');
-    if (l) {
-      const m = this.waehle(l, 0);
-      if (m.body !== null && m.params.length === 0) return this.text(this.rufeDecl(m, o, [], null, null, 'normal'));
-    }
+    const m = this.findeMethode(o.klasse, 'alsText', 0, null);
+    if (m !== null && m.body !== null && m.params.length === 0) return this.text(this.rufeDecl(m, o, [], null, null, 'normal'));
     if (this.istAnanasKlasse(o.klasse)) return o.klasse.name + ': ' + o.nachricht;
     return o.klasse.name + '@' + o.nr;
   }

@@ -262,11 +262,11 @@ const ROH_M = tabelle({
 
 const FN_M = tabelle({
   'mikrowelle': function (f, pos, ben, node) {
-    if (f instanceof Gebunden) return this.rufeDecl(this.waehle(f.liste, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'mikrowelle');
+    if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'mikrowelle');
     return new Reste(this.rufe(f, pos, ben, node), false);
   },
   'frisch': function (f, pos, ben, node) {
-    if (f instanceof Gebunden) return this.rufeDecl(this.waehle(f.liste, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'frisch');
+    if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'frisch');
     return this.rufe(f, pos, ben, node);
   },
   'rufe': function (f, pos, ben, node) { return this.rufe(f, pos, ben, node); },

@@ -78,7 +78,7 @@ class LaufzeitKueche {
         for (const v of x.vars.values()) merke(v);
         merke(x.parent);
         if (x.ctx !== null) merke(x.ctx.dies);
-      } else if (x instanceof Obj) { for (const v of x.felder.values()) merke(v); cache(x.cache); }
+      } else if (x instanceof Obj) { for (const v of x.felder.values()) merke(v); if (x.verdeckt !== null) for (const h of x.verdeckt) merke(h.v); cache(x.cache); }
       else if (x instanceof Klasse) { for (const v of x.statisch.values()) merke(v); cache(x.cache); }
       else if (x instanceof Funktion) merke(x.scope);
       else if (x instanceof Gebunden) merke(x.obj);
@@ -138,13 +138,15 @@ class LaufzeitKueche {
       memo.set(v, r);
       r.zugeklappt = v.zugeklappt;
       r.nachricht = v.nachricht;
-      for (const [name, x] of v.felder) {
+      const kopiere = (x) => {
         const y = new Var(null, x.t, x.g);
         y.weg = x.weg; y.mod = x.mod; y.klasse = x.klasse; y.unbelegt = x.unbelegt;
         y.besitzer = x.besitzer === v ? r : x.besitzer;
-        r.felder.set(name, y);
         y.w = this.kartoniere(x.w, memo);
-      }
+        return y;
+      };
+      for (const [name, x] of v.felder) r.felder.set(name, kopiere(x));
+      if (v.verdeckt !== null) r.verdeckt = v.verdeckt.map(h => ({ name: h.name, v: kopiere(h.v) }));
       return r;
     }
     if (v instanceof OfenRoh) {

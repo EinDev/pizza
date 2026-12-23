@@ -160,6 +160,44 @@ pub fn finde_methode_liste(k: i32, name: u32) -> Option<(u32, &'static Vec<u32>)
     }
     None
 }
+pub fn erbt_von(k: i32, basis: i32) -> bool {
+    let mut c = k;
+    while c >= 0 { if c == basis { return true; } c = kl(c as u32).basis; }
+    false
+}
+fn params_von(m: u32) -> usize { let f = meth(m).fnid; if f >= 0 { fnx(f as u32).params.len() } else { param_anzahl(m) } }
+/// findeMethode(k, name, n, ck): zuerst ein passendes Geheimrezept der rufenden Klasse ctxk (-1 = von außen bzw. ohne Aufrufer),
+/// dann von k aufwärts die erste passende Überladung (auch geerbte), sonst die erste Deklaration (→ Aritätsfehler, §14.5)
+pub fn finde_methode(k: i32, name: u32, n: usize, ctxk: i32) -> Option<u32> {
+    if ctxk >= 0 && ctxk != k {
+        for &m in methoden_von(ctxk as u32, name) { if meth(m).sicht == SICHT_GEHEIM && params_von(m) == n && erbt_von(k, ctxk) { return Some(m); } }
+    }
+    let mut erste = None;
+    let mut c = k;
+    while c >= 0 {
+        let l = methoden_von(c as u32, name);
+        for &m in l { if params_von(m) == n { return Some(m); } }
+        if erste.is_none() { erste = l.first().copied(); }
+        c = kl(c as u32).basis;
+    }
+    erste
+}
+/// bindeMethode: Methodenreferenz, erzeugt in Klasse ctxk – mindestens eine Überladung muss dort erlaubt sein
+pub fn binde_methode(o: W, k: u32, l: &[u32], name: u32, ctxk: i32) -> W {
+    let mut frei = false;
+    let mut c = k as i32;
+    while c >= 0 && !frei { frei = methoden_von(c as u32, name).iter().any(|&m| darf_rufen(m, ctxk)); c = kl(c as u32).basis; }
+    if !frei && !pruefe_methoden_zugriff(l[0], ctxk) { return KARTON; }
+    neu_w(Gebunden { art: A_GEBUNDEN, klasse: k as i32, obj: o, name, global: 0, ctxk, _r: 0 })
+}
+/// Methode einer Referenz nach Argumentzahl, mit den Rechten der Klasse, die sie erzeugt hat; None = geworfen
+pub fn waehle_gebunden(g: &Gebunden, n: usize) -> Option<u32> {
+    if g.global != 0 { return Some(waehle(gebunden_liste(g), n)); }
+    let m = finde_methode(g.klasse, g.name, n, g.ctxk)?;
+    if pruefe_methoden_zugriff(m, g.ctxk) { Some(m) } else { None }
+}
+/// `was` eines Nativ-Werts für unten.name (eingebaute Methode ab der Basisklasse; modul = Kontextklasse)
+pub const WAS_UNTEN: u32 = u32::MAX;
 pub fn methoden_von(k: u32, name: u32) -> &'static Vec<u32> {
     for (n, l) in kl(k).methoden.iter() { if *n == name { return l; } }
     unreachable_vec()
@@ -172,7 +210,7 @@ pub fn global_liste(name: u32) -> Option<&'static Vec<u32>> {
 
 pub fn waehle(l: &[u32], n: usize) -> u32 {
     if l.len() == 1 { return l[0]; }
-    for &m in l { let me = meth(m); if me.fnid >= 0 && fnx(me.fnid as u32).params.len() == n { return m; } if me.fnid < 0 && param_anzahl(m) == n { return m; } }
+    for &m in l { if params_von(m) == n { return m; } }
     l[0]
 }
 pub static mut ROHLING_PARAMS: Vec<(u32, u32)> = Vec::new();
@@ -188,10 +226,27 @@ pub fn statisches_feld(k: i32, name: u32) -> Option<u32> {
 }
 #[inline] pub fn statfeld(i: u32) -> &'static mut Feld { unsafe { &mut STATFELD[i as usize] } }
 
-pub fn obj_feld(o: W, name: u32) -> Option<&'static mut Feld> {
+/// objFeld(o, name, ck): Feld eines Objekts, wie Code der Klasse ctxk es sieht. Hat ctxk ein eigenes Geheimrezept dieses Namens,
+/// gilt es auch dann, wenn eine Unterklasse den Namen neu vergibt (§14.9).
+pub fn obj_feld(o: W, name: u32, ctxk: i32) -> Option<&'static mut Feld> {
     let ob = obj::<Obj>(o);
-    for fe in ob.felder.iter_mut() { if finfo(fe.info).name == name { return Some(fe); } }
-    None
+    let i = ob.felder.iter().position(|fe| finfo(fe.info).name == name);
+    let fk = match i { Some(i) => finfo(ob.felder[i].info).klasse as i32, None => ob.klasse as i32 };
+    if ctxk >= 0 && ob.klasse as i32 != ctxk && (i.is_none() || fk != ctxk) {
+        // verdeckte Geheimrezepte der Basisklassen stehen hinter den sichtbaren Feldern (instanziiere)
+        if let Some(i) = i {
+            for j in i + 1..ob.felder.len() { let fi = finfo(ob.felder[j].info); if fi.name == name && fi.klasse as i32 == ctxk { return Some(&mut ob.felder[j]); } }
+        }
+        for &(n, s) in kl(ctxk as u32).statisch.iter() {
+            if n == name && finfo(statfeld(s).info).sicht == SICHT_GEHEIM && erbt_von(fk, ctxk) { return Some(statfeld(s)); }
+        }
+    }
+    match i { Some(i) => Some(&mut ob.felder[i]), None => None }
+}
+/// Steht vor diesem Feld ein gleichnamiges, ist es das verdeckte Geheimrezept einer Basisklasse.
+pub fn ist_verdeckt(o: W, fe: &Feld) -> bool {
+    let name = finfo(fe.info).name;
+    match obj::<Obj>(o).felder.iter().find(|x| finfo(x.info).name == name) { Some(x) => x.info != fe.info, None => false }
 }
 
 // ---------------------------------------------------------------- Typprüfung
@@ -272,18 +327,21 @@ pub fn pruefe_zugriff(fi: &FeldInfo, o: W, ctxk: i32, name: u32) -> bool {
     false
 }
 
-pub fn pruefe_methoden_zugriff(m: u32, ctxk: i32) -> bool {
+/// darfRufen(m, ck): darf Code der Klasse ctxk (-1 = außerhalb) m rufen?
+pub fn darf_rufen(m: u32, ctxk: i32) -> bool {
     let me = meth(m);
-    if me.sicht == 0 || me.klasse < 0 { return true; }
+    me.sicht == 0 || me.klasse < 0 || ctxk == me.klasse || (me.sicht == SICHT_FAMILIE && erbt_von(ctxk, me.klasse))
+}
+
+pub fn pruefe_methoden_zugriff(m: u32, ctxk: i32) -> bool {
+    if darf_rufen(m, ctxk) { return true; }
+    let me = meth(m);
     if me.sicht == SICHT_GEHEIM {
-        if ctxk == me.klasse { return true; }
         let mut t = Tb::neu();
         t.s("Methode '").name(me.name).s("' ist geheimrezept in '").name(kl(me.klasse as u32).name).s("' – Zugriff verweigert.");
         wirf_tb(K_ZUGRIFFS, &t);
         return false;
     }
-    let mut k = ctxk;
-    while k >= 0 { if k == me.klasse { return true; } k = kl(k as u32).basis; }
     let mut t = Tb::neu();
     t.s("Methode '").name(me.name).s("' ist familienrezept in '").name(kl(me.klasse as u32).name).s("' – nur für die Familie.");
     wirf_tb(K_ZUGRIFFS, &t);
@@ -412,8 +470,7 @@ pub fn rufe(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
         A_FUNKTION => rufe_lambda(fw, pos, ben),
         A_GEBUNDEN => {
             let g = obj::<Gebunden>(fw);
-            let l = gebunden_liste(g);
-            rufe_decl(waehle(l, anzahl(pos, ben)), g.obj, pos, ben, knoten, 0)
+            match waehle_gebunden(g, anzahl(pos, ben)) { Some(m) => rufe_decl(m, g.obj, pos, ben, knoten, 0), None => KARTON }
         }
         A_NATIV => {
             let t = crate::z().tiefe;
@@ -437,13 +494,18 @@ pub fn rufe(fw: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
 /// objMethode(o, name, pos, ben, node, sc)
 pub fn obj_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32, mit_sc: bool) -> W {
     let ob = obj::<Obj>(o);
-    if let Some((_, l)) = finde_methode_liste(ob.klasse as i32, name) {
-        let m = waehle(l, anzahl(pos, ben));
+    let ck = if mit_sc { ctxk } else { -1 };
+    if let Some(m) = finde_methode(ob.klasse as i32, name, anzahl(pos, ben), ck) {
         if meth(m).sicht != 0 && mit_sc && !pruefe_methoden_zugriff(m, ctxk) { return KARTON; }
         return rufe_decl(m, o, pos, ben, knoten, 0);
     }
-    if let Some(fe) = obj_feld(o, name) {
-        if ist_funktion(fe.w) { return rufe(fe.w, pos, ben, knoten); }
+    let von_obj = obj_feld(o, name, ck);
+    let empf = if von_obj.is_some() { o } else { KARTON };
+    if let Some(fe) = von_obj.or_else(|| statisches_feld(ob.klasse as i32, name).map(statfeld)) {
+        if ist_funktion(fe.w) {
+            if mit_sc && !pruefe_zugriff(finfo(fe.info), empf, ctxk, name) { return KARTON; }
+            return rufe(fe.w, pos, ben, knoten);
+        }
     }
     // Herd H-K13: eingebaute Methoden der Basisklasse Kniff (teil(), leere Rückrufe)
     if let Some(r) = crate::herd::kniff_methode(o, name) { return r; }
@@ -456,8 +518,7 @@ pub fn obj_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32
 
 /// statischerAufruf(k, name, …)
 pub fn statischer_aufruf(k: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32, ctxd: W, mit_sc: bool) -> W {
-    if let Some((_, l)) = finde_methode_liste(k as i32, name) {
-        let m = waehle(l, anzahl(pos, ben));
+    if let Some(m) = finde_methode(k as i32, name, anzahl(pos, ben), -1) {
         if meth(m).sicht != 0 && mit_sc && !pruefe_methoden_zugriff(m, ctxk) { return KARTON; }
         let me = meth(m);
         let mut dies = KARTON;
@@ -466,7 +527,10 @@ pub fn statischer_aufruf(k: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32, c
     }
     if let Some(i) = statisches_feld(k as i32, name) {
         let w = statfeld(i).w;
-        if ist_funktion(w) { return rufe(w, pos, ben, knoten); }
+        if ist_funktion(w) {
+            if mit_sc && !pruefe_zugriff(finfo(statfeld(i).info), KARTON, ctxk, name) { return KARTON; }
+            return rufe(w, pos, ben, knoten);
+        }
     }
     let mut t = Tb::neu();
     t.s("Methode '").name(name).s("' gibt es in Klasse ").name(kl(k).name).s(" nicht.");
@@ -493,30 +557,37 @@ pub fn rufe_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i3
 }
 
 // ---------------------------------------------------------------- Objekte
-pub fn instanziiere(k: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
+/// ctxk: Klasse, deren Code `neu` ruft (-1 = außerhalb) – für die Sichtbarkeit des Konstruktors
+pub fn instanziiere(k: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32) -> W {
     if kl(k).rohling { wirf_ananas(K_ROHLING, "Ein Rohling ist nicht essbar."); return KARTON; }
     unsafe { INSTANZEN += 1.0; }
     let mut kette = Vec::new();
     let mut c = k as i32;
     while c >= 0 { kette.push(c as u32); c = kl(c as u32).basis; }
     let mut felder: Vec<Feld> = Vec::new();
+    let mut verdeckt: Vec<Feld> = Vec::new();
     let o = neu_w(Obj { art: A_OBJ, klasse: k, nr: unsafe { INSTANZEN }, felder: Vec::new(), zugeklappt: ist_calzone(k as i32) as u32, nachricht: neu_str(""), cache: 0, kniff: 0 });
     for &c in kette.iter().rev() {
         for &fi in kl(c).felder.iter() {
             let info = finfo(fi);
             let fe = Feld { w: standard_wert(info.typ), info: fi, besitzer: p(o) };
             match felder.iter_mut().find(|x| finfo(x.info).name == info.name) {
-                Some(x) => *x = fe,
+                Some(x) => {
+                    let alt = core::mem::replace(x, fe);
+                    // ein Geheimrezept der Basisklasse bleibt für ihren eigenen Code bestehen (§14.9)
+                    if finfo(alt.info).sicht == SICHT_GEHEIM && finfo(alt.info).klasse != c { verdeckt.push(alt); }
+                }
                 None => felder.push(fe),
             }
         }
     }
+    felder.append(&mut verdeckt);
     obj::<Obj>(o).felder = felder;
-    konstruiere(k, o, pos, ben, knoten);
+    konstruiere(k, o, pos, ben, knoten, ctxk);
     o
 }
 
-pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben, knoten: i32) {
+pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32) {
     if crate::sig() { return; }
     let kk = kl(k);
     if k == K_ANANAS && kk.eingebaut {
@@ -524,7 +595,7 @@ pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben, knoten: i32) {
         return;
     }
     if kk.ktoren.is_empty() {
-        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, pos, ben, knoten); }
+        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, pos, ben, knoten, k as i32); }
         else if !pos.is_empty() || !ben.is_empty() {
             let mut t = Tb::neu();
             t.s("Klasse '").name(kk.name).s("' hat keinen Konstruktor, bekam aber Argumente.");
@@ -536,10 +607,16 @@ pub fn konstruiere(k: u32, o: W, pos: &[W], ben: &Ben, knoten: i32) {
         return;
     }
     let m = waehle(&kk.ktoren, anzahl(pos, ben));
+    if !darf_rufen(m, ctxk) {
+        let mut t = Tb::neu();
+        t.s("Konstruktor von '").name(kk.name).s(if meth(m).sicht == SICHT_GEHEIM { "' ist geheimrezept – Zugriff verweigert." } else { "' ist familienrezept – nur für die Familie." });
+        wirf_tb(K_ZUGRIFFS, &t);
+        return;
+    }
     let fnid = meth(m).fnid as u32;
     let blk = match binde(fnid, pos, ben, &|t: &mut Tb| { t.s("Konstruktor von '").name(kl(k).name).s("'"); }, true) { Some(a) => a, None => return };
     if !meth(m).hat_unten {
-        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, &[], &[], knoten); if crate::sig() { args_pop(blk); return; } }
+        if kk.basis >= 0 { konstruiere(kk.basis as u32, o, &[], &[], knoten, k as i32); if crate::sig() { args_pop(blk); return; } }
         feld_init(k, o);
         if crate::sig() { args_pop(blk); return; }
     }
@@ -614,19 +691,11 @@ pub extern "C" fn rt_rufe_ziel(fw: W, args: u32, npos: u32, bennamen: u32, nben:
     let r = if (fw >> 32) == (MLISTE >> 32) {
         let k = ((fw >> 16) & 0xFFFF) as u32;
         let id = (fw & 0xFFFF) as u32;
-        let l = methoden_von(k, id);
         let dobj = if art(ctxd) == A_OBJ { ctxd } else { KARTON };
-        let m = waehle(l, anzahl(pos, &ben));
-        if meth(l[0]).sicht != 0 && !pruefe_methoden_zugriff(m, ctxk) { KARTON } else { rufe_decl(m, dobj, pos, &ben, knoten, 0) }
-    } else if art(fw) == A_GEBUNDEN && {
-        let g = obj::<Gebunden>(fw);
-        let l = gebunden_liste(g);
-        !l.is_empty() && meth(l[0]).sicht != 0
-    } {
-        let g = obj::<Gebunden>(fw);
-        let l = gebunden_liste(g);
-        let m = waehle(l, anzahl(pos, &ben));
-        if !pruefe_methoden_zugriff(m, ctxk) { KARTON } else { rufe_decl(m, g.obj, pos, &ben, knoten, 0) }
+        match finde_methode(k as i32, id, anzahl(pos, &ben), ctxk) {
+            Some(m) if pruefe_methoden_zugriff(m, ctxk) => rufe_decl(m, dobj, pos, &ben, knoten, 0),
+            _ => KARTON,
+        }
     } else {
         rufe(fw, pos, &ben, knoten)
     };
@@ -652,7 +721,7 @@ pub extern "C" fn rt_feld_ctx(name: u32, ctxd: W, ctxk: i32) -> W {
 /// feldImKontext(ctx, name) → Feld (mit Zugriffsprüfung bei geheimrezept)
 pub fn feld_ctx_ziel(id: u32, ctxd: W, ctxk: i32) -> Option<&'static mut Feld> {
     if art(ctxd) == A_OBJ {
-        if let Some(fe) = obj_feld(ctxd, id) {
+        if let Some(fe) = obj_feld(ctxd, id, ctxk) {
             let fi = finfo(fe.info);
             if fi.sicht == SICHT_GEHEIM && fi.klasse as i32 != ctxk { pruefe_zugriff(fi, ctxd, ctxk, id); }
             return Some(fe);
@@ -681,7 +750,7 @@ pub extern "C" fn rt_mem_ziel(o: W, name: u32, ctxk: i32) -> u32 {
     if o == KARTON || o == UNDEF { wirf_leer(); return 0; }
     match art(o) {
         A_OBJ => {
-            let fe: &mut Feld = match obj_feld(o, id) {
+            let fe: &mut Feld = match obj_feld(o, id, ctxk) {
                 Some(fe) => fe,
                 None => match statisches_feld(obj::<Obj>(o).klasse as i32, id) {
                     Some(i) => statfeld(i),
@@ -757,10 +826,12 @@ pub extern "C" fn rt_feldvar_schreiben(fe: u32, w: W, name: u32, ctxd: W, ktor: 
 #[no_mangle]
 pub extern "C" fn rt_feld_init(o: W, k: i32, name: u32, w: W) {
     let id = name_id(ptr_w(name));
-    let fe = if o != KARTON { obj_feld(o, id) } else { statisches_feld(k, id).map(statfeld) };
+    let fe = if o != KARTON { obj_feld(o, id, k) } else { statisches_feld(k, id).map(statfeld) };
     if let Some(fe) = fe {
-        let fi = finfo(fe.info);
-        if fi.typ != 0 && !pruefe_typ(fi.typ, w, id) { return; }
+        // geprüft wird der Typ der eigenen Deklaration, auch wenn eine Unterklasse das Feld mit anderem Typ neu deklariert
+        let eigen = if o != KARTON { kl(k as u32).felder.iter().copied().find(|&i| finfo(i).name == id) } else { None };
+        let typ = finfo(eigen.unwrap_or(fe.info)).typ;
+        if typ != 0 && !pruefe_typ(typ, w, id) { return; }
         fe.w = w;
     }
 }
@@ -779,7 +850,7 @@ pub fn mitglied(o: W, id: u32, ctxk: i32) -> W {
     match art(o) {
         A_OBJ => {
             let ob = obj::<Obj>(o);
-            if let Some(fe) = obj_feld(o, id) {
+            if let Some(fe) = obj_feld(o, id, ctxk) {
                 let fi = finfo(fe.info);
                 if fi.sicht != 0 && !pruefe_zugriff(fi, o, ctxk, id) { return KARTON; }
                 if fe.w == WEG { wirf_weg(id); return KARTON; }
@@ -791,9 +862,7 @@ pub fn mitglied(o: W, id: u32, ctxk: i32) -> W {
                 if fi.sicht != 0 && !pruefe_zugriff(fi, KARTON, ctxk, id) { return KARTON; }
                 return fe.w;
             }
-            if let Some((k, _)) = finde_methode_liste(ob.klasse as i32, id) {
-                return neu_w(Gebunden { art: A_GEBUNDEN, klasse: k as i32, obj: o, name: id, global: 0 });
-            }
+            if let Some((k, l)) = finde_methode_liste(ob.klasse as i32, id) { return binde_methode(o, k, l, id, ctxk); }
             if crate::std_m::ist_obj_nativ(o, id) || (kniff_name(id) && ist_kniff_klasse(ob.klasse as i32)) {
                 return neu_w(Nativ { art: A_NATIV, was: 0, empf: o, name: id, modul: ctxk as u32 });
             }
@@ -810,9 +879,7 @@ pub fn mitglied(o: W, id: u32, ctxk: i32) -> W {
                 if fi.sicht != 0 && !pruefe_zugriff(fi, KARTON, ctxk, id) { return KARTON; }
                 return fe.w;
             }
-            if let Some((kk, _)) = finde_methode_liste(k as i32, id) {
-                return neu_w(Gebunden { art: A_GEBUNDEN, klasse: kk as i32, obj: KARTON, name: id, global: 0 });
-            }
+            if let Some((kk, l)) = finde_methode_liste(k as i32, id) { return binde_methode(KARTON, kk, l, id, ctxk); }
             let mut t = Tb::neu();
             t.s("Feld '").name(id).s("' gibt es in Klasse ").name(kl(k).name).s(" nicht.");
             wirf_tb(K_LAUFZEIT, &t);

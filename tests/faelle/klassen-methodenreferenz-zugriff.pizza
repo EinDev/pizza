@@ -1,0 +1,40 @@
+// Methodenreferenzen: Zugriff wird beim Erzeugen geprüft, aufrufen darf danach jeder (§3, §14.9)
+klasse P {
+  geheimrezept salami g() { serviere (42); }
+  familienrezept salami fam(salami x) { serviere (x * 2); }
+  tiefkühl geheimrezept salami s() { serviere (9); }
+  salami o() { serviere (0); }
+  geheimrezept salami o(salami x) { serviere (x); }
+  Rezept erlaubt() { serviere (dies.g); }
+  Rezept erlaubtO() { serviere (dies.o); }
+  Rezept erlaubtS() { serviere (P.s); }
+  Blech<salami> doppelt() { serviere ([1, 2].belege(dies.fam)); }
+}
+klasse U erbt P {
+  salami b() { serviere (unten.g()); }
+  Rezept bRef() { serviere (unten.g); }
+  salami f() { serviere (unten.fam(4) + (unten.fam)(5)); }
+}
+leer versuch(Rezept r) { probier { Bote.sage(r()); } verbrannt (ZugriffsAnanas a) { Bote.sage(a.nachricht()); } }
+P p = neu P();
+versuch(() -> (p.g)());
+versuch(() -> (P.s)());
+versuch(() -> [1, 2].belege(p.fam));
+versuch(() -> neu U().b());
+versuch(() -> neu U().bRef());
+versuch(() -> neu U().f());
+Bote.sage(p.erlaubt()());
+Rezept h = p.erlaubt();
+Bote.sage(h());
+Bote.sage(h.frisch());
+klasse Fremd { salami ruf(Rezept r) { serviere (r()); } }
+Bote.sage(neu Fremd().ruf(h));
+Rezept s = p.erlaubtS();
+Bote.sage(s());
+Bote.sage(p.doppelt());
+// nur die erlaubten Überladungen sind von außen erreichbar
+Rezept o = p.o;
+versuch(() -> o());
+versuch(() -> o(5));
+Rezept o2 = p.erlaubtO();
+versuch(() -> o2(5));

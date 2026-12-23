@@ -169,7 +169,7 @@
             c.i32(this.text(r.name)).i32(r.flags); call('rt_klasse'); c.op(OP.drop);
             for (const fd of r.felder) { c.i32(r.idx).i32(this.text(fd.name)).i32(fd.typ ? this.text(fd.typ) : 0).i32(fd.flags).i32(fd.sicht); call('rt_feld'); }
             for (const m of r.methoden) { c.i32(r.idx).i32(this.text(m.name)).i32(m.fn === null ? -1 : m.fn).i32(m.flags).i32(m.sicht).i32(m.nparam).i32(m.pos); call('rt_methode'); c.op(OP.drop); }
-            for (const m of r.ktoren) { c.i32(r.idx).i32(m.fn).i32(m.hatUnten ? 1 : 0); call('rt_ktor'); c.op(OP.drop); }
+            for (const m of r.ktoren) { c.i32(r.idx).i32(m.fn).i32(m.hatUnten ? 1 : 0).i32(m.sicht); call('rt_ktor'); c.op(OP.drop); }
             break;
           }
           case 'rezeptur': c.i32(this.text(r.name)); call('rt_rezeptur'); c.op(OP.drop); rezNamen.push(r); rezIdx++; break;
@@ -632,7 +632,7 @@
         case 'mem': {
           const o = this.ausdr(e.obj); this.konv(o, 'W');
           c.i32(this.be.text(e.name)).i32(this.ctxk());
-          this.effekt('rt_mem', e.tf);
+          this.effekt(e.obj.k === 'unten' ? 'rt_unten_mem' : 'rt_mem', e.tf);
           return 'W';
         }
         case 'dies': {
@@ -661,7 +661,7 @@
           const a = this.argTemps(e.args);
           c.i32(this.be.text(e.typ));
           this.argPush(a);
-          c.i32(e.p);
+          c.i32(e.p).i32(this.ctxk());
           this.effekt('rt_neu', e.tf);
           return 'W';
         }

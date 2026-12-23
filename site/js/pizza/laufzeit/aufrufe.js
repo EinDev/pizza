@@ -49,14 +49,17 @@ class LaufzeitAufrufe {
   }
 
   objMethode(o, name, pos, ben, node, sc) {
-    const l = this.findeMethodeListe(o.klasse, name);
-    if (l !== null) {
-      const m = this.waehle(l, this.anzahl(pos, ben));
-      if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, sc.ctx);
+    const ck = sc ? sc.ctx.klasse : null;
+    const m = this.findeMethode(o.klasse, name, this.anzahl(pos, ben), ck);
+    if (m !== null) {
+      if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, ck);
       return this.rufeDecl(m, o, pos, ben, node, 'normal');
     }
-    const f = o.felder.get(name);
-    if (f !== undefined && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) return this.rufe(f.w, pos, ben, node);
+    const of = this.objFeld(o, name, ck), f = of !== null ? of : this.statischesFeld(o.klasse, name);
+    if (f !== null && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) {
+      if (f.mod !== null && sc) this.pruefeZugriff(f, of !== null ? o : null, sc.ctx, name);
+      return this.rufe(f.w, pos, ben, node);
+    }
     if (this.istAnanasKlasse(o.klasse)) {
       const a = ANANAS_M[name];
       if (a !== undefined) return a.call(this, o, pos, ben, node);
@@ -69,22 +72,24 @@ class LaufzeitAufrufe {
   }
 
   statischerAufruf(k, name, pos, ben, node, sc) {
-    const l = this.findeMethodeListe(k, name);
-    if (l !== null) {
-      const m = this.waehle(l, this.anzahl(pos, ben));
-      if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, sc.ctx);
+    const m = this.findeMethode(k, name, this.anzahl(pos, ben), null);
+    if (m !== null) {
+      if (m.sicht !== null && sc) this.pruefeMethodenZugriff(m, sc.ctx.klasse);
       let dies = null;
       if (!m.statisch && sc && sc.ctx.dies instanceof Obj && this.instanzVon(sc.ctx.dies, m.klasse)) dies = sc.ctx.dies;
       return this.rufeDecl(m, dies, pos, ben, node, 'normal');
     }
     const f = this.statischesFeld(k, name);
-    if (f !== null && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) return this.rufe(f.w, pos, ben, node);
+    if (f !== null && (f.w instanceof Funktion || f.w instanceof Gebunden || f.w instanceof NativFn)) {
+      if (f.mod !== null && sc) this.pruefeZugriff(f, null, sc.ctx, name);
+      return this.rufe(f.w, pos, ben, node);
+    }
     throw this.ananas('LaufzeitAnanas', 'Methode \'' + name + '\' gibt es in Klasse ' + k.name + ' nicht.');
   }
 
   rufe(f, pos, ben, node) {
     if (f instanceof Funktion) return this.rufeLambda(f, pos, ben);
-    if (f instanceof Gebunden) return this.rufeDecl(this.waehle(f.liste, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'normal');
+    if (f instanceof Gebunden) return this.rufeDecl(this.waehleGebunden(f, this.anzahl(pos, ben)), f.obj, pos, ben, node, 'normal');
     if (f instanceof NativFn) {
       if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
       const v = f.fn.call(this, pos, ben, node);
@@ -260,31 +265,48 @@ class LaufzeitAufrufe {
   }
 
   namenAufruf(n, sc) {
-    const f = this.aufrufZiel(n.name, sc);
-    if (f === AUTO) return this.schieb(n, sc);
-    if (f instanceof Gebunden && f.liste[0].sicht !== null) {
-      const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
-      const m = this.waehle(f.liste, this.anzahl(pos, ben));
-      this.pruefeMethodenZugriff(m, sc.ctx);
-      return this.rufeDecl(m, f.obj, pos, ben, n, 'normal');
+    const v = this.lokaleVar(n.name, sc);
+    if (v === null) {
+      const k = this.methodenKlasse(n.name, sc.ctx);
+      if (k !== null) return this.kontextMethode(k, n, sc);
     }
+    const f = v !== null ? v.w : this.aufrufZiel(n.name, sc);
+    if (f === AUTO) return this.schieb(n, sc);
     return this.rufe(f, this.posArgs(n.args, sc), this.benArgs(n.args, sc), n);
   }
 
-  aufrufZiel(name, sc) {
+  // lokale Variable bis zur Methodengrenze, sonst null
+  lokaleVar(name, sc) {
     for (let s = sc; s !== null; s = s.parent) {
       const v = s.vars.get(name);
       if (v !== undefined) {
         if (v.weg) throw this.weggeschoben(name);
-        return v.w;
+        return v;
       }
       if (s.grenze) break;
     }
+    return null;
+  }
+
+  // Klasse, ab der ein unqualifizierter Aufruf name() seine Methode sucht; null = der Kontext hat keine solche Methode
+  methodenKlasse(name, ctx) {
+    if (ctx.klasse === null) return null;
+    if (ctx.dies instanceof Obj && this.findeMethodeListe(ctx.dies.klasse, name) !== null) return ctx.dies.klasse;
+    return this.findeMethodeListe(ctx.klasse, name) !== null ? ctx.klasse : null;
+  }
+
+  kontextMethode(k, n, sc) {
+    const ctx = sc.ctx;
+    const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
+    const m = this.findeMethode(k, n.name, this.anzahl(pos, ben), ctx.klasse);
+    if (m.sicht !== null) this.pruefeMethodenZugriff(m, ctx.klasse);
+    return this.rufeDecl(m, ctx.dies instanceof Obj ? ctx.dies : null, pos, ben, n, 'normal');
+  }
+
+  aufrufZiel(name, sc) {
     const ctx = sc.ctx;
     if (ctx.klasse !== null) {
       const d = ctx.dies instanceof Obj ? ctx.dies : null;
-      const l = this.findeMethodeListe(d !== null ? d.klasse : ctx.klasse, name) || (d !== null ? this.findeMethodeListe(ctx.klasse, name) : null);
-      if (l !== null) return new Gebunden(d, l, name);
       // Herd H-K13: `teil()` & Co. in einer Kniff-Klasse – nach den eigenen Methoden, vor globalen Namen
       if (d !== null && KNIFF_NAMEN.has(name) && this.istKniffKlasse(d.klasse)) return this.kniffNativ(d, name, sc);
     }
@@ -309,21 +331,22 @@ class LaufzeitAufrufe {
     const ctx = sc.ctx;
     const pos = this.posArgs(n.args, sc), ben = this.benArgs(n.args, sc);
     if (ctx.klasse === null || ctx.klasse.basis === null) throw this.ananas('LaufzeitAnanas', '\'unten\' gibt es hier nicht – keine Basisklasse.');
-    const l = this.findeMethodeListe(ctx.klasse.basis, n.name);
-    if (l !== null) {
-      const m = this.waehle(l, this.anzahl(pos, ben));
+    const basis = ctx.klasse.basis;
+    const m = this.findeMethode(basis, n.name, this.anzahl(pos, ben), null);
+    if (m !== null) {
+      if (m.sicht !== null) this.pruefeMethodenZugriff(m, ctx.klasse);
       return this.rufeDecl(m, m.statisch ? null : ctx.dies, pos, ben, n, 'normal');
     }
     if (ctx.dies instanceof Obj) {
-      if (this.istAnanasKlasse(ctx.klasse.basis) && ANANAS_M[n.name]) return ANANAS_M[n.name].call(this, ctx.dies, pos, ben, n);
-      if (KNIFF_NAMEN.has(n.name) && this.istKniffKlasse(ctx.klasse.basis)) return KNIFF_M[n.name].call(this, ctx.dies, pos, ben, n);
-      if (OBJ_M[n.name]) return OBJ_M[n.name].call(this, ctx.dies, pos, ben, n);
+      const f = this.untenNativ(basis, n.name);
+      if (f !== null) return f.call(this, ctx.dies, pos, ben, n);
     }
-    throw this.ananas('LaufzeitAnanas', 'Methode \'' + n.name + '\' gibt es in der Basisklasse \'' + ctx.klasse.basis.name + '\' nicht.');
+    throw this.ananas('LaufzeitAnanas', 'Methode \'' + n.name + '\' gibt es in der Basisklasse \'' + basis.name + '\' nicht.');
   }
 
   // ---------- Objekte ----------
-  instanziiere(k, pos, ben, node) {
+  // ck: Klasse, deren Code `neu` ruft (null = außerhalb) – für die Sichtbarkeit des Konstruktors
+  instanziiere(k, pos, ben, node, ck) {
     if (k.rohling) throw this.ananas('RohlingAnanas', 'Ein Rohling ist nicht essbar.');
     const o = new Obj(k, ++this.instanzen);
     o.zugeklappt = this.istCalzone(k);
@@ -335,28 +358,34 @@ class LaufzeitAufrufe {
         for (const d of f.decls) {
           const v = new Var(standardWert(f.typ), f.typ, f.gebacken);
           v.mod = f.sicht; v.klasse = c; v.besitzer = o;
+          // ein Geheimrezept der Basisklasse bleibt für ihren eigenen Code bestehen (§14.9)
+          const alt = o.felder.get(d.name);
+          if (alt !== undefined && alt.mod === 'geheimrezept' && alt.klasse !== c) (o.verdeckt = o.verdeckt || []).push({ name: d.name, v: alt });
           o.felder.set(d.name, v);
         }
       }
     }
-    this.konstruiere(k, o, pos, ben, node);
+    this.konstruiere(k, o, pos, ben, node, ck);
     return o;
   }
 
-  konstruiere(k, o, pos, ben, node) {
+  konstruiere(k, o, pos, ben, node, ck) {
     if (k.nativKtor !== null) { k.nativKtor(o, pos); return; }
     if (k.ktoren.length === 0) {
-      if (k.basis !== null) this.konstruiere(k.basis, o, pos, ben, node);
+      if (k.basis !== null) this.konstruiere(k.basis, o, pos, ben, node, k);
       else if (pos.length || ben !== null) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keinen Konstruktor, bekam aber Argumente.');
       this.feldInit(k, o);
       return;
     }
     const m = this.waehle(k.ktoren, this.anzahl(pos, ben));
+    if (!this.darfRufen(m, ck)) {
+      throw this.ananas('ZugriffsAnanas', 'Konstruktor von \'' + k.name + '\' ist ' + m.sicht + (m.sicht === 'geheimrezept' ? ' – Zugriff verweigert.' : ' – nur für die Familie.'));
+    }
     const ctx = { dies: o, klasse: k, ktor: true };
     const sc = new Scope(this.global, ctx, true);
     this.bindeParameter(m.params, sc, pos, ben, 'Konstruktor von \'' + k.name + '\'', true);
     if (!m.hatUnten) {
-      if (k.basis !== null) this.konstruiere(k.basis, o, [], null, node);
+      if (k.basis !== null) this.konstruiere(k.basis, o, [], null, node, k);
       this.feldInit(k, o);
     }
     if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
@@ -381,7 +410,7 @@ class LaufzeitAufrufe {
         const sc = new Scope(this.global, ctx, true);
         const v = this.ausw(d.init, sc);
         this.pruefeTyp(f.typ, v, d.name);
-        o.felder.get(d.name).w = v;
+        this.objFeld(o, d.name, k).w = v;
       }
     }
   }

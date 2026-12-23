@@ -168,8 +168,7 @@ pub fn text(v: W) -> W {
 /// `objText(o)`
 pub fn obj_text(o: W) -> W {
     let ob = obj::<Obj>(o);
-    if let Some((_, l)) = finde_methode_liste(ob.klasse as i32, N_ALSTEXT) {
-        let m = waehle(l, 0);
+    if let Some(m) = finde_methode(ob.klasse as i32, N_ALSTEXT, 0, -1) {
         let me = meth(m);
         if me.fnid >= 0 && fnx(me.fnid as u32).params.len() == 0 {
             let r = rufe_decl(m, o, &[], &[], 0, 0);
