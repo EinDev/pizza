@@ -5,5 +5,5 @@ Ein Fortschritt braucht eine Zahl zwischen 0 und 1, nicht "halb".
 Tabelle.Spalten braucht ein Blech, nicht "x".
 Tabelle.setzeZeilen braucht ein Blech, nicht 1.
 In Reiter passen nur Zutaten, nicht 5.
-Wert 'winzig' ist für Stil 'schrift' nicht erlaubt. Erlaubt: klein, normal, gross, mono, riesig.
+Wert 'winzig' ist für Stil 'schrift' nicht erlaubt. Erlaubt: klein, normal, gross, mono, riesig, fett.
 [] [] Tabelle(z16) Reiter(z3) Abschnitt(z4)

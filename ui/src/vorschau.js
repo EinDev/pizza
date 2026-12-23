@@ -134,12 +134,16 @@ export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, beiVerd
     theke.empfange(n);
     if (!fokusOffen || !n || n.op !== "baum") return;
     fokusOffen = false;
-    requestAnimationFrame(() => { if (!eingabeOffen) fokussiere(); });   // nicht, wenn das Programm schon auf eine Eingabe wartet
+    requestAnimationFrame(() => {
+      // nicht, wenn das Programm schon auf eine Eingabe wartet oder selbst etwas fokussiert hat (zeigeDich)
+      const a = document.activeElement;
+      if (!eingabeOffen && (a === theke?.element || !inhalt.contains(a))) fokussiere();
+    });
   }
   /** Fokus ins Fenster: erstes bedienbares Element (weder inaktiv noch versteckt), sonst die Theke-Wurzel – dort hört die Tastatur (K-110). */
   function fokussiere() {
     if (!theke || !offen) return;
-    const ziel = [...inhalt.querySelectorAll("input, button, [tabindex]:not([tabindex='-1'])")].find((e) => !e.disabled && e.getClientRects().length);
+    const ziel = [...inhalt.querySelectorAll("input, button, a[href], [tabindex]:not([tabindex='-1'])")].find((e) => !e.disabled && e.getClientRects().length);
     (ziel || theke.element).focus({ preventScroll: true });
   }
 

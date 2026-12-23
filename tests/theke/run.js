@@ -44,7 +44,7 @@ test("API-Oberfläche", mitUmgebung(({ PizzaTheke, t }) => {
   for (const f of ["erzeuge", "registriere", "arten"]) assert.equal(typeof PizzaTheke[f], "function");
   for (const f of ["empfange", "zerstoere", "schliessen", "setzeThema"]) assert.equal(typeof t[f], "function");
   assert.deepEqual(PizzaTheke.arten().sort(), ["abschnitt", "auswahl", "eingabe", "fortschritt", "haken", "knopf", "reihe", "reiter", "schild",
-    "stapel", "tabelle", "takt", "tastatur"]);
+    "stapel", "tabelle", "takt", "tastatur", "verweis"]);
 }));
 
 test("baum rendert alle v1-Zutaten mit echten Elementen", mitUmgebung(({ t, $ }) => {
@@ -1647,6 +1647,28 @@ test("fenster.js: Ereignisse warten, bis das Programm wartet – Tippen und X w�
   win.close();
 });
 
+test("fenster.js: Zurück-Taste hinter die wartenden Ereignisse, ein Verweis sofort hinaus und nie ans Programm (K-184, K-186)", () => {
+  const fs = require("node:fs");
+  const dir = path.dirname(THEKE);
+  const dom = new JSDOM('<!doctype html><div id="theke"></div>', { runScripts: "outside-only", pretendToBeVisual: true });
+  const win = dom.window, post = [];
+  win.ipc = { postMessage: (t) => post.push(JSON.parse(t)) };
+  for (const f of ["theke.js", "fenster.js"]) win.eval(fs.readFileSync(path.join(dir, f), "utf8"));
+  const an = (n) => win.pizzaThekeEmpfange(JSON.stringify(n));
+  an({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [{ id: "k", art: "knopf", text: "k" }, { id: "v", art: "verweis", text: "v", url: "https://a.example/" }] } });
+  post.length = 0;
+  win.document.querySelector("button").click();
+  an({ op: "zurueck" });
+  win.document.querySelector("a").click();
+  assert.deepEqual(post, [{ typ: "oeffne", url: "https://a.example/" }], "auch während das Programm rechnet");
+  for (const soll of [{ typ: "klick", id: "k" }, { typ: "zurueck" }]) {
+    post.length = 0;
+    an({ op: "warte" });
+    assert.deepEqual(post, [soll]);
+  }
+  win.close();
+});
+
 test("fenster.js: gestaute Schläge eines Takts werden ein Ereignis (K-084)", async () => {
   const fs = require("node:fs");
   const dir = path.dirname(THEKE);
@@ -1874,7 +1896,8 @@ test("Kontrast: Knopfschrift mindestens 4,5:1 in beiden Farbwelten – normal, b
   const grund = REGELN.filter((r) => /\.theke-knopf(?![\w-])/.test(r.wahl) && !/:disabled$/.test(r.wahl))
     .flatMap((r) => ["background", "background-color", "color", "opacity", "filter"].filter((k) => r.werte[k]).map((k) => r.wahl + " " + k + " " + r.werte[k]));
   assert.deepEqual(grund, [".theke-knopf background var(--theke-ton)", ".theke-knopf color var(--theke-ton-text)",
-    ".theke-knopf:hover:not(:disabled) background var(--theke-ton-hover)"]);
+    ".theke-knopf:hover:not(:disabled) background var(--theke-ton-hover)",
+    '.theke .theke-knopf[class*="theke-hintergrund-"]:not(:disabled) color var(--theke-text)']);   // Fläche: siehe Test zu hintergrund
   for (const { werte } of FARBWELTEN) for (const ton of ["tomate", "basilikum", "kruste", "mozzarella"]) for (const zustand of ["", "-hover"]) {
     const k = kontrast(werte[`--theke-${ton}-text`], werte[`--theke-${ton}${zustand}`]);
     assert.ok(k >= 4.5, `${werte["color-scheme"]}: ${ton}${zustand} nur ${k.toFixed(2)}:1`);
@@ -1888,3 +1911,193 @@ test("Kontrast: Balken, Haken und Reiterstrich heben sich ab (3:1), Schrift in T
     assert.ok(gegen(ton + "-schrift") >= 4.5, `${werte["color-scheme"]}: ${ton}-schrift auf ${flaeche} nur ${gegen(ton + "-schrift").toFixed(2)}:1`);
   }
 });
+
+test("Kontrast: jede Schrift auf stil hintergrund mindestens 4,5:1 (K-185)", () => {
+  const regel = (wahl) => { const r = REGELN.filter((x) => x.wahl === wahl); assert.equal(r.length, 1, wahl); return r[0].werte; };
+  // Auf der Fläche wird die Mozzarella-Schrift ersetzt; alle anderen Schriften kommen unverändert aus der Farbwelt
+  const flaeche = regel('.theke .theke-zutat[class*="theke-hintergrund-"]');
+  assert.equal(flaeche.background, "var(--theke-hg)");
+  assert.equal(flaeche["--theke-mozzarella-schrift"], "var(--theke-mozzarella-auf-ton)");
+  for (const { werte } of FARBWELTEN) for (const ton of ["tomate", "basilikum", "kruste", "mozzarella"]) {
+    assert.equal(regel(".theke .theke-hintergrund-" + ton)["--theke-hg"], `var(--theke-${ton}-flaeche)`);
+    for (const schrift of ["text", "text-2", "tomate-schrift", "basilikum-schrift", "kruste-schrift", "mozzarella-auf-ton"]) {
+      const k = kontrast(werte["--theke-" + schrift], werte[`--theke-${ton}-flaeche`]);
+      assert.ok(k >= 4.5, `${werte["color-scheme"]}: ${schrift} auf ${ton} nur ${k.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("Stil: schrift fett und hintergrund (K-185), normal und null entfernen, Unbekanntes wird gewarnt", mitUmgebung(({ t, $, warnungen }) => {
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [
+    { id: "s", art: "schild", text: "x", stil: { schrift: "fett", hintergrund: "tomate", farbe: "kruste" } }] } });
+  const klassen = () => [...$("s").classList].filter((k) => /schrift|hintergrund|farbe/.test(k)).sort();
+  assert.deepEqual(klassen(), ["theke-farbe-kruste", "theke-hintergrund-tomate", "theke-schrift-fett"]);
+  umbau(t, { id: "s", stil: { hintergrund: "basilikum" } });
+  assert.deepEqual(klassen(), ["theke-farbe-kruste", "theke-hintergrund-basilikum", "theke-schrift-fett"]);
+  umbau(t, { id: "s", stil: { hintergrund: "normal", schrift: null } });
+  assert.deepEqual(klassen(), ["theke-farbe-kruste"]);
+  umbau(t, { id: "s", stil: { hintergrund: "mozzarella" } });
+  umbau(t, { id: "w", kinder: [{ id: "s", art: "schild", text: "x" }] });   // ganzer Knoten ohne Stil (K-115)
+  assert.deepEqual(klassen(), []);
+  assert.deepEqual(warnungen, []);
+  umbau(t, { id: "s", stil: { hintergrund: "red; x" } });
+  assert.deepEqual(klassen(), []);
+  assert.equal(warnungen.length, 1);
+}));
+
+test("Eingabe zahl/ganzzahl: Textfeld mit Zifferntastatur, der Text bleibt unverändert (K-183)", mitUmgebung((u) => {
+  const { t, $, ereignisse, warnungen } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [
+    { id: "z", art: "eingabe", wert: "", eingabeart: "zahl" }, { id: "g", art: "eingabe", wert: "", eingabeart: "ganzzahl" }, { id: "n", art: "eingabe", wert: "" }] } });
+  assert.deepEqual(["z", "g", "n"].map((id) => [$(id).type, $(id).getAttribute("inputmode"), $(id).getAttribute("autocomplete")]),
+    [["text", "decimal", "off"], ["text", "numeric", "off"], ["text", null, "off"]]);
+  for (const text of ["320.000", "1.234,56", "320,000"]) tippe(u, $("z"), text);
+  assert.deepEqual(ereignisse.map((e) => e.wert), ["320.000", "1.234,56", "320,000"]);
+  assert.deepEqual(warnungen, []);
+}));
+
+/** Datumsfeld bedienen: wert = fertiges Datum oder "", halb = halb getippt (der Browser meldet dann "" mit badInput). */
+function datumTippen(u, el, wert, halb = false, typ = "input") {
+  Object.defineProperty(el, "validity", { value: { badInput: halb }, configurable: true });
+  el.value = wert;
+  el.dispatchEvent(new u.win.Event(typ, { bubbles: true }));
+}
+
+test("Eingabe datum: meldet nur fertige Daten und das Leeren, jede Änderung einmal (K-183)", mitUmgebung((u) => {
+  const { t, $, win, ereignisse, warnungen } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "d", art: "eingabe", wert: "2026-12-22", platzhalter: "Einzug", eingabeart: "datum", min: "2026-01-01" } });
+  const el = $("d"), enter = () => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  const werte = () => ereignisse.splice(0).map((e) => e.typ + " " + e.wert);
+  assert.deepEqual([el.type, el.value, el.min, el.max, el.getAttribute("aria-label")], ["date", "2026-12-22", "2026-01-01", "9999-12-31", "Einzug"]);
+  datumTippen(u, el, "2026-12-24");
+  datumTippen(u, el, "2026-12-24", false, "change");
+  assert.deepEqual(werte(), ["aenderung 2026-12-24"]);
+  // halb getippt: nichts, auch nicht bei Enter; beim Verlassen kommt das letzte Datum zurück
+  datumTippen(u, el, "", true);
+  enter();
+  assert.deepEqual(werte(), []);
+  el.dispatchEvent(new win.Event("blur"));
+  assert.equal(el.value, "2026-12-24");
+  assert.deepEqual(werte(), []);
+  // ganz leer, zuletzt ohne input-Ereignis (Teil für Teil gelöscht)
+  datumTippen(u, el, "", true);
+  datumTippen(u, el, "", false, "keyup");
+  assert.deepEqual(werte(), ["aenderung "]);
+  el.dispatchEvent(new win.Event("blur"));
+  assert.equal(el.value, "");
+  datumTippen(u, el, "2028-02-29");
+  enter();
+  assert.deepEqual(werte(), ["aenderung 2028-02-29", "enter 2028-02-29"]);
+  // vom Programm: Wert und Grenzen; der gesetzte Wert wird nicht zurückgemeldet
+  umbau(t, { id: "d", wert: "2027-01-02", min: "", max: "2027-12-31" });
+  assert.deepEqual([el.value, el.min, el.max], ["2027-01-02", "", "2027-12-31"]);
+  el.dispatchEvent(new win.Event("blur"));
+  umbau(t, { id: "d", max: "" });
+  assert.equal(el.max, "9999-12-31");
+  datumTippen(u, el, "", true);
+  umbau(t, { id: "d", wert: "" });
+  assert.deepEqual(werte(), []);
+  assert.deepEqual(warnungen, []);
+}));
+
+test("Eingabe datum: ohne Datumsfeld im Browser zählt nur JJJJ-MM-TT", mitUmgebung((u) => {
+  const { t, $, win, ereignisse } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "d", art: "eingabe", wert: "2024-02-29", eingabeart: "datum" } });
+  $("d").type = "text";
+  for (const text of ["2", "2026-02-29", "22.12.2026", "0000-01-01", "2026-13-01"]) datumTippen(u, $("d"), text);
+  assert.deepEqual(ereignisse, []);
+  $("d").dispatchEvent(new win.Event("blur"));
+  assert.equal($("d").value, "2024-02-29");
+  datumTippen(u, $("d"), "2026-03-01");
+  assert.deepEqual(ereignisse.map((e) => e.wert), ["2026-03-01"]);
+}));
+
+test("Eingabe datum: eine neuere Wahl des Gastes gewinnt gegen eine Antwort auf die ältere", mitSchlange((u, schlange) => {
+  const { t, $ } = u;
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "d", art: "eingabe", wert: "", eingabeart: "datum" } });
+  datumTippen(u, $("d"), "2026-01-01");
+  schlange.shift();
+  datumTippen(u, $("d"), "2026-02-02");
+  umbau(t, { id: "d", wert: "2026-01-05" });
+  assert.equal($("d").value, "2026-02-02");
+  schlange.shift();
+  umbau(t, { id: "d", wert: "2026-02-05" });
+  assert.equal($("d").value, "2026-02-05");
+}));
+
+const VERWEIS = { id: "v", art: "verweis", text: "BGB", url: "https://www.gesetze-im-internet.de/bgb/__288.html" };
+
+test("Verweis: echter Link in ein neues Fenster, nur https (K-184)", mitUmgebung(({ t, $, win, ereignisse, warnungen }) => {
+  t.empfange({ v: 1, op: "baum", wurzel: VERWEIS });
+  const el = $("v");
+  assert.deepEqual([el.tagName, el.textContent, el.getAttribute("href"), el.target, el.rel], ["A", "BGB", VERWEIS.url, "_blank", "noopener noreferrer"]);
+  const klick = new win.MouseEvent("click", { bubbles: true, cancelable: true });
+  el.addEventListener("click", (e) => { assert.equal(e.defaultPrevented, false, "ohne oeffne macht es der Browser"); e.preventDefault(); });
+  el.dispatchEvent(klick);
+  assert.deepEqual(ereignisse, [], "das Programm erfährt nichts");
+  umbau(t, { id: "v", text: "" });
+  assert.equal(el.textContent, VERWEIS.url, "ohne Text steht die Adresse da");
+  umbau(t, { id: "v", text: "neu", url: "HTTPS://a:8443?x#y" });
+  assert.deepEqual([el.textContent, el.getAttribute("href")], ["neu", "HTTPS://a:8443?x#y"]);
+  assert.deepEqual(warnungen, []);
+  for (const url of ["javascript:alert(1)", "http://a", "https://u@a/", "https://a/ b", "https://a/\n", "https://", "file:///x", "", null, "https://a/" + "b".repeat(2039)]) {
+    umbau(t, { id: "v", url });
+    assert.equal(el.hasAttribute("href"), false, String(url).slice(0, 30));
+  }
+  assert.equal(warnungen.length, 10);
+}));
+
+test("Verweis: mit optionen.oeffne öffnet die Hülle; Enter gehört dem Link, die Leertaste der Tastatur", (() => {
+  const auf = [];
+  return mitUmgebung(({ t, $, win, doc, ereignisse }) => {
+    t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [VERWEIS, { id: "ta", art: "tastatur" }] } });
+    const klick = (typ, button) => { const e = new win.MouseEvent(typ, { bubbles: true, cancelable: true, button, detail: 1 }); $("v").dispatchEvent(e); return e.defaultPrevented; };
+    $("v").focus();
+    for (const key of ["Enter", " "]) $("v").dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true }));
+    assert.deepEqual(ereignisse.map((e) => e.taste), ["Leertaste"]);
+    assert.equal(klick("click", 0), true);
+    assert.equal(doc.activeElement, t.element, "nach dem Zeigerklick hört wieder die Tastatur");
+    assert.equal(klick("auxclick", 1), true);
+    assert.equal(klick("auxclick", 2), false);
+    assert.deepEqual(auf, [VERWEIS.url, VERWEIS.url]);
+    umbau(t, { id: "v", url: "file:///x" });
+    klick("click", 0);
+    assert.equal(auf.length, 2);
+  }, { oeffne: (url) => auf.push(url) });
+})());
+
+test("zeigeDich: rollt hin und fokussiert Bedienelemente, auch eben erst dazugekommene (K-185)", mitUmgebung(({ t, $, win, doc, warnungen }) => {
+  const gerollt = [];
+  let reduziert = false;
+  win.Element.prototype.scrollIntoView = function (o) { gerollt.push([this.getAttribute("data-theke-id"), o.behavior, o.block]); };
+  win.matchMedia = () => ({ matches: reduziert });
+  const zeige = (id, ...aenderungen) => { gerollt.length = 0; t.empfange({ v: 1, op: "aendere", aenderungen, zeige: id }); return gerollt.slice(); };
+  const kinder = [{ id: "e", art: "eingabe" }, { id: "h", art: "haken", text: "h" }, { id: "a", art: "auswahl", optionen: ["x", "y"], gewaehlt: 2 },
+    { id: "k", art: "knopf", text: "k" }, { id: "s", art: "schild", text: "s" }, { id: "weg", art: "eingabe", sichtbar: false }];
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder } });
+  assert.deepEqual(zeige("e"), [["e", "smooth", "nearest"]]);
+  assert.equal(doc.activeElement, $("e"));
+  zeige("h"); assert.equal(doc.activeElement, $("h").querySelector("input"));
+  zeige("a"); assert.equal(doc.activeElement, $("a").children[1]);
+  // kein Bedienelement zum Ausfüllen: nur rollen, der Fokus bleibt
+  for (const id of ["k", "s"]) { assert.equal(zeige(id)[0][0], id); assert.equal(doc.activeElement, $("a").children[1]); }
+  reduziert = true;
+  assert.deepEqual(zeige("neu", { id: "w", kinder: [...kinder, { id: "neu", art: "eingabe", eingabeart: "datum" }] }), [["neu", "auto", "nearest"]]);
+  assert.equal(doc.activeElement, $("neu"));
+  for (const id of ["weg", "gibtsnicht", null]) assert.deepEqual(zeige(id), []);
+  // der Gast schreibt gerade anderswo: nur rollen
+  const editor = doc.body.appendChild(doc.createElement("textarea"));
+  editor.focus();
+  assert.equal(zeige("e").length, 1);
+  assert.equal(doc.activeElement, editor);
+  assert.deepEqual(warnungen, []);
+}));
+
+test("fenster: zurueck nur, wenn das Programm die Zurück-Taste will (K-186)", (() => {
+  const infos = [];
+  return mitUmgebung(({ t }) => {
+    t.empfange({ v: 1, op: "fenster", titel: "a", breite: 1, hoehe: 2 });
+    t.empfange({ v: 1, op: "fenster", titel: "a", breite: 1, hoehe: 2, zurueck: true });
+    assert.deepEqual(infos, [{ titel: "a", breite: 1, hoehe: 2 }, { titel: "a", breite: 1, hoehe: 2, zurueck: true }]);
+  }, { fenster: (i) => infos.push(i) });
+})());

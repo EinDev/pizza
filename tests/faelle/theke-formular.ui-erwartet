@@ -1,0 +1,19 @@
+{"v":1,"op":"fenster","titel":"Formular","breite":480,"hoehe":360,"zurueck":true}
+{"v":1,"op":"baum","wurzel":{"id":"alles","art":"stapel","kinder":[{"id":"d","art":"eingabe","wert":"2026-12-22","platzhalter":"Einzug","eingabeart":"datum","min":"2026-01-01","max":"2026-12-31"},{"id":"z","art":"eingabe","wert":"","platzhalter":"Preis","eingabeart":"zahl"},{"id":"g","art":"eingabe","wert":"3","eingabeart":"ganzzahl"},{"id":"s","art":"schild","text":"2026-12-22 bis 2026-12-31 ab 2026-01-01","stil":{"schrift":"fett","hintergrund":"basilikum"}},{"id":"v","art":"verweis","text":"BGB","url":"https://www.gesetze-im-internet.de/bgb/__288.html"},{"id":"r","art":"verweis","text":"Rezept","url":"https://pizza.example/?tag=2026-12-22"}]}}
+{"v":1,"op":"aendere","aenderungen":[{"id":"s","text":"2026-12-24 bis 2026-12-31 ab 2026-01-01"},{"id":"r","url":"https://pizza.example/?tag=2026-12-24"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"s","text":" bis 2026-12-31 ab 2026-01-01"},{"id":"r","url":"https://pizza.example/?tag="}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"s","text":"2027-02-28 bis 2026-12-31 ab 2026-01-01"},{"id":"r","url":"https://pizza.example/?tag=2027-02-28"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"s","text":"2028-02-29 bis 2026-12-31 ab 2026-01-01"},{"id":"r","url":"https://pizza.example/?tag=2028-02-29"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"s","text":" bis 2026-12-31 ab 2026-01-01"},{"id":"r","url":"https://pizza.example/?tag="}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"d","max":"2026-06-30"},{"id":"s","text":" bis 2026-06-30 ab 2026-01-01"}]}
+{"v":1,"op":"aendere","aenderungen":[],"zeige":"z"}
+{"v":1,"op":"aendere","aenderungen":[{"id":"d","wert":"2024-02-29","min":"","max":""},{"id":"v","text":"BGB §288","url":"HTTPS://a.example:8443/x?y=[1]#z"},{"id":"s","stil":{"schrift":"fett","hintergrund":null},"text":"2024-02-29 bis  ab "},{"id":"alles","kinder":[{"id":"d","art":"eingabe","wert":"2024-02-29","platzhalter":"Einzug","eingabeart":"datum"},{"id":"z","art":"eingabe","wert":"320,000","platzhalter":"Preis","eingabeart":"zahl"},{"id":"g","art":"eingabe","wert":"4","eingabeart":"ganzzahl"},{"id":"s","art":"schild","text":"2024-02-29 bis  ab ","stil":{"schrift":"fett"}},{"id":"v","art":"verweis","text":"BGB §288","url":"HTTPS://a.example:8443/x?y=[1]#z"},{"id":"r","art":"verweis","text":"Rezept","url":"https://pizza.example/?tag=2024-02-29"},{"id":"neu","art":"eingabe","wert":"","eingabeart":"datum","max":"2030-01-01"}]},{"id":"r","url":"https://pizza.example/?tag=2024-02-29"}],"zeige":"neu","animationen":[{"id":"neu","art":"puls"}]}
+{"v":1,"op":"fenster","titel":"Formular 1","breite":480,"hoehe":360,"zurueck":true}
+{"v":1,"op":"aendere","aenderungen":[{"id":"s","text":"0001-01-01 bis  ab "},{"id":"r","url":"https://pizza.example/?tag=0001-01-01"}]}
+{"v":1,"op":"fenster","titel":"Formular 2","breite":480,"hoehe":360,"zurueck":true}
+{"v":1,"op":"schliesse"}
+{"v":1,"op":"fenster","titel":"Formular 2","breite":480,"hoehe":360}
+{"v":1,"op":"baum","wurzel":{"id":"z2","art":"reihe","kinder":[{"id":"an","art":"knopf","text":"an"},{"id":"neu2","art":"knopf","text":"neu"},{"id":"aus","art":"knopf","text":"aus"}]}}
+{"v":1,"op":"fenster","titel":"Formular 2","breite":480,"hoehe":360,"zurueck":true}
+{"v":1,"op":"fenster","titel":"Formular 2","breite":480,"hoehe":360}
+{"v":1,"op":"schliesse"}

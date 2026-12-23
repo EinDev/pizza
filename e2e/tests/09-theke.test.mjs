@@ -511,3 +511,108 @@ e2e("stil hoehe: Stapel und Abschnitt rollen, ihre Kinder behalten ihre Höhe (K
   assert.equal(unterZeiger, await farbe());
   await schliesseUndWarte(page);
 });
+
+// ---------------------------------------------------------------- Formular: Datum, Zahlen, Verweis, zeigeDich (K-183 … K-186)
+const FORMULAR = [
+  'Theke t = neu Theke("Formular", breite: 360, hoehe: 300);',
+  'Eingabe d = neu Eingabe("2026-03-29", "Einzug", art: "datum", id: "d");',
+  'Eingabe z = neu Eingabe(art: "zahl", id: "z");',
+  'Schild s = neu Schild("", id: "s");',
+  'Schild luecke = neu Schild("");',
+  'luecke.stil("hoehe", 600);',
+  'Eingabe unten_ = neu Eingabe(id: "u");',
+  'salami n = 0;',
+  'leer zeig(margherita was, margherita w) { n++; s.setzeText((n + " " + was + " [" + w + "]")); }',
+  'd.beiAenderung(w -> zeig("datum", w));',
+  'd.beiEnter(w -> { zeig("enter", w); d.setzeWert("2024-02-29"); });',
+  'z.beiAenderung(w -> zeig("zahl", w));',
+  'z.beiEnter(w -> { unten_.zeigeDich(); });',
+  't.zeige(neu Stapel([s, d, z, neu Verweis("BGB", "https://www.gesetze-im-internet.de/bgb/__288.html", id: "v"), luecke, unten_]));',
+  't.bediene();',
+].join("\n");
+
+for (const zone of ["America/Los_Angeles", "Pacific/Auckland", "Europe/Berlin"]) {
+  e2e("Datumsfeld in " + zone + ": wählen, ändern, leeren – kein Tag verschoben (K-183)", async ({ page, oeffne }) => {
+    await page.emulateTimezone(zone);
+    await oeffne();
+    await starteTheke(page, FORMULAR);
+    const D = '#vorschau [data-theke-id="d"]';
+    const wert = () => page.$eval(D, (e) => e.value);
+    assert.deepEqual(await page.$eval(D, (e) => [e.type, e.value]), ["date", "2026-03-29"]);
+    // Tag, Monat, Jahr stehen in der Reihenfolge der Browser-Sprache (je nach Rechner de oder en-US)
+    const folge = await page.evaluate(() => new Intl.DateTimeFormat().formatToParts(new Date()).map((t) => t.type).filter((t) => t !== "literal"));
+    const auf = async (teil) => { await page.click(D, { offset: { x: 16, y: 18 } }); for (let i = folge.indexOf(teil); i > 0; i--) await page.keyboard.press("ArrowRight"); };
+    const tippe = async (teile) => { for (const [teil, ziffern] of Object.entries(teile)) { await auf(teil); await page.keyboard.type(ziffern); } };
+    await tippe({ month: "12", day: "31" });
+    await page.waitForFunction(() => /datum \[2026-12-31\]$/.test(document.querySelector('#vorschau [data-theke-id="s"]').textContent));
+    assert.equal(await wert(), "2026-12-31");
+    // Pfeil im Tag: einen Tag zurück
+    await auf("day");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(() => /datum \[2026-12-30\]$/.test(document.querySelector('#vorschau [data-theke-id="s"]').textContent));
+    // halb gelöscht: das Programm hört nichts, beim Verlassen steht das alte Datum wieder da
+    const vorher = await page.$eval('#vorschau [data-theke-id="s"]', (e) => e.textContent);
+    await page.keyboard.press("Backspace");
+    assert.equal(await page.$eval(D, (e) => e.validity.badInput), true);
+    await page.focus('#vorschau [data-theke-id="z"]');
+    assert.equal(await wert(), "2026-12-30");
+    assert.equal(await page.$eval(D, (e) => e.validity.badInput), false);
+    assert.equal(await page.$eval('#vorschau [data-theke-id="s"]', (e) => e.textContent), vorher);
+    // Teil für Teil geleert → genau einmal ""
+    for (const teil of folge) { await auf(teil); await page.keyboard.press("Backspace"); }
+    await page.waitForFunction(() => /datum \[\]$/.test(document.querySelector('#vorschau [data-theke-id="s"]').textContent));
+    // Enter meldet das Datum, das Programm setzt ein anderes
+    await tippe({ day: "02", month: "01", year: "2027" });
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => /enter \[2027-01-02\]$/.test(document.querySelector('#vorschau [data-theke-id="s"]').textContent));
+    await page.waitForFunction((sel) => document.querySelector(sel).value === "2024-02-29", {}, D);
+    await schliesseUndWarte(page);
+  });
+}
+
+e2e("Zahlenfeld: 320.000, 1.234,56 und 320,000 kommen unverändert an (K-183)", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, FORMULAR);
+  const Z = '#vorschau [data-theke-id="z"]';
+  assert.deepEqual(await page.$eval(Z, (e) => [e.type, e.inputMode]), ["text", "decimal"]);
+  for (const text of ["320.000", "1.234,56", "320,000"]) {
+    await page.click(Z, { count: 3 });
+    await page.keyboard.type(text);
+    await page.waitForFunction((t) => document.querySelector('#vorschau [data-theke-id="s"]').textContent.endsWith(" zahl [" + t + "]"), {}, text);
+    assert.equal(await page.$eval(Z, (e) => e.value), text);
+  }
+  await schliesseUndWarte(page);
+});
+
+e2e("Verweis öffnet eine eigene Seite, das Programm bleibt, wo es war; zeigeDich rollt und fokussiert (K-184, K-185)", async ({ page, kontext, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, FORMULAR);
+  await page.click('#vorschau [data-theke-id="z"]');
+  await page.keyboard.type("7");
+  await warteText(page, "s", "1 zahl [7]");
+  const adresse = page.url();
+  for (const oeffnen of [() => page.click('#vorschau [data-theke-id="v"]'), async () => { await page.focus('#vorschau [data-theke-id="v"]'); await page.keyboard.press("Enter"); }]) {
+    const neu = new Promise((ok) => kontext.once("targetcreated", ok));
+    const anfrage = kontext.waitForTarget((t) => t.url().startsWith("https://www.gesetze-im-internet.de/bgb/__288.html"), { timeout: 8000 });
+    await oeffnen();
+    const ziel = await neu;
+    await anfrage;
+    const seite2 = await ziel.page();
+    assert.notEqual(seite2, page);
+    assert.equal(await seite2.evaluate(() => window.opener).catch(() => null), null);
+    await seite2.close();
+    await page.bringToFront();
+  }
+  assert.equal(page.url(), adresse);
+  await warteText(page, "s", "1 zahl [7]");
+  await page.click('#vorschau [data-theke-id="z"]');
+  await page.keyboard.type("8");
+  await warteText(page, "s", "2 zahl [78]");
+  // zeigeDich: das Feld weit unten kommt ins Bild und hat die Schreibmarke
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => {
+    const e = document.querySelector('#vorschau [data-theke-id="u"]'), r = e.getBoundingClientRect(), f = e.closest(".theke").getBoundingClientRect();
+    return document.activeElement === e && r.top >= f.top && r.bottom <= f.bottom + 1;
+  }, { timeout: 8000 });
+  await schliesseUndWarte(page);
+});

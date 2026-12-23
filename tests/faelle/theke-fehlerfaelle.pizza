@@ -18,3 +18,50 @@ probier { neu Stapel(5); } verbrannt (TypAnanas a) { Bote.sage((a.nachricht()));
 probier { s.wert(); } verbrannt (LaufzeitAnanas a) { Bote.sage((a.nachricht())); }
 probier { neu Schild("", id: ""); } verbrannt (LaufzeitAnanas a) { Bote.sage((a.nachricht())); }
 probier { neu Theke("x", breite: 1.5); } verbrannt (LaufzeitAnanas a) { Bote.sage((a.typ())); }
+// K-183: Datum, Art und Grenzen einer Eingabe
+leer versuche(Rezept f) { probier { f(); Bote.sage(("ok")); } verbrannt (LaufzeitAnanas a) { Bote.sage((a.nachricht())); } }
+// So erkennt ein Programm, ob es das Datumsfeld gibt: fangbar, und die ID bleibt frei
+versuche(() -> neu Eingabe(art: "datum", wert: "kein Datum", id: "fühler"));
+versuche(() -> neu Schild("", id: "fühler"));
+versuche(() -> neu Eingabe(art: "uhrzeit"));
+versuche(() -> neu Eingabe(art: ""));
+für (tag : ["2026-02-29", "2024-02-29", "1900-02-29", "2000-02-29", "2026-02-30", "2026-04-31", "2026-13-01", "2026-00-10", "2026-01-00", "0000-01-01", "0001-01-01", "9999-12-31", "10000-01-01",
+  "2026-1-1", "22.12.2026", " 2026-12-22", "2026-12-22T00:00", "2026-12-2٣", "karton", ""]) { versuche(() -> neu Eingabe(tag, art: "datum")); }
+Eingabe d = neu Eingabe("2026-12-22", art: "datum", min: "2026-01-01", max: karton, id: "d");
+versuche(() -> d.setzeWert("2026-02-30"));
+versuche(() -> d.setzeWert(karton));
+versuche(() -> d.setzeMin("morgen"));
+versuche(() -> d.setzeMax("2025-02-29"));
+versuche(() -> d.binde("wert", () -> "gestern"));
+versuche(() -> d.binde("max", () -> "2026-06-31"));
+versuche(() -> d.setzeMax("2026-12-31"));
+versuche(() -> d.binde("art", () -> "zahl"));
+Bote.sage(d.art() + " " + d.wert() + " " + d.min() + " " + d.max());
+versuche(() -> neu Eingabe("2026-02-30", art: "zahl"));
+versuche(() -> neu Eingabe("1", art: "zahl", min: "2026-01-01"));
+versuche(() -> neu Eingabe("1", max: 5));
+versuche(() -> neu Eingabe("1", min: "", max: karton).setzeMin("0"));
+Bote.sage(neu Eingabe(art: karton).art() + " " + neu Eingabe("1", "", "ganzzahl").art());
+// K-184: nur https-Adressen
+für (u : ["https://www.gesetze-im-internet.de/bgb/__288.html", "HTTPS://Pizza.example:8443", "https://a?b=1&c=%20#d", "https://a.b/[x]~'(y)*;@!$", "https://a:1", "http://a", "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x",
+  "https:/a", "https://", "https:///a", "https://nutzer@a/", "https://a:b@c/", "https://a:/", "https://a:123456/", "https://a:80x", "https://ä.de", "https://a/ä", "https://a/ b", " https://a", "https://a/\n", "https://a\\b",
+  "https://a/\"", "https://a/<", "https://a/>", "https://a/^", "https://a/`", "https://a/{", "https://a/|", "https://a/}", "", "https://a_b/"]) { versuche(() -> neu Verweis("x", u)); }
+versuche(() -> neu Verweis("x"));
+versuche(() -> neu Verweis("x", karton));
+versuche(() -> neu Verweis("x", "https://a/" + "b".wiederhole(2038)));
+Bote.sage(neu Verweis("x", "https://a/" + "b".wiederhole(2038)).url().länge());
+probier { neu Verweis("x", "https://a/" + "b".wiederhole(2039)); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.nachricht().länge()); }
+Verweis v = neu Verweis("x", "https://a");
+versuche(() -> v.setzeUrl("http://a"));
+versuche(() -> v.binde("url", () -> "ftp://a"));
+versuche(() -> v.binde("ziel", () -> ""));
+Bote.sage(v + " " + v.text() + " " + v.url());
+// K-185
+versuche(() -> v.stil("hintergrund", "rot"));
+versuche(() -> v.stil("schrift", "kursiv"));
+versuche(() -> v.stil("hintergrund", "tomate").stil("schrift", "fett").zeigeDich());
+versuche(() -> v.binde("text", () -> v.zeigeDich().text()));
+// K-186
+probier { t.beiZurueck(5); } verbrannt (TypAnanas a) { Bote.sage(a.nachricht()); }
+versuche(() -> v.binde("text", () -> { t.beiZurueck(karton); serviere ("x"); }));
+Bote.sage(t.beiZurueck(() -> ja).beiZurueck(karton));

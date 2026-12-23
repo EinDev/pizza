@@ -5,12 +5,12 @@
 const UI_KLASSEN = tabelle({   // tabelle(): ohne Object.prototype – 'constructor' ist keine Zutat
   Schild: 'schild', Knopf: 'knopf', Eingabe: 'eingabe', Haken: 'haken', Stapel: 'stapel', Reihe: 'reihe',
   Takt: 'takt', Fortschritt: 'fortschritt', Abschnitt: 'abschnitt', Tabelle: 'tabelle', Reiter: 'reiter',
-  Auswahl: 'auswahl', Tastatur: 'tastatur'
+  Auswahl: 'auswahl', Tastatur: 'tastatur', Verweis: 'verweis'
 });
 const UI_ART_NAME = {
   schild: 'Schild', knopf: 'Knopf', eingabe: 'Eingabe', haken: 'Haken', stapel: 'Stapel', reihe: 'Reihe',
   takt: 'Takt', fortschritt: 'Fortschritt', abschnitt: 'Abschnitt', tabelle: 'Tabelle', reiter: 'Reiter',
-  auswahl: 'Auswahl', tastatur: 'Tastatur'
+  auswahl: 'Auswahl', tastatur: 'Tastatur', verweis: 'Verweis'
 };
 const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true };
 // Stil-Whitelist (K-068, K-113, K-120): Reihenfolge der Schlüssel ist der Erlaubt-Text der Fehlermeldung (beide Laufzeiten gleich).
@@ -18,14 +18,30 @@ const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true 
 const UI_STIL = tabelle({
   breite: 'zahl', hoehe: 'zahl', abstand: 'zahl',
   ausrichtung: ['links', 'mitte', 'rechts'],
-  schrift: ['klein', 'normal', 'gross', 'mono', 'riesig'],
+  schrift: ['klein', 'normal', 'gross', 'mono', 'riesig', 'fett'],
   farbe: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal'],
   zeilen: 'ganzzahl', mindestbreite: 'zahl',
   // Theke v6 (K-120): senkrechte Lage – an einer Reihe für ihre Kinder, an einer Zutat direkt in einer Reihe für sich selbst
   senkrecht: ['oben', 'mitte', 'unten', 'strecken'],
   // Theke v7 (K-126): Spaltengewichte einer Tabelle – Blech aus Zahlen > 0
-  spalten: 'gewichte'
+  spalten: 'gewichte',
+  // K-185: Hintergrund in einem Ton des Themas, die Schrift bleibt lesbar
+  hintergrund: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal']
 });
+// K-183: was eine Eingabe annimmt; 'zahl' und 'ganzzahl' wählen nur die Bildschirmtastatur
+const UI_EINGABE_ARTEN = ['text', 'datum', 'zahl', 'ganzzahl'];
+// K-183: Kalenderdatum JJJJ-MM-TT, Jahr 0001 … 9999 – reine Rechnung, keine Zeitzone
+function uiDatumOk(t) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (m === null) return false;
+  const j = +m[1], mo = +m[2], tag = +m[3];
+  if (j < 1 || mo < 1 || mo > 12 || tag < 1) return false;
+  const schalt = j % 4 === 0 && (j % 100 !== 0 || j % 400 === 0);
+  return tag <= (mo === 2 ? (schalt ? 29 : 28) : mo === 4 || mo === 6 || mo === 9 || mo === 11 ? 30 : 31);
+}
+// K-184: nur https, Host ohne Anmeldedaten, sonst druckbares ASCII ohne Leerzeichen und " < > \ ^ ` { | }
+const UI_URL = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][!#-;=?-[\]_a-z~]*)?$/i;
+const UI_URL_MAX = 2048;
 // Theke v3 (K-090): Animationsarten (Laufzeit-Liste; Renderer-Registry kennt dieselben Namen)
 const UI_ANIMATIONEN = ['puls', 'huepfen', 'wackeln', 'funkeln', 'einblenden', 'aufpoppen'];
 const UI_ANIM_MAX = 32;  // höchstens 32 Einträge je aendere-Nachricht, weitere entfallen still
@@ -44,6 +60,7 @@ class UiTheke {
   constructor(titel, breite, hoehe) {
     this.titel = titel; this.breite = breite; this.hoehe = hoehe;
     this.wurzel = null; this.gezeigt = false; this.geschlossen = false;
+    this.beiZurueck = null;   // K-186
   }
 }
 class UiZutat {
@@ -61,6 +78,8 @@ class UiZutat {
     this.optionen = null;                                  // Auswahl (K-109)
     this.beiTaste = null;                                  // Tastatur (K-110)
     this.spalten = null; this.zeilen = null;               // Tabelle
+    this.eingabeart = 'text'; this.min = ''; this.max = ''; // Eingabe (K-183)
+    this.url = '';                                         // Verweis (K-184)
     this.abh = null;        // Theke v5 (K-116): Protokollfeld → Set<UiBindung>, die dieses Feld gelesen haben
     this.bindungen = null;  // Theke v5: Feld bzw. 's:'+Stilschlüssel → UiBindung
   }
@@ -104,6 +123,11 @@ const ZUTAT_M = {
     const e = { id: z.id, art };
     if (dauer !== null) e.dauer = dauer;
     this.uiAnimPuffer(e);
+    return z;
+  },
+  // K-185: beim nächsten Senden ins Bild holen und ein Bedienelement fokussieren; nicht gezeigt → nichts
+  'zeigeDich': function (z) {
+    if (this.uiAngezeigt(z)) this.uiZeigeId = z.id;
     return z;
   },
   'sichtbar': function (z, pos) {
@@ -158,6 +182,11 @@ const UI_TABELLEN = {
   eingabe: uiTabelle({
     'wert': function (z) { this.uiLies(z, 'wert'); return z.wert; },
     'setzeWert': uiSetter('wert'),
+    'art': function (z) { return z.eingabeart; },
+    'min': function (z) { this.uiLies(z, 'min'); return z.min; },
+    'setzeMin': uiSetter('min'),
+    'max': function (z) { this.uiLies(z, 'max'); return z.max; },
+    'setzeMax': uiSetter('max'),
     'beiAenderung': function (z, pos) { z.beiAenderung = this.uiFunktion(pos[0], 'beiAenderung'); return z; },
     'beiEnter': function (z, pos) { z.beiEnter = this.uiFunktion(pos[0], 'beiEnter'); return z; }
   }),
@@ -224,13 +253,19 @@ const UI_TABELLEN = {
   // K-110: Tastatur – unsichtbare Zutat wie Takt
   tastatur: uiTabelle(Object.assign({}, UI_AKTIV_M, {
     'beiTaste': function (z, pos) { z.beiTaste = this.uiFunktion(pos[0], 'beiTaste'); return z; }
+  })),
+  // K-184: Verweis – öffnet den Browser, das Programm erfährt davon nichts
+  verweis: uiTabelle(Object.assign({}, UI_TEXT_M, {
+    'url': function (z) { this.uiLies(z, 'url'); return z.url; },
+    'setzeUrl': uiSetter('url')
   }))
 };
 // Theke v5 (K-116): bindbare Eigenschaften je Art (Reihenfolge = Fehlertext „Bindbar: …“); sichtbar, hinweis, marke (K-124) für jede Zutat
 const UI_BINDBAR = {
-  schild: ['text'], knopf: ['text', 'aktiv'], eingabe: ['wert'], haken: ['text', 'an'], stapel: [], reihe: [],
+  schild: ['text'], knopf: ['text', 'aktiv'], eingabe: ['wert', 'min', 'max'], haken: ['text', 'an'], stapel: [], reihe: [],
   takt: ['aktiv', 'intervall'], fortschritt: ['wert', 'text'], abschnitt: ['titel', 'klappbar', 'zu'], tabelle: ['spalten', 'zeilen'],
-  reiter: ['gewaehlt'], auswahl: ['optionen', 'gewaehlt', 'aktiv'], tastatur: ['aktiv']
+  reiter: ['gewaehlt'], auswahl: ['optionen', 'gewaehlt', 'aktiv'], tastatur: ['aktiv'],
+  verweis: ['text', 'url']
 };
 const UI_BINDBAR_ALLE = ['sichtbar', 'hinweis', 'marke'];
 // Protokollfeld → internes Feld der UiZutat, wo die Namen abweichen
@@ -241,10 +276,18 @@ const THEKE_M = tabelle({
   'schliesse': function (t) { this.uiSchliesse(t); return null; },
   'setzeTitel': function (t, pos) {
     t.titel = this.text(pos[0]);
-    if (t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiSende({ v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe }); }
+    if (t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiFenster(t); }
     return t;
   },
   'titel': function (t) { return t.titel; },
+  // K-186: Zurück-Taste; das Fenster erfährt nur, ob es einen Rückruf gibt
+  'beiZurueck': function (t, pos) {
+    const f = this.uiFunktion(pos[0], 'beiZurueck');
+    const neu = (f === null) !== (t.beiZurueck === null);
+    t.beiZurueck = f;
+    if (neu && t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiFenster(t); }
+    return t;
+  },
   'schwebe': function (t, pos, ben, node) {
     const tx = arg(pos, ben, 0, 'text');
     const text = this.text(tx === undefined ? null : tx);

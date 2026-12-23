@@ -1,25 +1,37 @@
-// Bestellformular: Name und Adresse eintragen, prüfen lassen, abschicken.
-// Fehlt etwas, sagt das Schild freundlich Bescheid. Klappt alles, verschwindet
-// das Formular und die Bestätigung erscheint. Enter im letzten Feld schickt auch ab.
+// Bestellformular: Name, Adresse, Wunschdatum und Trinkgeld eintragen, prüfen lassen, abschicken.
+// Fehlt etwas, sagt das Schild freundlich Bescheid und holt das Feld ins Bild. Klappt alles, verschwindet
+// das Formular und die Bestätigung erscheint. Enter in der Postleitzahl schickt auch ab;
+// von der Bestätigung führt ein Knopf zum Formular zurück, unter Android auch die Zurück-Taste.
 
-Theke theke = neu Theke("Bestellung", breite: 400, hoehe: 360);
+Theke theke = neu Theke("Bestellung", breite: 400, hoehe: 520);
 
 Schild kopf = neu Schild("Lieferung nach Hause", id: "kopf");
 kopf.stil("schrift", "gross");
 
 Eingabe name    = neu Eingabe(platzhalter: "Dein Name", id: "name");
 Eingabe strasse = neu Eingabe(platzhalter: "Straße und Hausnummer", id: "strasse");
-Eingabe plz     = neu Eingabe(platzhalter: "Postleitzahl (5 Ziffern)", id: "plz");
+// art wählt die Bildschirmtastatur: "ganzzahl" Ziffern, "zahl" dazu Punkt und Komma. Der Text bleibt, wie er getippt ist.
+Eingabe plz     = neu Eingabe(platzhalter: "Postleitzahl (5 Ziffern)", art: "ganzzahl", id: "plz");
+// "datum" bringt den Kalender mit; wert() ist immer JJJJ-MM-TT oder "". Was min sagt, prüft pruefe() noch einmal.
+margherita AB = "2026-01-01";
+Eingabe datum   = neu Eingabe(platzhalter: "Wunschdatum", art: "datum", min: AB, id: "datum");
+Eingabe trinkgeld = neu Eingabe(platzhalter: "Trinkgeld in Euro, z. B. 1.234,56", art: "zahl", id: "trinkgeld");
 Haken scharf    = neu Haken("Extra scharf (Chili gratis)", id: "scharf");
 Schild hinweis  = neu Schild("", id: "hinweis");
-hinweis.stil("farbe", "tomate");
+hinweis.stil("schrift", "fett").stil("hintergrund", "tomate").sichtbar(nein);
 Knopf senden    = neu Knopf("Bestellen", id: "bestellen");
 
 Schild bestaetigung = neu Schild("", id: "bestaetigung");
-bestaetigung.stil("farbe", "basilikum");
-bestaetigung.sichtbar(nein);
+bestaetigung.stil("hintergrund", "basilikum");
+// Ein Verweis öffnet den Browser; das Programm läuft einfach weiter.
+Verweis quelle  = neu Verweis("Dieses Programm auf GitHub", "https://github.com/EinDev/pizza", id: "quelle");
+// Hier ist Platz für mehr zur Bestellung, z. B. einen Knopf zum Kopieren.
+Reihe extras    = neu Reihe([quelle], id: "extras");
+Knopf nochmal   = neu Knopf("Neue Bestellung", id: "nochmal");
+Stapel fertig   = neu Stapel([bestaetigung, extras, nochmal], id: "fertig");
+fertig.sichtbar(nein);
 
-Stapel formular = neu Stapel([name, strasse, plz, scharf, hinweis, senden], id: "formular");
+Stapel formular = neu Stapel([hinweis, name, strasse, plz, neu Schild("Wann soll geliefert werden?"), datum, trinkgeld, scharf, senden], id: "formular");
 
 salami bestellungen = 0;
 
@@ -30,42 +42,59 @@ diavolo nurZiffern(margherita t) {
     serviere (ja);
 }
 
-// Liefert die erste Beanstandung – oder "" wenn alles passt.
-margherita pruefe() {
-    falls (name.wert().trimme().länge() < 2) { serviere ("Wie heißt du? (mindestens 2 Zeichen)"); }
-    falls (strasse.wert().trimme().istLeer()) { serviere ("Wohin soll die Pizza? Die Straße fehlt."); }
+// Meldet eine Beanstandung und holt das Feld ins Bild, samt Schreibmarke.
+diavolo fehlt(Eingabe feld, margherita text) {
+    hinweis.setzeText((text)).sichtbar(ja);
+    feld.zeigeDich();
+    serviere (nein);
+}
+
+// Meldet die erste Beanstandung – ja, wenn alles passt.
+diavolo pruefe() {
+    falls (name.wert().trimme().länge() < 2) { serviere (fehlt(name, "Wie heißt du? (mindestens 2 Zeichen)")); }
+    falls (strasse.wert().trimme().istLeer()) { serviere (fehlt(strasse, "Wohin soll die Pizza? Die Straße fehlt.")); }
     margherita p = plz.wert().trimme();
-    falls (p.länge() != 5 || !nurZiffern(p)) { serviere ("Die Postleitzahl braucht genau 5 Ziffern."); }
-    serviere ("");
+    falls (p.länge() != 5 || !nurZiffern(p)) { serviere (fehlt(plz, "Die Postleitzahl braucht genau 5 Ziffern.")); }
+    margherita d = datum.wert();
+    falls (d.istLeer()) { serviere (fehlt(datum, "Wann soll die Pizza kommen?")); }
+    falls (d.ersetze("-", "").alsZahl() < AB.ersetze("-", "").alsZahl()) { serviere (fehlt(datum, "An diesem Tag war der Ofen noch kalt.")); }
+    serviere (ja);
 }
 
 leer bestellen() {
-    margherita fehler = pruefe();
-    falls (!fehler.istLeer()) {
-        hinweis.setzeText((fehler));
-        serviere;
-    }
+    falls (!pruefe()) { serviere; }
     bestellungen++;
     margherita p = scharf.an() ? "Margherita mit Chili" : "Margherita";
-    hinweis.setzeText((""));
+    hinweis.sichtbar(nein);
     formular.sichtbar(nein);
     bestaetigung.setzeText(("Danke, " + name.wert().trimme() + "! Deine " + p
-        + " ist unterwegs nach " + strasse.wert().trimme() + ", " + plz.wert().trimme() + "."));
-    bestaetigung.sichtbar(ja);
+        + " kommt am " + datum.wert() + " nach " + strasse.wert().trimme() + ", " + plz.wert().trimme() + "."
+        + (trinkgeld.wert().istLeer() ? "" : "\nTrinkgeld: " + trinkgeld.wert() + " Euro")));
+    fertig.sichtbar(ja);
     kopf.setzeText(("Bestellung angenommen"));
     theke.setzeTitel(("Bestellung #" + bestellungen));
     Bote.sage(("Bestellung #" + bestellungen + ": " + p + " für " + name.wert().trimme()
-        + ", " + strasse.wert().trimme() + ", " + plz.wert().trimme()));
+        + ", " + strasse.wert().trimme() + ", " + plz.wert().trimme() + ", " + datum.wert()));
 }
+
+// Zurück zum Formular: ja = erledigt, nein = wir sind schon da (die Zurück-Taste schließt dann die Theke).
+diavolo zumFormular() {
+    falls (formular.sichtbar()) { serviere (nein); }
+    fertig.sichtbar(nein);
+    formular.sichtbar(ja);
+    kopf.setzeText(("Lieferung nach Hause"));
+    serviere (ja);
+}
+nochmal.beiKlick(() -> { zumFormular(); });
+theke.beiZurueck(zumFormular);
 
 senden.beiKlick(() -> { bestellen(); });
 plz.beiEnter(t -> { bestellen(); });
 // Wer tippt, hat den Hinweis gelesen – also weg damit.
-name.beiAenderung(t -> {
-    falls (!hinweis.text().istLeer()) { hinweis.setzeText(("")); }
-});
+name.beiAenderung(t -> { hinweis.sichtbar(nein); });
+datum.beiAenderung(t -> { hinweis.sichtbar(nein); });
 
-theke.zeige(neu Stapel([kopf, formular, bestaetigung]));
+theke.zeige(neu Stapel([kopf, formular, fertig]));
 theke.bediene();
 
 falls (bestellungen == 0) {

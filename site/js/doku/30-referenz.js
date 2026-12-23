@@ -966,7 +966,7 @@
           art: "details",
           titel: "Alle Zutaten",
           inhalt: [
-            { art: "text", md: "Jedes Bauteil heißt **Zutat**. Alle Zutaten können `id()`, `sichtbar(ja/nein)`, `stil(schlüssel, wert)`, `animiere(art)` und `uebergang(ja/nein)` (siehe *Animationen* unten), `marke(text)` (ein Abzeichen am Reiter, siehe *Reiter*) sowie `binde(eigenschaft, fn)` und `bindeStil(schlüssel, fn)` – eine Eigenschaft oder ein Stil folgt dann einem Ausdruck (siehe *Zettel & Bindungen*). Die verändernden Methoden (`setzeText`, `aktiv`, `stil`, `sichtbar`, `beiKlick` …) geben die Zutat selbst zurück – du kannst sie also **verketten**: `neu Knopf(\"OK\").aktiv(nein).stil(\"farbe\", \"basilikum\")`. Ein erneutes `beiKlick`/`beiAenderung`/`beiTaste` **ersetzt** den alten Rückruf, `karton` entfernt ihn." },
+            { art: "text", md: "Jedes Bauteil heißt **Zutat**. Alle Zutaten können `id()`, `sichtbar(ja/nein)`, `stil(schlüssel, wert)`, `animiere(art)` und `uebergang(ja/nein)` (siehe *Animationen* unten), `marke(text)` (ein Abzeichen am Reiter, siehe *Reiter*), `zeigeDich()` (siehe *Formulare*) sowie `binde(eigenschaft, fn)` und `bindeStil(schlüssel, fn)` – eine Eigenschaft oder ein Stil folgt dann einem Ausdruck (siehe *Zettel & Bindungen*). Die verändernden Methoden (`setzeText`, `aktiv`, `stil`, `sichtbar`, `beiKlick` …) geben die Zutat selbst zurück – du kannst sie also **verketten**: `neu Knopf(\"OK\").aktiv(nein).stil(\"farbe\", \"basilikum\")`. Ein erneutes `beiKlick`/`beiAenderung`/`beiTaste` **ersetzt** den alten Rückruf, `karton` entfernt ihn." },
             {
               art: "tabelle",
               kopf: ["Zutat", "Wozu", "Erzeugen", "Methoden"],
@@ -974,7 +974,8 @@
                 ["`Theke`", "das Fenster", "`neu Theke(titel, breite: 480, hoehe: 360)`", "`zeige(zutat)`, `bediene()`, `schliesse()`, `setzeTitel(t)`, `schwebe(text, bei)`"],
                 ["`Schild`", "Text zum Anzeigen", "`neu Schild(text)`", "`text()`, `setzeText(t)`"],
                 ["`Knopf`", "Knopf zum Klicken", "`neu Knopf(text)` oder `neu Knopf(text, () -> { … })`", "`text()`, `setzeText(t)`, `beiKlick(fn)`, `aktiv(ja/nein)`"],
-                ["`Eingabe`", "einzeiliges Textfeld", "`neu Eingabe(wert: \"\", platzhalter: \"\")`", "`wert()`, `setzeWert(t)`, `beiAenderung(fn)` (bekommt den Text), `beiEnter(fn)`"],
+                ["`Eingabe`", "einzeiliges Textfeld, auf Wunsch mit Kalender oder Zahlentastatur (siehe *Formulare*)", "`neu Eingabe(wert: \"\", platzhalter: \"\", art: \"text\")`", "`wert()`, `setzeWert(t)`, `beiAenderung(fn)` (bekommt den Text), `beiEnter(fn)`"],
+                ["`Verweis`", "Link, der den Browser öffnet", "`neu Verweis(text, \"https://…\")`", "`text()`, `setzeText(t)`, `url()`, `setzeUrl(t)` (siehe *Formulare*)"],
                 ["`Haken`", "Ankreuzfeld", "`neu Haken(text, an: nein)`", "`an()`, `setzeAn(ja/nein)`, `beiAenderung(fn)` (bekommt `ja`/`nein`)"],
                 ["`Stapel`", "Zutaten untereinander", "`neu Stapel([a, b, c])`", "`hinzu(zutat)`, `leeren()`"],
                 ["`Reihe`", "Zutaten nebeneinander", "`neu Reihe([a, b, c])`", "`hinzu(zutat)`, `leeren()`"],
@@ -1122,7 +1123,7 @@
                 ["`binde(eigenschaft, karton)`, `bindeStil(schlüssel, karton)`", "löst die Bindung – danach darf die Eigenschaft wieder von Hand gesetzt werden. Ein erneutes `binde` derselben Eigenschaft ersetzt die alte Bindung."]
               ]
             },
-            { art: "text", md: "**Bindbar sind:** `Schild` `text`; `Knopf` `text`, `aktiv`; `Eingabe` `wert`; `Haken` `text`, `an`; `Takt` `aktiv`, `intervall`; `Fortschritt` `wert`, `text`; `Abschnitt` `titel`, `klappbar`, `zu`; `Tabelle` `spalten`, `zeilen`; `Reiter` `gewaehlt`; `Auswahl` `optionen`, `gewaehlt`, `aktiv`; `Tastatur` `aktiv` – und bei **jeder** Zutat `sichtbar`, `hinweis` und `marke`. Alle Stile gehen über `bindeStil`. Die Kinder eines Stapels sind nicht bindbar: Listen bleiben bei `hinzu` und `leeren`. Etwas anderes ergibt `LaufzeitAnanas: 'farbe' lässt sich an Schild(z1) nicht binden. Bindbar: text, sichtbar, hinweis, marke.`; ohne Funktion `TypAnanas: binde() braucht eine Funktion, z. B. () -> { … }.`" },
+            { art: "text", md: "**Bindbar sind:** `Schild` `text`; `Knopf` `text`, `aktiv`; `Eingabe` `wert`, `min`, `max`; `Verweis` `text`, `url`; `Haken` `text`, `an`; `Takt` `aktiv`, `intervall`; `Fortschritt` `wert`, `text`; `Abschnitt` `titel`, `klappbar`, `zu`; `Tabelle` `spalten`, `zeilen`; `Reiter` `gewaehlt`; `Auswahl` `optionen`, `gewaehlt`, `aktiv`; `Tastatur` `aktiv` – und bei **jeder** Zutat `sichtbar`, `hinweis` und `marke`. Alle Stile gehen über `bindeStil`. Die Kinder eines Stapels sind nicht bindbar: Listen bleiben bei `hinzu` und `leeren`. Etwas anderes ergibt `LaufzeitAnanas: 'farbe' lässt sich an Schild(z1) nicht binden. Bindbar: text, sichtbar, hinweis, marke.`; ohne Funktion `TypAnanas: binde() braucht eine Funktion, z. B. () -> { … }.`" },
             { art: "text", md: "**Quellen: Zettel *und* Zutaten.** Nicht nur `zettel.wert()` wird als Quelle gemerkt, sondern auch jeder **Getter einer Zutat**: `eingabe.wert()`, `haken.an()`, `knopf.aktiv()`, `reiter.gewaehlt()`, `abschnitt.zu()`, `schild.text()` … Tippt der Gast in eine Eingabe oder hakt er etwas an, rechnen alle Bindungen neu, die diesen Getter gelesen haben – ganz ohne `beiAenderung`. Der Pizzarechner braucht so keinen einzigen Rückruf mehr:" },
             {
               art: "code",
@@ -1274,6 +1275,60 @@
             },
             { art: "ausgabe", text: "3 Meldungen gezeigt, 0 übrig" },
             { art: "text", md: "Zwei Schläge zeigen die beiden vorbereiteten Meldungen, dann klickt der Gast auf **Stern verdienen**, der dritte Schlag zeigt „+1 Stern“, der vierte findet die Schlange leer. Willst du Gleiches zusammenfassen („+3 Sterne“) oder nur die letzten fünf behalten, ist das eine Zeile mehr in deinem Rückruf – genau darum ist es keine fertige Zutat." }
+          ]
+        },
+        {
+          art: "details",
+          titel: "Formulare: Datum, Zahlen, Verweis, Zurück-Taste",
+          inhalt: [
+            { art: "text", md: "Eine `Eingabe` nimmt mit `art:` mehr als Text an. Die Art steht beim Erzeugen fest, `art()` liest sie." },
+            {
+              art: "tabelle",
+              kopf: ["`art:`", "Was der Gast bekommt", "Was `wert()` liefert"],
+              zeilen: [
+                ["`\"text\"`", "Textfeld (Standard)", "den Text"],
+                ["`\"datum\"`", "Datumsfeld mit Kalender; `min:` und `max:` begrenzen ihn", "immer `JJJJ-MM-TT` oder `\"\"`, wenn das Feld leer ist"],
+                ["`\"zahl\"`", "Textfeld, am Handy mit Ziffern, Punkt und Komma", "den Text, genau wie getippt: `320.000`, `1.234,56`"],
+                ["`\"ganzzahl\"`", "Textfeld, am Handy mit Ziffern", "den Text, genau wie getippt"]
+              ]
+            },
+            { art: "text", md: "**Datum:** Was kein Kalendertag ist, ergibt schon beim Erzeugen oder Setzen `LaufzeitAnanas: '30.02.2026' ist kein Datum (JJJJ-MM-TT).` Solange der Gast ein Datum erst halb getippt hat, hört dein Programm nichts. `min` und `max` gelten nur für den Kalender: Getippt werden kann auch ein anderer Tag, also prüfe ihn selbst. **Zahlen:** `alsZahl()` liest den Punkt als Komma (`320.000` ist 320) und kennt keine Tausenderpunkte; entscheide im Programm, was gemeint ist." },
+            { art: "text", md: "Ein **`Verweis`** öffnet eine `https`-Adresse im Browser; dein Programm läuft weiter und erfährt nichts davon. Andere Adressen ergeben `LaufzeitAnanas: Ein Verweis braucht eine https-Adresse, nicht 'http://a.de'.` **`zutat.zeigeDich()`** rollt eine Zutat ins Bild und setzt bei einem Feld die Schreibmarke hinein, zum Beispiel beim ersten Fehler." },
+            {
+              art: "code",
+              ausfuehrbar: true,
+              tier: 1,
+              uiEreignisse: [{ typ: "klick", id: "senden" }, { typ: "aenderung", id: "tag", wert: "2026-12-24" }, { typ: "aenderung", id: "preis", wert: "1.234,56" }, { typ: "klick", id: "senden" }],
+              uiErwartet: [
+                {"v":1,"op":"fenster","titel":"Lieferung","breite":480,"hoehe":360},
+                {"v":1,"op":"baum","wurzel":{"id":"z1","art":"stapel","kinder":[{"id":"tag","art":"eingabe","wert":"","eingabeart":"datum","min":"2026-01-01"},{"id":"preis","art":"eingabe","wert":"","platzhalter":"Preis, z. B. 1.234,56","eingabeart":"zahl"},{"id":"fehler","art":"schild","text":"","stil":{"schrift":"fett"}},{"id":"senden","art":"knopf","text":"Senden"},{"id":"mehr","art":"verweis","text":"Mehr über pizza","url":"https://github.com/EinDev/pizza"}]}},
+                {"v":1,"op":"aendere","aenderungen":[{"id":"fehler","text":"Bitte ein Datum wählen."}],"zeige":"tag"},
+                {"v":1,"op":"schliesse"}
+              ],
+              code: z(
+                "Theke theke = neu Theke(\"Lieferung\");",
+                "Eingabe tag = neu Eingabe(art: \"datum\", min: \"2026-01-01\", id: \"tag\");",
+                "Eingabe preis = neu Eingabe(art: \"zahl\", platzhalter: \"Preis, z. B. 1.234,56\", id: \"preis\");",
+                "Schild fehler = neu Schild(\"\", id: \"fehler\").stil(\"schrift\", \"fett\");",
+                "Verweis mehr = neu Verweis(\"Mehr über pizza\", \"https://github.com/EinDev/pizza\", id: \"mehr\");",
+                "Knopf senden = neu Knopf(\"Senden\", id: \"senden\");",
+                "senden.beiKlick(() -> {",
+                "    falls (tag.wert().istLeer()) {",
+                "        fehler.setzeText(\"Bitte ein Datum wählen.\");",
+                "        tag.zeigeDich();",
+                "    } sonst {",
+                "        // hier gilt: Punkt = Tausender, Komma = Dezimalstelle",
+                "        funghi p = preis.wert().ersetze(\".\", \"\").ersetze(\",\", \".\").alsZahl();",
+                "        Bote.sage((\"Lieferung am \" + tag.wert() + \", Preis \" + p));",
+                "        theke.schliesse();",
+                "    }",
+                "});",
+                "theke.zeige(neu Stapel([tag, preis, fehler, senden, mehr]));",
+                "theke.bediene();"
+              )
+            },
+            { art: "ausgabe", text: "Lieferung am 2026-12-24, Preis 1234.56" },
+            { art: "text", md: "**Zurück-Taste (Android):** `theke.beiZurueck(() -> { … })` ruft deine Funktion, wenn der Gast zurück will. `serviere (ja);` heißt: erledigt, die App bleibt offen. `serviere (nein);` schließt die Theke. Ohne `beiZurueck` schließt die Taste immer, `beiZurueck(karton)` entfernt den Rückruf. Im Browser und auf dem Desktop gibt es diese Taste nicht; dort wird die Funktion nie gerufen, bau also auch einen Knopf ein." }
           ]
         },
         {
@@ -1472,8 +1527,9 @@
                 ["`abstand`", "Luft um die Zutat in Pixeln (Ganzzahl ≥ 0)"],
                 ["`ausrichtung`", "`\"links\"`, `\"mitte\"`, `\"rechts\"`"],
                 ["`senkrecht`", "`\"oben\"`, `\"mitte\"`, `\"unten\"`, `\"strecken\"` – die Lage quer zu einer `Reihe`: an der Reihe für **alle** Kinder (ohne Stil stehen sie mittig), an einer Zutat direkt in einer Reihe nur für sie selbst. `\"oben\"` macht zwei verschieden hohe Spalten oben bündig, `\"strecken\"` gleich hoch. Andere Zutaten ignorieren den Schlüssel."],
-                ["`schrift`", "`\"klein\"`, `\"normal\"`, `\"gross\"`, `\"riesig\"`, `\"mono\"`"],
+                ["`schrift`", "`\"klein\"`, `\"normal\"`, `\"gross\"`, `\"riesig\"`, `\"mono\"`, `\"fett\"`"],
                 ["`farbe`", "`\"tomate\"`, `\"basilikum\"`, `\"mozzarella\"`, `\"kruste\"`, `\"normal\"`"],
+                ["`hintergrund`", "dieselben Farben wie `farbe`: ein getönter Kasten hinter der Zutat, die Schrift bleibt in hell und dunkel lesbar"],
                 ["`zeilen`", "ganze Zahl ≥ 1: die Zutat ist **genau** so viele Textzeilen hoch – auch bei kürzerem Text; längerer Text wird mit „…“ abgeschnitten. Wirkt auf den Text von `Schild`, `Knopf` und `Haken`, auf den Titel eines `Abschnitt`s und auf **jede Zelle** einer `Tabelle` (dann teilen sich die Spalten die Breite gleichmäßig – kein Text schiebt eine Spalte); andere Zutaten ignorieren den Schlüssel. Achtung: `stil(\"zeilen\", 1)` sind Textzeilen **je Zelle**, `tabelle.zeilen()` die Datenzeilen."],
                 ["`mindestbreite`", "Pixel (Zahl ≥ 0): die Zutat wird nie schmaler als das, darf aber wachsen – damit Knöpfe stehen bleiben, wenn ihr Text sich ändert"],
                 ["`spalten`", "nur `Tabelle`: Blech aus Zahlen > 0 – die **Gewichte** der Spalten. `[1, 6, 3]` teilt die Breite 10 % · 60 % · 30 %; fehlende Gewichte zählen 1, überzählige entfallen. Die Spalten stehen dann fest: langer Text bricht in der Zelle um (mit `zeilen` wird er abgeschnitten) und schiebt keine Spalte. Achtung, Namensgleichheit: `stil(\"spalten\", …)` sind Breiten, `tabelle.spalten()` die Überschriften."]
@@ -1512,7 +1568,7 @@
               )
             },
             { art: "ausgabe", text: "2 Erfolge" },
-            { art: "text", md: "Unbekannte Schlüssel ergeben `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten.`; unpassende Werte eine `LaufzeitAnanas` mit der Liste der erlaubten Werte (`Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`) bzw. eine `TypAnanas` (`Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`)." }
+            { art: "text", md: "Unbekannte Schlüssel ergeben `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.`; unpassende Werte eine `LaufzeitAnanas` mit der Liste der erlaubten Werte (`Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`) bzw. eine `TypAnanas` (`Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`)." }
           ]
         },
         {

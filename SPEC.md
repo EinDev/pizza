@@ -1077,16 +1077,17 @@ aus `KLAERUNGEN.md` K-056 … K-075 (Stand Referenz-Interpreter da07b46, Rendere
 | `Theke` | Fenster | `(titel = "", breite: 480, hoehe: 360)` | `zeige(zutat)` → Theke, `bediene()`, `schliesse()`, `titel()`, `setzeTitel(t)` |
 | `Schild` | Text | `(text = "")` | `text()`, `setzeText(t)` |
 | `Knopf` | Button | `(text = "", beiKlick?)` (auch `beiKlick: fn`) | `text()`, `setzeText(t)`, `beiKlick(fn)`, `aktiv(diavolo)` / `aktiv()` |
-| `Eingabe` | Textfeld | `(wert: "", platzhalter: "")` | `wert()`, `setzeWert(t)`, `beiAenderung(fn)`, `beiEnter(fn)` |
+| `Eingabe` | Textfeld | `(wert: "", platzhalter: "")`; dazu `art: "text"`, `min: ""`, `max: ""` (§16.11) | `wert()`, `setzeWert(t)`, `beiAenderung(fn)`, `beiEnter(fn)`; `art()`, `min()`, `setzeMin(t)`, `max()`, `setzeMax(t)` |
 | `Haken` | Checkbox | `(text = "", an: nein)` | `an()`, `setzeAn(diavolo)`, `beiAenderung(fn)` |
 | `Stapel` / `Reihe` | Container vertikal / horizontal | `(Blech<Zutat>)` | `hinzu(zutat)` → Container, `leeren()` |
+| `Verweis` (§16.11) | Link nach außen | `(text, url)` | `text()`, `setzeText(t)`, `url()`, `setzeUrl(t)` |
 | `Zettel` (v5, §16.8) | beobachtbarer Wert (keine Zutat) | `(wert = karton)`; v7: `Zettel.aus(fn)` – abgeleitet (§16.10) | `wert()`, `setze(w)` → Zettel |
 
 Basisklasse `Zutat` (`neu Zutat()` → RohlingAnanas): `id()`, `sichtbar(diavolo)` / `sichtbar()`, `stil(schlüssel, wert)`,
-v5: `binde(eigenschaft, fn)`, `bindeStil(schlüssel, fn)` (§16.8), v6: `marke(t)` / `marke()` (Badge am Reiter-Tab, §16.9).
+v5: `binde(eigenschaft, fn)`, `bindeStil(schlüssel, fn)` (§16.8), v6: `marke(t)` / `marke()` (Badge am Reiter-Tab, §16.9), `zeigeDich()` (§16.11).
 Jede Zutat nimmt `id: "…"` im Konstruktor. **Setter liefern die Zutat** (verkettbar); `aktiv()`/`sichtbar()` ohne Argument sind Getter.
 Die Namen `Theke`, `Zutat`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe` (v2: `Takt`, `Fortschritt`, `Abschnitt`, `Tabelle`,
-`Reiter`; v4: `Auswahl`, `Tastatur`) sind eingebaute Klassen: `erbt Knopf` →
+`Reiter`; v4: `Auswahl`, `Tastatur`; §16.11: `Verweis`) sind eingebaute Klassen: `erbt Knopf` →
 PizzaFehler P0010 (nicht erweiterbar); eine **eigene** Klasse gleichen Namens hat Vorrang. Die Programm-Schritte zählen wie bei
 jedem Aufruf (§14.1); **Warten** in `bediene()` kostet weder Schritte noch Zeit noch Ofen-/Lieferbudget.
 
@@ -1149,12 +1150,12 @@ jedem Aufruf (§14.1); **Warten** in `bediene()` kostet weder Schritte noch Zeit
   Merksatz: „Was immer angezeigt wird, nimmt jeden Wert als Text – auch karton. Was man weglassen kann, lässt karton weg.“
 - **Stile (K-068):** `breite`/`hoehe`/`abstand`: Zahl ≥ 0 in Pixeln (Kommazahlen erlaubt, Renderer rundet) –
   `LaufzeitAnanas: Stil 'breite' braucht eine Zahl ≥ 0, nicht -1.` bzw. TypAnanas bei Nicht-Zahl; `ausrichtung` ∈ `links|mitte|rechts`;
-  `schrift` ∈ `klein|normal|gross|mono|riesig`; `farbe` ∈ `tomate|basilikum|mozzarella|kruste|normal`; **K-113:** `zeilen` ganze Zahl ≥ 1
+  `schrift` ∈ `klein|normal|gross|mono|riesig|fett`; `farbe` und **K-185** `hintergrund` ∈ `tomate|basilikum|mozzarella|kruste|normal`; **K-113:** `zeilen` ganze Zahl ≥ 1
   (feste Zeilenzahl mit „…“, wirkt auf den Text von Schild/Knopf/Haken; `TypAnanas: Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`),
   `mindestbreite` Zahl ≥ 0 in Pixeln (`min-width`, jede Zutat); **K-120:** `senkrecht` ∈ `oben|mitte|unten|strecken` (Lage quer zur Reihe,
   §16.9); **K-121:** `zeilen` wirkt auch auf den Abschnitt-Titel und jede Tabellenzelle; **K-126:** `spalten` = Spaltengewichte einer
   Tabelle (nicht leeres Blech aus Zahlen > 0, §16.10). Unbekannter Schlüssel →
-  `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten.`; ungültiger Wert →
+  `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.`; ungültiger Wert →
   `LaufzeitAnanas: Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`. Keine freien CSS-Strings, keine Einheiten.
   **K-075:** `stil(schlüssel, karton)` entfernt den Stil; die Nachricht trägt `null` für entfernte Schlüssel.
 - **Thema (K-083/4):** Das Programmfenster folgt im Playground dem Seiten-Thema (Standard OS-Thema; der Umschalter wirkt auch auf
@@ -1170,7 +1171,7 @@ Programm → Renderer als Ereignis `{ typ: "ui", nachricht }`:
 `{"v":1,"op":"fenster","titel":"…","breite":480,"hoehe":360}` (erstes `zeige`, erneut bei `setzeTitel` und Wiederöffnen) ·
 `{"v":1,"op":"baum","wurzel":{…}}` · `{"v":1,"op":"aendere","aenderungen":[{"id":"z1","text":"…"},{"id":"z3","aktiv":false}]}` ·
 `{"v":1,"op":"schliesse"}` (durch `schliesse()` und am Programmende bei offenem Fenster, K-061).
-Knoten `{"id","art",…}` mit `art` ∈ `schild|knopf|eingabe|haken|stapel|reihe` (v2: `takt|fortschritt|abschnitt|tabelle|reiter`, v4: `auswahl|tastatur`). **Zustandsfelder immer:** `schild`/`knopf`: `text`;
+Knoten `{"id","art",…}` mit `art` ∈ `schild|knopf|eingabe|haken|stapel|reihe` (v2: `takt|fortschritt|abschnitt|tabelle|reiter`, v4: `auswahl|tastatur`, §16.11: `verweis`). **Zustandsfelder immer:** `schild`/`knopf`: `text`;
 `eingabe`: `wert`; `haken`: `text`, `an`; `stapel`/`reihe`: `kinder` (ggf. `[]`). **Nur bei Abweichung vom Standard:**
 `platzhalter` (nicht leer), `aktiv: false`, `sichtbar: false`, `stil: {…}` (ganzes Objekt), `hinweis` (nicht leer), `marke` (v6, K-124; nicht leer). Zahlen als JSON-Zahlen, Texte als
 Strings, Wahrheitswerte `true`/`false`. In `aendere` gelten dieselben Felder (v3: zusätzlich `uebergang` und die Liste `animationen` neben `aenderungen`, §16.6); `kinder` ist die vollständige Kinderliste – der
@@ -1178,7 +1179,7 @@ Renderer akzeptiert dort auch `{"id":"z1"}` ohne `art` als Verweis auf einen bek
 vollständig); ein vollständiger Knoten (mit `art`) ist dort der ganze Zustand – auch bei wiederverwendetem Element gelten fehlende
 Felder als Standard und `stil` ersetzt den ganzen Stil (K-115); der Renderer behandelt `stil` als Teil-Update (`null` setzt zurück).
 Renderer → Programm: `{"typ":"klick","id"}`, `{"typ":"aenderung","id","wert"}`, `{"typ":"enter","id","wert"}`, `{"typ":"geschlossen"}`
-(v2: `{"typ":"takt","id","anzahl"}`, v4: `{"typ":"taste","id","taste"}`).
+(v2: `{"typ":"takt","id","anzahl"}`, v4: `{"typ":"taste","id","taste"}`, §16.11: `{"typ":"zurueck"}`).
 Unbekannte Felder/`art`/`op`/`typ` werden ignoriert bzw. als Platzhalter gerendert (Vorwärtskompatibilität); `v` steigt nur bei
 inkompatiblen Änderungen. Der Renderer kennt für `ausrichtung` zusätzliche Synonyme (`start|oben|zentriert|ende|unten|strecken`) –
 aus pizza sind nur `links|mitte|rechts` erreichbar.
@@ -1478,6 +1479,43 @@ Tabelle erfolge = neu Tabelle(["", "Erfolg", "Ziel"], []).stil("spalten", [1, 6,
   in der Zelle um (mit `zeilen`: abgeschnitten) und verschiebt keine Spalte. Andere Zutaten ignorieren den Stil. `stil("spalten", …)`
   sind Breiten, `tabelle.spalten()` die Überschriften (wie bei `zeilen`, K-121). Gilt Spaltengewichte und `zeilen` zugleich, bestimmen die
   Gewichte die Breiten (ohne `spalten` teilen sich die Spalten mit `zeilen` die Breite gleichmäßig, K-121).
+
+### 16.11 Formulare: Datum, Zahlen, `Verweis`, `zeigeDich`, Zurück-Taste (K-183 … K-186)
+
+Protokoll bleibt v1. Fälle: `tests/faelle/theke-formular`, `theke-fehlerfaelle`.
+
+```pizza
+Eingabe einzug = neu Eingabe(art: "datum", min: "2026-01-01");
+Eingabe preis  = neu Eingabe(art: "zahl", platzhalter: "Kaufpreis");
+Verweis gesetz = neu Verweis("§ 288 BGB", "https://www.gesetze-im-internet.de/bgb/__288.html");
+Schild fehler  = neu Schild("").stil("schrift", "fett").stil("hintergrund", "tomate");
+theke.beiZurueck(() -> { falls (seite == 1) { serviere (nein); } zurSeite(1); serviere (ja); });
+```
+
+- **`Eingabe(wert, platzhalter, art, min, max)` (K-183):** `art` ∈ `text|datum|zahl|ganzzahl`, fest ab dem Anlegen; fehlend oder `karton` →
+  `text`; sonst `LaufzeitAnanas: Eingabe-Art 'x' gibt es nicht. Erlaubt: text, datum, zahl, ganzzahl.`
+  - **`datum`:** `wert()` ist immer `JJJJ-MM-TT` (Jahr 0001 … 9999, gregorianisch gerechnet, ohne Uhr und Zeitzone) oder `""`. Konstruktor,
+    `setzeWert` und Bindung mit etwas anderem → `LaufzeitAnanas: '30.02.2026' ist kein Datum (JJJJ-MM-TT).`; dann entsteht keine Zutat, die
+    ID bleibt frei und es geht keine Nachricht hinaus. `min`/`max` (Datum, `""`/`karton` = keine Grenze) grenzen nur den Kalender ein;
+    getippte und gesetzte Werte dürfen außerhalb liegen. Bei einer anderen `art`: `LaufzeitAnanas: min und max gibt es nur bei einer
+    Eingabe mit art: "datum".` Ein `aenderung`/`enter`, dessen `wert` kein Datum ist, wird ignoriert.
+  - **`zahl`, `ganzzahl`** wählen nur die Bildschirmtastatur. Der Text kommt an, wie er getippt ist (`320.000`, `1.234,56`, `320,000`);
+    nichts wird gefiltert, `alsZahl()` bleibt wie es ist (K-007).
+  - Knoten: `eingabeart` (nicht bei `text`), `min`, `max` (nicht leer), nach `platzhalter`. `min` und `max` sind bindbar.
+- **`Verweis(text, url)` (K-184):** Zutat, die eine Adresse im Browser öffnet. Das Programm erfährt davon nichts und läuft weiter; die Theke
+  selbst geht nirgendwohin. Erlaubt ist `https://` (Groß/Klein egal), Host aus `A–Z a–z 0–9 . -`, optional `:Port` (1–5 Ziffern), dann `/`, `?`
+  oder `#` und druckbares ASCII ohne Leerzeichen und ohne `"`, `<`, `>`, `\`, `^`, Gravis, `{`, `|`, `}`; höchstens 2048 Zeichen. Sonst
+  `LaufzeitAnanas: Ein Verweis braucht eine https-Adresse, nicht 'http://a.de'.` Knoten `{"art":"verweis","text","url"}`; leerer Text → der
+  Renderer zeigt die Adresse. Bindbar: `text`, `url`.
+- **`zutat.zeigeDich()` → Zutat (K-185):** rollt die Zutat ins Bild; `Eingabe`, `Haken` und `Auswahl` bekommen den Fokus. Einmalig wie
+  `animiere`, kein Zustand: Feld `"zeige":"id"` an der nächsten `aendere`-Nachricht (nach `aenderungen`, vor `animationen`), der letzte Aufruf
+  gewinnt. Nicht gezeigte Zutat → nichts; im selben Rückruf erst `hinzu`, dann `zeigeDich`. In Bindungen verboten (K-118).
+- **Stile (K-185):** `stil("schrift", "fett")` und `stil("hintergrund", farbe)`: getönter Kasten in einer Themenfarbe; die Schrift darauf hat
+  in beiden Themen mindestens 4,5 : 1.
+- **`theke.beiZurueck(fn)` → Theke (K-186):** `fn()` läuft bei der Zurück-Taste der Plattform (Android). `ja` = erledigt, `nein` = die Theke
+  schließt wie bei `schliesse()`; anderes → `TypAnanas: Erwartet diavolo (ja/nein), bekam …`. `karton` entfernt den Rückruf. Nur mit Rückruf
+  trägt `fenster` als letztes Feld `"zurueck":true`; kommt oder geht er bei offener Theke, folgt ein neues `fenster`. Ereignis
+  `{"typ":"zurueck"}`; ohne Rückruf schließt es. Browser und Desktop kennen keine solche Taste und senden es nie von selbst.
 ---
 
 ## 17. Küchenbrigade – echte Parallelität (Tier 1; K-097 … K-100)

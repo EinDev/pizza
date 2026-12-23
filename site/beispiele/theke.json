@@ -24,11 +24,11 @@
     {
       "id": "bestellformular",
       "titel": "Bestellformular",
-      "beschreibung": "Name, Straße und Postleitzahl eintragen: Das Formular prüft die Angaben, zeigt Hinweise und wechselt nach dem Abschicken zur Bestätigung (Enter schickt auch ab).",
+      "beschreibung": "Name, Adresse, Wunschdatum und Trinkgeld eintragen: Das Formular prüft die Angaben, holt das fehlende Feld ins Bild und wechselt nach dem Abschicken zur Bestätigung mit Verweis; ein Knopf oder die Zurück-Taste führt zum Formular.",
       "ordner": "theke/bestellformular",
       "dateien": ["pizza.json", "hauptgang.pizza"],
       "tier": 1,
-      "schlagworte": ["Theke", "Eingabe", "Validierung", "sichtbar", "beiEnter"],
+      "schlagworte": ["Theke", "Eingabe", "Datum", "Verweis", "zeigeDich", "Validierung", "beiZurueck"],
       "theke": true
     },
     {

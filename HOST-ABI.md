@@ -114,6 +114,8 @@ Fenster geschlossen; Länge `> puffer_kap` → nichts geschrieben, Ereignis blei
 `optionen.onUiWarte` oder `optionen.uiEreignisse` gesetzt), `0` = keiner (→ `bediene()` meldet W0100 und kehrt zurück).
 Hosts ohne Theke implementieren `ui_senden` als No-Op (bzw. nur Ereignis) und `ui_warte` mit `-1` bzw. `0` für die Abfrage.
 Warten kostet keine Schritte. Die Laufzeit importiert beide Funktionen; Hosts müssen sie bereitstellen.
+Ein Host mit Zurück-Taste liefert `{"typ":"zurueck"}` nur, wenn die letzte `fenster`-Nachricht `"zurueck":true` trug, sonst
+`{"typ":"geschlossen"}` (K-186). Ein Klick auf einen Verweis ist kein Ereignis: Der Host öffnet die Adresse selbst (K-184, THEKE.md §4).
 Ein Host mit Fenster soll Ereignisse erst herausgeben, wenn `ui_warte` wartet, und dem Renderer die übrigen als `optionen.unterwegs`
 zeigen (K-182) – sonst überschreibt das Programm, was während eines langsamen Rückrufs getippt wurde.
 

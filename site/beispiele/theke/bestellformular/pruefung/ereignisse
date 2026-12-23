@@ -9,4 +9,11 @@
 {"typ":"aenderung","id":"plz","wert":"80331"}
 {"typ":"aenderung","id":"scharf","wert":true}
 {"typ":"enter","id":"plz","wert":"80331"}
+{"typ":"aenderung","id":"datum","wert":"2025-12-24"}
+{"typ":"klick","id":"bestellen"}
+{"typ":"aenderung","id":"datum","wert":""}
+{"typ":"aenderung","id":"datum","wert":"2026-12-24"}
+{"typ":"aenderung","id":"trinkgeld","wert":"1.234,56"}
+{"typ":"klick","id":"bestellen"}
+{"typ":"klick","id":"nochmal"}
 {"typ":"geschlossen"}

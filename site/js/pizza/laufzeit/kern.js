@@ -28,6 +28,7 @@ class Laufzeit {
     this.uiIdZaehler = 0;
     this.uiOffen = new Map();
     this.uiAnim = [];  // gepufferte Animationen (K-090), Aufrufreihenfolge
+    this.uiZeigeId = null;  // Zutat für zeigeDich (K-185), höchstens eine je Nachricht
     this.uiBindungen = [];      // Theke v5 (K-116): alle Bindungen in Registrierungsreihenfolge
     this.uiBindungLauf = null;  // die gerade ausgewertete Bindung (Quellenerfassung, K-118-Verbote)
     this.uiDirty = false;       // mindestens eine Bindung ist schmutzig

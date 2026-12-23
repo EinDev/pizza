@@ -55,15 +55,19 @@ assert.ok(!toks("belag X auf Pizza { }").some(([, b]) => b === "keyword"));   //
   for (const [k, v] of Object.entries(PL.intern.UI_STIL)) if (Array.isArray(v)) assert.deepEqual(W.STIL_WERTE[k], v, "Stil-Werte " + k);
   for (const m of ["log", "log10", "log2", "exp", "E", "potenz"]) assert.ok(W.MITGLIEDER.Mathe.includes(m), "Mathe." + m);
   assert.deepEqual(W.MITGLIEDER.Zettel, ["aus"]);
-  for (const m of ["wert", "setze", "binde", "bindeStil", "marke", "namensraum", "beiTaste", "setzeOptionen", "klappbar", "zu", "waehle"])
+  for (const m of ["wert", "setze", "binde", "bindeStil", "marke", "namensraum", "beiTaste", "setzeOptionen", "klappbar", "zu", "waehle",
+    "setzeMin", "setzeMax", "setzeUrl", "zeigeDich", "beiZurueck"])
     assert.ok(W.ALLE_METHODEN.includes(m), "Methode " + m);
-  for (const z of ["Zettel", "Auswahl", "Tastatur", "Vorratskammer"]) assert.ok(W.TYPEN.has(z), z);
+  for (const z of ["Zettel", "Auswahl", "Tastatur", "Verweis", "Vorratskammer"]) assert.ok(W.TYPEN.has(z), z);
   const v = (s) => { const r = W.textArgumentVorschlaege(s); return r && { von: r.von, liste: r.liste }; };
   assert.deepEqual(v('r.stil("sen').liste, W.STIL_SCHLUESSEL);
   assert.equal(v('r.stil("sen').von, 'r.stil("'.length);
   assert.ok(v('t.bindeStil("').liste.includes("spalten"));
   assert.deepEqual(v('r.stil("senkrecht", "ob').liste, ["oben", "mitte", "unten", "strecken"]);
   assert.ok(v('s.binde("ma').liste.includes("marke"));
+  assert.ok(v('e.binde("m').liste.includes("max"));
+  assert.deepEqual(v('neu Eingabe("", art: "da'), { von: 'neu Eingabe("", art: "'.length, liste: ["text", "datum", "zahl", "ganzzahl"] });
+  assert.equal(v('neu Knopf(art: "da'), null);
   assert.equal(v('stil("breite", "'), null);
   assert.equal(v('Bote.sage(("hallo'), null);
   // Highlighting: Theke-/v7-Namen sind eingebaute Typen (ohne geladenen Interpreter)

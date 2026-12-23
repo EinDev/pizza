@@ -1,7 +1,7 @@
 //! Eingebaute Namen (Intern-IDs). Reihenfolge = ID. Namen, die nicht hier stehen, bekommen zur Laufzeit
 //! fortlaufende IDs (text.rs::name_id); die Tabelle ist rein intern (kein JS-Spiegel, der Compiler übergibt Namen als Text).
 
-pub const NAMEN: [&str; 221] = [
+pub const NAMEN: [&str; 228] = [
     "",
     "Bote",
     "Bestellannahme",
@@ -223,6 +223,7 @@ pub const NAMEN: [&str; 221] = [
     "bogen",
     "grad",
     "zone",
+    "Verweis", "url", "setzeUrl", "setzeMin", "setzeMax", "zeigeDich", "beiZurueck",
 ];
 
 pub const N_G_BOTE: u32 = 1;
@@ -467,6 +468,15 @@ pub const N_GRAD: u32 = 219;
 
 // K-154: `Uhr.zone()` (Versatz Ortszeit − UTC)
 pub const N_ZONE: u32 = 220;
+
+// K-183 … K-186: Formular, Verweis, zeigeDich, Zurück-Taste
+pub const N_G_VERWEIS: u32 = 221;
+pub const N_URL: u32 = 222;
+pub const N_SETZEURL: u32 = 223;
+pub const N_SETZEMIN: u32 = 224;
+pub const N_SETZEMAX: u32 = 225;
+pub const N_ZEIGEDICH: u32 = 226;
+pub const N_BEIZURUECK: u32 = 227;
 
 /// Klassen-Index der eingebauten Ananas (Reihenfolge wie ANANAS_BAUM, K-105: 16 Einträge = Indizes 0–15; eigene Klassen ab 16).
 pub const K_ANANAS: u32 = 0;

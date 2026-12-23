@@ -9,6 +9,7 @@ pub mod konsole;
 pub mod kueche;
 pub mod laufen;
 pub mod ortszeit;
+pub mod verweis;
 pub mod wiedergabe;
 #[cfg(feature = "theke")]
 pub mod theke;
