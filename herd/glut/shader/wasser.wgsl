@@ -177,7 +177,7 @@ fn fs_wasser(a: AusWasser) -> @location(0) vec4<f32> {
         let voll = stimmung.spiegel.w > 0.5;
         let dim = vec2<f32>(textureDimensions(spiegel_t)) * select(2.0, 1.0, voll);
         let uv = a.pos.xy / dim + n.xz * vec2<f32>(0.05, -0.05);
-        let bild = textureSampleLevel(spiegel_t, eigen_s, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let bild = spiegel_probe(uv);
         spiegel = mix(spiegel, bild, stimmung.spiegel.x);
     }
 
@@ -194,7 +194,7 @@ fn fs_wasser(a: AusWasser) -> @location(0) vec4<f32> {
         let z0 = w_linear(textureSampleLevel(tiefe_t, punkt_s, uv0, 0.0).x);
         let weg0 = max(z0 - zw, 0.0);
         // Brechung: Versatz nach der Normale, mit der Tiefe bis 1 Einheit wachsend; liegt dort etwas vor dem Wasser, unverzerrt
-        var uv = clamp(uv0 + n.xz * f.c.w * min(weg0, 1.0), vec2<f32>(0.0), vec2<f32>(1.0));
+        var uv = im_bild(uv0 + n.xz * f.c.w * min(weg0, 1.0), groesse);
         var zs = w_linear(textureSampleLevel(tiefe_t, punkt_s, uv, 0.0).x);
         if (zs < zw) {
             uv = uv0;
@@ -229,7 +229,7 @@ fn fs_wasser(a: AusWasser) -> @location(0) vec4<f32> {
         c = mix(c, szene.nebel_farbe.rgb, nf);
     }
     if (hdr_an()) {
-        return vec4<f32>(mix(c, stimmung.farbe.rgb, hoehennebel(szene.kamera.xyz, a.welt)), 1.0);
+        return vec4<f32>(hdr_grenze(mix(c, stimmung.farbe.rgb, hoehennebel(szene.kamera.xyz, a.welt))), 1.0);
     }
     return vec4<f32>(zu_srgb(c) + vec3<f32>(rauschen(a.pos.xy) / 255.0), 1.0);
 }

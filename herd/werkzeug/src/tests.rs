@@ -239,3 +239,94 @@ fn sparstufe_und_kleinere_3d_aufloesung_zeichnen_dieselbe_szene() {
     assert_eq!(g.groesse3d(), (640, 360));
     rendere(&mut g, &text, &spar).unwrap();
 }
+
+/// Kopf der 3D-Szenen unten: Kamera schaut waagrecht auf die Mitte, Sonne `sonne` hinten oben, Belag-Teil `b` mit Komponente `m`.
+fn belag_szene(sonne: f64, belag: &str, rest: &str) -> String {
+    format!(
+        "welt_neu 640 360 \"B\"\nwelt_himmel \"#ff00ff\" \"#ff00ff\"\nwelt_umgebung \"#ffffff\" 0.3\ntyp_nummer \"Koerper\" -> T_K\n\
+typ_nummer \"Licht\" -> T_L\ntyp_nummer \"Belag\" -> T_B\ntyp_nummer \"Stimmung\" -> T_S\nform_grund 1 0 0 -> WUERFEL\n\
+feld_nummer T_K \"form\" -> K_FORM\nfeld_nummer T_K \"belag\" -> K_BELAG\nfeld_nummer T_K \"farbe\" -> K_F\n\
+feld_nummer T_K \"leuchten\" -> K_LE\nfeld_nummer T_K \"strahlen\" -> K_ST\nfeld_nummer T_L \"staerke\" -> L_ST\n\
+komp_von 2 T_L -> SONNE\nsetze_zahl SONNE L_ST {sonne}\nteil_lage 2 0 1 -4\nteil_schaue 2 0 0 0\nteil_neu 3 -> b\nkomp_neu T_B -> m\n\
+{belag}komp_haenge m b\n{rest}takte 2\n"
+    )
+}
+
+/// Würfel mit Belag `b` (Lage, Größe).
+fn belag_wuerfel(lage: &str, groesse: &str) -> String {
+    format!("teil_neu 3 -> w\nteil_lage w {lage}\nteil_groesse w {groesse}\nkomp_neu T_K -> k\nsetze_zahl k K_FORM WUERFEL\nsetze_zahl k K_BELAG b\nkomp_haenge k w\n")
+}
+
+const BLICK_BODEN: &str = "teil_lage 1 0 1.5 6\nteil_schaue 1 0 1 0\n";
+
+fn zeichne(g: Optionen, text: &str) -> Option<Vec<u8>> {
+    let auf = Aufruf { bilder: None, groesse: (640, 360), glut: g, vorgaben: Vec::new() };
+    let Ok(mut glut) = neue_glut(&auf) else {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return None;
+    };
+    Some(rendere(&mut glut, text, &auf).unwrap().pop().unwrap().1)
+}
+
+#[test]
+fn kleine_bilder_kacheln_ohne_loecher() {
+    // Bilder unter 128 Pixeln füllen ihre Schicht nicht: Kachelung und Karten dürfen den leeren Rest nie treffen. Die
+    // Vorderseite des Würfels füllt das Bild, der Himmel dahinter ist magenta
+    let davor = format!("teil_lage 1 0 0 3\nteil_schaue 1 0 0 0\n{}", belag_wuerfel("0 0 -5", "10 10 10"));
+    for sparsam in [false, true] {
+        let g = || Optionen { msaa: 1, sparsam, ..software() };
+        for (b, h) in [(128, 128), (64, 64), (16, 16), (1, 1), (64, 16), (128, 32)] {
+            let t = belag_szene(0.0, &format!("teigling_muster 1 {b} {h} -> T\nfeld_nummer T_B \"bild\" -> F\nsetze_zahl m F T\nfeld_nummer T_B \"kachel\" -> F\nsetze_zahl m F 7\n"), &davor);
+            let Some(px) = zeichne(g(), &t) else { return };
+            let loecher = px.chunks_exact(4).filter(|p| p[0] > 200 && p[1] < 50 && p[2] > 200).count();
+            assert_eq!(loecher, 0, "{b} × {h}, sparsam {sparsam}: Himmel im Würfel");
+        }
+        // Leucht-Karte ohne Kachelung: sie leuchtet auf der ganzen Fläche, nicht nur im oberen linken Eck
+        for kante in [128, 64, 16] {
+            let t = belag_szene(
+                0.0,
+                &format!("welt_umgebung \"#000000\" 0\nteigling_muster 1 {kante} {kante} -> T\nfeld_nummer T_B \"leuchtKarte\" -> F\nsetze_zahl m F T\nfeld_nummer T_B \"leuchten\" -> F\nsetze_zahl m F 1\n"),
+                &format!("teil_lage 1 0 0 3\nteil_schaue 1 0 0 0\n{}", belag_wuerfel("0 0 -1", "2 2 2")),
+            );
+            let Some(px) = zeichne(g(), &t) else { return };
+            for (x, y) in [(260, 120), (380, 120), (260, 240), (380, 240)] {
+                let hell = (0..12).flat_map(|k| (0..12).map(move |l| (k, l))).map(|(k, l)| pixel(&px, 640, x + k, y + l)[0] as u32).sum::<u32>() / 144;
+                assert!(hell > 60, "Leucht-Karte {kante}² bei ({x}, {y}), sparsam {sparsam}: {hell}");
+            }
+        }
+    }
+}
+
+#[test]
+fn glanzpunkte_ohne_schwarze_loecher() {
+    // Fast spiegelnder Boden: der GGX-Glanzpunkt liegt über dem Bereich von Rgba16Float – im Bild steht dort Weiß, kein ∞/∞
+    let rest = format!(
+        "{BLICK_BODEN}{}teil_neu 3 -> s\nkomp_neu T_S -> st\nfeld_nummer T_S \"bloom\" -> F\nsetze_zahl st F 0.5\nkomp_haenge st s\n",
+        belag_wuerfel("0 -0.5 0", "60 1 60")
+    );
+    let belag = "feld_nummer T_B \"modell\" -> F\nsetze_zahl m F 1\nfeld_nummer T_B \"metall\" -> F\nsetze_zahl m F 1\nfeld_nummer T_B \"glanz\" -> F\nsetze_zahl m F 1\n";
+    for sonne in [20.0, 40.0, 10000.0] {
+        let Some(px) = zeichne(software(), &belag_szene(sonne, belag, &rest)) else { return };
+        let (schwarz, weiss) = px.chunks_exact(4).fold((0, 0), |(s, w), p| (s + (p[..3] == [0; 3]) as u32, w + (p[..3].iter().all(|&c| c > 250)) as u32));
+        assert!(schwarz == 0 && weiss > 0, "Sonne {sonne}: {schwarz} schwarze, {weiss} weiße Pixel");
+    }
+}
+
+#[test]
+fn spiegelbild_laeuft_am_rand_nicht_um() {
+    // Rote Wand nur am linken Rand: im Spiegelbild des matten Bodens darf sie am rechten Rand nicht auftauchen
+    let boden = belag_wuerfel("0 -0.5 0", "60 1 60");
+    let belag = "feld_nummer T_B \"modell\" -> F\nsetze_zahl m F 1\nfeld_nummer T_B \"metall\" -> F\nsetze_zahl m F 1\nfeld_nummer T_B \"glanz\" -> F\nsetze_zahl m F 0.45\n";
+    let wand = "teil_neu 3 -> w\nteil_lage w -9 5 0\nteil_groesse w 0.2 10 30\nkomp_neu T_K -> k\nsetze_zahl k K_FORM WUERFEL\nsetze_text k K_F \"#ff2010\"\n\
+setze_zahl k K_LE 1\nsetze_zahl k K_ST 6\nkomp_haenge k w\n";
+    let rest = format!("welt_himmel \"#101018\" \"#101018\"\n{BLICK_BODEN}{boden}{wand}teil_neu 3 -> s\nkomp_neu T_S -> st\nfeld_nummer T_S \"spiegelung\" -> F\nsetze_zahl st F 1\nkomp_haenge st s\n");
+    for sparsam in [false, true] {
+        let Some(px) = zeichne(Optionen { msaa: 1, sparsam, ..software() }, &belag_szene(0.0, belag, &rest)) else { return };
+        // Rotstich je Spalte, Mittel über die untere Bildhälfte
+        let rot = |x: u32| (220..360).map(|y| pixel(&px, 640, x, y)).map(|p| p[0] as i32 - p[2] as i32).sum::<i32>() / 140;
+        assert!(rot(5) > 60, "sparsam {sparsam}: links fehlt das Spiegelbild der Wand ({})", rot(5));
+        for x in 600..640 {
+            assert!(rot(x) < 5, "sparsam {sparsam}: Spalte {x} spiegelt die Wand vom linken Rand ({})", rot(x));
+        }
+    }
+}

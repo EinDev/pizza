@@ -146,6 +146,22 @@ fn wiegen_versatz(a: vec4<f32>, b: vec4<f32>, merkmale: u32, o: vec3<f32>, h: f3
 @group(0) @binding(11) var eigen4: texture_2d_array<f32>;
 @group(0) @binding(12) var eigen_s: sampler;
 
+// eigen_s wiederholt: Bildschirmkopien (Spiegelbild, Szene hinter dem Wasser) klemmen ihre Koordinaten auf die Mitte des
+// Randtexels – bei genau 0 oder 1 mischt der bilineare Filter noch den gegenüberliegenden Bildrand ein
+fn im_bild(uv: vec2<f32>, groesse: vec2<f32>) -> vec2<f32> {
+    let halb = vec2<f32>(0.5) / groesse;
+    return clamp(uv, halb, vec2<f32>(1.0) - halb);
+}
+fn spiegel_probe(uv: vec2<f32>) -> vec3<f32> {
+    return textureSampleLevel(spiegel_t, eigen_s, im_bild(uv, vec2<f32>(textureDimensions(spiegel_t))), 0.0).rgb;
+}
+
+// Rgba16Float endet bei 65504: Glanzpunkte auf fast spiegelnden Flächen lägen darüber, stünden als ∞ im HDR-Bild, und die
+// Tonkurve machte daraus NaN – schwarze Punkte mitten im Glanz
+fn hdr_grenze(c: vec3<f32>) -> vec3<f32> {
+    return min(c, vec3<f32>(6.0e4));
+}
+
 // Stufe (log2 der Texel je Gerätepixel, isotrop) aus den Ableitungen der Texel-Koordinaten `t` (Pixel der Stufe 0).
 fn eigen_lambda(t: vec2<f32>) -> f32 {
     let dx = dpdx(t);
