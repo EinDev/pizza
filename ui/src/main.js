@@ -174,6 +174,7 @@ async function start() {
     const f = document.getElementById("args");
     if (f) { f.value = projekte.aktiv.args || ""; f.dispatchEvent(new Event("lauf-punkt")); }
   }
+  projekte.an("felder", argsAnzeigen);   // „Argumente“ in einem anderen Fenster geändert
   // Herd: Komponenten, Felder, Teil-Methoden, Grundformen und Palette aus site/js/herd/schema.json für Vervollständigung und
   // Hervorhebung (HERD.md §3.3) – eine neue Komponente im Kern erscheint ohne Änderung an der UI
   ladeHerdSchema().then((s) => { if (herdSchemaErgaenzen(s)) editor.neuHervorheben(); });

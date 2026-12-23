@@ -3,16 +3,19 @@
 // Oberfläche (tabs.js, dateibaum.js, projektmenue.js) hört auf Ereignisse und ruft die Methoden unten.
 //
 // Ereignisse (an(art, fn)): "wechsel" (anderes Projekt aktiv), "dateien" (Dateiliste/Hauptdatei geändert), "liste" (Projektliste),
-// "extern" ({ pfad }: Datei in einem anderen Fenster gespeichert und hier neu geladen), "meldung" ({ text, art }).
+// "extern" ({ pfad }: Datei in einem anderen Fenster gespeichert und hier neu geladen), "felder" (Argumente in einem anderen Fenster
+// geändert), "meldung" ({ text, art }).
 import {
   HAUPTDATEI_STANDARD, PROJEKTDATEI, pruefePfad, dateiArt, istBinaerArt, sammlung as baueSammlung, projektNameAus, eindeutigerPfad,
-  aendereProjektdatei, leseProjektdateiLokal, erzeugeProjektdatei, pizzaPfadAusName,
+  aendereProjektdatei, leseProjektdateiLokal, mitProjektdatei as ergaenzeProjektdatei, ersatzHauptdatei, pizzaPfadAusName, istPruefung,
 } from "./projekt.js";
-import { oeffneAblage } from "./ablage.js";
+import { oeffneAblage, GEMEINSAME_FELDER } from "./ablage.js";
 import { migriereTabs, leseAlteTabs, ALTE_TABS, MAX_PAPIERKORB } from "./migration.js";
 
 export const AKTIV_SCHLUESSEL = "pizza.projekt";
 const SPEICHER_VERZOEGERUNG = 400;
+const SPEICHER_SPAETESTENS = 2000;   // auch bei ununterbrochenem Tippen
+const SPEICHER_ERNEUT = 5000;        // nach einem Fehlschlag
 
 let zaehler = 0;
 export const neueProjektId = () => "p" + Date.now().toString(36) + (zaehler++).toString(36) + Math.floor(Math.random() * 1296).toString(36);
@@ -37,40 +40,26 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
   ablage = ablage || await oeffneAblage();
   const fensterId = neueProjektId();
   const hoerer = new Map();
-  const melde = (art, daten) => { for (const fn of hoerer.get(art) || []) { try { fn(daten); } catch (e) { console.error(e); } } };
+  const melde = (art, daten) => {
+    if (art === "meldung" && !hoerer.has(art)) { fruehe.push(daten); return; }
+    for (const fn of hoerer.get(art) || []) { try { fn(daten); } catch (e) { console.error(e); } }
+  };
+  const fruehe = []; // Meldungen aus dem Start, bevor jemand zuhört
+
+  if (kanal === undefined) { try { kanal = typeof BroadcastChannel === "function" ? new BroadcastChannel("pizza-projekte") : null; } catch (e) { kanal = null; } }
 
   /** id → Datensatz (auch gelöschte, mit Feld geloescht) */
   const datensaetze = new Map();
   for (const p of await ablage.ladeProjekte()) if (p && p.id) datensaetze.set(p.id, normalisiere(p));
 
-  // ---------- erster Start: Migration der alten Tabs (F12) oder Willkommen ----------
-  let startId = null;
-  if (!datensaetze.size) {
-    const alt = leseAlteTabs(speicher);
-    const m = alt ? migriereTabs(alt, { neueId: neueProjektId }) : null;
-    if (m && m.projekte.length) {
-      try {
-        await ablage.schreibeProjekte(m.projekte);
-        // erst nach erfolgreichem Schreiben entfernen – und nur, wenn die Projekte dauerhaft liegen
-        if (ablage.dauerhaft && speicher.entferne) speicher.entferne(ALTE_TABS);
-      } catch (e) { /* bleibt im Speicher; pizza.tabs bleibt für den nächsten Versuch */ }
-      for (const { projekt } of m.projekte) datensaetze.set(projekt.id, normalisiere(projekt));
-      startId = m.aktiv;
-    } else {
-      const p = neuerDatensatz({ name: "willkommen", hauptdatei: "willkommen.pizza" });
-      datensaetze.set(p.id, p);
-      await sicher(() => ablage.schreibeProjekte([{ projekt: p, dateien: [{ pfad: p.hauptdatei, inhalt: willkommen, basis: willkommen }] }]));
-      startId = p.id;
-    }
-  }
-
-  // ---------- aktives Projekt ----------
-  /** { rec, dateien: Map(pfad → { inhalt, basis, gespeichert }) } */
+  // ---------- Projektzustände ----------
+  // Ein Zustand trägt alles, was noch nicht in der Ablage steht, selbst: So geht nichts verloren, wenn das Speichern fehlschlägt und
+  // man inzwischen das Projekt wechselt (dann wartet er in `wartend` auf den nächsten Versuch).
+  /** { rec, dateien: Map(pfad → { inhalt, basis, gespeichert }), schmutzig, weg, umbenannt, recSchmutzig, stand, migration? } */
   let aktiv = null;
-  let timer = null;
-  const schmutzig = new Set();   // Pfade mit ungespeichertem Inhalt (Ablage)
-  const weg = new Set();          // gelöschte Pfade, noch aus der Ablage zu entfernen
-  let recSchmutzig = false;
+  let timer = null, geplantSeit = 0;
+  const wartend = new Map(); // id → Zustand, dessen Speichern aussteht
+  let fehlschlagGemeldet = false;
 
   function normalisiere(p) {
     const r = { ...p };
@@ -82,111 +71,227 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     r.teilen = normalisiereTeilen(r.teilen);
     return r;
   }
-  async function sicher(fn) {
-    try { await fn(); return true; } catch (e) {
-      melde("meldung", { text: "Speichern im Browser fehlgeschlagen (" + (e && e.message ? e.message : String(e)) + "). Sichere dein Projekt als ZIP.", art: "fehler" });
-      return false;
-    }
+  const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const standVon = (rec) => Object.fromEntries(GEMEINSAME_FELDER.map((f) => [f, structuredClone(rec[f])]));
+  const geaenderteFelder = (z) => GEMEINSAME_FELDER.filter((f) => !gleich(z.rec[f], z.stand[f]));
+  function neuerZustand(rec, dateien) {
+    return {
+      rec, dateien, stand: standVon(rec), recSchmutzig: false,
+      schmutzig: new Set(),   // Pfade mit ungespeichertem Inhalt
+      weg: new Set(),         // gelöschte Pfade, noch aus der Ablage zu entfernen
+      umbenannt: {},          // alt → neu seit dem letzten Speichern (für andere Fenster)
+      schreibvorgaenge: 0,
+    };
   }
+  /** Zustand eines neuen Projekts: noch nichts davon steht in der Ablage. liste: [{ pfad, inhalt, basis }]. */
+  function ungespeicherterZustand(rec, liste) {
+    const z = neuerZustand(rec, new Map(liste.map((d) => [d.pfad, { inhalt: d.inhalt, basis: d.basis, gespeichert: null }])));
+    for (const d of liste) z.schmutzig.add(d.pfad);
+    z.recSchmutzig = true;
+    wartend.set(rec.id, z);
+    return z;
+  }
+  const istOffen = (z) => z.recSchmutzig || z.schmutzig.size > 0 || z.weg.size > 0;
   const sichtbare = () => [...datensaetze.values()].filter((p) => !p.geloescht).sort((a, b) => b.geaendert - a.geaendert);
 
-  async function lade(id) {
-    const rec = datensaetze.get(id);
-    const liste = await ablage.ladeDateien(id);
-    const dateien = new Map();
-    for (const d of liste) dateien.set(d.pfad, { inhalt: d.inhalt, basis: d.basis === undefined ? d.inhalt : d.basis, gespeichert: d.inhalt });
-    // Datensatz an die Dateien angleichen (z. B. nach Löschen in einem anderen Fenster)
-    if (!dateien.size) {
-      const pfad = rec.hauptdatei && dateiArt(rec.hauptdatei) === "pizza" ? rec.hauptdatei : HAUPTDATEI_STANDARD;
-      dateien.set(pfad, { inhalt: "", basis: "", gespeichert: null });
-      schmutzig.add(pfad);
-    }
-    if (!dateien.has(rec.hauptdatei)) {
-      const pizzas = [...dateien.keys()].filter((p) => dateiArt(p) === "pizza").sort();
-      rec.hauptdatei = dateien.has(HAUPTDATEI_STANDARD) ? HAUPTDATEI_STANDARD : pizzas[0] || [...dateien.keys()][0];
-    }
+  /** Datensatz an die vorhandenen Dateien angleichen (z. B. nach Löschen, auch in einem anderen Fenster). */
+  function gleicheAn({ rec, dateien }) {
+    if (!dateien.has(rec.hauptdatei)) rec.hauptdatei = ersatzHauptdatei(dateien.keys()) || [...dateien.keys()].sort()[0];
     rec.offen = rec.offen.filter((p) => dateien.has(p));
     if (!rec.offen.length) rec.offen = [rec.hauptdatei];
-    if (!dateien.has(rec.aktiv) || !rec.offen.includes(rec.aktiv)) rec.aktiv = rec.offen[0];
+    if (!rec.offen.includes(rec.aktiv)) rec.aktiv = rec.offen[0];
     rec.angeheftet = rec.angeheftet.filter((p) => rec.offen.includes(p));
-    return { rec, dateien };
+  }
+
+  async function lade(id) {
+    if (wartend.has(id)) { const z = wartend.get(id); gleicheAn(z); return z; }
+    const liste = await ablage.ladeDateien(id);
+    const z = neuerZustand(datensaetze.get(id), new Map());
+    for (const d of liste) z.dateien.set(d.pfad, { inhalt: d.inhalt, basis: d.basis === undefined ? d.inhalt : d.basis, gespeichert: d.inhalt });
+    if (!z.dateien.size) {
+      const pfad = z.rec.hauptdatei && dateiArt(z.rec.hauptdatei) === "pizza" ? z.rec.hauptdatei : HAUPTDATEI_STANDARD;
+      z.dateien.set(pfad, { inhalt: "", basis: "", gespeichert: null });
+      z.schmutzig.add(pfad);
+    }
+    gleicheAn(z);
+    return z;
+  }
+  function aktiviere(z) {
+    if (aktiv && aktiv !== z && istOffen(aktiv)) { wartend.set(aktiv.rec.id, aktiv); planeSpeichern(); }
+    aktiv = z;
+    datensaetze.set(z.rec.id, z.rec);
+    merkeAktiv(z.rec.id);
   }
 
   function merkeAktiv(id) { sitzung.setze(AKTIV_SCHLUESSEL, id); speicher.setze(AKTIV_SCHLUESSEL, id); }
 
+  // ---------- Speichern (entprellt wie früher die Tabs, zusätzlich sofort bei pagehide) ----------
+  function planeSpeichern(warte = SPEICHER_VERZOEGERUNG) {
+    clearTimeout(timer);
+    const jetzt = Date.now();
+    geplantSeit = geplantSeit || jetzt;
+    timer = setTimeout(() => speichern(), Math.max(0, Math.min(warte, geplantSeit + SPEICHER_SPAETESTENS - jetzt)));
+  }
+  /** Nimmt die offenen Änderungen eines Zustands heraus (Eintrag für ablage.schreibeProjekte); zurueck() legt sie wieder hinein. */
+  function nimm(z) {
+    const { rec, dateien } = z;
+    const pfade = [...z.schmutzig].filter((p) => dateien.has(p)), geloescht = [...z.weg], felder = geaenderteFelder(z);
+    const { umbenannt, stand } = z;
+    const inhalte = pfade.map((p) => ({ pfad: p, inhalt: dateien.get(p).inhalt, basis: dateien.get(p).basis }));
+    z.schmutzig.clear(); z.weg.clear(); z.recSchmutzig = false; z.umbenannt = {}; z.stand = standVon(rec);
+    z.schreibvorgaenge++;
+    return {
+      z,
+      eintrag: { projekt: { ...rec }, dateien: inhalte, geloescht, felder },
+      meldung: { fenster: fensterId, projekt: rec.id, pfade, geloescht, umbenannt },
+      fertig() {
+        for (const d of inhalte) { const x = dateien.get(d.pfad); if (x) x.gespeichert = d.inhalt; }
+        if (wartend.get(rec.id) === z && !istOffen(z)) wartend.delete(rec.id);
+      },
+      zurueck() {
+        for (const p of pfade) if (dateien.has(p)) z.schmutzig.add(p); else z.weg.add(p);
+        for (const p of geloescht) if (!dateien.has(p)) z.weg.add(p);
+        for (const f of felder) z.stand[f] = stand[f];
+        z.umbenannt = verkette(umbenannt, z.umbenannt);
+        z.recSchmutzig = true;
+        if (datensaetze.has(rec.id)) wartend.set(rec.id, z);
+      },
+    };
+  }
+  /** Schreibt Pakete aus nimm() zusammen, alles oder nichts → Fehler | null. */
+  async function schreibe(pakete, sofort) {
+    try {
+      await ablage.schreibeProjekte(pakete.map((p) => p.eintrag), { sofort });
+    } catch (e) {
+      for (const p of pakete) p.zurueck();
+      return e || new Error("unbekannter Fehler");
+    }
+    for (const p of pakete) {
+      p.fertig();
+      if (kanal) { try { kanal.postMessage(p.meldung); } catch (e) { /* egal */ } }
+    }
+    // Alte Tabs erst nach erfolgreichem Schreiben entfernen – und nur, wenn die Projekte dauerhaft liegen
+    if (pakete.some((p) => p.z.migration)) {
+      for (const p of pakete) p.z.migration = false;
+      if (ablage.dauerhaft && speicher.entferne) speicher.entferne(ALTE_TABS);
+    }
+    return null;
+  }
+  /**
+   * Alles Offene speichern, je Projekt eine Transaktion (die Projekte einer Migration zusammen). Läuft bis zum Abschicken ohne
+   * Warten – mit `sofort` übersteht es das Verlassen der Seite. Was fehlschlägt, bleibt offen und kommt später wieder dran.
+   */
+  async function speichern({ sofort = false } = {}) {
+    clearTimeout(timer);
+    timer = null; geplantSeit = 0;
+    if (sofort) ablage.festschreiben();
+    const offen = [...new Set([aktiv, ...wartend.values()])].filter((z) => z && istOffen(z));
+    if (!offen.length) return true;
+    const migration = offen.filter((z) => z.migration);
+    const gruppen = [...(migration.length ? [migration] : []), ...offen.filter((z) => !z.migration).map((z) => [z])];
+    const fehler = (await Promise.all(gruppen.map((g) => schreibe(g.map(nimm), sofort)))).find(Boolean);
+    if (!fehler) { fehlschlagGemeldet = false; return true; }
+    if (!fehlschlagGemeldet) meldeFehlschlag(fehler);
+    fehlschlagGemeldet = true;
+    if (!timer) { timer = setTimeout(() => speichern(), SPEICHER_ERNEUT); if (timer.unref) timer.unref(); }
+    return false;
+  }
+  function meldeFehlschlag(e) {
+    melde("meldung", { text: "Speichern im Browser fehlgeschlagen (" + (e && e.message ? e.message : String(e)) + "). Sichere dein Projekt als ZIP.", art: "fehler" });
+  }
+  const aendereRec = (geaendert = true) => { aktiv.recSchmutzig = true; if (geaendert) aktiv.rec.geaendert = Date.now(); planeSpeichern(); };
+  /** Datensatz eines beliebigen Projekts speichern; felder: was davon hier geändert wurde. */
+  async function speichereRec(p, felder) {
+    const z = aktiv && aktiv.rec.id === p.id ? aktiv : wartend.get(p.id);
+    if (z) { z.recSchmutzig = true; return speichern(); }
+    try { await ablage.schreibeProjekte([{ projekt: p, felder }]); return true; } catch (e) { meldeFehlschlag(e); return false; }
+  }
+
+  // ---------- erster Start: Migration der alten Tabs (F12) oder Willkommen ----------
+  // pizza.tabs gibt es nur noch, solange die Migration nicht gelungen ist (oder ohne dauerhafte Ablage) → dann erneut versuchen
+  let startId = null;
+  {
+    const alt = leseAlteTabs(speicher);
+    const m = alt ? migriereTabs(alt, { neueId: neueProjektId }) : null;
+    if (m && m.projekte.length) {
+      for (const { projekt, dateien } of m.projekte) {
+        const r = normalisiere(projekt);
+        datensaetze.set(r.id, r);
+        ungespeicherterZustand(r, dateien).migration = true;
+      }
+      startId = m.aktiv;
+    } else if (!datensaetze.size) {
+      const p = neuerDatensatz({ name: "willkommen", hauptdatei: "willkommen.pizza" });
+      datensaetze.set(p.id, p);
+      ungespeicherterZustand(p, [{ pfad: p.hauptdatei, inhalt: willkommen, basis: willkommen }]);
+      startId = p.id;
+    }
+  }
+
+  // ---------- aktives Projekt ----------
   const startKandidat = [startId, sitzung.hole(AKTIV_SCHLUESSEL), speicher.hole(AKTIV_SCHLUESSEL)].find((id) => id && datensaetze.has(id) && !datensaetze.get(id).geloescht);
   let erstes = startKandidat || (sichtbare()[0] && sichtbare()[0].id);
   if (!erstes) {
     const p = neuerDatensatz({ name: "unbenannt-1", hauptdatei: "unbenannt-1.pizza" });
     datensaetze.set(p.id, p);
-    await sicher(() => ablage.schreibeProjekte([{ projekt: p, dateien: [{ pfad: p.hauptdatei, inhalt: "", basis: "" }] }]));
+    ungespeicherterZustand(p, [{ pfad: p.hauptdatei, inhalt: "", basis: "" }]);
     erstes = p.id;
   }
-  aktiv = await lade(erstes);
-  merkeAktiv(erstes);
-
-  // ---------- Speichern (entprellt wie früher die Tabs, zusätzlich sofort bei pagehide) ----------
-  function planeSpeichern() { clearTimeout(timer); timer = setTimeout(() => speichern(), SPEICHER_VERZOEGERUNG); }
-  async function speichern() {
-    clearTimeout(timer);
-    timer = null;
-    if (!aktiv) return;
-    const { rec, dateien } = aktiv;
-    const id = rec.id;
-    const pfade = [...schmutzig];
-    const geloescht = [...weg];
-    const mitRec = recSchmutzig;
-    schmutzig.clear(); weg.clear(); recSchmutzig = false;
-    if (!pfade.length && !geloescht.length && !mitRec) return;
-    const ok = await sicher(async () => {
-      for (const p of geloescht) await ablage.loescheDatei(id, p);
-      for (const p of pfade) {
-        const d = dateien.get(p);
-        if (!d) continue;
-        await ablage.schreibeDatei(id, p, { inhalt: d.inhalt, basis: d.basis });
-        d.gespeichert = d.inhalt;
-      }
-      await ablage.schreibeProjekt(rec);
-    });
-    if (ok && kanal) { try { kanal.postMessage({ fenster: fensterId, projekt: id, pfade, geloescht }); } catch (e) { /* egal */ } }
-  }
-  const aendereRec = (geaendert = true) => { recSchmutzig = true; if (geaendert) aktiv.rec.geaendert = Date.now(); planeSpeichern(); };
+  await speichern();
+  aktiviere(await lade(erstes));
 
   // ---------- mehrere Fenster (BroadcastChannel „pizza-projekte“) ----------
-  if (kanal === undefined) { try { kanal = typeof BroadcastChannel === "function" ? new BroadcastChannel("pizza-projekte") : null; } catch (e) { kanal = null; } }
   if (kanal) {
     kanal.onmessage = async (m) => {
       const d = m && m.data;
       if (!d || d.fenster === fensterId || !d.projekt) return;
-      const alle = await ablage.ladeProjekte().catch(() => null);
+      const z = aktiv, nr = z.schreibvorgaenge;
+      const hier = d.projekt === z.rec.id;
+      const [alle, neu] = await Promise.all([ablage.ladeProjekte().catch(() => null), hier ? ablage.ladeDateien(d.projekt).catch(() => null) : null]);
+      // Inzwischen selbst gespeichert: Das Gelesene kann älter sein als der eigene Stand → noch einmal lesen
+      if (hier && z === aktiv && z.schreibvorgaenge !== nr) return kanal.onmessage(m);
       if (alle) {
-        for (const p of alle) {
-          if (aktiv && p.id === aktiv.rec.id) { const r = aktiv.rec; r.name = p.name; r.geaendert = Math.max(r.geaendert, p.geaendert); continue; }
-          datensaetze.set(p.id, normalisiere(p));
-        }
-        for (const id of [...datensaetze.keys()]) if (!alle.some((p) => p.id === id) && (!aktiv || id !== aktiv.rec.id)) datensaetze.delete(id);
-        melde("liste");
+        for (const p of alle) if (p.id !== aktiv.rec.id && !wartend.has(p.id)) datensaetze.set(p.id, normalisiere(p));
+        for (const id of [...datensaetze.keys()]) if (!alle.some((p) => p.id === id) && id !== aktiv.rec.id && !wartend.has(id)) datensaetze.delete(id);
       }
-      if (!aktiv || d.projekt !== aktiv.rec.id) return;
-      const neu = await ablage.ladeDateien(d.projekt).catch(() => null);
-      if (!neu) return;
-      let geaendert = false;
-      for (const n of neu) {
-        if (!(d.pfade || []).includes(n.pfad)) continue;
-        const lokal = aktiv.dateien.get(n.pfad);
-        if (lokal && lokal.inhalt !== lokal.gespeichert) {
-          melde("meldung", { text: "„" + n.pfad + "“ wurde in einem anderen Fenster geändert – zuletzt gespeichert gewinnt.", art: "info" });
-          continue;
-        }
-        aktiv.dateien.set(n.pfad, { inhalt: n.inhalt, basis: n.basis, gespeichert: n.inhalt });
-        if (lokal) melde("extern", { pfad: n.pfad }); else geaendert = true;
-      }
-      for (const p of d.geloescht || []) {
-        const lokal = aktiv.dateien.get(p);
-        if (lokal && lokal.inhalt === lokal.gespeichert && aktiv.dateien.size > 1) { aktiv.dateien.delete(p); geaendert = true; }
-      }
-      if (geaendert) melde("dateien");
+      const p = alle && alle.find((x) => x.id === d.projekt);
+      if (hier && neu && p && z === aktiv) uebernimm(z, normalisiere(p), neu, d);
+      melde("liste");
     };
+  }
+  /** Stand eines anderen Fensters für das aktive Projekt übernehmen – außer, was hier selbst geändert und noch nicht gespeichert ist. */
+  function uebernimm(z, gespeichert, neu, { pfade = [], geloescht = [], umbenannt = {} }) {
+    const { rec: r, dateien } = z;
+    const da = new Set(neu.map((n) => n.pfad));
+    // Umbenannte Dateien samt Tab (und ungespeicherter Änderung) mitnehmen
+    const abb = Object.fromEntries(Object.entries(umbenannt).filter(([alt, ziel]) => dateien.has(alt) && !da.has(alt) && da.has(ziel) && !dateien.has(ziel)));
+    benenneUm(z, abb);
+    let anders = Object.keys(abb).length > 0;
+    const argsVorher = r.args;
+    for (const f of GEMEINSAME_FELDER) {
+      if (gleich(r[f], z.stand[f]) && !gleich(r[f], gespeichert[f])) { r[f] = gespeichert[f]; if (f === "hauptdatei" || f === "ordner") anders = true; }
+      z.stand[f] = structuredClone(gespeichert[f]);
+    }
+    r.geaendert = Math.max(r.geaendert, gespeichert.geaendert);
+    const extern = [];
+    for (const n of neu) {
+      if (!pfade.includes(n.pfad) || z.weg.has(n.pfad)) continue;
+      const lokal = dateien.get(n.pfad);
+      if (lokal && lokal.inhalt !== lokal.gespeichert) {
+        melde("meldung", { text: "„" + n.pfad + "“ wurde in einem anderen Fenster geändert – zuletzt gespeichert gewinnt.", art: "info" });
+        continue;
+      }
+      dateien.set(n.pfad, { inhalt: n.inhalt, basis: n.basis, gespeichert: n.inhalt });
+      if (lokal && lokal.inhalt !== n.inhalt) extern.push(n.pfad); else anders = true;
+    }
+    for (const p of geloescht) {
+      const lokal = dateien.get(p);
+      if (lokal && !da.has(p) && lokal.inhalt === lokal.gespeichert && dateien.size > 1) { dateien.delete(p); anders = true; }
+    }
+    gleicheAn(z);
+    if (anders) melde("dateien", { umbenannt: abb });
+    for (const pfad of extern) melde("extern", { pfad });
+    if (r.args !== argsVorher) melde("felder");
   }
 
   // ---------- Hilfen ----------
@@ -201,24 +306,42 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     if (!belegt.has(name)) return name;
     for (let i = 2; ; i++) { const n = name + "-" + i; if (!belegt.has(n)) return n; }
   }
+  /** Umbenennungen a → b und dann b → c zu einer Abbildung alt → neu zusammenfassen. */
+  function verkette(erst, dann) {
+    const r = {}, ziele = new Set(Object.values(erst));
+    for (const [alt, neu] of Object.entries(erst)) r[alt] = dann[neu] || neu;
+    for (const [alt, neu] of Object.entries(dann)) if (!ziele.has(alt)) r[alt] = neu;
+    return r;
+  }
+  /** Dateien nach { alt → neu } umbenennen, samt Tabs: erst alle herausnehmen, dann alle einsetzen – ein Ziel darf selbst wegziehen. */
+  function benenneUm(z, abb) {
+    const { rec: r, dateien } = z;
+    const neu = (p) => (Object.hasOwn(abb, p) ? abb[p] : p);
+    const eintraege = Object.keys(abb).map((p) => [neu(p), dateien.get(p), z.schmutzig.has(p)]);
+    for (const p of Object.keys(abb)) { dateien.delete(p); z.schmutzig.delete(p); }
+    for (const [p, d, offen] of eintraege) { dateien.set(p, d); if (offen) z.schmutzig.add(p); }
+    r.offen = r.offen.map(neu);
+    r.angeheftet = r.angeheftet.map(neu);
+    r.aktiv = neu(r.aktiv);
+  }
+  /** Ein Projekt aus einer Quelle (Beispiel, Doku, Link) weicht dauerhaft von ihr ab – auch nach Strg+S (basis = inhalt). */
+  const merkeAbwandlung = () => { if (rec().quelle) rec().abgewandelt = true; };
   function papierkorbAufraeumen() {
     const geloescht = [...datensaetze.values()].filter((p) => p.geloescht).sort((a, b) => b.geloescht - a.geloescht);
-    for (const p of geloescht.slice(MAX_PAPIERKORB)) { datensaetze.delete(p.id); sicher(() => ablage.loescheProjekt(p.id)); }
+    for (const p of geloescht.slice(MAX_PAPIERKORB)) { datensaetze.delete(p.id); wartend.delete(p.id); ablage.loescheProjekt(p.id).catch(meldeFehlschlag); }
   }
   /** pizza.json mitziehen (name/hauptdatei), falls vorhanden und gültig (PROJEKTE §1.4). */
   function projektdateiNachziehen(felder) {
     const d = aktiv.dateien.get(PROJEKTDATEI);
     if (!d || typeof d.inhalt !== "string") return;
     const neu = aendereProjektdatei(d.inhalt, felder);
-    if (neu != null && neu !== d.inhalt) { d.inhalt = neu; schmutzig.add(PROJEKTDATEI); melde("extern", { pfad: PROJEKTDATEI }); }
+    if (neu != null && neu !== d.inhalt) { d.inhalt = neu; aktiv.schmutzig.add(PROJEKTDATEI); melde("extern", { pfad: PROJEKTDATEI }); }
   }
 
   async function wechsle(id) {
     if (!datensaetze.has(id) || datensaetze.get(id).geloescht || (aktiv && aktiv.rec.id === id)) return false;
     await speichern();
-    aktiv = await lade(id);
-    datensaetze.set(id, aktiv.rec);
-    merkeAktiv(id);
+    aktiviere(await lade(id));
     melde("wechsel");
     return true;
   }
@@ -234,10 +357,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       const pj = leseProjektdateiLokal(ds[PROJEKTDATEI]);
       if (pj && !pj.fehler && pj.hauptdatei && ds[pj.hauptdatei] != null) hd = pj.hauptdatei;
     }
-    if (!hd) {
-      const pizzas = Object.keys(ds).filter((p) => dateiArt(p) === "pizza").sort();
-      hd = ds[HAUPTDATEI_STANDARD] != null ? HAUPTDATEI_STANDARD : pizzas[0] || Object.keys(ds)[0];
-    }
+    if (!hd) hd = ersatzHauptdatei(Object.keys(ds)) || Object.keys(ds)[0];
     // Startwert des Felds „Argumente“ aus pizza.json (PROJEKTE §1.2) – danach lokal je Projekt
     let a = args;
     if (!a) {
@@ -249,11 +369,9 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     p.teilen = normalisiereTeilen(teilen);
     datensaetze.set(p.id, p);
     const liste = Object.entries(ds).map(([pfad, inhalt]) => ({ pfad, inhalt, basis: unveraendert ? inhalt : (typeof inhalt === "string" ? "" : inhalt) }));
-    await sicher(() => ablage.schreibeProjekte([{ projekt: p, dateien: liste }]));
-    if (kanal) { try { kanal.postMessage({ fenster: fensterId, projekt: p.id, pfade: [], geloescht: [] }); } catch (e) { /* egal */ } }
+    const z = ungespeicherterZustand(p, liste);
     await speichern();
-    aktiv = await lade(p.id);
-    merkeAktiv(p.id);
+    aktiviere(z);
     melde("liste");
     melde("wechsel");
     return p;
@@ -263,11 +381,11 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     if (!p || p.geloescht) return;
     if (aktiv && aktiv.rec.id === id) await speichern();
     p.geloescht = Date.now();
-    await sicher(() => ablage.schreibeProjekt(p));
+    await speichereRec(p, []);
     papierkorbAufraeumen();
     if (aktiv && aktiv.rec.id === id) {
       const naechstes = sichtbare()[0];
-      if (naechstes) { aktiv = await lade(naechstes.id); merkeAktiv(naechstes.id); melde("wechsel"); }
+      if (naechstes) { aktiviere(await lade(naechstes.id)); melde("wechsel"); }
       else await neu({});
     }
     melde("liste");
@@ -279,7 +397,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     delete p.geloescht;
     p.name = eindeutigerName(p.name, p.id);
     p.geaendert = Date.now();
-    await sicher(() => ablage.schreibeProjekt(p));
+    await speichereRec(p, ["name"]);
     melde("liste");
     await wechsle(id);
     return true;
@@ -289,7 +407,13 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     get dauerhaft() { return ablage.dauerhaft; },
     get grund() { return ablage.grund; },
     ablage,
-    an(art, fn) { if (!hoerer.has(art)) hoerer.set(art, []); hoerer.get(art).push(fn); },
+    an(art, fn) {
+      if (!hoerer.has(art)) hoerer.set(art, []);
+      hoerer.get(art).push(fn);
+      if (art === "meldung") for (const m of fruehe.splice(0)) melde(art, m);
+    },
+    /** Steht das aktive Projekt vollständig in der Ablage? (false nach einem Fehlschlag, bis der nächste Versuch gelingt) */
+    get gesichert() { return !istOffen(aktiv); },
 
     // ----- Projekte -----
     get aktiv() { return rec(); },
@@ -316,10 +440,12 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       return neu({ name: rec().name + "-kopie", dateien: ds, hauptdatei: rec().hauptdatei, args: rec().args, unveraendert: false });
     },
     /** Ist das aktive Projekt unverändert gegenüber seiner Quelle (alle Dateien = basis)? */
-    unveraendert: () => [...aktiv.dateien.values()].every((d) => d.inhalt === d.basis || (d.inhalt instanceof Uint8Array && d.basis instanceof Uint8Array && d.inhalt.length === d.basis.length)),
+    unveraendert: () => !rec().abgewandelt && [...aktiv.dateien.values()].every((d) => d.inhalt === d.basis || (d.inhalt instanceof Uint8Array && d.basis instanceof Uint8Array && d.inhalt.length === d.basis.length)),
     async istUnveraendert(id) {
       if (aktiv && aktiv.rec.id === id) return this.unveraendert();
-      const liste = await ablage.ladeDateien(id);
+      const wartet = wartend.get(id);
+      if ((wartet ? wartet.rec : datensaetze.get(id) || {}).abgewandelt) return false;
+      const liste = wartet ? [...wartet.dateien.values()] : await ablage.ladeDateien(id);
       return liste.every((d) => d.inhalt === d.basis || d.inhalt instanceof Uint8Array);
     },
 
@@ -335,15 +461,16 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       const d = aktiv.dateien.get(pfad);
       if (!d || d.inhalt === text) return;
       d.inhalt = text;
-      schmutzig.add(pfad);
+      aktiv.schmutzig.add(pfad);
       aendereRec();
     },
     /** Strg+S: Datei als gespeichert markieren (basis = inhalt). */
     sichern(pfad) {
       const d = aktiv.dateien.get(pfad);
       if (!d) return;
+      if (d.basis !== d.inhalt) merkeAbwandlung();
       d.basis = d.inhalt;
-      schmutzig.add(pfad);
+      aktiv.schmutzig.add(pfad);
       aendereRec(false);
       return speichern();
     },
@@ -357,7 +484,8 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       for (let i = 1; i < teile.length; i++) if (aktiv.dateien.has(teile.slice(0, i).join("/"))) return `„${teile.slice(0, i).join("/")}“ ist eine Datei, kein Ordner.`;
       aktiv.dateien.set(pfad, { inhalt, basis: inhalt, gespeichert: null });
       rec().ordner = rec().ordner.filter((o) => !pfad.startsWith(o + "/"));
-      schmutzig.add(pfad);
+      aktiv.schmutzig.add(pfad);
+      merkeAbwandlung();
       aendereRec();
       melde("dateien");
       return null;
@@ -389,20 +517,25 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       if (istOrdner && !betroffen.length) { const f = pruefePfadOrdner(neuPfad); if (f) return f; }
       if (!istOrdner && dateiArt(alt) !== dateiArt(neuPfad) && (istBinaerArt(alt) || istBinaerArt(neuPfad))) return dateiArt(alt) === "bild" || dateiArt(neuPfad) === "bild" ? "Bild- und Textdateien lassen sich nicht ineinander umbenennen." : "Modelle, Klänge, Bilder und Textdateien lassen sich nicht ineinander umbenennen.";
       const r = rec();
-      for (const p of betroffen) {
-        const z = ziel(p);
-        const d = aktiv.dateien.get(p);
-        aktiv.dateien.delete(p);
-        aktiv.dateien.set(z, { ...d, gespeichert: null });
-        weg.add(p); weg.delete(z); schmutzig.delete(p); schmutzig.add(z);
-        r.offen = r.offen.map((x) => (x === p ? z : x));
-        r.angeheftet = r.angeheftet.map((x) => (x === p ? z : x));
-        if (r.aktiv === p) r.aktiv = z;
-        if (r.hauptdatei === p) { r.hauptdatei = z; projektdateiNachziehen({ hauptdatei: z }); }
+      const abb = Object.fromEntries(betroffen.map((p) => [p, ziel(p)]));
+      // Hauptdatei zieht mit – oder eine andere wird es, wenn der neue Pfad keine mehr sein kann (.txt, pruefung/)
+      let haupt = null;
+      if (betroffen.includes(r.hauptdatei)) {
+        haupt = abb[r.hauptdatei];
+        if (dateiArt(r.hauptdatei) === "pizza" && (dateiArt(haupt) !== "pizza" || istPruefung(haupt))) {
+          haupt = ersatzHauptdatei([...aktiv.dateien.keys()].map((p) => abb[p] || p));
+          if (!haupt) return `„${r.hauptdatei}“ ist die einzige mögliche Hauptdatei – ein Projekt braucht eine .pizza-Datei außerhalb von pruefung/.`;
+        }
       }
+      benenneUm(aktiv, abb);
+      for (const p of betroffen) aktiv.weg.add(p);
+      for (const z of Object.values(abb)) { aktiv.weg.delete(z); aktiv.schmutzig.add(z); aktiv.dateien.get(z).gespeichert = null; }
+      aktiv.umbenannt = verkette(aktiv.umbenannt, abb);
+      if (haupt) { r.hauptdatei = haupt; projektdateiNachziehen({ hauptdatei: haupt }); }
+      merkeAbwandlung();
       r.ordner = r.ordner.map((o) => (o === alt || o.startsWith(alt + "/") ? (istOrdner ? neuPfad + o.slice(alt.length) : o) : o));
       aendereRec();
-      melde("dateien", { umbenannt: Object.fromEntries(betroffen.map((p) => [p, ziel(p)])) });
+      melde("dateien", { umbenannt: abb });
       return null;
     },
     /** Datei oder Ordner löschen → null | Fehlertext. Die letzte Datei bleibt (ein Projekt braucht eine Datei). */
@@ -411,23 +544,19 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       const r = rec();
       if (!betroffen.length) { r.ordner = r.ordner.filter((o) => o !== pfad && !o.startsWith(pfad + "/")); aendereRec(); melde("dateien"); return null; }
       if (betroffen.length >= aktiv.dateien.size) return "Ein Projekt braucht mindestens eine Datei.";
-      for (const p of betroffen) { aktiv.dateien.delete(p); weg.add(p); schmutzig.delete(p); }
-      r.offen = r.offen.filter((p) => aktiv.dateien.has(p));
-      r.angeheftet = r.angeheftet.filter((p) => aktiv.dateien.has(p));
+      for (const p of betroffen) { aktiv.dateien.delete(p); aktiv.weg.add(p); aktiv.schmutzig.delete(p); }
       r.ordner = r.ordner.filter((o) => o !== pfad && !o.startsWith(pfad + "/"));
-      if (!aktiv.dateien.has(r.hauptdatei)) {
-        const pizzas = [...aktiv.dateien.keys()].filter((p) => dateiArt(p) === "pizza").sort();
-        r.hauptdatei = pizzas[0] || [...aktiv.dateien.keys()].sort()[0];
-        projektdateiNachziehen({ hauptdatei: r.hauptdatei });
-      }
-      if (!r.offen.length) r.offen = [r.hauptdatei];
-      if (!r.offen.includes(r.aktiv)) r.aktiv = r.offen[0];
+      const hauptWeg = !aktiv.dateien.has(r.hauptdatei);
+      gleicheAn(aktiv);
+      if (hauptWeg) projektdateiNachziehen({ hauptdatei: r.hauptdatei });
+      merkeAbwandlung();
       aendereRec();
       melde("dateien");
       return null;
     },
     setzeHauptdatei(pfad) {
       if (!aktiv.dateien.has(pfad) || dateiArt(pfad) !== "pizza") return "Hauptdatei kann nur eine .pizza-Datei sein.";
+      if (istPruefung(pfad)) return "Dateien unter pruefung/ gehören nicht zum Programm und können nicht Hauptdatei sein.";
       rec().hauptdatei = pfad;
       projektdateiNachziehen({ hauptdatei: pfad });
       aendereRec();
@@ -460,8 +589,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       const p = aktiv && aktiv.rec.id === id ? rec() : datensaetze.get(id);
       if (!p) return;
       p.teilen = normalisiereTeilen(teilen);
-      if (p === rec()) { aendereRec(false); return speichern(); }
-      return sicher(() => ablage.schreibeProjekt(p));
+      return speichereRec(p, ["teilen"]);
     },
     setzeQuelle(quelle) { rec().quelle = quelle || null; aendereRec(false); },
     /**
@@ -470,15 +598,12 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
      */
     async ersetzeDateien(dateien, { hauptdatei = null } = {}) {
       const r = rec();
-      for (const p of aktiv.dateien.keys()) if (!(p in dateien)) { weg.add(p); schmutzig.delete(p); }
+      for (const p of aktiv.dateien.keys()) if (!(p in dateien)) { aktiv.weg.add(p); aktiv.schmutzig.delete(p); }
       aktiv.dateien = new Map(Object.entries(dateien).map(([p, i]) => [p, { inhalt: i, basis: i, gespeichert: null }]));
-      for (const p of aktiv.dateien.keys()) { schmutzig.add(p); weg.delete(p); }
+      for (const p of aktiv.dateien.keys()) { aktiv.schmutzig.add(p); aktiv.weg.delete(p); }
       if (hauptdatei && aktiv.dateien.has(hauptdatei)) r.hauptdatei = hauptdatei;
-      else if (!aktiv.dateien.has(r.hauptdatei)) r.hauptdatei = [...aktiv.dateien.keys()].filter((p) => dateiArt(p) === "pizza").sort()[0] || [...aktiv.dateien.keys()][0];
-      r.offen = r.offen.filter((p) => aktiv.dateien.has(p));
-      if (!r.offen.length) r.offen = [r.hauptdatei];
-      if (!r.offen.includes(r.aktiv)) r.aktiv = r.offen[0];
-      r.angeheftet = r.angeheftet.filter((p) => r.offen.includes(p));
+      gleicheAn(aktiv);
+      r.abgewandelt = false;
       r.ordner = r.ordner.filter((o) => ![...aktiv.dateien.keys()].some((p) => p.startsWith(o + "/")));
       aendereRec();
       await speichern();
@@ -486,15 +611,14 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
     },
 
     // ----- Lauf -----
-    /** Sammlung für Worker/Export (ohne pruefung/); mitProjektdatei: fehlende pizza.json erzeugen (ZIP/EXE/Teilen). */
+    /** Sammlung für Worker/Export (ohne pruefung/); mitProjektdatei: pizza.json erzeugen bzw. Hauptdatei ergänzen (ZIP/EXE/Teilen). */
     sammlung({ mitProjektdatei = false } = {}) {
       const ds = this.alleInhalte();
-      if (mitProjektdatei && ds[PROJEKTDATEI] == null) ds[PROJEKTDATEI] = erzeugeProjektdatei(rec());
-      return baueSammlung(rec(), ds);
+      return baueSammlung(rec(), mitProjektdatei ? ergaenzeProjektdatei(rec(), ds) : ds);
     },
 
-    speichern,
-    sofortSpeichern() { speichern(); },
+    speichern: () => speichern(),
+    sofortSpeichern() { speichern({ sofort: true }); },
   };
 }
 

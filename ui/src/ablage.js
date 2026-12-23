@@ -9,6 +9,18 @@ export const DB_NAME = "pizza";
 export const DB_VERSION = 1;
 export const TEIGLING_GRENZE = 128 * 1024 * 1024;
 
+/**
+ * Felder eines Projekts, die alle Fenster teilen (offene Tabs dagegen hat jedes Fenster für sich). Ein Eintrag für
+ * `schreibeProjekte` nennt mit `felder` die, die dieses Fenster geändert hat; alle anderen bleiben, wie sie gespeichert sind – so
+ * überschreibt ein Fenster nicht mit altem Stand, was ein anderes gesetzt hat (vor allem den Bearbeitungsschlüssel in `teilen`).
+ */
+export const GEMEINSAME_FELDER = ["name", "hauptdatei", "args", "quelle", "teilen", "ordner", "abgewandelt"];
+function mische(projekt, gespeichert, felder) {
+  const r = { ...projekt };
+  if (gespeichert && felder) for (const f of GEMEINSAME_FELDER) if (!felder.includes(f) && f in gespeichert) r[f] = gespeichert[f];
+  return r;
+}
+
 const kopie = (v) => (v instanceof Uint8Array ? v.slice() : v);
 
 /** Speicher-Ablage (Rückfall und Tests). */
@@ -22,18 +34,15 @@ export function speicherAblage(grund = null) {
     dauerhaft: false,
     grund,
     async ladeProjekte() { return [...projekte.values()].map((p) => structuredClone(p)); },
-    async schreibeProjekt(p) { projekte.set(p.id, structuredClone(p)); },
     async loescheProjekt(id) { projekte.delete(id); dateien.delete(id); },
     async ladeDateien(id) {
       return [...dateienVon(id).entries()].map(([pfad, d]) => ({ pfad, inhalt: kopie(d.inhalt), basis: kopie(d.basis) }));
     },
-    async schreibeDatei(id, pfad, { inhalt, basis }) { dateienVon(id).set(pfad, { inhalt: kopie(inhalt), basis: kopie(basis) }); },
-    async loescheDatei(id, pfad) { dateienVon(id).delete(pfad); },
     async schreibeProjekte(liste) {
-      for (const { projekt, dateien: ds } of liste) {
-        projekte.set(projekt.id, structuredClone(projekt));
+      for (const { projekt, dateien: ds = [], geloescht = [], felder = null } of liste) {
+        projekte.set(projekt.id, structuredClone(mische(projekt, projekte.get(projekt.id), felder)));
         const m = dateienVon(projekt.id);
-        m.clear();
+        for (const p of geloescht) m.delete(p);
         for (const d of ds) m.set(d.pfad, { inhalt: kopie(d.inhalt), basis: kopie(d.basis) });
       }
     },
@@ -50,6 +59,7 @@ export function speicherAblage(grund = null) {
       const alt = [...teiglinge.values()].sort((a, b) => a.zuletzt - b.zuletzt);
       while (summe > TEIGLING_GRENZE && alt.length > 1) { const t = alt.shift(); teiglinge.delete(t.schluessel); summe -= t.groesse; }
     },
+    festschreiben() {},
     schliessen() {},
   };
 }
@@ -57,7 +67,7 @@ export function speicherAblage(grund = null) {
 const anfrage = (r) => new Promise((ok, nein) => { r.onsuccess = () => ok(r.result); r.onerror = () => nein(r.error); });
 const fertig = (tx) => new Promise((ok, nein) => {
   tx.oncomplete = () => ok();
-  tx.onerror = () => nein(tx.error);
+  tx.onerror = (e) => nein((e && e.target && e.target.error) || tx.error);
   tx.onabort = () => nein(tx.error || new Error("Transaktion abgebrochen"));
 });
 
@@ -90,12 +100,13 @@ function idbAblage(db) {
   const KeyRange = typeof IDBKeyRange !== "undefined" ? IDBKeyRange : null;
   const bereich = (id) => KeyRange.bound([id, ""], [id, "￿"]);
   const tx = (speicher, art = "readonly") => db.transaction(speicher, art);
+  const offen = new Set(); // laufende Schreibvorgänge von schreibeProjekte
+  const abschliessen = (t) => { try { if (typeof t.commit === "function") t.commit(); } catch (e) { /* schon fertig */ } };
   db.onversionchange = () => { try { db.close(); } catch (e) { /* egal */ } };
   return {
     dauerhaft: true,
     grund: null,
     async ladeProjekte() { return anfrage(tx("projekte").objectStore("projekte").getAll()); },
-    async schreibeProjekt(p) { const t = tx("projekte", "readwrite"); t.objectStore("projekte").put(p); await fertig(t); },
     async loescheProjekt(id) {
       const t = tx(["projekte", "dateien"], "readwrite");
       t.objectStore("projekte").delete(id);
@@ -106,23 +117,30 @@ function idbAblage(db) {
       const liste = await anfrage(tx("dateien").objectStore("dateien").getAll(bereich(id)));
       return liste.map((d) => ({ pfad: d.pfad, inhalt: d.inhalt, basis: d.basis }));
     },
-    async schreibeDatei(id, pfad, { inhalt, basis }) {
-      const t = tx("dateien", "readwrite");
-      t.objectStore("dateien").put({ projekt: id, pfad, inhalt, basis });
-      await fertig(t);
-    },
-    async loescheDatei(id, pfad) { const t = tx("dateien", "readwrite"); t.objectStore("dateien").delete([id, pfad]); await fertig(t); },
-    /** Mehrere Projekte samt Dateien in EINER Transaktion (Migration: alles oder nichts). */
-    async schreibeProjekte(liste) {
+    /**
+     * Projekte [{ projekt, dateien, geloescht?, felder? }] samt geänderten und gelöschten Dateien in EINER Transaktion: alles oder
+     * nichts (Umbenennen, Migration). Alle Anfragen gehen ohne Warten hinaus; `sofort` (die Seite wird verlassen) schreibt sie auch
+     * gleich fest – sonst bräche der Browser die offene Transaktion mit der Seite ab. Für das Mischen mit dem gespeicherten Stand
+     * (`felder`) ist dann keine Zeit mehr.
+     */
+    async schreibeProjekte(liste, { sofort = false } = {}) {
       const t = tx(["projekte", "dateien"], "readwrite");
       const ps = t.objectStore("projekte"), ds = t.objectStore("dateien");
-      for (const { projekt, dateien } of liste) {
-        ps.put(projekt);
-        ds.delete(bereich(projekt.id));
-        for (const d of dateien) ds.put({ projekt: projekt.id, pfad: d.pfad, inhalt: d.inhalt, basis: d.basis });
-      }
-      await fertig(t);
+      offen.add(t);
+      try {
+        for (const { projekt, dateien = [], geloescht = [], felder = null } of liste) {
+          const alt = felder && !sofort ? ps.get(projekt.id) : null;
+          ps.put(projekt);
+          if (alt) alt.onsuccess = () => { if (alt.result) try { ps.put(mische(projekt, alt.result, felder)); } catch (e) { /* festschreiben() kam dazwischen */ } };
+          for (const p of geloescht) ds.delete([projekt.id, p]);
+          for (const d of dateien) ds.put({ projekt: projekt.id, pfad: d.pfad, inhalt: d.inhalt, basis: d.basis });
+        }
+        if (sofort) abschliessen(t);
+        await fertig(t);
+      } finally { offen.delete(t); }
     },
+    /** Laufende Schreibvorgänge sofort festschreiben (die Seite wird verlassen). */
+    festschreiben() { for (const t of offen) abschliessen(t); },
     async teiglingHole(schluessel) {
       const t = tx("teiglinge", "readwrite");
       const s = t.objectStore("teiglinge");

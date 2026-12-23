@@ -5,7 +5,12 @@
 //   „.“ und Ordnereinträge still übersprungen; ASCII-Großbuchstaben → klein, wenn eindeutig und gültig („umbenannt“); übrige Pfade
 //   nach SPEC §2.1 geprüft (ungültig → übersprungen und gemeldet; nie außerhalb des Projekts); Grenzen ENTPACKT gemessen, Abbruch
 //   beim Überschreiten während des Entpackens (keine ZIP-Bombe). Verschlüsselung, ZIP64, andere Methoden → nicht lesbar.
-import { GRENZEN, dateiArt, pruefePfadLokal, dekodiereText, istText, formatGroesse } from "./projekt.js";
+import { GRENZEN, dateiArt, pruefePfadLokal, dekodiereText, istText, istPruefung, formatGroesse, MIB } from "./projekt.js";
+
+/** pruefung/ zählt nicht zu den Projektgrenzen (SPEC §2.1), braucht aber eine eigene Obergrenze gegen ZIP-Bomben. */
+const PRUEFUNG_GRENZEN = { dateien: 1000, datei: 8 * MIB, gesamt: 32 * MIB };
+/** So viele Einträge nennt der Import je Grund beim Namen, der Rest wird gezählt. */
+const MELDUNGEN_JE_GRUND = 3;
 
 export const NICHT_LESBAR = "Diese ZIP-Datei kann der Playground nicht lesen.";
 
@@ -118,6 +123,23 @@ function rohdaten(bytes, e) {
   return bytes.subarray(start, start + e.gepackt);
 }
 
+/** Sammelt Meldungen je Grund: die ersten mit Namen, der Rest gezählt („… und 2997 weitere Dateien übersprungen: …“). */
+function meldungsSammler() {
+  const texte = [], anzahl = new Map();
+  const kurz = (n) => (n.length > 80 ? n.slice(0, 79) + "…" : n);
+  return {
+    fuege(grund, name, text) {
+      const n = (anzahl.get(grund) || 0) + 1;
+      anzahl.set(grund, n);
+      if (n <= MELDUNGEN_JE_GRUND) texte.push(text(kurz(name)));
+    },
+    alle() {
+      const rest = [...anzahl].filter(([, n]) => n > MELDUNGEN_JE_GRUND);
+      return texte.concat(rest.map(([grund, n]) => `… und ${n - MELDUNGEN_JE_GRUND} weitere ${n - MELDUNGEN_JE_GRUND === 1 ? "Datei" : "Dateien"} ${grund}.`));
+    },
+  };
+}
+
 class GrenzFehler extends Error {}
 
 /** Deflate entpacken mit Obergrenze (bricht beim Überschreiten ab – keine ZIP-Bombe). */
@@ -154,7 +176,7 @@ const unsichtbar = (name) => name.endsWith("/") || name.split("/").some((s) => s
  */
 export async function leseZip(eingabe, { grenzen = GRENZEN, pruefePfad = pruefePfadLokal } = {}) {
   const bytes = eingabe instanceof Uint8Array ? eingabe : new Uint8Array(eingabe);
-  const meldungen = [];
+  const meldungen = meldungsSammler();
   try {
     const liste = verzeichnis(bytes).filter((e) => !unsichtbar(e.name.replace(/\\/g, "/")));
     for (const e of liste) {
@@ -175,20 +197,24 @@ export async function leseZip(eingabe, { grenzen = GRENZEN, pruefePfad = pruefeP
       let pfad = n;
       if (pruefePfad(pfad)) {
         const klein = n.replace(/[A-Z]/g, (c) => c.toLowerCase());
-        if (klein !== n && !pruefePfad(klein) && !belegt.has(klein)) { belegt.add(klein); meldungen.push(`„${n}“ umbenannt in „${klein}“.`); pfad = klein; }
-        else { meldungen.push(`„${n}“ übersprungen: ungültiger Dateipfad (nur a–z, 0–9, -, _, . und /).`); return; }
+        if (klein !== n && !pruefePfad(klein) && !belegt.has(klein)) { belegt.add(klein); meldungen.fuege("umbenannt (nur Kleinbuchstaben)", n, (x) => `„${x}“ umbenannt in „${klein}“.`); pfad = klein; }
+        else { meldungen.fuege("übersprungen: ungültiger Dateipfad", n, (x) => `„${x}“ übersprungen: ungültiger Dateipfad (nur a–z, 0–9, -, _, . und /).`); return; }
       }
-      if (!dateiArt(pfad)) { meldungen.push(`„${n}“ übersprungen: diese Dateiart kennt der Ofen nicht.`); return; }
+      if (!dateiArt(pfad)) { meldungen.fuege("übersprungen: unbekannte Dateiart", n, (x) => `„${x}“ übersprungen: diese Dateiart kennt der Ofen nicht.`); return; }
       kandidaten.push({ pfad, e: liste[i] });
     });
-    if (kandidaten.length > grenzen.dateien) return { ok: false, fehler: `Das Projekt ist zu groß für den Ofen (${kandidaten.length} Dateien, höchstens ${grenzen.dateien}).` };
+    const inPruefung = kandidaten.filter((k) => istPruefung(k.pfad)).length, imProjekt = kandidaten.length - inPruefung;
+    if (imProjekt > grenzen.dateien) return { ok: false, fehler: `Das Projekt ist zu groß für den Ofen (${imProjekt} Dateien, höchstens ${grenzen.dateien}).` };
+    if (inPruefung > PRUEFUNG_GRENZEN.dateien) return { ok: false, fehler: `Der Ordner pruefung/ ist zu groß (${inPruefung} Dateien, höchstens ${PRUEFUNG_GRENZEN.dateien}).` };
     const dateien = {};
-    let summe = 0;
+    const teile = { projekt: { summe: 0, grenzen, was: "Das Projekt ist zu groß für den Ofen" }, pruefung: { summe: 0, grenzen: PRUEFUNG_GRENZEN, was: "Der Ordner pruefung/ ist zu groß" } };
     for (const { pfad, e } of kandidaten) {
+      const teil = istPruefung(pfad) ? teile.pruefung : teile.projekt;
+      const { summe, grenzen, was } = teil;
       const grenzeDatei = Math.min(grenzen.datei, grenzen.gesamt - summe);
       const zuGross = () => (summe + e.entpackt > grenzen.gesamt || e.entpackt <= grenzen.datei
-        ? `Das Projekt ist zu groß für den Ofen (zusammen mehr als ${formatGroesse(grenzen.gesamt)}).`
-        : `Das Projekt ist zu groß für den Ofen (${pfad} hat mehr als ${formatGroesse(grenzen.datei)}).`);
+        ? `${was} (zusammen mehr als ${formatGroesse(grenzen.gesamt)}).`
+        : `${was} (${pfad} hat mehr als ${formatGroesse(grenzen.datei)}).`);
       if (e.entpackt > grenzeDatei) return { ok: false, fehler: zuGross() };
       const roh = rohdaten(bytes, e);
       let daten;
@@ -198,14 +224,14 @@ export async function leseZip(eingabe, { grenzen = GRENZEN, pruefePfad = pruefeP
         catch (x) { if (x instanceof GrenzFehler) return { ok: false, fehler: zuGross() }; throw x; }
       }
       if (daten.length !== e.entpackt || crc32(daten) !== e.crc) throw nichtLesbar();
-      summe += daten.length;
+      teil.summe += daten.length;
       if (istText(pfad)) {
         const t = dekodiereText(daten, pfad);
-        if (!t.ok) { meldungen.push(t.fehler + " Übersprungen."); continue; }
+        if (!t.ok) { meldungen.fuege("übersprungen: kein gültiger UTF-8-Text", pfad, () => t.fehler + " Übersprungen."); continue; }
         dateien[pfad] = t.text;
       } else dateien[pfad] = daten.slice();
     }
-    return { ok: true, dateien, wurzel, meldungen };
+    return { ok: true, dateien, wurzel, meldungen: meldungen.alle() };
   } catch (x) {
     if (x instanceof ZipFehler) return { ok: false, fehler: x.message };
     return { ok: false, fehler: NICHT_LESBAR };

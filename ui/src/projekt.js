@@ -166,9 +166,11 @@ export function leseProjektdateiLokal(text) {
   if (!j || typeof j !== "object" || Array.isArray(j)) return ungueltig("kein Objekt");
   if (!("pizza" in j)) return ungueltig('"pizza" fehlt');
   if (!Number.isInteger(j.pizza)) return ungueltig('"pizza" muss eine Ganzzahl sein');
+  if (j.pizza < 1) return ungueltig('"pizza" muss eine Ganzzahl sein');
   if (j.pizza > 1) return { fehler: "PizzaFehler HOST: Diese Projektdatei braucht eine neuere pizza-Version." };
   for (const f of ["name", "hauptdatei", "beschreibung"]) if (f in j && typeof j[f] !== "string") return ungueltig(`"${f}" muss ein Text sein`);
   if ("name" in j && j.name.length > 80) return ungueltig('"name" ist zu lang');
+  if ("hauptdatei" in j) { const f = pruefePfadLokal(j.hauptdatei); if (f) return { fehler: "PizzaFehler P0015: " + f }; }
   if ("beschreibung" in j && j.beschreibung.length > 500) return ungueltig('"beschreibung" ist zu lang');
   if ("args" in j && (!Array.isArray(j.args) || j.args.some((a) => typeof a !== "string"))) return ungueltig('"args" muss ein Blech aus Texten sein');
   if ("args" in j && (j.args.length > 32 || j.args.some((a) => a.length > 200))) return ungueltig('"args" ist zu lang');
@@ -188,6 +190,15 @@ export function bestimmeHauptdatei(dateien, vorschlag) {
   if (typeof dateien[HAUPTDATEI_STANDARD] === "string") return HAUPTDATEI_STANDARD;
   const pizzas = Object.keys(dateien).filter((p) => dateiArt(p) === "pizza" && !istPruefung(p));
   return pizzas.length === 1 ? pizzas[0] : (vorschlag || HAUPTDATEI_STANDARD);
+}
+
+/**
+ * Neue Hauptdatei, wenn die bisherige fehlt oder keine mehr sein kann: hauptgang.pizza, sonst die erste .pizza-Datei außerhalb von
+ * pruefung/ (die gehört nicht zum Programm). Ohne eine solche Datei null.
+ */
+export function ersatzHauptdatei(pfade) {
+  const pizzas = [...pfade].filter((p) => dateiArt(p) === "pizza" && !istPruefung(p)).sort();
+  return pizzas.includes(HAUPTDATEI_STANDARD) ? HAUPTDATEI_STANDARD : pizzas[0] || null;
 }
 
 /** pizza.json auswerten (Lader, sonst lokal) → { name, hauptdatei, args } | { fehler }. */
@@ -224,6 +235,26 @@ export function aendereProjektdatei(text, felder) {
   return JSON.stringify(j, null, 2) + "\n";
 }
 
+/**
+ * Dateien samt pizza.json für ZIP, EXE und Teilen (PROJEKTE §1.4) → neue Sammlung. Der Empfänger leitet alles mit `ausDateien` ab:
+ * Eine fehlende pizza.json entsteht neu (nicht als 101. Datei – der Lader zählt sie mit); eine vorhandene bekommt die Hauptdatei des
+ * Projekts, wenn aus ihr sonst eine andere folgte. Eine ungültige bleibt, wie sie ist.
+ */
+export function mitProjektdatei(projekt, dateien) {
+  const r = { ...dateien };
+  if (r[PROJEKTDATEI] == null) {
+    if (Object.keys(r).filter((p) => !istPruefung(p)).length < GRENZEN.dateien) r[PROJEKTDATEI] = erzeugeProjektdatei(projekt);
+    return r;
+  }
+  if (leseProjektdateiLokal(r[PROJEKTDATEI]).fehler || typeof r[projekt.hauptdatei] !== "string") return r;
+  const aus = ausDateien(r, projekt.name);   // Fehler auch, wenn die Standard-Hauptdatei fehlt
+  if (aus.fehler || aus.hauptdatei !== projekt.hauptdatei) {
+    const neu = aendereProjektdatei(r[PROJEKTDATEI], { hauptdatei: projekt.hauptdatei });
+    if (neu != null) r[PROJEKTDATEI] = neu;
+  }
+  return r;
+}
+
 /** Live-Prüfung des Texts einer pizza.json (Editor-Diagnose) → null | Fehlertext. */
 export function pruefeProjektdatei(text) {
   const r = leseProjektdateiLokal(text);
@@ -243,6 +274,12 @@ export function sammlung(projekt, dateien) {
     else aus[pfad] = normalisiereText(inhalt);
   }
   return { projekt: { dateien: aus, hauptdatei: projekt.hauptdatei, name: projekt.name }, uebertragbar };
+}
+
+/** Viele Meldungen für einen Toast kürzen: die ersten `max`, dann „… und n weitere Meldungen.“ */
+export function kurzeMeldungen(meldungen, max = 6) {
+  if (meldungen.length <= max + 1) return meldungen.join(" ");
+  return meldungen.slice(0, max).join(" ") + ` … und ${meldungen.length - max} weitere Meldungen.`;
 }
 
 /** Alle .pizza-Texte des Programms hintereinander (für Erkennungen wie „nutzt Herd/Theke/Eingabe“). */

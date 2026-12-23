@@ -4,7 +4,7 @@
 // „Projekte werden nicht gespeichert“, wenn IndexedDB fehlt.
 import { oeffneMenue } from "./menue.js";
 import { schreibeZip, leseZip } from "./zip.js";
-import { segmentAusName, ausDateien } from "./projekt.js";
+import { segmentAusName, ausDateien, istPruefung, normalisiereText, kurzeMeldungen, PROJEKTDATEI } from "./projekt.js";
 
 function el(tag, klasse, text) {
   const e = document.createElement(tag);
@@ -50,6 +50,19 @@ export async function importiereZip(bytes, dateiname) {
   };
 }
 
+/**
+ * Dateien für „Als ZIP herunterladen“ → { dateien, hinweis | null }: die Sammlung mit pizza.json und – anders als beim Lauf und beim
+ * Teilen – auch pruefung/ (PROJEKTE §3.4 „alle Dateien“: Das ZIP ist die Sicherung). Hat das Projekt schon so viele Dateien, dass
+ * keine pizza.json mehr dazupasst, nennt der Hinweis die Hauptdatei, falls der Import sie sonst nicht fände.
+ */
+export function zipDateien(projekte) {
+  const { projekt } = projekte.sammlung({ mitProjektdatei: true });
+  const dateien = { ...projekt.dateien };
+  for (const [p, i] of Object.entries(projekte.alleInhalte())) if (istPruefung(p)) dateien[p] = typeof i === "string" ? normalisiereText(i) : i;
+  const ohne = dateien[PROJEKTDATEI] == null && ausDateien(projekt.dateien).hauptdatei !== projekt.hauptdatei;
+  return { dateien, hinweis: ohne ? "Für eine pizza.json ist im Projekt kein Platz mehr – wähle nach dem Import „" + projekt.hauptdatei + "“ wieder als Hauptdatei." : null };
+}
+
 export function erstelleProjektmenue({ knopf, namenEl, banner, projekte, frage, fragText, toast, tabs, beiExe, beiTeilen, beiNeu }) {
   function zeichneKnopf() {
     namenEl.textContent = projekte.aktiv.name;
@@ -77,15 +90,21 @@ export function erstelleProjektmenue({ knopf, namenEl, banner, projekte, frage, 
     await projekte.loesche(id);
     toast("„" + p.name + "“ gelöscht.", "info");
   }
+  /** Erfolg eines neuen Projekts melden – ehrlich, wenn es nicht in der Ablage gelandet ist. */
+  function angelegt(text, art = "ok") {
+    if (projekte.gesichert) toast(text, art);
+    else toast(text + " Der Browser konnte es aber nicht speichern – sichere es als ZIP.", "fehler");
+  }
   async function dupliziere() {
     const p = await projekte.dupliziere();
-    toast("Kopie „" + p.name + "“ angelegt.", "ok");
+    angelegt("Kopie „" + p.name + "“ angelegt.");
   }
   async function zipExport() {
     await projekte.speichern();
-    const { projekt } = projekte.sammlung({ mitProjektdatei: true });
+    const { dateien, hinweis } = zipDateien(projekte);
     const ordner = segmentAusName(projekte.aktiv.name, "projekt");
-    herunterladenBlob(schreibeZip(projekt.dateien, { ordner }), ordner + ".zip", "application/zip");
+    herunterladenBlob(schreibeZip(dateien, { ordner }), ordner + ".zip", "application/zip");
+    if (hinweis) toast(hinweis, "info");
   }
   let zipEingabe = null;
   function zipDialog() {
@@ -108,7 +127,7 @@ export function erstelleProjektmenue({ knopf, namenEl, banner, projekte, frage, 
     if (r.fehler) { toast(r.fehler, "fehler"); return null; }
     const p = await projekte.neu({ name: r.name, dateien: r.dateien, hauptdatei: r.hauptdatei });
     const n = Object.keys(r.dateien).length;
-    toast("„" + p.name + "“ importiert (" + n + (n === 1 ? " Datei" : " Dateien") + ")." + (r.meldungen.length ? " " + r.meldungen.join(" ") : ""), r.meldungen.length ? "info" : "ok");
+    angelegt("„" + p.name + "“ importiert (" + n + (n === 1 ? " Datei" : " Dateien") + ")." + (r.meldungen.length ? " " + kurzeMeldungen(r.meldungen, 12) : ""), r.meldungen.length ? "info" : "ok");
     return p;
   }
 

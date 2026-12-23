@@ -60,6 +60,25 @@ function lasseFallen(page, selektor, dateien) {
   }, selektor, dateien);
 }
 
+/** Eintrag im Dateibaum mit F2 umbenennen: der vorgewählte Name wird ersetzt. */
+async function baumUmbenennen(page, eintrag, neu) {
+  await page.focus(eintrag);
+  await page.keyboard.press("F2");
+  await page.waitForSelector('[data-testid="baum-eingabe"]');
+  await page.$eval('[data-testid="baum-eingabe"]', (e) => { e.focus(); e.select(); });
+  await page.keyboard.type(neu);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.querySelector('[data-testid="baum-eingabe"]'));
+}
+/** Speicher der IndexedDB „pizza“ auslesen. */
+const ausAblage = (page, speicher) => page.evaluate((name) => new Promise((ok, nein) => {
+  const r = indexedDB.open("pizza");
+  r.onerror = () => nein(r.error);
+  r.onsuccess = () => { const a = r.result.transaction(name).objectStore(name).getAll(); a.onsuccess = () => { r.result.close(); ok(a.result); }; };
+}), speicher);
+const gespeicherteDateien = async (page) => Object.fromEntries((await ausAblage(page, "dateien")).map((d) => [d.pfad, d.inhalt]));
+const datensatz = async (page) => (await ausAblage(page, "projekte"))[0];
+
 e2e("Migration: jeder alte Tab wird ein Ein-Datei-Projekt, geschlossene landen im Papierkorb, pizza.tabs ist danach weg", {
   vorLaden: `(() => { try { if (!sessionStorage.getItem("e2e-migriert")) { sessionStorage.setItem("e2e-migriert", "1"); localStorage.setItem("pizza.tabs", ${JSON.stringify(JSON.stringify(ALTE_TABS))}); } } catch (e) {} })()`,
 }, async ({ page, oeffne }) => {
@@ -211,6 +230,69 @@ e2e("Mehrdatei-Programm (PA1): bestellt läuft, Fehler in der Nebendatei nennt d
   await page.click('[data-testid="konsole-fehler-sprung"]');
   await warteAufTab(page, "tisch.pizza");
   await page.waitForSelector('[data-pizza-sprung="true"]');
+});
+
+e2e("Sofort neu laden: der letzte Tastendruck und ein Umbenennen sind trotzdem gespeichert (pagehide)", async ({ page, oeffne }) => {
+  await oeffne();
+  await setzeCode(page, "// eins");
+  await page.reload({ waitUntil: "load" }); await bereit(page);
+  assert.equal(await editorText(page), "// eins");
+  // neue Datei, Text darin und Umbenennen der ersten – alles in den letzten Millisekunden vor dem Neuladen
+  if (await page.$eval(PJ.baum, (b) => b.getBoundingClientRect().width === 0)) await page.click('[data-testid="dateibaum-umschalten"]');
+  await page.click('[data-testid="baum-neue-datei"]');
+  await page.focus('[data-testid="baum-eingabe"]');
+  await page.keyboard.type("b.pizza");
+  await page.keyboard.press("Enter");
+  await warteAufTab(page, "b.pizza");
+  await baumUmbenennen(page, '[data-testid="baum-datei"][data-pfad="willkommen.pizza"]', "start.pizza");
+  await setzeCode(page, "// zwei");
+  await page.reload({ waitUntil: "load" }); await bereit(page);
+  assert.equal(await editorText(page), "// zwei");
+  assert.deepEqual((await gespeicherteDateien(page)), { "b.pizza": "// zwei", "start.pizza": "// eins" });
+});
+
+e2e("Dateibaum: Ordner umbenennen (Ordnername ohne Endung)", async ({ page, oeffne }) => {
+  await oeffne();
+  await page.click('[data-testid="dateibaum-umschalten"]');
+  await page.click('[data-testid="baum-neue-datei"]');
+  await page.focus('[data-testid="baum-eingabe"]');
+  await page.keyboard.type("o.v1/a.pizza");
+  await page.keyboard.press("Enter");
+  await warteAufTab(page, "a.pizza");
+  await baumUmbenennen(page, '[data-testid="baum-ordner"][data-pfad="o.v1"]', "q");
+  assert.deepEqual(await baumDateien(page), ["q/a.pizza", "willkommen.pizza"]);
+  assert.equal(await page.$('[data-testid="baum-eingabe"]'), null);
+});
+
+e2e("Zwei Fenster: Umbenennen in A nimmt den Tab in B mit, Tippen in B löscht den Bearbeitungsschlüssel aus A nicht", async ({ page, oeffne, neueSeite, basis }) => {
+  await oeffne();
+  await setzeCode(page, 'Bote.sage(("orig"));');
+  await page.click('[data-testid="dateibaum-umschalten"]');
+  await schlafe(700);
+  const b = await neueSeite();
+  await b.goto(basis, { waitUntil: "load" }); await bereit(b);
+  assert.equal(await editorText(b), 'Bote.sage(("orig"));');
+  await page.bringToFront();
+  await baumUmbenennen(page, '[data-testid="baum-datei"][data-pfad="willkommen.pizza"]', "start.pizza");
+  await b.bringToFront();
+  await warteAufTab(b, "start.pizza");
+  // Datensatz wie nach „Link erstellen“ in A (Ablage + Nachricht an die anderen Fenster)
+  const teilen = { id: "Ab3dEf7hIj9k", version: 1, schluessel: "A".repeat(43) };
+  await page.evaluate((t) => new Promise((ok, nein) => {
+    const r = indexedDB.open("pizza");
+    r.onerror = () => nein(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction("projekte", "readwrite"), s = tx.objectStore("projekte");
+      s.getAll().onsuccess = (e) => { for (const p of e.target.result) s.put({ ...p, teilen: t }); };
+      tx.oncomplete = () => { r.result.close(); ok(); };
+    };
+  }), teilen);
+  await setzeCode(b, 'Bote.sage(("in B getippt"));');
+  await schlafe(900);
+  assert.deepEqual(await gespeicherteDateien(b), { "start.pizza": 'Bote.sage(("in B getippt"));' });
+  assert.deepEqual((await datensatz(b)).teilen, teilen);
+  await backen(b);
+  assert.equal(await konsolenAusgabe(b), "in B getippt\n");
 });
 
 e2e("Projektmenü: umbenennen, duplizieren, löschen, wiederherstellen", async ({ page, oeffne }) => {

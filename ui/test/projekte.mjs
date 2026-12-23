@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   pruefePfad, pruefePfadLokal, dateiArt, pizzaPfadAusName, projektNameAus, normalisiereText, dekodiereText, pruefeGrenzen,
   leseProjektdateiLokal, ausDateien, erzeugeProjektdatei, aendereProjektdatei, sammlung, programmText, tabTitel, eindeutigerPfad,
-  erreichbarePizzas, bestimmeHauptdatei, formatGroesse, MIB, KIB,
+  erreichbarePizzas, bestimmeHauptdatei, formatGroesse, MIB, KIB, pruefeProjektdatei, mitProjektdatei, kurzeMeldungen,
 } from "../src/projekt.js";
 import { migriereTabs, quelleAusSchluessel } from "../src/migration.js";
 import { speicherAblage, TEIGLING_GRENZE } from "../src/ablage.js";
@@ -65,6 +65,9 @@ assert.match(leseProjektdateiLokal("{}").fehler, /"pizza" fehlt/);
 assert.match(leseProjektdateiLokal('{"pizza":1,"name":3}').fehler, /"name" muss ein Text sein/);
 assert.match(leseProjektdateiLokal('{"pizza":1,"args":[1]}').fehler, /"args" muss ein Blech aus Texten sein/);
 assert.match(leseProjektdateiLokal('{"pizza":2}').fehler, /neuere pizza-Version/);
+// Live-Prüfung im Editor wie der Lader (SPEC §2.1): Werte unter 1 und ungültige Pfade in hauptdatei
+for (const v of [0, -1]) assert.equal(pruefeProjektdatei(`{"pizza":${v}}`), 'PizzaFehler P0015: pizza.json ist ungültig: "pizza" muss eine Ganzzahl sein.');
+for (const h of ["Groß.pizza", ""]) assert.equal(pruefeProjektdatei(JSON.stringify({ pizza: 1, hauptdatei: h })), `PizzaFehler P0015: "${h}" ist kein gültiger Dateipfad (nur a–z, 0–9, -, _, . und /).`);
 assert.deepEqual(leseProjektdateiLokal('{"pizza":1,"name":"Teigball","hauptdatei":"spiel.pizza","args":["a"],"x":1}'), { name: "Teigball", hauptdatei: "spiel.pizza", args: ["a"] });
 assert.deepEqual(ausDateien({ "x.pizza": "" }), { name: "x", hauptdatei: "x.pizza", args: [] });
 assert.equal(ausDateien({ "a.pizza": "", "hauptgang.pizza": "" }).hauptdatei, "hauptgang.pizza");
@@ -73,6 +76,16 @@ assert.equal(bestimmeHauptdatei({ "a.pizza": "", "b.pizza": "" }, "b.pizza"), "b
 assert.deepEqual(JSON.parse(erzeugeProjektdatei({ name: "Teigball", hauptdatei: "spiel.pizza" })), { pizza: 1, name: "Teigball", hauptdatei: "spiel.pizza" });
 assert.deepEqual(JSON.parse(aendereProjektdatei('{"pizza":1,"x":2}', { name: "Neu" })), { pizza: 1, x: 2, name: "Neu" });
 assert.equal(aendereProjektdatei("kaputt", { name: "x" }), null);
+
+// Hauptdatei des Projekts geht mit, wenn der Empfänger aus pizza.json eine andere ableiten würde (§1.4)
+{
+  const ds = { "start.pizza": "S", "a.pizza": "A", "pizza.json": '{"pizza":1,"name":"g"}' };
+  assert.deepEqual(JSON.parse(mitProjektdatei({ name: "g", hauptdatei: "start.pizza" }, ds)["pizza.json"]), { pizza: 1, name: "g", hauptdatei: "start.pizza" });
+  assert.equal(ds["pizza.json"], '{"pizza":1,"name":"g"}', "die Sammlung selbst bleibt");
+  assert.equal(mitProjektdatei({ hauptdatei: "start.pizza" }, { ...ds, "pizza.json": "{" })["pizza.json"], "{", "ungültig bleibt");
+}
+assert.equal(kurzeMeldungen(["a.", "b."], 2), "a. b.");
+assert.equal(kurzeMeldungen(["a.", "b.", "c.", "d."], 2), "a. b. … und 2 weitere Meldungen.");
 
 // ---------- Sammlung, Tab-Titel, Erreichbarkeit ----------
 const bild = new Uint8Array([1, 2, 3]);
@@ -229,6 +242,237 @@ function lsAttrappe(start = {}) {
   assert.ok(ls3.daten.has("pizza.tabs"));
   assert.equal(P3.aktiv.name, "Mein Code", "trotzdem nutzbar (im Speicher)");
 }
+/** Projektverwaltung mit einem frischen Projekt aus `dateien`. */
+async function mitDateien(dateien, extra = {}) {
+  const ablage = speicherAblage();
+  const P = await erstelleProjekte({ speicher: lsAttrappe(), willkommen: "", ablage, kanal: null });
+  await P.neu({ name: "x", dateien, ...extra });
+  return { P, ablage, gespeichert: async () => Object.fromEntries((await ablage.ladeDateien(P.aktiv.id)).map((d) => [d.pfad, d.inhalt])) };
+}
+{
+  // Ordner in seinen Elternordner umbenennen: Ziele, die selbst noch wegziehen, werden nicht überschrieben (beide Reihenfolgen)
+  const innen = ["a/b/b/x.pizza", "INNEN"], aussen = ["a/b/x.pizza", "AUSSEN"];
+  for (const reihenfolge of [[innen, aussen], [aussen, innen]]) {
+    const { P, gespeichert } = await mitDateien({ "hauptgang.pizza": "H", ...Object.fromEntries(reihenfolge) });
+    P.setzeTabs({ offen: ["a/b/b/x.pizza", "a/b/x.pizza"], aktiv: "a/b/x.pizza", angeheftet: ["a/b/b/x.pizza"] });
+    P.setzeHauptdatei("a/b/b/x.pizza");
+    assert.equal(P.verschiebe("a/b", "a"), null);
+    const soll = { "hauptgang.pizza": "H", "a/b/x.pizza": "INNEN", "a/x.pizza": "AUSSEN" };
+    assert.deepEqual(P.alleInhalte(), soll);
+    assert.deepEqual([P.aktiv.offen, P.aktiv.aktiv, P.aktiv.angeheftet, P.aktiv.hauptdatei], [["a/b/x.pizza", "a/x.pizza"], "a/x.pizza", ["a/b/x.pizza"], "a/b/x.pizza"]);
+    await P.speichern();
+    assert.deepEqual(await gespeichert(), soll);
+  }
+}
+{
+  // Ersatz für die Hauptdatei: hauptgang.pizza zuerst, nie aus pruefung/
+  let { P } = await mitDateien({ "hauptgang.pizza": "", "pruefung/t.pizza": "", "spiel.pizza": "" });
+  assert.equal(P.loescheDatei("hauptgang.pizza"), null);
+  assert.equal(P.aktiv.hauptdatei, "spiel.pizza");
+  assert.match(P.setzeHauptdatei("pruefung/t.pizza"), /pruefung\//);
+  ({ P } = await mitDateien({ "start.pizza": "", "a.pizza": "", "hauptgang.pizza": "", "pizza.json": '{"pizza":1,"hauptdatei":"start.pizza"}' }));
+  assert.equal(P.aktiv.hauptdatei, "start.pizza");
+  P.loescheDatei("start.pizza");
+  assert.equal(P.aktiv.hauptdatei, "hauptgang.pizza");
+  assert.equal(JSON.parse(P.inhalt("pizza.json")).hauptdatei, "hauptgang.pizza");
+  assert.equal((await mitDateien({ "pruefung/a.pizza": "", "z.pizza": "" })).P.aktiv.hauptdatei, "z.pizza");
+  // Hauptdatei in .txt umbenennen: eine andere übernimmt – ohne eine andere bleibt alles, wie es war
+  ({ P } = await mitDateien({ "w.pizza": "W", "a.pizza": "A" }, { hauptdatei: "w.pizza" }));
+  assert.equal(P.verschiebe("w.pizza", "notiz.txt"), null);
+  assert.equal(P.aktiv.hauptdatei, "a.pizza");
+  assert.match(P.verschiebe("a.pizza", "b.txt"), /einzige mögliche Hauptdatei/);
+  assert.deepEqual(P.pfade(), ["a.pizza", "notiz.txt"]);
+}
+{
+  // Unverändert gegenüber der Quelle: Strg+S (basis = inhalt) oder eine weitere Datei ändern daran nichts (§3.3)
+  const { P } = await mitDateien({ "h.pizza": "H" }, { quelle: "beispiel:h" });
+  const id = P.aktiv.id;
+  P.setzeInhalt("h.pizza", "// kaputt");
+  P.setzeInhalt("h.pizza", "H");
+  assert.equal(P.unveraendert(), true, "zurückgetippt = unverändert");
+  P.setzeInhalt("h.pizza", "// kaputt");
+  await P.sichern("h.pizza");
+  assert.equal(P.istGeaendert("h.pizza"), false, "kein „geändert“-Punkt");
+  assert.equal(P.unveraendert(), false);
+  await P.neu({ name: "y", dateien: { "h.pizza": "H" }, quelle: "beispiel:y" });
+  assert.equal(await P.istUnveraendert(id), false, "auch für ein nicht aktives Projekt");
+  P.neueDatei("b.pizza");
+  assert.equal(P.unveraendert(), false, "weitere Datei");
+  await P.ersetzeDateien({ "h.pizza": "V2" });
+  assert.equal(P.unveraendert(), true, "neue Version der Quelle geladen");
+}
+{
+  // ZIP: alle Dateien samt pruefung/, Hauptdatei bleibt nach Export und Import dieselbe
+  const { zipDateien, importiereZip } = await import("../src/projektmenue.js");
+  const { schreibeZip } = await import("../src/zip.js");
+  const { P } = await mitDateien({ "start.pizza": "S", "pizza.json": '{"pizza":1,"name":"g"}' });
+  P.neueDatei("a.pizza", "A");
+  P.neueDatei("pruefung/fall.txt", "wichtig\r\n");
+  const z = zipDateien(P);
+  assert.equal(z.hinweis, null);
+  assert.equal(z.dateien["pruefung/fall.txt"], "wichtig\n");
+  assert.equal(P.sammlung({ mitProjektdatei: true }).projekt.dateien["pruefung/fall.txt"], undefined, "Lauf und Teilen ohne pruefung/");
+  const r = await importiereZip(schreibeZip(z.dateien, { ordner: "g" }), "g.zip");
+  assert.equal(r.hauptdatei, "start.pizza");
+  assert.deepEqual(Object.keys(r.dateien).sort(), ["a.pizza", "pizza.json", "pruefung/fall.txt", "start.pizza"]);
+  // Genau 100 Dateien: die erzeugte pizza.json wäre die 101. – sie entfällt, das ZIP bleibt importierbar
+  const hundert = { "hauptgang.pizza": "" };
+  for (let i = 0; i < 99; i++) hundert["t" + i + ".txt"] = "x";
+  const voll = zipDateien((await mitDateien(hundert)).P);
+  assert.equal(Object.keys(voll.dateien).length, 100);
+  assert.equal(voll.hinweis, null);
+  assert.equal(Object.keys((await importiereZip(schreibeZip(voll.dateien, { ordner: "v" }), "v.zip")).dateien).length, 100);
+  const { "hauptgang.pizza": h, ...rest } = hundert;
+  assert.match(zipDateien((await mitDateien({ ...rest, "b.pizza": h, "a.pizza": "" }, { hauptdatei: "b.pizza" })).P).hinweis || "", /„b\.pizza“/);
+}
+
+// ---------- Schreibfehler: nichts geht verloren, alles wird nachgeholt ----------
+/** Speicher-Ablage, deren Schreiben sich abschalten lässt (voller Browser-Speicher). */
+function brechbar() {
+  const a = speicherAblage(); a.dauerhaft = true;
+  const o = a.schreibeProjekte.bind(a);
+  a.voll = false;
+  a.schreibeProjekte = async (...x) => { if (a.voll) throw new Error("Quota"); return o(...x); };
+  a.inhalte = async (id) => Object.fromEntries((await a.ladeDateien(id)).map((d) => [d.pfad, d.inhalt]));
+  return a;
+}
+{
+  // Migration bei vollem Speicher: Inhalte bleiben nutzbar, der nächste Start migriert erneut
+  const a = brechbar(); a.voll = true;
+  const ls = lsAttrappe({ "pizza.tabs": JSON.stringify({ aktiv: 2, tabs: [{ id: 1, name: "a.pizza", text: "A" }, { id: 2, name: "b.pizza", text: "WICHTIG" }] }) });
+  const P = await erstelleProjekte({ speicher: ls, willkommen: "W", ablage: a, kanal: null });
+  assert.deepEqual(P.alleInhalte(), { "b.pizza": "WICHTIG" });
+  const meldungen = [];
+  P.an("meldung", (m) => meldungen.push(m.text));
+  assert.equal(meldungen.length, 1, "Meldung aus dem Start kommt an, sobald jemand zuhört");
+  assert.match(meldungen[0], /fehlgeschlagen \(Quota\)/);
+  assert.equal(P.gesichert, false);
+  await P.wechsle(P.liste().find((p) => p.name === "a").id);
+  assert.deepEqual(P.alleInhalte(), { "a.pizza": "A" }, "auch die anderen migrierten Projekte sind da");
+  assert.equal(meldungen.length, 1, "nicht bei jedem Versuch eine Meldung");
+  assert.equal((await a.ladeProjekte()).length, 0, "kein Datensatz ohne Dateien");
+  a.voll = false;
+  const P2 = await erstelleProjekte({ speicher: ls, willkommen: "W", ablage: a, kanal: null });
+  assert.deepEqual(P2.liste().map((p) => p.name).sort(), ["a", "b"]);
+  assert.deepEqual(P2.alleInhalte(), { "b.pizza": "WICHTIG" });
+  assert.ok(!ls.daten.has("pizza.tabs"));
+}
+{
+  // Dieselbe Sitzung holt die Migration nach; ein neues Projekt behält seine Dateien
+  const a = brechbar(); a.voll = true;
+  const ls = lsAttrappe({ "pizza.tabs": JSON.stringify({ aktiv: 1, tabs: [{ id: 1, name: "a.pizza", text: "A" }] }) });
+  const P = await erstelleProjekte({ speicher: ls, willkommen: "", ablage: a, kanal: null });
+  await P.neu({ name: "zip", dateien: { "hauptgang.pizza": "Code", "a.txt": "A" } });
+  assert.deepEqual(P.alleInhalte(), { "hauptgang.pizza": "Code", "a.txt": "A" });
+  assert.equal(P.gesichert, false, "der Import darf keinen Erfolg melden");
+  a.voll = false;
+  await P.speichern();
+  assert.equal(P.gesichert, true);
+  assert.deepEqual((await a.ladeProjekte()).map((p) => p.name).sort(), ["a", "zip"]);
+  assert.deepEqual(await a.inhalte(P.aktiv.id), { "hauptgang.pizza": "Code", "a.txt": "A" });
+  assert.ok(!ls.daten.has("pizza.tabs"));
+}
+{
+  // Eine nicht gespeicherte Änderung kommt mit dem nächsten Speichern nach; ein Umbenennen geschieht ganz oder gar nicht
+  const a = brechbar();
+  const P = await erstelleProjekte({ speicher: lsAttrappe(), willkommen: "", ablage: a, kanal: null });
+  await P.neu({ name: "x", dateien: { "a.pizza": "alt a", "b.pizza": "alt b" } });
+  const id = P.aktiv.id;
+  P.setzeInhalt("a.pizza", "NEU a");
+  a.voll = true; await P.speichern(); a.voll = false;
+  P.setzeInhalt("b.pizza", "NEU b"); await P.speichern();
+  assert.deepEqual(await a.inhalte(id), { "a.pizza": "NEU a", "b.pizza": "NEU b" });
+  a.voll = true;
+  P.verschiebe("a.pizza", "c.pizza"); await P.speichern();
+  assert.equal((await a.inhalte(id))["a.pizza"], "NEU a", "der alte Name bleibt, bis der neue steht");
+  await P.neu({ name: "y" });   // Projekt wechseln, solange es nicht gespeichert ist
+  a.voll = false;
+  await P.wechsle(id);
+  assert.deepEqual(P.pfade(), ["b.pizza", "c.pizza"]);
+  assert.deepEqual(await a.inhalte(id), { "b.pizza": "NEU b", "c.pizza": "NEU a" });
+}
+{
+  // Ununterbrochenes Tippen schiebt das Speichern nicht beliebig hinaus
+  const echt = globalThis.setTimeout, jetzt = Date.now;
+  const fristen = [];
+  let uhr = 1_000_000;
+  const { P } = await mitDateien({ "a.pizza": "" });
+  try {
+    globalThis.setTimeout = (fn, ms) => { fristen.push(ms); return 0; };
+    Date.now = () => uhr;
+    for (let i = 0; i < 8; i++) { P.setzeInhalt("a.pizza", "x" + i); uhr += 300; }
+  } finally { globalThis.setTimeout = echt; Date.now = jetzt; }
+  assert.deepEqual(fristen, [400, 400, 400, 400, 400, 400, 200, 0]);
+  await P.speichern();
+}
+
+// ---------- Zwei Fenster (BroadcastChannel) ----------
+{
+  const zweiFenster = async (dateien) => {
+    const ablage = speicherAblage();
+    const kanaele = [];
+    const neuerKanal = () => { const k = { postMessage(d) { for (const x of kanaele) if (x !== k && x.onmessage) laeuft.push(x.onmessage({ data: structuredClone(d) })); } }; kanaele.push(k); return k; };
+    const laeuft = [];
+    const ruhe = async () => { while (laeuft.length) await laeuft.shift(); };
+    const A = await erstelleProjekte({ speicher: lsAttrappe(), willkommen: "", ablage, kanal: neuerKanal() });
+    await A.neu({ name: "x", dateien });
+    const B = await erstelleProjekte({ speicher: lsAttrappe({ "pizza.projekt": A.aktiv.id }), willkommen: "", ablage, kanal: neuerKanal() });
+    await B.wechsle(A.aktiv.id);
+    return { A, B, ablage, ruhe, rec: async () => (await ablage.ladeProjekte()).find((p) => p.id === A.aktiv.id) };
+  };
+  const teilen = { id: "Ab3dEf7hIj9k", version: 1, schluessel: "A".repeat(43) };
+  {
+    // Der Bearbeitungsschlüssel und die Argumente aus A überleben das Tippen in B – auch ohne Nachricht (Wettlauf)
+    for (const mitNachricht of [true, false]) {
+      const { A, B, ruhe, rec } = await zweiFenster({ "w.pizza": "W" });
+      const felder = [];
+      B.an("felder", () => felder.push(B.aktiv.args));
+      A.setzeArgs("fuenf");
+      const s = A.setzeTeilen(teilen);
+      if (mitNachricht) { await s; await ruhe(); assert.deepEqual(B.aktiv.teilen, teilen); assert.deepEqual(felder, ["fuenf"]); }
+      B.setzeInhalt("w.pizza", "neu"); await B.speichern(); await s;
+      assert.deepEqual((await rec()).teilen, teilen, "mitNachricht: " + mitNachricht);
+      assert.equal((await rec()).args, "fuenf");
+      // Was B selbst ändert, gilt
+      B.setzeArgs("sechs"); await B.speichern(); await ruhe();
+      assert.equal((await rec()).args, "sechs");
+      assert.equal(A.aktiv.args, "sechs");
+    }
+  }
+  {
+    // B speichert, während es wegen einer Nachricht aus A liest: Der eigene neue Text wird nicht durch den gelesenen alten ersetzt
+    const { A, B, ablage, ruhe } = await zweiFenster({ "w.pizza": "alt" });
+    const lade = ablage.ladeDateien.bind(ablage);
+    let einmal = true;
+    ablage.ladeDateien = async (id) => {
+      const r = await lade(id);
+      if (einmal) { einmal = false; B.setzeInhalt("w.pizza", "B"); B.setzeArgs("b"); await B.speichern(); }
+      return r;
+    };
+    await A.sichern("w.pizza"); await ruhe();
+    assert.deepEqual([B.inhalt("w.pizza"), B.aktiv.args], ["B", "b"]);
+  }
+  {
+    // A benennt die in B offene Hauptdatei um: B nimmt Tab, Hauptdatei und ungespeicherten Text mit
+    const { A, B, ablage, ruhe } = await zweiFenster({ "w.pizza": "orig", "zwei.pizza": "" });
+    let um = null;
+    B.an("dateien", (d) => { um = d && d.umbenannt; });
+    assert.equal(A.setzeHauptdatei("w.pizza"), null);
+    A.verschiebe("w.pizza", "s.pizza"); A.verschiebe("s.pizza", "start.pizza");
+    B.setzeTabs({ offen: ["w.pizza"], aktiv: "w.pizza" });
+    B.setzeInhalt("w.pizza", "in B getippt");
+    await A.speichern(); await ruhe();
+    assert.deepEqual(um, { "w.pizza": "start.pizza" });
+    assert.deepEqual([B.pfade(), B.aktiv.hauptdatei, B.aktiv.offen, B.aktiv.aktiv], [["start.pizza", "zwei.pizza"], "start.pizza", ["start.pizza"], "start.pizza"]);
+    await B.speichern(); await ruhe();
+    assert.deepEqual(Object.fromEntries((await ablage.ladeDateien(B.aktiv.id)).map((d) => [d.pfad, d.inhalt])), { "start.pizza": "in B getippt", "zwei.pizza": "" });
+    assert.equal(A.inhalt("start.pizza"), "in B getippt");
+    // Löschen in A: kein Geister-Tab in B
+    B.setzeTabs({ offen: ["zwei.pizza", "start.pizza"], aktiv: "zwei.pizza" }); await B.speichern(); await ruhe();
+    A.loescheDatei("zwei.pizza"); await A.speichern(); await ruhe();
+    assert.deepEqual([B.pfade(), B.aktiv.offen, B.aktiv.aktiv], [["start.pizza"], ["start.pizza"], "start.pizza"]);
+  }
+}
 {
   // Teigling-Cache: LRU bis 128 MiB
   const a = speicherAblage();
@@ -304,6 +548,19 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   delete ohneBin["m/textur.bin"];
   const m3 = await vb.vorbackeModell("m/textur.gltf", ohneBin);
   assert.deepEqual([m3.ok, m3.code, m3.fehler], [false, 5, "m/textur.gltf braucht die Datei textur.bin – die liegt nicht in der Kiste."]);
+  // Export aus einem 3D-Programm: Der Import schreibt „Szene.gltf“, „Szene_Daten.bin“ klein und sagt es; das Modell findet sie trotzdem
+  {
+    const { bereiteDateienVor } = await import("../src/dateibaum.js");
+    const text = Buffer.from(gltf).toString("utf8");
+    const gross = new TextEncoder().encode(text.replace('"textur.bin"', '"Textur_Daten.bin"').replaceAll('"bilder/', '"Bilder/'));
+    assert.notEqual(gross.length, gltf.length, "Testannahme: URI ersetzt");
+    const r = await bereiteDateienVor([new File([gross], "Szene.gltf"), new File([tm("textur.bin")], "Textur_Daten.bin"), new File(["x"], "klein.txt")], { ordner: "m" });
+    assert.deepEqual(r.neu.map((x) => x.pfad), ["m/szene.gltf", "m/textur_daten.bin", "m/klein.txt"]);
+    assert.deepEqual([r.meldungen, r.umbenannt], [[], ["„Szene.gltf“ heißt jetzt „m/szene.gltf“.", "„Textur_Daten.bin“ heißt jetzt „m/textur_daten.bin“."]]);
+    const s = { ...ohneBin, ...Object.fromEntries(r.neu.map((x) => [x.pfad, x.inhalt])) };
+    const mg = await vb.vorbackeModell("m/szene.gltf", s);
+    assert.equal(mg.ok, true, mg.fehler || mg.grund);
+  }
   const m4 = await vb.vorbackeModell("m/d.glb", { "m/d.glb": tm("fehler-draco.glb") });
   assert.equal(m4.fehler, "m/d.glb braucht die Erweiterung KHR_draco_mesh_compression – die kann der Herd nicht.");
   const tt = await vb.teiglingeFuer({ "a.png": echt, "m/textur.gltf": gltf }, sammlungT);
@@ -354,6 +611,8 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   assert.match(pruefePfad("a//b.pizza"), /kein gültiger Dateipfad.*leeres Stück/);
   assert.match(pruefePfad("a.exe"), /Dateiart/);
   assert.deepEqual(ausDateien({ "x.pizza": "" }), { name: "x", hauptdatei: "x.pizza", args: [] });
+  // Mit dem Lader ist die abweichende Hauptdatei ein Fehler (hauptgang.pizza fehlt) – pizza.json bekommt sie trotzdem
+  assert.equal(JSON.parse(mitProjektdatei({ name: "g", hauptdatei: "start.pizza" }, { "start.pizza": "S", "a.pizza": "A", "pizza.json": '{"pizza":1}' })["pizza.json"]).hauptdatei, "start.pizza");
   assert.match(ausDateien({ "pizza.json": "{" }).fehler, /pizza\.json ist ungültig: kein gültiges JSON/);
   const f = ladePruefung({ dateien: { "h.pizza": 'bestellt "fehlt.pizza";\nBote.sage((1));', "b.pizza": "" }, hauptdatei: "h.pizza" });
   assert.equal(f.code, "P0015");

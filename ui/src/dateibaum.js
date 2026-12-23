@@ -6,6 +6,7 @@ import { oeffneMenue } from "./menue.js";
 import { iconSvg } from "./icons.js";
 import {
   dateiArt, pruefePfad, erreichbarePizzas, dekodiereText, pruefeGrenzen, segmentAusName, formatGroesse, GRENZEN, PROJEKTDATEI,
+  kurzeMeldungen,
 } from "./projekt.js";
 import { pruefeBild, pruefeModell, pruefeKlang } from "./bilder.js";
 import { istZip } from "./zip.js";
@@ -35,11 +36,11 @@ export function baueBaum(pfade, ordner = []) {
 }
 
 /**
- * Hochgeladene Dateien prüfen und vorbereiten → { neu: [{ pfad, inhalt }], meldungen: [text], zip: File[] }.
+ * Hochgeladene Dateien prüfen und vorbereiten → { neu: [{ pfad, inhalt }], meldungen: [text], umbenannt: [text], zip: File[] }.
  * ordner: Zielordner ("" = Wurzel); belegt: vorhandene Pfade; bisher: { pfad → inhalt } für die Grenzen.
  */
 export async function bereiteDateienVor(files, { ordner = "", belegt = new Set(), bisher = {} } = {}) {
-  const neu = [], meldungen = [], zip = [];
+  const neu = [], meldungen = [], umbenannt = [], zip = [];
   const vergeben = new Set(belegt);
   for (const f of Array.from(files || [])) {
     let bytes;
@@ -83,8 +84,9 @@ export async function bereiteDateienVor(files, { ordner = "", belegt = new Set()
     if (g) { meldungen.push("„" + f.name + "“ passt nicht mehr ins Projekt (" + g + ")."); continue; }
     vergeben.add(pfad);
     neu.push({ pfad, inhalt });
+    if (pfad.split("/").pop() !== f.name) umbenannt.push("„" + f.name + "“ heißt jetzt „" + pfad + "“.");
   }
-  return { neu, meldungen, zip };
+  return { neu, meldungen, umbenannt, zip };
 }
 
 export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, toast, beiZip, schmal, speicher, vorbacker = null }) {
@@ -262,7 +264,7 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
     bearbeitung = b;
     if (b.art === "umbenennen") {
       const name = b.pfad.split("/").pop();
-      const p = name.lastIndexOf(".");
+      const p = projekte.hat(b.pfad) ? name.lastIndexOf(".") : -1;   // Ordnername: ganz markieren
       const start = b.pfad.length - name.length;
       b.wert = b.pfad;
       b.auswahl = [start, p > 0 ? start + p : b.pfad.length];
@@ -286,11 +288,12 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
     const hinweis = el("div", "baum-hinweis");
     hinweis.dataset.testid = "baum-hinweis";
     hinweis.setAttribute("aria-live", "polite");
+    const ordnername = b.art === "neu-ordner" || (b.art === "umbenennen" && !projekte.hat(b.pfad));
     const pruefe = () => {
       let v = eingabe.value.trim();
       if (!v || v.endsWith("/")) { hinweis.textContent = ""; return null; }
       if (b.art === "neu-datei" && !/\.[a-z0-9]+$/i.test(v)) v += ".pizza";
-      const f = b.art === "neu-ordner" ? (pruefePfad(v + "/x.txt") ? `„${v}“ ist kein gültiger Ordnername (nur a–z, 0–9, -, _, .).` : null) : pruefePfad(v);
+      const f = ordnername ? (pruefePfad(v + "/x.txt") ? `„${v}“ ist kein gültiger Ordnername (nur a–z, 0–9, -, _, .).` : null) : pruefePfad(v);
       hinweis.textContent = f || "";
       eingabe.classList.toggle("ungueltig", !!f);
       return f ? null : v;
@@ -409,8 +412,9 @@ export function erstelleDateibaum({ wurzel, umschalter, projekte, tabs, frage, t
     meldungen.push(...hinweise);
     for (const x of neu) { const f = projekte.neueDatei(x.pfad, x.inhalt); if (f) meldungen.push(f); }
     if (neu.length === 1) tabs.oeffneDatei(neu[0].pfad);
-    if (meldungen.length) toast(meldungen.join(" "), "fehler");
-    else if (neu.length) toast(neu.length === 1 ? "„" + neu[0].pfad + "“ hinzugefügt." : neu.length + " Dateien hinzugefügt.", "ok");
+    const umbenannt = neu.length ? vorbereitet.umbenannt : [];
+    if (meldungen.length) toast(kurzeMeldungen([...meldungen, ...umbenannt]), "fehler");
+    else if (neu.length) toast(kurzeMeldungen([neu.length === 1 ? "„" + neu[0].pfad + "“ hinzugefügt." : neu.length + " Dateien hinzugefügt.", ...umbenannt]), "ok");
     for (const z of zip) await beiZip(z);
     return neu;
   }
