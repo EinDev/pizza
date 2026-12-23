@@ -264,16 +264,13 @@ e2e("Konsole behält nach 5000 Zeilen das Ende: letzte Ausgabe, Fehler mit Sprun
   assert.equal(await page.$(S.echo) !== null, true, "Echo zu sehen");
 });
 
-e2e("Endlose Ausgabe: Seite bleibt bedienbar, „Abbrechen“ wirkt", async ({ page, oeffne }) => {
+e2e("Endlosschleife mit Ausgabe: Schrittlimit-Meldung und letzte Zeilen sind zu sehen", async ({ page, oeffne }) => {
   await oeffne();
-  await page.select("#motor-wahl", "interpreter");   // langsamer: das Schrittlimit kommt nicht dazwischen
-  await setzeCode(page, 'für (salami i = 1; i <= 20000000; i++) { Bote.sage("Zeile " + i); }');
-  await strg(page, "Enter");
-  await page.waitForFunction(() => /ältere Ausgaben/.test(document.getElementById("konsole-inhalt").textContent), { timeout: 10_000 });
-  await page.click("#knopf-abbrechen");
-  await warteLaufEnde(page);
-  assert.equal((await exitBadge(page)).text, "abgebrochen");
-  assert.ok((await konsolenAusgabe(page)).split("\n").length <= 5001, "nur das Ende bleibt stehen");
+  await setzeCode(page, 'solange (ja) { Bote.sage("noch eine"); }');
+  await backen(page);
+  assert.equal((await exitBadge(page)).text, "noch im Ofen · 3");
+  assert.match((await konsolenMeldungen(page)).at(-1).text, /P0002/);
+  assert.equal(await konsolenAusgabe(page), "noch eine\n".repeat(5000));
 });
 
 for (const farbschema of ["light", "dark"]) {
