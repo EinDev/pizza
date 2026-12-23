@@ -5392,6 +5392,79 @@ mod hk17 {
         }
     }
 
+    /// Eine Kiste, die ihr Eltern-Teil schon mitnimmt (am Lift selbst oder mit ihm im selben fahrenden Raum), nimmt der Lift nicht
+    /// noch einmal mit: sie bleibt liegen und schläft weiter. Fährt der Lift im fahrenden Raum, zählt nur, was er ihr voraus hat.
+    #[test]
+    fn mitgenommene_kiste_faehrt_nicht_doppelt() {
+        for (fall, dreht, faehrt) in [(0, false, 0.0), (0, true, 0.0), (1, false, 0.0), (1, true, 0.0), (2, false, 0.0), (1, false, 3.0)] {
+            let mut k = welt();
+            let n = nummern(&mut k);
+            let raum = k.teil_neu(3);
+            let (lift, _) = kiste(&mut k, &n, [0.0, 2.0, 0.0], [6.0, 0.5, 6.0], "kasten");
+            // 0: Raum > Lift, Raum > Kiste; 1: Raum > Gruppe > Lift, Raum > Kiste; 2: Lift > Gruppe > Kiste, der Lift fährt selbst
+            let gruppe = k.teil_neu(3);
+            let (last, _) = kiste(&mut k, &n, [1.5, 2.75, 0.0], [1.0, 1.0, 1.0], "kasten");
+            let bewegt = if fall == 2 { lift } else { raum };
+            match fall {
+                0 => assert_eq!((k.teil_haenge(lift, raum), k.teil_haenge(last, raum)), (0, 0)),
+                1 => assert_eq!((k.teil_haenge(gruppe, raum), k.teil_haenge(lift, gruppe), k.teil_haenge(last, raum)), (0, 0, 0)),
+                _ => {
+                    k.teil_groesse(gruppe, 1.0 / 6.0, 2.0, 1.0 / 6.0);
+                    k.teil_lage(last, 1.5, 0.75, 0.0);
+                    assert_eq!((k.teil_haenge(gruppe, lift), k.teil_haenge(last, gruppe)), (0, 0));
+                }
+            }
+            let sl = schwung(&mut k, &n, lift, 0.0);
+            k.setze_text(sl, n.art, b"kinematisch");
+            let s = schwung(&mut k, &n, last, 9.81);
+            takte(&mut k, 60);
+            assert_eq!(k.hole_zahl(s, n.ruht), 1.0);
+            let (x0, y0, z0) = (k.teil_hole(last, tf::X), k.teil_hole(last, tf::Y), k.teil_hole(last, tf::Z));
+            for i in 1..=300 {
+                let t = i as f64 * DT;
+                if dreht {
+                    k.teil_setze(bewegt, tf::DREHUNG, 40.0 * t);
+                } else {
+                    k.teil_setze(bewegt, tf::X, 3.0 * t);
+                    k.teil_setze(bewegt, tf::Z, -2.0 * t);
+                }
+                if faehrt != 0.0 {
+                    k.teil_setze(lift, tf::Y, 2.0 + faehrt * t);
+                }
+                k.takt();
+            }
+            let (x, y, z) = (k.teil_hole(last, tf::X), k.teil_hole(last, tf::Y), k.teil_hole(last, tf::Z));
+            let soll = y0 + faehrt * 5.0;
+            assert!((x - x0).abs() < 0.03 && (y - soll).abs() < 0.03 && (z - z0).abs() < 0.03, "Fall {} dreht {}: {} {} {} statt {} {} {}", fall, dreht, x, y, z, x0, soll, z0);
+            if faehrt == 0.0 && !dreht {
+                assert_eq!(k.hole_zahl(s, n.ruht), 1.0, "Fall {}: schläft weiter", fall);
+            }
+        }
+    }
+
+    /// Sitzt der Fühler neben dem Ursprung, fährt seine Mitte beim Drehen auf dem Kreis: die Last bleibt auf ihrem Radius.
+    #[test]
+    fn drehender_lift_mit_versetztem_fuehler() {
+        let mut k = welt();
+        let n = nummern(&mut k);
+        let (lift, f) = kiste(&mut k, &n, [0.0, 2.0, 0.0], [1.0, 1.0, 1.0], "kasten");
+        for (name, wert) in [("versatzX", 4.0), ("breite", 4.0), ("hoehe", 0.5), ("tiefe", 4.0)] {
+            let i = feld(&mut k, n.f, name);
+            assert_eq!(k.setze_zahl(f, i, wert), 0);
+        }
+        let sl = schwung(&mut k, &n, lift, 0.0);
+        k.setze_text(sl, n.art, b"kinematisch");
+        let (last, _) = kiste(&mut k, &n, [4.0, 2.75, 0.0], [1.0, 1.0, 1.0], "kasten");
+        schwung(&mut k, &n, last, 9.81);
+        for i in 1..=200 {
+            k.teil_setze(lift, tf::DREHUNG, (i * i) as f64 / 400.0);
+            k.takt();
+        }
+        let (x, y, z) = (k.teil_hole(last, tf::X), k.teil_hole(last, tf::Y), k.teil_hole(last, tf::Z));
+        assert!((libm::sqrt(x * x + z * z) - 4.0).abs() < 0.02 && (y - 2.75).abs() < 0.02, "{} {} {}", x, y, z);
+        assert!((k.teil_hole(last, tf::DREHUNG) - 100.0).abs() < 2.0, "{}", k.teil_hole(last, tf::DREHUNG));
+    }
+
     /// Kinder drehen mit ihrem Eltern-Teil, auch mit Schwung; ein drehender Boden nimmt mit.
     #[test]
     fn schwung_unter_drehendem_eltern_teil() {
