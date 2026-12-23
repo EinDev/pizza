@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn schalter_behaelt_das_aus_vor_dem_an() {
         let p = Post::neu(Box::new(|| {}));
-        let mut soll = |folge: &[i64], rest: &[i64]| {
+        let soll = |folge: &[i64], rest: &[i64]| {
             folge.iter().for_each(|z| p.sende_schalter(art::MAUSFANG, *z));
             assert_eq!(std::iter::from_fn(|| p.nimm()).map(|n| n.zahl).collect::<Vec<_>>(), rest, "{:?}", folge);
         };

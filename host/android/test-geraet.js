@@ -186,21 +186,22 @@ async function konsole() {
   vergleiche(await warteAufEnde(p2), erwartet(falsch, {}), 'ungefangene Ananas, Exit-Code 1');
   foto('konsole-ananas');
 
-  // Ausgabeflut hinter dem Startbildschirm: Verdeckte Ansichten misst Android erst beim Zurückkommen, alle in einem Bild
+  // Ausgabeflut hinter dem Startbildschirm bis zum Schrittlimit: Verdeckt setzt die Konsole nichts, denn Android misst
+  // verdeckte Ansichten erst beim Zurückkommen, alle in einem Bild
   const p3 = await installiere('flut', 'salami n = 0;\nsolange (ja) { n = n + 1; Bote.sage(("Zeile " + n)); }\n');
   const ansichten = () => Number((/Views:\s+(\d+)/.exec(shell('dumpsys', 'meminfo', p3)) || [])[1]);
-  // Kein uiautomator: Es wartet auf einen ruhigen Bildschirm, und den gibt es hier nie
-  const rollt = async () => { const a = pixel().rgba; await schlafe(1000); return !a.equals(pixel().rgba); };
+  const rechenzeit = () => shell('cat', '/proc/' + prozess(p3) + '/stat').split(' ').slice(13, 15).join(' ');
+  const ruht = async () => { const a = rechenzeit(); await schlafe(3000); return a !== '' && a === rechenzeit(); };
   starte(p3);
-  ok(await bis(() => ansichten() > 12 && rollt(), 60), 'Flut läuft');
+  ok(await bis(() => ansichten() > 12, 60), 'Flut läuft');
   shell('input', 'keyevent', 'KEYCODE_HOME');
-  await schlafe(2000 * FAKTOR);
+  await schlafe(1000 * FAKTOR);
   const vorher = ansichten();
-  await schlafe(10000 * FAKTOR);
+  ok(await bis(ruht, 180), 'verdeckt zu Ende gelaufen');
   const nachher = ansichten();
   ok(vorher > 0 && nachher <= vorher, 'verdeckt kommen keine Ansichten dazu (' + vorher + ' → ' + nachher + ')');
   shell('am', 'start', '-W', '-n', p3 + '/pizza.huelle.Huelle');
-  ok(await bis(() => (shell('dumpsys', 'window').match(/mCurrentFocus=.*/g) || []).some((z) => z.includes(p3)) && rollt()), 'wieder vorn läuft sie weiter');
+  ok(/Zeile \d+\n[^]*Schrittlimit[^]*Exit-Code 3/.test(await warteAufEnde(p3)), 'wieder vorn steht das Neueste da');
   zurueck();
   ok(await bis(() => !prozess(p3)), 'Zurück beendet auch die Flut');
 }
