@@ -1,6 +1,6 @@
 # pizza v3.1 – Sprachspezifikation (verbindlich)
 
-> **Grundsatz (Nutzerentscheidung, K-082): Browser = nativ.** Alles funktioniert im Playground (Browser) und nativ (EXE/Linux)
+> **Grundsatz (Nutzerentscheidung, K-082): Browser = nativ.** Alles funktioniert im Playground (Browser) und nativ (EXE/Linux/Android)
 > **gleich** – Sprache, Standardbibliothek, Eingabe, Zufall, Vorratskammer, Theke – und es wird auch **das Gleiche angezeigt**:
 > identische Texte (Ausgaben, Warnungen, Fehlermeldungen samt Wortlaut, Codes und Zeilenangaben, Hawaii-Banner), identische
 > Zahl-/Dauer-Formatierung, identischer Theke-Fensterinhalt (gleiche Render-Engine, gleiches CSS/Thema, gleiche Standardgröße).
@@ -994,7 +994,7 @@ Einträge mit **[offen …]** beschreiben das Sollverhalten; die genannte Kompon
   `{ typ: "vorrat", name, schluessel, wert }` (nicht in `.erwartet`); ohne beides `W0101: Keine Vorratskammer verfügbar – Zustand wird
   nicht gespeichert.` (einmal pro Programm). Serialisierung `{"v":1,"name":"x","eintraege":[["k",wert],…]}`, Speisekarte als
   `{"speisekarte":[["k",v],…]}`, `karton` → `null`, `ja`/`nein` → `true`/`false`.
-- **Backends (K-081):** Playground `localStorage["pizza.vorrat.<name>"]`; EXE/Host JSON-Datei im Nutzer-Datenverzeichnis, atomar;
+- **Backends (K-081):** Playground `localStorage["pizza.vorrat.<name>"]`; EXE/Host JSON-Datei im Nutzer-Datenverzeichnis (Android: `files/vorrat` der App), atomar;
   Verwaltung nur über den gleichen Befehl „Vorrat löschen“ in beiden Hüllen (kein Ansichts-Dialog, K-083/5); Beispiel-Tabs im
   Playground nutzen den Namensraum `pizza.vorrat-beispiel.<name>`, eigene Tabs `pizza.vorrat.<name>`; CLI/EXE: `--vorrat-loeschen <name>`
   (eine Kammer) und `--vorrat-loeschen-alle`, Texte `Vorrat '<name>' gelöscht.` / `Alle Vorräte gelöscht.` (K-088);

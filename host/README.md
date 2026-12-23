@@ -166,6 +166,14 @@ Abhängigkeiten): Vorlage laden und prüfen → Platzhalter im Binär-Manifest e
 Tests: `node ui/test/apk.mjs` (Format, ohne SDK), `node host/test-apk-js.js` (aapt2, apksigner, zipalign; mit `PIZZA_APK_GERAET=1`
 auch Installation und Update auf dem verbundenen Gerät).
 
+**Dialog** (`ui/src/exe-dialog.js`, `ui/src/android-dialog.js`): Android ist auf Android-Handys vorgewählt. Name und Symbol (jedes Bild,
+verkleinert auf 432 × 432 mit dem Inhalt in den sichtbaren mittleren zwei Dritteln) stehen als Feld `app` am Projekt. Ein Update braucht
+Schlüssel UND `projektId`; Projekt-IDs gelten aber nur in einem Browser. Der Playground merkt sich deshalb die gebauten Apps
+(`localStorage["pizza.androidApps"]`), legt sie der Sicherungsdatei als `apps: [{ kennung, name }]` bei (`PizzaApk.schluessel.laden`
+überliest das Feld) und bietet nach dem Laden Apps ohne Projekt unter „Installierte App“ zum Aktualisieren an. Weder Schlüssel noch
+Kennung stehen in Projekt-ZIPs oder geteilten Links. Die Vorlage wird mit Fortschritt direkt in einen Puffer bekannter Größe gelesen.
+Tests: `ui/test/android.mjs`, `e2e/tests/24-android-dialog.test.mjs` (künstliche Vorlage, echter Packer).
+
 ### Hinweise für Nutzer
 
 - **Windows:** Die EXE ist **nicht signiert**. SmartScreen warnt evtl. („Der Computer wurde durch Windows geschützt“
@@ -176,6 +184,12 @@ auch Installation und Update auf dem verbundenen Gerät).
   Braucht glibc ≥ 2.34; Programme mit Theke-Fenster zusätzlich WebKitGTK 4.1 (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0`,
   Fedora: `sudo dnf install webkit2gtk4.1`). Fehlt es, meldet ein Theke-Programm genau das beim Start (Exit 2);
   Programme ohne Theke laufen auch ohne WebKitGTK.
+- **Android:** ab 8.0. Die APK kommt nicht aus dem Play Store: Der Browser bzw. die Dateien-App braucht einmal die Erlaubnis „unbekannte
+  Apps installieren“, Google Play Protect warnt eventuell („Weitere Details“ → „Trotzdem installieren“). Ein neuer Download desselben
+  Projekts aktualisiert die App, Vorratskammern bleiben; mit einem anderen Schlüssel lehnt Android ab („Konflikt mit einem vorhandenen
+  Paket“) – dann die Sicherung laden oder die App deinstallieren. Google weitet 2027 die Prüfung registrierter Entwickler auf alle Apps
+  aus ([Android developer verification](https://developer.android.com/developer-verification/guides)): Apps ohne Registrierung lassen sich
+  dann laut Google nur noch per `adb` oder über den erweiterten Ablauf auf dem Gerät installieren.
 
 ## Theke (Fenster, THEKE.md §4)
 

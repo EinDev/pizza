@@ -61,7 +61,7 @@
       <button type="button" class="knopf knopf-geist knopf-icon-only" id="knopf-palette" data-testid="befehlspalette-oeffnen" aria-label="Befehlspalette öffnen" title="Befehlspalette (F1 oder Strg+Shift+P)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 10l3 2-3 2M12 15h5"/></svg>
       </button>
-      <button type="button" class="knopf knopf-geist" id="knopf-exe" data-testid="exe" aria-disabled="true" title="Als Programm (z. B. Windows-.exe) herunterladen">
+      <button type="button" class="knopf knopf-geist" id="knopf-exe" data-testid="exe" aria-disabled="true" title="Als Programm (Windows, Linux) oder Android-App herunterladen">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M12 7v6M9.5 10.5L12 13l2.5-2.5"/></svg>
         <span class="knopf-text">Programm</span>
       </button>
@@ -332,26 +332,65 @@
     </div>
   </dialog>
 
-  <!-- Als Programm (EXE) herunterladen -->
+  <!-- Als Programm (EXE/Linux/Android) herunterladen -->
   <dialog class="dialog dialog-exe" id="dialog-exe" data-testid="dialog-exe" aria-labelledby="exe-titel">
     <h2 id="exe-titel">Als Programm herunterladen <span class="beta-badge" data-testid="exe-beta">Beta</span></h2>
-    <p class="exe-intro">Dein Projekt <strong id="exe-tabname">…</strong> wird zu WebAssembly gebacken und in ein eigenständiges Programm verpackt – ganz ohne Server, direkt in deinem Browser. <em>Beta:</em> Noch lässt sich nicht jedes Programm als Programm backen.</p>
+    <p class="exe-intro">Dein Projekt <strong id="exe-tabname">…</strong> wird zu WebAssembly gebacken und in ein eigenständiges Programm oder eine Android-App verpackt – ganz ohne Server, direkt in deinem Browser. <em>Beta:</em> Noch lässt sich nicht jedes Programm als Programm backen.</p>
     <fieldset class="exe-ziele" id="exe-ziele" data-testid="exe-ziele" aria-describedby="exe-voraussetzung">
       <legend>Plattform</legend>
     </fieldset>
     <p class="exe-voraussetzung" id="exe-voraussetzung" data-testid="exe-voraussetzung" aria-live="polite" hidden></p>
+    <fieldset class="exe-android" id="exe-android" data-testid="exe-android" aria-label="Android-App" hidden>
+      <div class="android-app">
+        <div class="android-symbol" aria-hidden="true">
+          <img id="android-symbol-vorgabe" src="favicon.svg" alt="">
+          <canvas id="android-symbol-bild" data-testid="android-symbol-bild" width="144" height="144" hidden></canvas>
+        </div>
+        <div class="android-angaben">
+          <label for="android-name">Name der App</label>
+          <input type="text" id="android-name" data-testid="android-name" maxlength="50" autocomplete="off" enterkeyhint="done">
+          <div class="android-symbol-knoepfe">
+            <button type="button" class="knopf knopf-link" id="android-symbol-waehlen" data-testid="android-symbol-waehlen">Symbol wählen …</button>
+            <button type="button" class="knopf knopf-link" id="android-symbol-standard" data-testid="android-symbol-standard" hidden>Standardsymbol</button>
+          </div>
+          <input type="file" id="android-symbol-datei" data-testid="android-symbol-datei" accept="image/png,image/jpeg,image/webp" aria-label="Bild für das App-Symbol" hidden>
+        </div>
+      </div>
+      <p class="exe-fehler" id="android-symbol-fehler" data-testid="android-symbol-fehler" role="alert" hidden></p>
+      <div class="android-kennung" id="android-kennung-zeile" hidden>
+        <label for="android-kennung">Installierte App</label>
+        <select id="android-kennung" data-testid="android-kennung"></select>
+      </div>
+      <details class="exe-hinweise android-schluessel" id="android-schluessel" data-testid="android-schluessel">
+        <summary>Signaturschlüssel <span id="android-schluessel-kurz" data-testid="android-schluessel-kurz"></span></summary>
+        <p>Jede Android-App ist mit einem geheimen Schlüssel unterschrieben. Android spielt Updates nur ein, wenn sie mit demselben Schlüssel unterschrieben sind. Dein Schlüssel entsteht hier im Browser und wird nirgendwohin gesendet.</p>
+        <p>Löschst du die Browserdaten oder wechselst das Gerät, brauchst du die Sicherungsdatei. Ohne sie musst du installierte Apps vor einem Update deinstallieren, und ihre Spielstände sind weg.</p>
+        <p id="android-schluessel-stand" data-testid="android-schluessel-stand"></p>
+        <div class="android-schluessel-knoepfe">
+          <button type="button" class="knopf knopf-geist" id="android-schluessel-sichern" data-testid="android-schluessel-sichern">Schlüssel sichern</button>
+          <button type="button" class="knopf knopf-geist" id="android-schluessel-laden" data-testid="android-schluessel-laden">Sicherung laden …</button>
+          <input type="file" id="android-schluessel-datei" data-testid="android-schluessel-datei" accept=".json,application/json" aria-label="Sicherungsdatei des Schlüssels" hidden>
+        </div>
+        <p class="android-meldung" id="android-schluessel-meldung" data-testid="android-schluessel-meldung" role="status" hidden></p>
+      </details>
+    </fieldset>
     <div class="exe-status" id="exe-status" data-testid="exe-status" role="status" aria-live="polite" hidden>
       <progress id="exe-fortschritt" max="3" value="0"></progress>
       <span id="exe-status-text"></span>
     </div>
     <p class="exe-fehler" id="exe-fehler" data-testid="exe-fehler" role="alert" hidden></p>
     <details class="exe-hinweise" id="exe-hinweise" data-testid="exe-hinweise">
-      <summary>So startest du das Programm</summary>
+      <summary id="exe-hinweise-titel">So startest du das Programm</summary>
       <ul>
-        <li><strong>Windows:</strong> Die .exe ist nicht signiert. Zeigt Windows SmartScreen „Der Computer wurde durch Windows geschützt“, klick auf <em>Weitere Informationen → Trotzdem ausführen</em>.</li>
-        <li><strong>Linux:</strong> erst ausführbar machen: <code id="exe-chmod">chmod +x programm &amp;&amp; ./programm</code>; braucht WebKitGTK 4.1 (Debian/Ubuntu: <code>sudo apt install libwebkit2gtk-4.1-0</code>).</li>
+        <li data-art="apk" hidden><strong>Auf dem Handy:</strong> Tipp auf die Download-Mitteilung oder öffne die Datei in <em>Dateien → Downloads</em>, dann <em>Installieren</em>.</li>
+        <li data-art="apk" hidden><strong>Vom Rechner aufs Handy:</strong> Schick dir die <code>.apk</code> per USB-Kabel, Cloud oder Messenger und öffne sie dort.</li>
+        <li data-art="apk" hidden>Beim ersten Mal fragt Android, ob der Browser oder die Dateien-App <strong>unbekannte Apps installieren</strong> darf. Erlaub es unter <em>Einstellungen</em> und geh zurück.</li>
+        <li data-art="apk" hidden>Warnt <strong>Google Play Protect</strong>, weil die App nicht aus dem Play Store kommt: <em>Weitere Details → Trotzdem installieren</em>.</li>
+        <li data-art="apk" hidden><strong>Update:</strong> Lade dasselbe Projekt neu herunter und installiere es über die alte App. Die Spielstände bleiben. Meldet Android einen Konflikt mit einem vorhandenen Paket, passt der Schlüssel nicht (siehe <em>Signaturschlüssel</em>).</li>
+        <li data-art="exe"><strong>Windows:</strong> Die .exe ist nicht signiert. Zeigt Windows SmartScreen „Der Computer wurde durch Windows geschützt“, klick auf <em>Weitere Informationen → Trotzdem ausführen</em>.</li>
+        <li data-art="exe"><strong>Linux:</strong> erst ausführbar machen: <code id="exe-chmod">chmod +x programm &amp;&amp; ./programm</code>; braucht WebKitGTK 4.1 (Debian/Ubuntu: <code>sudo apt install libwebkit2gtk-4.1-0</code>).</li>
         <li>Alle Dateien des Projekts stecken im Programm – auch die <code>.pizza</code>-Dateien sind darin über <code>Kiste</code> lesbar.</li>
-        <li>Das Programm läuft in der <strong>Konsole/im Terminal</strong>. Interaktive Eingaben (<code>Bestellannahme</code>) tippst du dort ein; Strg+D (Windows: Strg+Z, Enter) beendet die Eingabe.</li>
+        <li data-art="exe">Das Programm läuft in der <strong>Konsole/im Terminal</strong>. Interaktive Eingaben (<code>Bestellannahme</code>) tippst du dort ein; Strg+D (Windows: Strg+Z, Enter) beendet die Eingabe.</li>
       </ul>
     </details>
     <div class="dialog-knoepfe">
