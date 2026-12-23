@@ -215,4 +215,4 @@ theke.bediene();
 
 speichere();
 Bote.sage(("Feierabend! " + Spiel.pizzen(spiel.pizzenAllzeit) + " gebacken, " + spiel.umsatzAllzeit.währung("€", kompakt: ja)
-    + " Umsatz, " + spiel.erfolge.länge() + " Erfolge."));
+    + " Umsatz, " + spiel.erfolge.länge() + (spiel.erfolge.länge() == 1 ? " Erfolg." : " Erfolge.")));

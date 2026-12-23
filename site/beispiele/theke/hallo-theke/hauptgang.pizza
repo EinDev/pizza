@@ -24,6 +24,7 @@ Knopf vonVorn = neu Knopf("Von vorn", () -> {
     klicks = 0;
     zaehler.setzeText(("0 Pizzen gebacken"));
     gruss.setzeText(("Frischer Teig, neues Glück."));
+    gruss.stil("farbe", "normal");
 }, id: "zurueck");
 
 theke.zeige(neu Stapel([gruss, zaehler, neu Reihe([backen, vonVorn])]));

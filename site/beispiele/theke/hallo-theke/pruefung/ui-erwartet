@@ -3,6 +3,6 @@
 {"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"1 Pizza gebacken"}]}
 {"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"2 Pizzen gebacken"}]}
 {"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"3 Pizzen gebacken"},{"id":"gruss","text":"Du hast den Dreh raus!"}]}
-{"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"0 Pizzen gebacken"},{"id":"gruss","text":"Frischer Teig, neues Glück."}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"0 Pizzen gebacken"},{"id":"gruss","text":"Frischer Teig, neues Glück.","stil":{"farbe":"normal"}}]}
 {"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"1 Pizza gebacken"}]}
 {"v":1,"op":"aendere","aenderungen":[{"id":"zaehler","text":"2 Pizzen gebacken"}]}

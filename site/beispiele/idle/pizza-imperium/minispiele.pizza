@@ -162,7 +162,10 @@ klasse Spielecke {
         }
         geraten++;
         falls (geraten >= folge.länge()) { gewinne("Genau so bestellt! Der Gast ist begeistert."); }
-        sonst { status = "Richtig! Noch " + (folge.länge() - geraten) + " Beläge."; }
+        sonst {
+            salami rest = folge.länge() - geraten;
+            status = "Richtig! Noch " + rest + (rest == 1 ? " Belag." : " Beläge.");
+        }
     }
     margherita bestellungText() {
         falls (zeigt) { serviere (folge.verbinde(" → ")); }
@@ -265,6 +268,15 @@ klasse Spielecke {
         Minispiel m = aktuell;
         beende();
         s.melde((m.symbol + " " + m.name + ": " + text + " Diesmal kein Bonus."));
+    }
+
+    // „Neu anfangen“: Ein laufendes Spiel verschwindet ohne Ergebnis
+    leer zurück() {
+        läuft = "";
+        status = "";
+        aktuell = karton;
+        nonnaWartet = 0;
+        s.versionSpiele++;
     }
 
     leer beende() {

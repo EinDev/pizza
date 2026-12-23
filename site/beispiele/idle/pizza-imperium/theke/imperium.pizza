@@ -95,6 +95,7 @@ klasse ImperiumPanel {
         neuAnfangen.beiKlick(() -> {
             falls (!bestätigt(neuAnfangen)) { serviere; }
             spiel.allesZurück();
+            ecke.zurück();
             kammer.leeren();
             sortiereErfolge();
             nachAufstieg();
