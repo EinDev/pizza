@@ -34,6 +34,10 @@ assert.deepEqual(PizzaExe.fehlendeGruppen(hallo, "windows-x64"), [], "Ziel als K
 const ablage = backe('Zwischenablage.lege("x");');
 assert.deepEqual(PizzaExe.gruppen(ablage), ["zwischenablage"]);
 assert.deepEqual(PizzaExe.fehlendeGruppen(ablage, ohneAngabe), ["zwischenablage"]);
+// Link (K-205): ebenso
+const link = backe('Bote.sage((Link.werte()));');
+assert.deepEqual(PizzaExe.gruppen(link), ["link"]);
+assert.deepEqual(PizzaExe.fehlendeGruppen(link, ohneAngabe), ["link"]);
 const gebaut = JSON.parse("[" + /"gruppen": \[([^\]]+)\]/.exec(fs.readFileSync(new URL("../../host/baue-ziele.sh", import.meta.url), "utf8"))[1] + "]");
 assert.deepEqual(PizzaExe.fehlendeGruppen(ablage, { ...ohneAngabe, gruppen: gebaut }), []);
 

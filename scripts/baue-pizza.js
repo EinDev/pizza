@@ -41,6 +41,7 @@ const ABSCHNITTE = [
   'std/json.js',            // Json: JSON lesen und schreiben (SPEC §11.3)
   'std/stammtisch.js',      // Stammtisch: Räume für mehrere Gäste (SPEC §19)
   'std/zwischenablage.js',  // Zwischenablage: nur schreiben (SPEC §11.4)
+  'std/link.js',            // Link: App-Links mit Werten (SPEC §11.5)
   'theke/tabellen.js',
   'theke/laufzeit.js',
   'std/register.js',        // TABELLEN; Sperren (nurRechnen, nurHauptkueche) – nach allen Tabellen, vor dem Herd

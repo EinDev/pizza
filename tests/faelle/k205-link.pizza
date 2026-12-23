@@ -1,0 +1,32 @@
+// Link (SPEC §11.5, K-205 … K-207) ohne App-Link (Tests, CLI): keine Werte, keine Adresse, setze ändert nichts; geprüft wird trotzdem.
+Speisekarte karte(belag k, belag v) { serviere (neu Speisekarte<belag, belag>().lege(k, v)); }
+leer versuch(belag f) { probier { Bote.sage((f())); } verbrannt (Ananas e) { Bote.sage((e)); } }
+
+Bote.sage((Link));
+Bote.sage((Link.werte()));
+Bote.sage((Link.wert("raum")));
+Bote.sage((Link.wert("raum", "neu") + "|" + Link.wert(schlüssel: "raum", ersatz: "-")));
+Bote.sage((Link.mit(karte("raum", "ABCD"))));
+Bote.sage((Link.mit()));
+Link.setze(karte("raum", "ABCD").lege("runde", 3).lege("weg", karton));
+Link.setze(werte: karte("name", "Kä se&=🍕~"));
+Link.setze();
+Bote.sage((Link.werte().länge()));
+
+// Schlüssel und Werte
+versuch(() -> Link.mit(karte("Raum", 1)));
+versuch(() -> Link.setze(karte("9a", 1)));
+versuch(() -> Link.mit(karte("", 1)));
+versuch(() -> Link.mit(karte("a".wiederhole(32), 1)));
+versuch(() -> Link.mit(karte("a".wiederhole(33), 1)));
+versuch(() -> Link.mit(karte("app", 1)));
+versuch(() -> Link.setze(karte("h", 1)));
+versuch(() -> Link.mit(karte(5, 1)));
+versuch(() -> Link.setze(5));
+versuch(() -> Link.setze(karton));
+versuch(() -> Link.wert());
+versuch(() -> Link.mit(karte("a", "🍕".wiederhole(500))));
+versuch(() -> Link.mit(karte("a", "🍕".wiederhole(501))));
+versuch(() -> Link.setze(karte("a", "🍕".wiederhole(500)).lege("b", "🍕".wiederhole(500))));
+versuch(() -> [1, 2].brigade((x) -> Link.werte()));
+versuch(() -> Link.lies());

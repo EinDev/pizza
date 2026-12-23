@@ -25,6 +25,7 @@ pub mod kiste;
 pub mod json;
 pub mod stammtisch;
 pub mod zwischenablage;
+pub mod link;
 
 use core::panic::PanicInfo;
 use wert::*;

@@ -82,6 +82,11 @@ tisch.betrete("", profil, zuschauen: nein);                // "" = neuer Raum mi
   Werten oder `karton` (nicht geteilt, CLI, nativ); `Link.setze(speisekarte)` ändert die Adresse ohne Neuladen (App-Link; sonst nichts).
 - **Mitgelieferte Apps:** `#app=beispiel/<id>` startet ein Beispiel wie einen App-Link: feste, kurze Adresse. In Beispiel-Tabs und deren Lauf liefert
   `Link.mit` diese Adresse.
+- **Präzisierungen der Umsetzung** (verbindlich: SPEC §11.5, K-205 … K-207): Schlüssel `app` und `h` sind vergeben; alle Werte zusammen ≤ 8192 Zeichen
+  in der Adresse; Wert `karton` lässt den Schlüssel weg; Verstöße sind Ananas, auch ohne Adresse. Was in einer Adresse nicht passt, fehlt beim Lesen
+  still. `mit()`/`setze()` ohne Argument = keine Werte. `setze` ohne Verlaufseintrag, danach liefert `werte()` die neuen; Neuladen und „Nochmal“ behalten
+  sie. Eine Änderung der Adresse von außen startet die App neu. Im Playground ist `werte()` leer; geteilte Projekte liefern bei `mit` `#app=<id>`
+  ohne Version. `#h=beispiel/<id>` öffnet das Beispiel im Playground; `@n` gibt es für Beispiele nicht. Nur in der Hauptküche.
 
 ## 4. Die App: `site/beispiele/theke/meowqueens/`
 Mehrdatei-Projekt nur mit den Bausteinen oben. Start: `#app=beispiel/meowqueens`, Einladung: `…&raum=ABCD`.

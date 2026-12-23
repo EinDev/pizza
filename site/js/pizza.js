@@ -37,7 +37,7 @@
     'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Raster', 'Dialog', 'Ueberzug', 'Zettel', 'Zufall', 'Vorratskammer', 'Stammtisch'];
 
   const BUILTINS = ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste',
-    'Json', 'Zwischenablage'];
+    'Json', 'Zwischenablage', 'Link'];
 
   // Reihenfolge verbindlich (SPEC §8, K-105): PizzaLang.ANANAS und die Klassenindizes der Wasm-Laufzeit spiegeln sie.
   const ANANAS_BAUM = [
@@ -1957,6 +1957,11 @@
       this.stammtischPos = 0;
       this.tisch = null;
       this.w0105 = false;
+      // K-205 … K-207: { basis, werte } der Hülle und Rückruf für Link.setze (std/link.js); gelesen beim ersten Zugriff
+      this.linkOpt = opt.link !== null && typeof opt.link === 'object' ? opt.link : null;
+      this.onLink = typeof opt.onLink === 'function' ? opt.onLink : null;
+      this.linkBasis = null;
+      this.linkAktuell = null;
       this.kammern = new Map();
       this.w0101 = false;
       // Küchenbrigade: aktuelle Küche (null = Hauptküche); kuechenChaos (nur Tests) permutiert die Stück-Reihenfolge
@@ -2001,6 +2006,7 @@
         ['Kiste', new Modul('Kiste', KISTE_M, null)],
         ['Json', new Modul('Json', JSON_M, null)],
         ['Zwischenablage', new Modul('Zwischenablage', ZWISCHENABLAGE_M, null)],
+        ['Link', new Modul('Link', LINK_M, null)],
         ['Klang', new Modul('Klang', KLANG_MOD_M, null)],
         ['teig', new NativFn('teig', function (pos) { return new Teig(L.funktionArg(pos[0], 'teig')); })],
         ['bestelle', new NativFn('bestelle', function (pos) {
@@ -3036,7 +3042,7 @@
     globalerName(name) {
       const g = this.globals.get(name);
       // K-125: eine eigene Klasse Zettel hat Vorrang vor dem eingebauten Zettel (K-116)
-      if (g !== undefined && !((name === 'Zettel' || name === 'Herd' || name === 'Form' || name === 'Bildchen' || name === 'Modell' || name === 'Kiste' || name === 'Json' || name === 'Klang' || name === 'Zwischenablage') && this.klassen.has(name))) return g;
+      if (g !== undefined && !((name === 'Zettel' || name === 'Herd' || name === 'Form' || name === 'Bildchen' || name === 'Modell' || name === 'Kiste' || name === 'Json' || name === 'Klang' || name === 'Zwischenablage' || name === 'Link') && this.klassen.has(name))) return g;
       const k = this.klassen.get(name);
       if (k !== undefined) return k;
       throw this.ananas('LaufzeitAnanas', '\'' + name + '\' ist nicht definiert.');
@@ -6507,6 +6513,94 @@
     }
   });
 
+  // ══════════ site/js/pizza/std/link.js ══════════
+  // pizza-Interpreter · Standardbibliothek: Link (App-Links mit Werten, SPEC §11.5, K-205 … K-207)
+  // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
+  //
+  // Die Hülle gibt Basis (Adresse des App-Links ohne Werte, null = keine) und die geprüften Werte vor (optionen.link); geändert wird
+  // die Adresse nur über onLink. Prüfung und Kodierung stehen genauso in laufzeit/src/link.rs, der Leser der Seite in ui/src/teilen.js.
+
+  const LINK_WERT_MAX = 500;    // Zeichen je Wert
+  const LINK_WERTE_MAX = 8192;  // Zeichen aller Werte in der Adresse (raum=ABCD&…)
+
+  const LINK_M = tabelle({
+    'werte': function () { return new Map(this.linkStand()); },
+    'wert': function (m, pos, ben) {
+      const k = this.linkSchluessel(arg(pos, ben, 0, 'schlüssel'));
+      const w = this.linkStand().get(k);
+      if (w !== undefined) return w;
+      const e = arg(pos, ben, 1, 'ersatz');
+      return e === undefined ? null : e;
+    },
+    'mit': function (m, pos, ben) {
+      const t = this.linkText(this.linkWerte(arg(pos, ben, 0, 'werte'), 'mit'));
+      this.linkStand();
+      return this.linkBasis === null ? null : this.linkBasis + (t === '' ? '' : '&' + t);
+    },
+    // wirkt nur im App-Link; dieselben Werte noch einmal: nichts
+    'setze': function (m, pos, ben) {
+      const neu = this.linkWerte(arg(pos, ben, 0, 'werte'), 'setze');
+      const t = this.linkText(neu);
+      if (t === this.linkText(this.linkStand())) return null;
+      let ok = false;
+      if (this.onLink !== null) { try { ok = this.onLink(t) === true; } catch (e) { ok = false; } }
+      if (ok) this.linkAktuell = neu;
+      this.emit({ typ: 'link', werte: t, ok });
+      return null;
+    }
+  });
+
+  class LinkLaufzeit {
+    /** Werte der Adresse (Map Text → Text), beim ersten Zugriff aus optionen.link */
+    linkStand() {
+      if (this.linkAktuell === null) {
+        const o = this.linkOpt, m = new Map();
+        this.linkBasis = o !== null && typeof o.basis === 'string' && o.basis !== '' ? o.basis : null;
+        if (o !== null && Array.isArray(o.werte)) {
+          for (const p of o.werte) if (Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string') m.set(p[0], p[1]);
+        }
+        this.linkAktuell = m;
+      }
+      return this.linkAktuell;
+    }
+    linkSchluessel(k) {
+      if (typeof k !== 'string') throw this.ananas('TypAnanas', 'Schlüssel eines Links müssen Texte sein, nicht ' + this.darstellung(k === undefined ? null : k) + '.');
+      return k;
+    }
+    /** Speisekarte → geprüfte Werte; karton lässt den Schlüssel weg, alles andere wird Text wie bei Bote.sage */
+    linkWerte(s, wo) {
+      const r = new Map();
+      if (s === undefined) return r;
+      if (!(s instanceof Map)) throw this.ananas('TypAnanas', 'Link.' + wo + '() braucht eine Speisekarte, nicht ' + this.darstellung(s) + '.');
+      for (const [k, w] of Array.from(s)) {
+        this.linkSchluessel(k);
+        if (!/^[a-z][a-z0-9-]{0,31}$/.test(k)) throw this.ananas('LaufzeitAnanas', 'Ungültiger Link-Schlüssel \'' + k + '\' (erlaubt: a–z, 0–9, \'-\', 1–32 Zeichen, am Anfang a–z).');
+        if (k === 'app' || k === 'h') throw this.ananas('LaufzeitAnanas', 'Der Link-Schlüssel \'' + k + '\' ist vergeben.');
+        if (w === null || w === undefined) continue;
+        const t = this.text(w);
+        let n = 0;
+        if (t.length > LINK_WERT_MAX) for (const _ of t) if (++n > LINK_WERT_MAX) throw this.ananas('LaufzeitAnanas', 'Der Link-Wert für \'' + k + '\' ist zu lang (höchstens 500 Zeichen).');
+        r.set(k, t);
+      }
+      if (this.linkText(r).length > LINK_WERTE_MAX) throw this.ananas('LaufzeitAnanas', 'Der Link ist zu lang (höchstens 8192 Zeichen für alle Werte).');
+      return r;
+    }
+    /** raum=ABCD&name=K%C3%A4se – kodiert ist alles außer A–Z a–z 0–9 - _ . ~ */
+    linkText(m) {
+      const teile = [];
+      for (const [k, w] of m) {
+        let t = k + '=';
+        for (const b of new TextEncoder().encode(w)) {
+          t += b >= 97 && b <= 122 || b >= 65 && b <= 90 || b >= 48 && b <= 57 || b === 45 || b === 95 || b === 46 || b === 126
+            ? String.fromCharCode(b) : '%' + (b < 16 ? '0' : '') + b.toString(16).toUpperCase();
+        }
+        teile.push(t);
+      }
+      return teile.join('&');
+    }
+  }
+  laufzeitTeil(LinkLaufzeit);
+
   // ══════════ site/js/pizza/theke/tabellen.js ══════════
   // pizza-Interpreter · Theke: Zutaten-Klassen, Stil, Methodentabellen (THEKE.md)
   // Abschnitt von site/js/pizza.js (gemeinsamer Gültigkeitsbereich; Reihenfolge und Bau: scripts/baue-pizza.js).
@@ -7879,6 +7973,7 @@
   nurHauptkueche(EINGABE_M, 'Bestellannahme gibt es nur in der Hauptküche.');
   nurHauptkueche(TISCH_M, 'Den Stammtisch gibt es nur in der Hauptküche.');
   nurHauptkueche(ZWISCHENABLAGE_M, 'Die Zwischenablage gibt es nur in der Hauptküche.');
+  nurHauptkueche(LINK_M, 'Link gibt es nur in der Hauptküche.');
   for (const t of new Set([THEKE_M].concat(Object.values(UI_TABELLEN)))) nurHauptkueche(t, 'Die Theke gibt es nur in der Hauptküche.');
   nurHauptkueche(ZETTEL_M, 'Zettel gibt es nur in der Hauptküche.');
   nurHauptkueche(ZETTEL_MOD_M, 'Zettel gibt es nur in der Hauptküche.');

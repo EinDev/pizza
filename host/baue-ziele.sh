@@ -162,7 +162,7 @@ for z in $ZIELE; do
   cp "$quelle" "$AUS/$datei"
   chmod "$(case "$z" in android) echo 644 ;; *) echo 755 ;; esac)" "$AUS/$datei"
   groesse=$(wc -c < "$AUS/$datei" | tr -d ' ')
-  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang", "zwischenablage"], "voraussetzung": "%s" }' \
+  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang", "zwischenablage", "link"], "voraussetzung": "%s" }' \
     "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(case "$z" in android) printf '"art": "apk", ' ;; esac)" "$(voraussetzung "$z")")
   if [ -z "$eintraege" ]; then eintraege="$eintrag"; else eintraege="$eintraege,
 $eintrag"; fi

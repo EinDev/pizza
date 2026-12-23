@@ -3098,6 +3098,39 @@ WebView. Wie kommen sie ins Programm?
 - **Betroffen:** SPEC §17.3/§19, HOST-ABI §2, Interpreter, Compiler, Laufzeit, `durchreiche/`, `site/js/worker.js`, `ui/src/stammtisch.js`, `site/js/exe.js`,
   `host/src/stammtisch.rs`, `nginx.conf`; Fälle `k200-*`, `e2e/tests/25-stammtisch`. **Status:** umgesetzt.
 
+### K-205 `Link`: Werte hinter dem App-Link (SPEC §11.5)
+- **Frage:** Eine geteilte App soll Einladungen verschicken können („komm in Raum ABCD“). Wie kommen Werte in ein Programm, das jemand über
+  einen Link öffnet, und wie bekommt es die Adresse zum Weitergeben?
+- **Entscheidung:** Werte stehen im Fragment hinter `#app=<id>`, nie im Query-Teil: Der Webserver sieht sie nicht. `Link.werte()`,
+  `Link.wert(schlüssel, ersatz)`, `Link.mit(speisekarte)`. Grenzen: Schlüssel `[a-z][a-z0-9-]{0,31}` außer `app`/`h`, Wert ≤ 500 Zeichen, alle
+  zusammen ≤ 8192 Zeichen kodiert (Chat-Programme kürzen lange Links).
+- **Schreiben streng, Lesen nachsichtig:** Fehler des Programms sind Ananas, und zwar überall gleich, auch ohne Adresse – sonst fielen sie erst
+  beim Teilen auf. Fehler in einer fremden Adresse sind keine: Was nicht passt, fehlt.
+- **Kodiert** wird mehr als bei `encodeURIComponent` (auch `!'()*`), damit Chat-Programme das Ende des Links richtig erkennen und beide
+  Motoren bytegleich bleiben.
+- **`karton` statt Ananas** bei `mit` ohne Adresse: Ein Programm zeigt den Einladen-Knopf nur, wenn es einen Link gibt.
+- **Gruppe `link`** (HOST-ABI §2): `link_lies`, `link_setze`; native Hosts kennen sie und liefern `0`.
+- **Betroffen:** SPEC §11.5/§17.3, HOST-ABI §2, Interpreter (`std/link.js`), Compiler, Laufzeit (`link.rs`), Hosts, `site/js/worker.js`,
+  `ui/src/teilen.js`, `ui/src/app.js`; Fälle `k205-*`, `e2e/tests/25-link`. **Status:** umgesetzt.
+
+### K-206 `Link.setze`: die Adresse folgt dem Programm
+- **Frage:** Wer einem Raum beitritt und neu lädt, soll wieder dort landen. Darf ein Programm dafür die Adresse ändern?
+- **Entscheidung:** Nur die Werte hinter dem eigenen App-Link, nie Kennung oder Pfad, ohne Neuladen und ohne Verlaufseintrag (die Zurück-Taste
+  verlässt die App wie vorher). Im Playground gehört die Adresse dem Playground: `setze` tut dort nichts.
+- **Kein Warten:** Der Worker nimmt `setze` sofort an, die Seite zieht nach. Browser drosseln `replaceState` (Safari: 100 je 30 s), darum
+  schreibt die Seite höchstens alle 350 ms; der letzte Stand kommt immer an, auch beim Verlassen der Seite.
+- **Neue Werte von außen** (Einladung im selben Tab geöffnet) laden die App neu. Ein eigener Rückruf dafür lohnt nicht.
+- **Status:** umgesetzt.
+
+### K-207 Mitgelieferte Apps: `#app=beispiel/<id>`
+- **Frage:** Ein mitgeliefertes Programm soll eine feste, kurze Adresse haben, ohne dass es jemand teilt.
+- **Entscheidung:** `beispiel/` + die id aus dem Manifest (Kleinbuchstaben, Ziffern, `-`, höchstens 40 Zeichen). Geladen wird nur, was im
+  Manifest steht; aus der Adresse entsteht nie ein Pfad. Die Adresse zeigt immer den Stand der Seite, darum gibt es kein `@n`.
+- **Spielstand:** Kammern ohne Namensraum liegen bei denen des Beispiel-Tabs (K-088).
+- **Link zum Weitergeben:** im Projektmenü und in der Befehlspalette „App-Link kopieren“; `Link.mit` liefert dieselbe Adresse. Wurde das
+  Projekt selbst geteilt, gilt der geteilte Link. Ist der Tab geändert, zeigt der Link trotzdem das Original (die Oberfläche sagt es).
+- **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

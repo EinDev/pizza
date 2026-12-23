@@ -28,6 +28,8 @@ pub enum Ereignis {
     Klang { daten: String },
     /// `Zwischenablage.lege(text)` (SPEC §11.4, K-187): `ok` = kopiert.
     Zwischenablage { text: String, ok: bool },
+    /// `Link.setze(werte)` (SPEC §11.5, K-205): nativ gibt es keine Adresse, `ok` ist immer `false`.
+    Link { werte: String, ok: bool },
     Ende { exit_code: i32, schritte: f64, zeit_ms: f64 },
 }
 
@@ -224,6 +226,7 @@ impl Ereignis {
                 format!("{{\"typ\":\"klang\"{}", rest)
             }
             Ereignis::Zwischenablage { text, ok } => format!("{{\"typ\":\"zwischenablage\",\"text\":{},\"ok\":{}}}", json_text(text), ok),
+            Ereignis::Link { werte, ok } => format!("{{\"typ\":\"link\",\"werte\":{},\"ok\":{}}}", json_text(werte), ok),
             Ereignis::Ende { exit_code, schritte, zeit_ms } => format!(
                 "{{\"typ\":\"ende\",\"exitCode\":{},\"schritte\":{},\"zeitMs\":{}}}",
                 exit_code,
@@ -405,7 +408,7 @@ impl Senke {
                     // Kein Echo: das macht das Terminal. UI-Nachrichten gehen ans Fenster, nicht auf die Konsole.
                     // Vorrat: wird gespeichert, nicht angezeigt (wie bin/pizza.js).
                     // Herd: Fenster-Ereignisse gehen an den Renderer.
-                    Ereignis::Eingabe { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } | Ereignis::Zwischenablage { .. } => {}
+                    Ereignis::Eingabe { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } | Ereignis::Zwischenablage { .. } | Ereignis::Link { .. } => {}
                     Ereignis::Leeren => {
                         let mut out = io::stdout().lock();
                         if out.is_terminal() {

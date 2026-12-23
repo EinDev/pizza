@@ -63,7 +63,7 @@ bietet("Bestellannahme.frageZ", "frageZahl");
   const modul = { exports: {} };
   new Function("module", "require", quelle.replace(marke, () => marke + " TABELLEN_TEST: { " + namen.join(", ") + ", ...UI_TABELLEN },"))(modul, createRequire(new URL("../../site/js/pizza.js", import.meta.url)));
   const module = { BOTE_M: "Bote", EINGABE_M: "Bestellannahme", UHR_M: "Uhr", MATHE_M: "Mathe", ZUFALL_M: "Zufall", SPIEGEL_M: "Spiegel",
-    KISTE_M: "Kiste", JSON_M: "Json", ZWISCHENABLAGE_M: "Zwischenablage", ZETTEL_MOD_M: "Zettel", HERD_MOD_M: "Herd", HERD_FORM_MOD_M: "Form", HERD_BILDCHEN_MOD_M: "Bildchen", HERD_MODELL_MOD_M: "Modell", KLANG_MOD_M: "Klang" };
+    KISTE_M: "Kiste", JSON_M: "Json", ZWISCHENABLAGE_M: "Zwischenablage", LINK_M: "Link", ZETTEL_MOD_M: "Zettel", HERD_MOD_M: "Herd", HERD_FORM_MOD_M: "Form", HERD_BILDCHEN_MOD_M: "Bildchen", HERD_MODELL_MOD_M: "Modell", KLANG_MOD_M: "Klang" };
   const fehlt = [];
   for (const [t, tab] of Object.entries(modul.exports.TABELLEN_TEST)) {
     const liste = module[t] ? W.MITGLIEDER[module[t]] : W.ALLE_METHODEN;

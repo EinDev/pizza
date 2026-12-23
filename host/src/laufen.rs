@@ -50,8 +50,8 @@ pub struct Optionen {
     pub fahrt: Fahrt,
 }
 
-/// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche, zwischenablage).
-const IMPORTE: [&str; 18] = [
+/// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche, zwischenablage, link).
+const IMPORTE: [&str; 20] = [
     "ausgabe",
     "schreibe",
     "fehlerausgabe",
@@ -70,6 +70,8 @@ const IMPORTE: [&str; 18] = [
     "kueche_auftrag",
     "kueche_bericht",
     "zwischenablage_lege",
+    "link_lies",
+    "link_setze",
 ];
 
 /// Ist `modul.name` ein bekannter Import (Basis, Gruppen; Gruppe `herd` mit Modul `herd`, HOST-ABI §2)?
@@ -980,6 +982,13 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
             let ok = fahrt.zahl("kopiert", || zwischenablage.as_mut().is_some_and(|a| a.lege(&t)) as i32 as f64)? == 1.0;
             senke.sende(Ereignis::Zwischenablage { text: t, ok });
             Ok(ok as i32)
+        })?;
+        // Link (K-205 … K-207): nativ gibt es keine Adresse – keine Werte, keine Basis (0), `Link.setze` ändert nichts (0).
+        linker.func_wrap("pizza", "link_lies", |_c: Caller<'_, Zustand>, _: i32, _: i32| -> i32 { 0 })?;
+        linker.func_wrap("pizza", "link_setze", |mut c: Caller<'_, Zustand>, p: i32, n: i32| -> i32 {
+            let werte = text(&c, p, n);
+            c.data_mut().senke.sende(Ereignis::Link { werte, ok: false });
+            0
         })?;
         linker.func_wrap("pizza", "leeren", |mut c: Caller<'_, Zustand>| {
             c.data_mut().senke.sende(Ereignis::Leeren);

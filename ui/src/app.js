@@ -1,20 +1,23 @@
 // App-Link (#app=<id>[@n], PROJEKTE §3.5): startet ein geteiltes Projekt direkt im Vollbild – ohne Editor, Panels oder Code.
+// #app=beispiel/<id> (K-207) startet genauso ein Beispiel der Galerie; „App bearbeiten“ führt zu seinem Tab (#h=beispiel/<id>).
+// Werte hinter dem Link (&raum=ABCD, K-205) liest das Programm mit Link.werte(); Link.setze ändert nur die Adresse.
 // Bis zum Start ist nur ein Ladebalken zu sehen (js/thema.js setzt data-app vor dem ersten Zeichnen, CSS blendet alles
 // andere aus). Ablauf: Manifest + Blobs laden (teilen.js, ohne @n die neueste Version – der App-Link „aktualisiert sich“) →
 // Sammlung bauen, Bilder vorbacken → Motor prüfen (+ Theke-Renderer vorladen) → im Worker kompilieren (Motor „Auto“: Wasm,
 // sonst Interpreter) → starten. Titel = Projektname; Standard-Argumente aus pizza.json. Danach füllt die Theke bzw. die Konsole das Fenster –
 // gleiche Konsole, gleicher Renderer wie im Playground (Browser = nativ). Während der Laufzeit dezent „App bearbeiten“
 // (oben rechts, zum Code-Link). Am Ende: Ausgabe + „Nochmal“ / „Code ansehen“.
-// Vorrat: dieselben Kammern wie geteilte Tabs im Playground (localStorage „pizza.vorrat.<name>“, siehe vorrat.js).
+// Vorrat: dieselben Kammern wie geteilte Tabs im Playground (localStorage „pizza.vorrat.<name>“, siehe vorrat.js), Beispiele wie ihre Galerie-Tabs.
 import { erstelleKonsole } from "./konsole.js";
 import { erstelleAusfuehrung, workerAuftrag, interaktivMoeglich, ladeMotoren } from "./ausfuehrung.js";
 import { leseKoeche, koecheFuerLauf } from "./koeche.js";
 import { erstelleVorschau, ladeRenderer } from "./vorschau.js";
 import { erstelleHerdAnzeige, herdLaufVorbereiten, ladeHerdKern, nutztHerd } from "./herd.js";
 import { klangAnbinden, klangLaufVorbereiten } from "./klang.js";
-import { VORRAT, vorratVerfuegbar, vorratLaden, vorratSpeichern, vorratKaputtText } from "./vorrat.js";
-import { ladeGeteilt, leseLinkWert, linkWert, appTitel, ohneErzeugteProjektdatei, TeilenFehler, ALT_TEXT, WEG_TEXT } from "./teilen.js";
-import { sammlung, programmText, dateiArt, istVorbackArt } from "./projekt.js";
+import { VORRAT, VORRAT_BEISPIEL, vorratVerfuegbar, vorratLaden, vorratSpeichern, vorratKaputtText } from "./vorrat.js";
+import { ladeGeteilt, leseLinkWert, linkWertVon, linkWerte, appAdresse, appTitel, ohneErzeugteProjektdatei, TeilenFehler, ALT_TEXT, WEG_TEXT } from "./teilen.js";
+import { findeBeispiel, ladeBeispielDateien } from "./beispiel-laden.js";
+import { sammlung, ausDateien, programmText, dateiArt, istVorbackArt } from "./projekt.js";
 import { erstelleVorbacker } from "./bilder.js";
 
 const TITEL = "pizza-App";
@@ -36,6 +39,8 @@ export function startApp(wert) {
 
   let code = null, geteilt = null, titel = TITEL, istTheke = false, istHerd = false, faehigkeiten = null, hatAusgabe = false, laeuft = false;
   let bildLauf = {};
+  const vorratPraefix = link && link.beispiel ? VORRAT_BEISPIEL : VORRAT;
+  const seite = location.href.split("#")[0];
 
   function fortschritt(anteil) {
     fuellung.style.setProperty("--anteil", String(anteil));
@@ -59,7 +64,7 @@ export function startApp(wert) {
   }
 
   // „Code ansehen“: derselbe Link als Code-Link (#h=<id>[@n]) – neu laden, damit der Playground startet
-  const codeUrl = location.href.split("#")[0] + "#h=" + (link && link.id ? linkWert(link.id, link.version) : String(wert));
+  const codeUrl = seite + "#h=" + (link && !link.alt ? linkWertVon(link) : String(wert));
   linkCode.href = codeUrl;
   function codeAnsehen() { location.assign(codeUrl); location.reload(); }
   linkCode.addEventListener("click", (e) => {
@@ -89,8 +94,28 @@ export function startApp(wert) {
   appKopf.appendChild(bearbeitenLink("app-bearbeiten"));
   konsoleEl.insertBefore(appKopf, konsoleEl.firstChild);
 
-  // Hash ändert sich (z. B. Zurück-Taste) → neu laden, Modus entscheidet thema.js
+  // Hash ändert sich von außen (Zurück-Taste, anderer Link, andere Werte) → neu laden, Modus entscheidet thema.js; das
+  // Programm startet mit den Werten der neuen Adresse
   window.addEventListener("hashchange", () => location.reload());
+
+  // Link.setze (K-205): Adresse ohne Neuladen und ohne neuen Verlaufseintrag ändern (replaceState löst kein hashchange aus).
+  // Höchstens alle SETZE_MS – Browser drosseln oder verweigern sehr viele Änderungen; die letzte kommt immer an.
+  const SETZE_MS = 350;
+  let adresse = location.hash, adresseZeit = -Infinity, adresseTimer = null;
+  function schreibeAdresse() {
+    clearTimeout(adresseTimer);
+    adresseTimer = null;
+    adresseZeit = performance.now();
+    if (adresse !== location.hash) { try { history.replaceState(null, "", adresse); } catch (e) { /* Browser drosselt */ } }
+  }
+  function setzeAdresse(werte) {
+    if (!/^[A-Za-z0-9%=&._~-]*$/.test(werte)) return;
+    adresse = appAdresse("", link) + (werte ? "&" + werte : "");
+    if (adresseTimer) return;
+    const rest = SETZE_MS - (performance.now() - adresseZeit);
+    if (rest > 0) adresseTimer = setTimeout(schreibeAdresse, rest); else schreibeAdresse();
+  }
+  window.addEventListener("pagehide", () => { if (adresseTimer) schreibeAdresse(); });
 
   // Dezentes X (statt Titelleiste) = Schließen des EXE-Fensters: sendet {typ:"geschlossen"} (vorschau.js).
   // Das Programm läuft danach weiter wie nativ; am Ende kommt die Leiste „Nochmal“/„Code ansehen“.
@@ -164,8 +189,9 @@ export function startApp(wert) {
         if (!vorschau.offen) zeigeKonsole();
       }
     },
+    beiLink: setzeAdresse,
     beiVorrat(name, eintraege) {
-      const ok = vorratSpeichern(VORRAT, name, eintraege, (n) => konsole.system(vorratKaputtText(n), "fehler"));
+      const ok = vorratSpeichern(vorratPraefix, name, eintraege, (n) => konsole.system(vorratKaputtText(n), "fehler"));
       if (!ok) {
         konsole.system("Der Vorrat „" + name + "“ konnte im Browser nicht gespeichert werden (Speicher voll?).", "fehler");
       }
@@ -214,8 +240,10 @@ export function startApp(wert) {
       pizzaiolo: !!(faehigkeiten && faehigkeiten.wasm),
       pizzaioloGrund: faehigkeiten && faehigkeiten.grund,
       zufallsSaat: saat,
-      vorrat: vorratAktiv ? vorratLaden(VORRAT) : undefined,
+      vorrat: vorratAktiv ? vorratLaden(vorratPraefix) : undefined,
       vorratAktiv,
+      link: { basis: appAdresse(seite, link), werte: linkWerte(adresse) },
+      linkSetzbar: true,
       koeche: koecheFuerLauf(leseKoeche()),   // dieselbe Einstellung wie im Playground (THREADS §4.8)
       ...(herdLauf ? herdLauf.extra : {}),
       ...klangLauf,
@@ -236,12 +264,25 @@ export function startApp(wert) {
     return f && f.typ === "faehigkeiten" ? f : { wasm: false, grund: (f && f.grund) || "Prüfung fehlgeschlagen" };
   }
 
+  /** Beispiel der Galerie wie ein geteiltes Projekt laden; null = gibt es nicht. */
+  async function ladeBeispiel(id) {
+    const b = await findeBeispiel(id);
+    if (!b) return null;
+    const { name, dateien } = await ladeBeispielDateien(b);
+    const p = ausDateien(dateien, name);
+    if (p.fehler) throw new Error(p.fehler);
+    return { name: p.name, hauptdatei: p.hauptdatei, args: p.args || [], dateien };
+  }
+
   async function laden() {
     fortschritt(0.15);
     if (link && link.alt) { zeigeEnde(ALT_TEXT, { fehler: true, nochmal: false, codeLink: false }); return; }
     if (!link) { zeigeEnde("Diese App gibt es nicht (mehr). Der Link ist unvollständig oder ungültig.", { fehler: true, nochmal: false, codeLink: false }); return; }
     try {
-      geteilt = await ladeGeteilt({ basis: "", fortschritt: (s, i, n) => { if (s === "laden" && n) fortschritt(0.15 + 0.2 * (i / n)); } }, link.id, link.version);
+      if (link.beispiel) {
+        geteilt = await ladeBeispiel(link.beispiel);
+        if (!geteilt) { zeigeEnde("Diese App gibt es nicht (mehr).", { fehler: true, nochmal: false, codeLink: false }); return; }
+      } else geteilt = await ladeGeteilt({ basis: "", fortschritt: (s, i, n) => { if (s === "laden" && n) fortschritt(0.15 + 0.2 * (i / n)); } }, link.id, link.version);
     } catch (e) {
       const f = e instanceof TeilenFehler ? e : null;
       if (f && (f.art === "weg" || f.art === "alt")) {
@@ -253,7 +294,7 @@ export function startApp(wert) {
       }
       return;
     }
-    geteilt.dateien = ohneErzeugteProjektdatei(geteilt.dateien, geteilt);
+    if (!link.beispiel) geteilt.dateien = ohneErzeugteProjektdatei(geteilt.dateien, geteilt);
     code = programmText(geteilt.dateien);
     fortschritt(0.35);
     // Seitentitel = Projektname (ohne „.pizza“); eine Theke setzt später ihren Fenstertitel
