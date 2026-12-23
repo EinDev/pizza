@@ -273,7 +273,6 @@ fn nicht_einlagerbar(v: W) {
     wirf_tb(K_TYP, &t);
 }
 
-/// Pizza-Wert → JSON (K-080); None = geworfen
 // Behälter in eigenen Funktionen: bis zu 1500 Ebenen müssen auf den Stack des Wirts passen (SPEC §14.4)
 #[inline(never)]
 fn blech_einlagern(v: W) -> Option<J> {
@@ -303,6 +302,7 @@ fn karte_einlagern(v: W) -> Option<J> {
 fn paar_dazu(paare: &mut Vec<J>, k: W, w: J) { paare.push(J::Arr(alloc::vec![J::Str(String::from(s(k))), w])); }
 #[inline(never)]
 fn karte_json(paare: Vec<J>) -> J { J::Obj(alloc::vec![(String::from("speisekarte"), J::Arr(paare))]) }
+/// Pizza-Wert → JSON (K-080); None = geworfen
 pub fn einlagern(v: W) -> Option<J> {
     if v == KARTON || v == UNDEF { return Some(J::Null); }
     if ist_zahl(v) {
@@ -319,7 +319,6 @@ pub fn einlagern(v: W) -> Option<J> {
     }
 }
 
-/// JSON → neuer Pizza-Wert (tiefe Kopie)
 #[inline(never)]
 fn blech_auslagern(v: &[J]) -> W {
     let Some(t) = tiefer() else { return KARTON };   // wie beim Einlagern
@@ -344,6 +343,7 @@ fn karte_auslagern(paare: &[J]) -> W {
     crate::z().tiefe = t;
     m
 }
+/// JSON → neuer Pizza-Wert (tiefe Kopie)
 pub fn auslagern(j: &J) -> W {
     match j {
         J::Null => KARTON,

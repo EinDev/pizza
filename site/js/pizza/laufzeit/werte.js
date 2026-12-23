@@ -12,7 +12,7 @@ class Klasse {
     this.felder = []; this.statischeFelder = []; this.statisch = new Map();
     this.methoden = new Map(); this.ktoren = [];
     this.rohling = false; this.gebacken = false; this.calzone = false;
-    this.nativKtor = null; this.zaehler = 0; this.cache = null; this.eingebaut = false;
+    this.nativKtor = null; this.zaehler = 0; this.cache = null; this.eingebaut = false; this.initListe = null;
   }
 }
 class Rezeptur { constructor(name, decl) { this.name = name; this.decl = decl; this.basen = []; this.methoden = []; } }

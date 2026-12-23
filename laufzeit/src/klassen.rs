@@ -450,9 +450,9 @@ fn wirf_keine_funktion(fw: W) {
     wirf_tb(K_TYP, &t);
 }
 
-/// objMethode(o, name, pos, ben, node, sc)
 #[inline(never)]
 fn feld_wert(o: W, name: u32) -> W { match obj_feld(o, name) { Some(fe) => fe.w, None => KARTON } }
+/// objMethode(o, name, pos, ben, node, sc)
 pub fn obj_methode(o: W, name: u32, pos: &[W], ben: &Ben, knoten: i32, ctxk: i32, mit_sc: bool) -> W {
     if let Some((_, l)) = finde_methode_liste(obj::<Obj>(o).klasse as i32, name) {
         let m = waehle(l, anzahl(pos, ben));

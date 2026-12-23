@@ -1,0 +1,19 @@
+// SPEC §14.4: Behälter mit Selbstbezug an allen Stellen, die eine Textform brauchen (Typfehler, @Kühlschrank, Brigade, Ananas)
+Blech<salami> b = [1];
+b.hinzu(b);
+probier { salami x = b; } verbrannt (Ananas a) { Bote.sage((a)); }
+@Kühlschrank salami g(Blech x) { serviere (1); }
+Bote.sage((g(b)));
+Blech e = [];
+Lieferung l = bestelle(() -> e);
+e.hinzu(l.warte());
+probier { Bote.sage((l.warte())); } verbrannt (Ananas a) { Bote.sage((a)); }
+probier { [1].brigade(x -> { Bote.sage((b)); }); } verbrannt (Ananas a) { Bote.sage((a)); }
+probier { wirf neu StreitAnanas(b); } verbrannt (Ananas a) { Bote.sage((a)); }
+klasse R { hvar w = 1; margherita alsText() { serviere ((w)); } }
+R r = neu R();
+r.w = [r];
+probier { Bote.sage((r)); } verbrannt (Ananas a) { Bote.sage((a)); }
+r.w = 7;
+Bote.sage((r));
+Bote.sage("weiter");

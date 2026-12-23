@@ -1,0 +1,15 @@
+// Feld-Initialisierer laufen von der Basis nach unten, auch über Klassen ohne eigenen Konstruktor hinweg
+klasse A { salami x = 1; A(salami a) { x = a; Bote.sage(("A " + a)); } }
+klasse B erbt A { salami y = zeig("yB " + x); salami y2 = zeig("y2B"); }
+klasse C erbt B { salami z = zeig("zC " + y); }
+klasse D erbt C { salami q = zeig("qD"); D() { unten(7); Bote.sage("D"); } }
+salami zeig(margherita s) { Bote.sage((s)); serviere (5); }
+neu C(3);
+neu C(4);
+D d = neu D();
+Bote.sage((d.x + d.y + d.z + d.q));
+klasse N { salami i = 1; }
+klasse O erbt N { }
+probier { neu O(3); } verbrannt (Ananas a) { Bote.sage((a)); }
+klasse MeineAnanas erbt Ananas { salami code = 4; }
+probier { wirf neu MeineAnanas("hm"); } verbrannt (MeineAnanas a) { Bote.sage((a + " " + a.code)); }

@@ -191,7 +191,7 @@ class LaufzeitAuswertung {
     const k = ctx.klasse;
     if (k.basis !== null) this.konstruiere(k.basis, ctx.dies, pos, ben);
     else if (pos.length) throw this.ananas('LaufzeitAnanas', 'Klasse \'' + k.name + '\' hat keine Basisklasse für unten(…).');
-    this.feldInit(k, k.basis, ctx.dies);
+    this.feldInit(k, ctx.dies);
     return null;
   }
   aNeu(n, sc) {
@@ -201,9 +201,7 @@ class LaufzeitAuswertung {
     const k = this.klassen.get(tn);
     if (!(k instanceof Klasse)) return this.neuEingebaut(tn, k, pos, ben, n);
     if (tn === 'Blech' || tn === 'Speisekarte') return this.neuEingebaut(tn, k, pos, ben, n);
-    const o = this.leeresObjekt(k);
-    this.konstruiere(k, o, pos, ben);
-    return o;
+    return this.konstruiere(k, this.leeresObjekt(k), pos, ben);
   }
   // `neu` für alles außer eigenen Klassen (eigener Rahmen: aNeu bleibt klein für tiefe Rekursion)
   neuEingebaut(tn, k, pos, ben, n) {

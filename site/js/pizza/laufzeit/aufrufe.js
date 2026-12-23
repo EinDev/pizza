@@ -339,9 +339,7 @@ class LaufzeitAufrufe {
   // Objekt anlegen und Konstruktor laufen lassen sind getrennt, damit tiefe Rekursion über `neu` wenig JS-Stack braucht
   // (T = 1500 muss vor dem Stack des Wirts greifen, SPEC §14.4)
   instanziiere(k, pos, ben) {
-    const o = this.leeresObjekt(k);
-    this.konstruiere(k, o, pos, ben);
-    return o;
+    return this.konstruiere(k, this.leeresObjekt(k), pos, ben);
   }
   leeresObjekt(k) {
     if (k.rohling) throw this.ananas('RohlingAnanas', 'Ein Rohling ist nicht essbar.');
@@ -368,7 +366,8 @@ class LaufzeitAufrufe {
     while (c !== null && c.nativKtor === null && c.ktoren.length === 0) c = c.basis;
     if (c !== null) this.konstruktor(c, o, pos, ben);
     else if (pos.length || ben !== null) this.keinKonstruktor(k);
-    if (c !== k) this.feldInit(k, c, o);
+    if (c !== k) this.feldInit(k, o);
+    return o;
   }
   keinKonstruktor(k) {
     while (k.basis !== null) k = k.basis;
@@ -382,7 +381,7 @@ class LaufzeitAufrufe {
     const sc = this.methodenScope(m, ctx, pos, ben, 'Konstruktor von');
     if (!m.hatUnten) {
       if (k.basis !== null) this.konstruiere(k.basis, o, [], null);
-      this.feldInit(k, k.basis, o);
+      this.feldInit(k, o);
     }
     if (++this.st > MAX_STAPEL) { this.st--; throw this.stapel(); }
     const z = this.z, s = this.s, d = this.d;
@@ -398,24 +397,28 @@ class LaufzeitAufrufe {
     }
   }
 
-  // Feld-Initialisierer der Klassen von unter `bis` (ausschließlich; null = alle) bis k
-  feldInit(k, bis, o) {
-    const liste = this.feldListe(k, bis, o);
+  // Feld-Initialisierer von k; ohne eigenen Konstruktor auch die der Basisklassen bis zur nächsten mit einem (Basis zuerst)
+  feldInit(k, o) {
+    const liste = k.initListe !== null ? k.initListe : this.feldListe(k);
     for (let i = 0; i < liste.length; i++) {
-      const v = this.ausw(liste[i].d.init, liste[i].sc);
+      const sc = this.feldScope(liste[i].klasse, o);
+      const v = this.ausw(liste[i].d.init, sc);
       this.setzeFeld(o, liste[i], v);
     }
   }
-  feldListe(k, bis, o) {
+  // Einmal je Klasse zusammengestellt
+  feldListe(k) {
     const r = [];
-    for (let c = k; c !== bis; c = c.basis) {
-      const ctx = { dies: o, klasse: c, ktor: true };
+    let c = k;
+    do {
       const t = [];
-      for (const f of c.felder) for (const d of f.decls) if (d.init !== null) t.push({ f, d, sc: new Scope(this.global, ctx, true) });
+      for (const f of c.felder) for (const d of f.decls) if (d.init !== null) t.push({ f, d, klasse: c });
       r.unshift(...t);
-    }
-    return r;
+      c = c.basis;
+    } while (k.ktoren.length === 0 && c !== null && c.nativKtor === null && c.ktoren.length === 0);
+    return k.initListe = r;
   }
+  feldScope(klasse, o) { return new Scope(this.global, { dies: o, klasse, ktor: true }, true); }
   setzeFeld(o, e, v) {
     this.pruefeTyp(e.f.typ, v, e.d.name);
     o.felder.get(e.d.name).w = v;
