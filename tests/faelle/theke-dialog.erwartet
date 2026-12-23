@@ -1,0 +1,9 @@
+[mitte, unten, klein, nein, Neues Spiel?, ]
+zu, offen: nein
+'offen' von Dialog(klein) ist gebunden – setze den Zettel, nicht die Zutat.
+In Dialog passen nur Zutaten, nicht 5.
+Dialog-Art 'rund' gibt es nicht. Erlaubt: mitte, unten, klein.
+In Ueberzug passen nur Zutaten, nicht karton.
+Die Zutat 'name' liegt schon woanders auf der Theke.
+Eine Bindung rechnet nur – 'oeffne' ist darin nicht erlaubt.
+beiSchliessen() braucht eine Funktion, z. B. () -> { … }.

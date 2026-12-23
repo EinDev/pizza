@@ -42,6 +42,16 @@
       "theke": true
     },
     {
+      "id": "lichter-aus",
+      "titel": "Lichter aus",
+      "beschreibung": "Knobelspiel auf einem Raster: Jeder Klick schaltet einen Ofen und seine Nachbarn um. Sind alle aus, ist Feierabend.",
+      "ordner": "theke/lichter-aus",
+      "dateien": ["pizza.json", "hauptgang.pizza"],
+      "tier": 1,
+      "schlagworte": ["Theke", "Raster", "Dialog", "Tastatur", "Zettel", "Spiel"],
+      "theke": true
+    },
+    {
       "id": "ofen-timer",
       "titel": "Ofen-Timer",
       "beschreibung": "Timer mit + und − einstellen, Holzofen anhaken, backen: Der Timer liegt auf einem Zettel, Anzeige und Knöpfe sind daran gebunden – und er ist das Budget eines ofen-Ausdrucks: zu kurz, und die Pizza landet im roh-Zweig.",

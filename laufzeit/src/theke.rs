@@ -45,8 +45,18 @@ const F_MARKE: u32 = 16;
 const F_MIN: u32 = 17;
 const F_MAX: u32 = 18;
 const F_URL: u32 = 19;
+// Theke v8: Dialog offen (K-194), Eingabe nurlesen (K-195), Raster (K-193), Fenster (K-198)
+const F_OFFEN: u32 = 20;
+const F_NURLESEN: u32 = 21;
+const F_ZELLEN: u32 = 22;
+const F_FOKUS: u32 = 23;
+const F_FENSTERBREITE: u32 = 24;
+const F_FENSTERHOEHE: u32 = 25;
+const F_VOLLBILD: u32 = 26;
+const F_KANNVOLLBILD: u32 = 27;
 const F_STIL: u32 = 32;
-const FELD_NAMEN: [&str; 20] = ["wert", "text", "wert", "an", "aktiv", "sichtbar", "hinweis", "uebergang", "intervall", "titel", "klappbar", "zu", "gewaehlt", "optionen", "spalten", "zeilen", "marke", "min", "max", "url"];
+const FELD_NAMEN: [&str; 28] = ["wert", "text", "wert", "an", "aktiv", "sichtbar", "hinweis", "uebergang", "intervall", "titel", "klappbar", "zu", "gewaehlt", "optionen", "spalten", "zeilen", "marke", "min", "max", "url",
+    "offen", "nurlesen", "zellen", "fokus", "fensterBreite", "fensterHoehe", "vollbild", "kannVollbild"];
 
 /// Bindung (K-116): Zutat + Feld ← Ausdruck; Quellen (Objekt, Feld) werden bei jeder Auswertung neu erfasst.
 /// `nr` wächst mit der Registrierung; `stand` zählt die Auswertungen (ältere Lesereinträge sind damit überholt).
@@ -69,21 +79,41 @@ static mut AUSWERTUNG: bool = false;
 const DURCHLAEUFE_MAX: u32 = 100;
 
 /// zart: 0 schild, 1 knopf, 2 eingabe, 3 haken, 4 stapel, 5 reihe, 6 takt, 7 fortschritt, 8 abschnitt, 9 tabelle, 10 reiter,
-/// v4 (K-109/K-110): 11 auswahl, 12 tastatur, K-184: 13 verweis
-const ARTEN: [&str; 14] = ["schild", "knopf", "eingabe", "haken", "stapel", "reihe", "takt", "fortschritt", "abschnitt", "tabelle", "reiter", "auswahl", "tastatur", "verweis"];
-const ART_NAMEN: [u32; 14] = [N_G_SCHILD, N_G_KNOPF, N_G_EINGABE, N_G_HAKEN, N_G_STAPEL, N_G_REIHE, N_G_TAKT, N_G_FORTSCHRITT, N_G_ABSCHNITT, N_G_TABELLE, N_G_REITER, N_G_AUSWAHL, N_G_TASTATUR, N_G_VERWEIS];
-fn behaelter(zart: u32) -> bool { matches!(zart, 4 | 5 | 8 | 10) }
+/// v4 (K-109/K-110): 11 auswahl, 12 tastatur, K-184: 13 verweis, v8 (K-193/K-194): 14 raster, 15 dialog, 16 ueberzug
+const ARTEN: [&str; 17] = ["schild", "knopf", "eingabe", "haken", "stapel", "reihe", "takt", "fortschritt", "abschnitt", "tabelle", "reiter", "auswahl", "tastatur", "verweis", "raster", "dialog", "ueberzug"];
+const ART_NAMEN: [u32; 17] = [N_G_SCHILD, N_G_KNOPF, N_G_EINGABE, N_G_HAKEN, N_G_STAPEL, N_G_REIHE, N_G_TAKT, N_G_FORTSCHRITT, N_G_ABSCHNITT, N_G_TABELLE, N_G_REITER, N_G_AUSWAHL, N_G_TASTATUR, N_G_VERWEIS, N_G_RASTER, N_G_DIALOG, N_G_UEBERZUG];
+fn behaelter(zart: u32) -> bool { matches!(zart, 4 | 5 | 8 | 10 | 15 | 16) }
 /// K-068/K-113/K-120/K-126: Stil-Whitelist in verbindlicher Reihenfolge (Fehlertext „Erlaubt: …“)
-const STIL_NAMEN: [&str; 11] = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund"];
+const STIL_NAMEN: [&str; 14] = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund", "hoechsthoehe", "rollen", "anteil"];
 /// Art je Stil: 0 = Zahl ≥ 0, 1 = Vokabular (ausrichtung/schrift/farbe/senkrecht/hintergrund), 2 = ganze Zahl ≥ 1 (zeilen),
-/// 3 = Spaltengewichte (nicht leeres Blech aus Zahlen > 0, K-126)
-const STIL_ART: [u8; 11] = [0, 0, 0, 1, 1, 1, 2, 0, 1, 3, 1];
-const STIL_ERLAUBT: &str = "breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund";
+/// 3 = Spaltengewichte (nicht leeres Blech aus Zahlen > 0, K-126), 4 = Farbe (Ton des Themas oder #rrggbb, K-197), 5 = Zahl > 0 (anteil)
+const STIL_ART: [u8; 14] = [0, 0, 0, 1, 1, 4, 2, 0, 1, 3, 4, 0, 1, 5];
+const STIL_ERLAUBT: &str = "breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil";
 /// K-183: was eine Eingabe annimmt (`eingabeart` in UiZutat ist der Index)
 const EINGABE_ARTEN: [&str; 4] = ["text", "datum", "zahl", "ganzzahl"];
+/// `unterart` in UiZutat ist der Index: Auswahl (K-195), Dialog (K-194)
+const AUSWAHL_ARTEN: [&str; 2] = ["leiste", "liste"];
+const DIALOG_ARTEN: [&str; 3] = ["mitte", "unten", "klein"];
+
+/// K-193: Eigenschaften einer Zelle in der Reihenfolge des Fehlertexts „Erlaubt: …“, dazu die Kürzel im Protokoll
+const ZELLE_NAMEN: [&str; 10] = ["zeichen", "farbe", "schriftfarbe", "gruppe", "rahmen", "rahmenart", "toenung", "ecke", "eckfarbe", "hinweis"];
+const ZELLE_KURZ: [&str; 10] = ["z", "f", "s", "g", "r", "a", "t", "e", "k", "h"];
+const RAHMENARTEN: [&str; 3] = ["einfach", "doppelt", "gestrichelt"];
+const RASTER_MAX: f64 = 64.0;
+/// Zell-Animationen je Nachricht (ein ganzes Raster), zusätzlich zu den 32 anderen
+const ZELL_ANIM_MAX: usize = 4096;
+/// Zelle mit Abweichungen vom Standard: Texte als W, unveränderte Farben KARTON
+type Zelle = [W; 10];
+/// Raster (K-193): Zellen zeilenweise (None = leer), `fokus` ab 0, `neu` = geänderte Zellen seit dem letzten Senden
+pub struct Raster {
+    z: usize, s: usize, name: W, zellen: Vec<Option<Zelle>>, fokus: usize, hoert: [bool; 4], neu: Vec<u32>,
+    bei_ziehen: W, bei_ziehende: W, bei_ueber: W, bei_fokus: W,
+}
 
 #[repr(C)]
-pub struct UiTheke { pub art: u32, pub gezeigt: u32, pub geschlossen: u32, pub _r: u32, pub titel: W, pub breite: f64, pub hoehe: f64, pub wurzel: W, pub bei_zurueck: W }
+pub struct UiTheke { pub art: u32, pub gezeigt: u32, pub geschlossen: u32, pub _r: u32, pub titel: W, pub breite: f64, pub hoehe: f64, pub wurzel: W, pub bei_zurueck: W,
+    // K-198: Fenster, wie der Renderer es zuletzt gemeldet hat
+    pub fenster_breite: f64, pub fenster_hoehe: f64, pub vollbild: bool, pub kann_vollbild: bool, pub bei_groesse: W }
 #[repr(C)]
 pub struct UiZutat {
     pub art: u32, pub zart: u32, pub id: W, pub eltern: W, pub sichtbar: bool, pub an: bool, pub aktiv: bool,
@@ -97,6 +127,9 @@ pub struct UiZutat {
     pub marke: W,
     // Eingabe (K-183) und Verweis (K-184)
     pub eingabeart: u32, pub min: W, pub max: W, pub url: W,
+    // Theke v8: Eingabe (K-195), Reihe umbruch (K-197), Tastatur kuerzel (K-196), Dialog (K-194), Raster (K-193)
+    pub maxlaenge: f64, pub nurlesen: bool, pub umbruch: bool, pub kuerzel: bool, pub unterart: u32,
+    pub ist_offen: bool, pub bei_schliessen: W, pub raster: Option<alloc::boxed::Box<Raster>>,
     /// Stelle in OFFEN (gilt nur, wenn dort diese Zutat steht)
     pub offen: u32,
 }
@@ -109,6 +142,8 @@ static mut ID_ZAEHLER: u32 = 0;
 static mut OFFEN: Vec<(W, Vec<(&'static str, String)>)> = Vec::new();
 /// gepufferte Animationen (K-090): fertige JSON-Einträge in Aufrufreihenfolge, höchstens ANIM_MAX je Nachricht
 static mut ANIM: Vec<String> = Vec::new();
+/// davon Zell-Animationen (K-193)
+static mut ZELL_ANIM: usize = 0;
 /// Zutat für `zeigeDich` (K-185), höchstens eine je Nachricht
 static mut ZEIGE: W = KARTON;
 const ANIM_MAX: usize = 32;
@@ -132,10 +167,10 @@ pub fn art_name(w: W) -> u32 { ART_NAMEN[zutat(w).zart as usize] }
 /// bindbare Eigenschaften je Art (Reihenfolge = Fehlertext „Bindbar: …“); `sichtbar, hinweis, marke` kommen für jede Zutat dazu
 fn bindbar(zart: u32) -> Vec<u32> {
     let mut v: Vec<u32> = match zart {
-        0 => alloc::vec![F_TEXT], 1 => alloc::vec![F_TEXT, F_AKTIV], 2 => alloc::vec![F_WERT, F_MIN, F_MAX], 3 => alloc::vec![F_TEXT, F_AN],
+        0 => alloc::vec![F_TEXT], 1 => alloc::vec![F_TEXT, F_AKTIV], 2 => alloc::vec![F_WERT, F_MIN, F_MAX, F_AKTIV, F_NURLESEN], 3 => alloc::vec![F_TEXT, F_AN, F_AKTIV],
         6 => alloc::vec![F_AKTIV, F_INTERVALL], 7 => alloc::vec![F_WERT, F_TEXT], 8 => alloc::vec![F_TITEL, F_KLAPPBAR, F_ZU],
         9 => alloc::vec![F_SPALTEN, F_ZEILEN], 10 => alloc::vec![F_GEWAEHLT], 11 => alloc::vec![F_OPTIONEN, F_GEWAEHLT, F_AKTIV],
-        12 => alloc::vec![F_AKTIV], 13 => alloc::vec![F_TEXT, F_URL], _ => Vec::new(),
+        12 | 14 => alloc::vec![F_AKTIV], 13 => alloc::vec![F_TEXT, F_URL], 15 => alloc::vec![F_TITEL, F_OFFEN], _ => Vec::new(),
     };
     v.push(F_SICHTBAR); v.push(F_HINWEIS); v.push(F_MARKE);
     v
@@ -232,8 +267,9 @@ fn nur_rechnen(id: u32, pos: &[W]) -> bool {
     if unsafe { AKTIV } < 0 { return false; }
     let verboten = matches!(id, N_SETZETEXT | N_SETZEWERT | N_SETZEAN | N_SETZEINTERVALL | N_SETZETITEL | N_WAEHLE_ASCII | N_SETZEOPTIONEN
         | N_SETZESPALTEN | N_SETZEZEILEN | N_HINZU | N_LEEREN | N_BINDE | N_BINDESTIL | N_ANIMIERE | N_STIL | N_SCHWEBE | N_ZEIGE | N_BEDIENE | N_SCHLIESSE | N_SETZE | N_AUS
-        | N_SETZEMIN | N_SETZEMAX | N_SETZEURL | N_ZEIGEDICH | N_BEIZURUECK)
-        || (matches!(id, N_AKTIV | N_SICHTBAR | N_HINWEIS | N_MARKE | N_UEBERGANG | N_KLAPPBAR | N_ZU) && !pos.is_empty());
+        | N_SETZEMIN | N_SETZEMAX | N_SETZEURL | N_ZEIGEDICH | N_BEIZURUECK
+        | N_ZELLE | N_SETZEGROESSE | N_LEEREZELLEN | N_ANIMIEREZELLE | N_SETZEFOKUS | N_OEFFNE)
+        || (matches!(id, N_AKTIV | N_SICHTBAR | N_HINWEIS | N_MARKE | N_UEBERGANG | N_KLAPPBAR | N_ZU | N_NURLESEN | N_VOLLBILD) && !pos.is_empty());
     if !verboten { return false; }
     let mut t = Tb::neu();
     t.s("Eine Bindung rechnet nur – '").name(id).s("' ist darin nicht erlaubt.");
@@ -370,9 +406,9 @@ fn schreibe_text(o: W, feld: u32, t: W, nachricht: bool) {
 }
 fn schreibe_bool(o: W, feld: u32, b: bool, nachricht: bool) {
     let z = zutat(o);
-    let alt = match feld { F_AN => z.an, F_AKTIV => z.aktiv, F_SICHTBAR => z.sichtbar, F_UEBERGANG => z.uebergang, F_KLAPPBAR => z.klappbar, _ => z.zu };
+    let alt = match feld { F_AN => z.an, F_AKTIV => z.aktiv, F_SICHTBAR => z.sichtbar, F_UEBERGANG => z.uebergang, F_KLAPPBAR => z.klappbar, F_OFFEN => z.ist_offen, F_NURLESEN => z.nurlesen, _ => z.zu };
     if alt == b { return; }
-    match feld { F_AN => z.an = b, F_AKTIV => z.aktiv = b, F_SICHTBAR => z.sichtbar = b, F_UEBERGANG => z.uebergang = b, F_KLAPPBAR => z.klappbar = b, _ => z.zu = b }
+    match feld { F_AN => z.an = b, F_AKTIV => z.aktiv = b, F_SICHTBAR => z.sichtbar = b, F_UEBERGANG => z.uebergang = b, F_KLAPPBAR => z.klappbar = b, F_OFFEN => z.ist_offen = b, F_NURLESEN => z.nurlesen = b, _ => z.zu = b }
     geaendert(o, feld, nachricht, jbool(b));
 }
 fn schreibe_zahl(o: W, feld: u32, x: f64, nachricht: bool) {
@@ -464,11 +500,19 @@ fn stil_wert(ki: u32, k: W, w: W) -> Option<W> {
         }
         return Some(w);
     }
+    if STIL_ART[ki as usize] == 5 {
+        if !(ist_zahl(w) && f(w) > 0.0 && f(w).is_finite()) {
+            let mut t = Tb::neu(); t.s("Stil '").t(k).s("' braucht eine Zahl > 0, nicht "); darstellung(w, &mut t); t.s(".");
+            wirf_tb(K_TYP, &t); return None;
+        }
+        return Some(w);
+    }
+    if STIL_ART[ki as usize] == 4 { return farbe_pruefen(w, "Stil '", s(k), "'"); }
     let w = text(w); if sig() { return None; }
     let erlaubt: &[&str] = match ki {
         3 => &["links", "mitte", "rechts"], 4 => &["klein", "normal", "gross", "mono", "riesig", "fett"],
         8 => &["oben", "mitte", "unten", "strecken"],   // K-120: senkrecht
-        _ => &["tomate", "basilikum", "mozzarella", "kruste", "normal"],
+        _ => &["ende"],   // K-197: rollen
     };
     if !erlaubt.contains(&s(w)) {
         let mut t = Tb::neu(); t.s("Wert '").t(w).s("' ist für Stil '").t(k).s("' nicht erlaubt. Erlaubt: ");
@@ -477,6 +521,17 @@ fn stil_wert(ki: u32, k: W, w: W) -> Option<W> {
         wirf_tb(K_LAUFZEIT, &t); return None;
     }
     Some(w)
+}
+
+/// K-197: Ton des Themas oder #rrggbb; Fehlertext „Wert 'x' ist für <vor><name><nach> nicht erlaubt. …“
+fn farbe_pruefen(w: W, vor: &str, name: &str, nach: &str) -> Option<W> {
+    let t = text(w); if sig() { return None; }
+    let b = bytes(t);
+    if FARBEN.contains(&s(t)) || (b.len() == 7 && b[0] == b'#' && b[1..].iter().all(|c| c.is_ascii_hexdigit())) { return Some(t); }
+    let mut x = Tb::neu();
+    x.s("Wert '").t(t).s("' ist für ").s(vor).s(name).s(nach).s(" nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal oder #rrggbb.");
+    wirf_tb(K_LAUFZEIT, &x);
+    None
 }
 
 /// Setter-Argument bzw. Bindungsergebnis wie der gleichnamige Setter prüfen/umwandeln und über die zentrale Schreibstelle
@@ -500,7 +555,7 @@ fn umwandeln(o: W, feld: u32, w: W) -> Option<Feldwert> {
         F_WERT if zutat(o).eingabeart == 1 => { let t = text(w); if sig() { return None; } Feldwert::T(datum_pruefen(t)?) }
         F_TEXT | F_WERT | F_TITEL | F_HINWEIS | F_MARKE if !(feld == F_WERT && zart == 7) => { let t = text(w); if sig() { return None; } Feldwert::T(t) }
         F_WERT => Feldwert::Z(fortschritt_wert(w)?),
-        F_AN | F_AKTIV | F_SICHTBAR | F_UEBERGANG | F_KLAPPBAR | F_ZU => { let b = bool_pruefen(w); if sig() { return None; } Feldwert::B(b) }
+        F_AN | F_AKTIV | F_SICHTBAR | F_UEBERGANG | F_KLAPPBAR | F_ZU | F_OFFEN | F_NURLESEN => { let b = bool_pruefen(w); if sig() { return None; } Feldwert::B(b) }
         F_INTERVALL => Feldwert::Z(takt_intervall(w)?),
         F_GEWAEHLT if zart == 10 => Feldwert::Z(reiter_seite(w, zutat(o).kinder.len())? as f64),
         F_GEWAEHLT => Feldwert::Z(auswahl_index(w, zutat(o).optionen.len())?),
@@ -695,8 +750,12 @@ fn baum(w: W, out: &mut String) {
             if z.eingabeart != 0 { wenn(",\"eingabeart\":", EINGABE_ARTEN[z.eingabeart as usize].as_bytes()); }
             wenn(",\"min\":", bytes(z.min));
             wenn(",\"max\":", bytes(z.max));
+            if z.maxlaenge != 0.0 { out.push_str(",\"maxlaenge\":"); json_zahl(z.maxlaenge, out); }
+            if z.nurlesen { out.push_str(",\"nurlesen\":true"); }
+            if !z.aktiv { out.push_str(",\"aktiv\":false"); }
         }
-        3 => { out.push_str(",\"text\":"); json_text(bytes(z.text), out); out.push_str(if z.an { ",\"an\":true" } else { ",\"an\":false" }); }
+        5 => { if z.umbruch { out.push_str(",\"umbruch\":true"); } }
+        3 => { out.push_str(",\"text\":"); json_text(bytes(z.text), out); out.push_str(if z.an { ",\"an\":true" } else { ",\"an\":false" }); if !z.aktiv { out.push_str(",\"aktiv\":false"); } }
         6 => { out.push_str(",\"intervall\":"); json_zahl(z.intervall, out); if !z.aktiv { out.push_str(",\"aktiv\":false"); } }
         7 => { out.push_str(",\"wert\":"); json_zahl(z.fortschritt, out); if !bytes(z.text).is_empty() { out.push_str(",\"text\":"); json_text(bytes(z.text), out); } }
         8 => {
@@ -707,9 +766,24 @@ fn baum(w: W, out: &mut String) {
         }
         9 => { out.push_str(",\"spalten\":"); out.push_str(&jliste(&z.spalten)); out.push_str(",\"zeilen\":"); out.push_str(&jzeilen(&z.zeilen)); }
         10 => { out.push_str(",\"titel\":"); out.push_str(&jliste(&z.titel_liste)); out.push_str(",\"gewaehlt\":"); json_zahl(z.gewaehlt, out); }
-        11 => { out.push_str(",\"optionen\":"); out.push_str(&jliste(&z.optionen)); out.push_str(",\"gewaehlt\":"); json_zahl(z.gewaehlt, out); if !z.aktiv { out.push_str(",\"aktiv\":false"); } }
-        12 => { if !z.aktiv { out.push_str(",\"aktiv\":false"); } }
+        11 => { out.push_str(",\"optionen\":"); out.push_str(&jliste(&z.optionen)); out.push_str(",\"gewaehlt\":"); json_zahl(z.gewaehlt, out); if z.unterart != 0 { out.push_str(",\"auswahlart\":\"liste\""); } if !z.aktiv { out.push_str(",\"aktiv\":false"); } }
+        12 => { if z.kuerzel { out.push_str(",\"kuerzel\":true"); } if !z.aktiv { out.push_str(",\"aktiv\":false"); } }
         13 => { out.push_str(",\"text\":"); json_text(bytes(z.text), out); out.push_str(",\"url\":"); json_text(bytes(z.url), out); }
+        14 => {
+            let r = raster(w);
+            out.push_str(",\"zeilen\":"); json_zahl(r.z as f64, out);
+            out.push_str(",\"spalten\":"); json_zahl(r.s as f64, out);
+            out.push_str(",\"zellen\":"); zellen_json(r, (0..r.zellen.len()).filter(|&i| r.zellen[i].is_some()), out);
+            if !bytes(r.name).is_empty() { out.push_str(",\"name\":"); json_text(bytes(r.name), out); }
+            if r.fokus != 0 { out.push_str(",\"fokus\":"); json_zahl(r.fokus as f64, out); }
+            if r.hoert.contains(&true) { out.push_str(",\"hoert\":"); out.push_str(&hoert_json(&r.hoert)); }
+            if !z.aktiv { out.push_str(",\"aktiv\":false"); }
+        }
+        15 => {
+            out.push_str(",\"titel\":"); json_text(bytes(z.titel), out);
+            if z.unterart != 0 { out.push_str(",\"dialogart\":"); json_text(DIALOG_ARTEN[z.unterart as usize].as_bytes(), out); }
+            if z.ist_offen { out.push_str(",\"offen\":true"); }
+        }
         _ => {}
     }
     if !bytes(z.hinweis).is_empty() { out.push_str(",\"hinweis\":"); json_text(bytes(z.hinweis), out); }
@@ -777,7 +851,14 @@ fn sende_puffer() {
             for (k, v) in felder.iter() {
                 o.push(','); json_text(k.as_bytes(), &mut o); o.push(':');
                 // K-115: kinder ist nur vorgemerkt – die Liste entsteht jetzt aus dem aktuellen Zustand der Teilbäume
-                if *k == "kinder" { kinder_json(*z, &mut o); if sig() { OFFEN.clear(); return; } } else { o.push_str(v); }
+                if *k == "kinder" { kinder_json(*z, &mut o); if sig() { OFFEN.clear(); return; } }
+                else if *k == "zellen" {
+                    // K-193: nur die geänderten Zellen, jede mit ihrem ganzen Zustand
+                    let r = raster(*z);
+                    let mut neu = core::mem::take(&mut r.neu);
+                    neu.sort_unstable(); neu.dedup();
+                    zellen_json(r, neu.iter().map(|&i| i as usize), &mut o);
+                } else { o.push_str(v); }
             }
             o.push('}');
         }
@@ -787,7 +868,7 @@ fn sende_puffer() {
             o.push_str(",\"animationen\":[");
             for (i, e) in ANIM.iter().enumerate() { if i > 0 { o.push(','); } o.push_str(e); }
             o.push(']');
-            ANIM.clear();
+            ANIM.clear(); ZELL_ANIM = 0;
         }
         o.push('}');
         OFFEN.clear();
@@ -873,7 +954,7 @@ fn kind(c: W, k: W) -> bool {
     true
 }
 
-pub fn neu_moeglich(id: u32) -> bool { matches!(id, N_G_SCHILD | N_G_KNOPF | N_G_EINGABE | N_G_HAKEN | N_G_STAPEL | N_G_REIHE | N_G_TAKT | N_G_FORTSCHRITT | N_G_ABSCHNITT | N_G_TABELLE | N_G_REITER | N_G_AUSWAHL | N_G_TASTATUR | N_G_VERWEIS | N_G_ZUTAT | N_G_THEKE | N_G_ZETTEL) }
+pub fn neu_moeglich(id: u32) -> bool { matches!(id, N_G_SCHILD | N_G_KNOPF | N_G_EINGABE | N_G_HAKEN | N_G_STAPEL | N_G_REIHE | N_G_TAKT | N_G_FORTSCHRITT | N_G_ABSCHNITT | N_G_TABELLE | N_G_REITER | N_G_AUSWAHL | N_G_TASTATUR | N_G_VERWEIS | N_G_RASTER | N_G_DIALOG | N_G_UEBERZUG | N_G_ZUTAT | N_G_THEKE | N_G_ZETTEL) }
 
 /// `neu X(…)` für Theke-Klassen (nur wenn keine gleichnamige eigene Klasse existiert). None = keine Theke-Klasse.
 pub fn neu(id: u32, pos: &[W], ben: &Ben) -> Option<W> {
@@ -881,7 +962,7 @@ pub fn neu(id: u32, pos: &[W], ben: &Ben) -> Option<W> {
     let zart = match id {
         N_G_SCHILD => 0, N_G_KNOPF => 1, N_G_EINGABE => 2, N_G_HAKEN => 3, N_G_STAPEL => 4, N_G_REIHE => 5,
         N_G_TAKT => 6, N_G_FORTSCHRITT => 7, N_G_ABSCHNITT => 8, N_G_TABELLE => 9, N_G_REITER => 10,
-        N_G_AUSWAHL => 11, N_G_TASTATUR => 12, N_G_VERWEIS => 13,
+        N_G_AUSWAHL => 11, N_G_TASTATUR => 12, N_G_VERWEIS => 13, N_G_RASTER => 14, N_G_DIALOG => 15, N_G_UEBERZUG => 16,
         N_G_ZUTAT => { wirf_ananas(K_ROHLING, "Ein Rohling ist nicht essbar."); return Some(KARTON); }
         N_G_THEKE => return Some(neue_theke(pos, ben)),
         N_G_ZETTEL => return Some(neuer_zettel(pos, ben)),
@@ -899,7 +980,8 @@ fn neue_theke(pos: &[W], ben: &Ben) -> W {
     if sig() { return KARTON; }
     let b = if br == UNDEF || br == KARTON { 480.0 } else { match ganz_pruefen(br, "Theke(breite: …)") { Some(x) => x, None => return KARTON } };
     let h = if ho == UNDEF || ho == KARTON { 360.0 } else { match ganz_pruefen(ho, "Theke(hoehe: …)") { Some(x) => x, None => return KARTON } };
-    let t = neu_w(UiTheke { art: A_THEKE, gezeigt: 0, geschlossen: 0, _r: 0, titel, breite: b, hoehe: h, wurzel: KARTON, bei_zurueck: KARTON });
+    let t = neu_w(UiTheke { art: A_THEKE, gezeigt: 0, geschlossen: 0, _r: 0, titel, breite: b, hoehe: h, wurzel: KARTON, bei_zurueck: KARTON,
+        fenster_breite: b, fenster_hoehe: h, vollbild: false, kann_vollbild: false, bei_groesse: KARTON });
     unsafe { THEKE = t; }
     t
 }
@@ -928,6 +1010,7 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
         spalten: Vec::new(), zeilen: Vec::new(), uebergang: false,
         klappbar: false, zu: false, optionen: Vec::new(), bei_taste: KARTON, marke: leer, offen: 0,
         eingabeart: 0, min: leer, max: leer, url: leer,
+        maxlaenge: 0.0, nurlesen: false, umbruch: false, kuerzel: false, unterart: 0, ist_offen: false, bei_schliessen: KARTON, raster: None,
     });
     let txt = |w: W| -> W { if w == UNDEF { neu_str("") } else { text(w) } };
     match zart {
@@ -958,6 +1041,16 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
             if zutat(z).eingabeart == 1 && datum_pruefen(zutat(z).wert).is_none() { return KARTON; }
             match grenze(z, arg(pos, ben, 3, N_MIN)) { Some(t) => zutat(z).min = t, None => return KARTON }
             match grenze(z, arg(pos, ben, 4, N_MAX)) { Some(t) => zutat(z).max = t, None => return KARTON }
+            // K-195: höchstens so viele Zeichen (0 = beliebig); nur zum Lesen
+            let ml = arg(pos, ben, 5, N_MAXLAENGE);
+            if ml != UNDEF && ml != KARTON {
+                if !(ist_zahl(ml) && zl::ist_ganz(f(ml)) && f(ml) >= 0.0) {
+                    let mut t = Tb::neu(); t.s("Eingabe(maxlaenge: …) braucht eine ganze Zahl ≥ 0, nicht "); darstellung(ml, &mut t); t.s(".");
+                    wirf_tb(K_TYP, &t); return KARTON;
+                }
+                zutat(z).maxlaenge = f(ml);
+            }
+            zutat(z).nurlesen = schalter(arg(pos, ben, 6, N_NURLESEN));
         }
         3 => {
             zutat(z).text = txt(arg(pos, ben, 0, N_TEXT));
@@ -986,10 +1079,36 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
             if g != UNDEF && g != KARTON {
                 match auswahl_index(g, zutat(z).optionen.len()) { Some(n) => zutat(z).gewaehlt = n, None => return KARTON }
             }
+            match unterart(arg(pos, ben, 2, N_ART), "Auswahl", &AUSWAHL_ARTEN) { Some(i) => zutat(z).unterart = i, None => return KARTON }
         }
         // K-110: neu Tastatur(beiTaste?)
         12 => {
             match ui_funktion(arg(pos, ben, 0, N_BEITASTE), "Tastatur") { Some(f) => zutat(z).bei_taste = f, None => return KARTON }
+            zutat(z).kuerzel = schalter(arg(pos, ben, 1, N_KUERZEL));
+        }
+        // K-193: neu Raster(zeilen, spalten, name)
+        14 => {
+            let (zn, sn) = match raster_mass(arg(pos, ben, 0, N_ZEILEN), arg(pos, ben, 1, N_SPALTEN)) { Some(x) => x, None => return KARTON };
+            let n = arg(pos, ben, 2, N_NAME);
+            let name = if n == UNDEF || n == KARTON { neu_str("") } else { text(n) };
+            if sig() { return KARTON; }
+            zutat(z).raster = Some(alloc::boxed::Box::new(Raster {
+                z: zn, s: sn, name, zellen: alloc::vec![None; zn * sn], fokus: 0, hoert: [false; 4], neu: Vec::new(),
+                bei_ziehen: KARTON, bei_ziehende: KARTON, bei_ueber: KARTON, bei_fokus: KARTON,
+            }));
+        }
+        // K-194: neu Dialog(titel, inhalt, art), neu Ueberzug(unten, oben)
+        15 => {
+            let t = arg(pos, ben, 0, N_TITEL);
+            zutat(z).titel = if t == UNDEF || t == KARTON { neu_str("") } else { text(t) };
+            if sig() { return KARTON; }
+            let k = arg(pos, ben, 1, N_INHALT);
+            match unterart(arg(pos, ben, 2, N_ART), "Dialog", &DIALOG_ARTEN) { Some(i) => zutat(z).unterart = i, None => return KARTON }
+            if k != UNDEF && k != KARTON && !kind(z, k) { return KARTON; }
+        }
+        16 => {
+            let (u, o) = (arg(pos, ben, 0, N_UNTEN), arg(pos, ben, 1, N_OBEN));
+            for k in [u, o] { if !kind(z, if k == UNDEF { KARTON } else { k }) { return KARTON; } }
         }
         // K-184: neu Verweis(text, url)
         13 => {
@@ -1024,6 +1143,7 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
                 let n = blech_v(b).len();
                 for i in 0..n { let k = blech_v(b)[i]; if !kind(z, k) { return KARTON; } }
             }
+            if zart == 5 { zutat(z).umbruch = schalter(arg(pos, ben, 1, N_UMBRUCH)); }   // K-197
         }
     }
     if sig() { return KARTON; }
@@ -1033,6 +1153,210 @@ fn neue_zutat(zart: u32, pos: &[W], ben: &Ben) -> W {
     }
     z
 }
+
+/// Schalter im Konstruktor: fehlend/karton → nein (danach `sig()` prüfen)
+fn schalter(w: W) -> bool { w != UNDEF && w != KARTON && bool_pruefen(w) }
+/// Unterart (Auswahl K-195, Dialog K-194): fehlend/karton → die erste
+fn unterart(w: W, wo: &str, erlaubt: &[&str]) -> Option<u32> {
+    if w == UNDEF || w == KARTON { return Some(0); }
+    let x = text(w); if sig() { return None; }
+    if let Some(i) = erlaubt.iter().position(|&n| n == s(x)) { return Some(i as u32); }
+    let mut t = Tb::neu(); t.s(wo).s("-Art '").t(x).s("' gibt es nicht. Erlaubt: "); liste_in(erlaubt, &mut t); t.s(".");
+    wirf_tb(K_LAUFZEIT, &t);
+    None
+}
+fn liste_in(l: &[&str], t: &mut Tb) { for (i, e) in l.iter().enumerate() { if i > 0 { t.s(", "); } t.s(e); } }
+
+// ---------------------------------------------------------------- Raster (K-193)
+fn raster(o: W) -> &'static mut Raster { zutat(o).raster.as_mut().unwrap() }
+fn raster_mass(a: W, b: W) -> Option<(usize, usize)> {
+    let ok = |w: W| ist_zahl(w) && zl::ist_ganz(f(w)) && f(w) >= 1.0 && f(w) <= RASTER_MAX;
+    if ok(a) && ok(b) { return Some((f(a) as usize, f(b) as usize)); }
+    let mut t = Tb::neu(); t.s("Ein Raster hat 1 bis ").n(RASTER_MAX).s(" Zeilen und Spalten, nicht ");
+    darstellung(if a == UNDEF { KARTON } else { a }, &mut t); t.s(" × "); darstellung(if b == UNDEF { KARTON } else { b }, &mut t); t.s(".");
+    wirf_tb(K_LAUFZEIT, &t);
+    None
+}
+/// (Zeile, Spalte) ab 1 → Nummer ab 0, zeilenweise; None = gibt es nicht
+fn zell_nr(r: &Raster, a: f64, b: f64) -> Option<usize> {
+    if zl::ist_ganz(a) && zl::ist_ganz(b) && a >= 1.0 && b >= 1.0 && a <= r.z as f64 && b <= r.s as f64 { Some((a as usize - 1) * r.s + b as usize - 1) } else { None }
+}
+fn raster_nr(o: W, a: W, b: W) -> Option<usize> {
+    let r = raster(o);
+    if ist_zahl(a) && ist_zahl(b) { if let Some(n) = zell_nr(r, f(a), f(b)) { return Some(n); } }
+    let mut t = Tb::neu(); t.s("Zelle (");
+    text_in_ops(if a == UNDEF { KARTON } else { a }, &mut t); if sig() { return None; }
+    t.s(", "); text_in_ops(if b == UNDEF { KARTON } else { b }, &mut t); if sig() { return None; }
+    t.s(") gibt es nicht – das Raster hat ").n(r.z as f64).s(if r.z == 1 { " Zeile" } else { " Zeilen" }).s(" und ").n(r.s as f64).s(if r.s == 1 { " Spalte." } else { " Spalten." });
+    wirf_tb(K_KEINSTUECK, &t);
+    None
+}
+fn zelle_leer() -> Zelle {
+    let l = neu_str("");
+    [l, KARTON, KARTON, zahl(0.0), KARTON, neu_str("einfach"), KARTON, l, KARTON, l]
+}
+fn zellwert_gleich(a: W, b: W) -> bool {
+    if ist_zahl(a) && ist_zahl(b) { return f(a) == f(b); }
+    if a == KARTON || b == KARTON { return a == b; }
+    bytes(a) == bytes(b)
+}
+/// Standardwert einer Eigenschaft? (dann fehlt sie in der Nachricht)
+fn zellwert_standard(i: usize, w: W) -> bool {
+    match i { 3 => f(w) == 0.0, 5 => bytes(w) == b"einfach", 0 | 7 | 9 => bytes(w).is_empty(), _ => w == KARTON }
+}
+fn zell_eigenschaft(name: &[u8]) -> Option<usize> {
+    let i = ZELLE_NAMEN.iter().position(|n| n.as_bytes() == name);
+    if i.is_none() {
+        let mut t = Tb::neu(); t.s("Eine Zelle hat kein '"); t.0.extend_from_slice(name); t.s("'. Erlaubt: "); liste_in(&ZELLE_NAMEN, &mut t); t.s(".");
+        wirf_tb(K_LAUFZEIT, &t);
+    }
+    i
+}
+/// Wert einer Zelleneigenschaft prüfen; karton → Standard, die Farbe normal ist keine
+fn zellwert(i: usize, w: W) -> Option<W> {
+    if w == KARTON || w == UNDEF { return Some(match i { 3 => zahl(0.0), 5 => neu_str("einfach"), 0 | 7 | 9 => neu_str(""), _ => KARTON }); }
+    match i {
+        0 | 7 | 9 => { let t = text(w); if sig() { None } else { Some(t) } }
+        3 => {
+            if ist_zahl(w) && zl::ist_ganz(f(w)) && f(w) >= 0.0 { return Some(w); }
+            let mut t = Tb::neu(); t.s("'gruppe' einer Zelle braucht eine ganze Zahl ≥ 0, nicht "); darstellung(w, &mut t); t.s(".");
+            wirf_tb(K_TYP, &t);
+            None
+        }
+        5 => {
+            let x = text(w); if sig() { return None; }
+            if RAHMENARTEN.contains(&s(x)) { return Some(x); }
+            let mut t = Tb::neu(); t.s("Wert '").t(x).s("' ist für 'rahmenart' einer Zelle nicht erlaubt. Erlaubt: "); liste_in(&RAHMENARTEN, &mut t); t.s(".");
+            wirf_tb(K_LAUFZEIT, &t);
+            None
+        }
+        _ => farbe_pruefen(w, "'", ZELLE_NAMEN[i], "' einer Zelle").map(|t| if bytes(t) == b"normal" { KARTON } else { t }),
+    }
+}
+/// Erst alles prüfen, dann schreiben: eine Ananas lässt die Zelle, wie sie ist. false = geworfen
+fn raster_zelle(o: W, nr: usize, ben: &Ben) -> bool {
+    let mut neu = raster(o).zellen[nr].unwrap_or_else(zelle_leer);
+    for &(n, w) in ben.iter() {
+        let mut name = Tb::neu(); name.name(n);
+        let i = match zell_eigenschaft(&name.0) { Some(i) => i, None => return false };
+        neu[i] = match zellwert(i, w) { Some(x) => x, None => return false };
+    }
+    raster_schreibe(o, nr, if (0..10).all(|i| zellwert_standard(i, neu[i])) { None } else { Some(neu) });
+    true
+}
+fn raster_schreibe(o: W, nr: usize, neu: Option<Zelle>) {
+    let r = raster(o);
+    let gleich = match (&r.zellen[nr], &neu) { (None, None) => true, (Some(a), Some(b)) => (0..10).all(|i| zellwert_gleich(a[i], b[i])), _ => false };
+    if gleich { return; }
+    r.zellen[nr] = neu;
+    schmutzig(o, F_ZELLEN);
+    raster_neu(o, Some(nr));
+}
+/// Zelle fürs nächste Senden vormerken (nur gezeigt); None = nur das Feld anlegen
+fn raster_neu(o: W, nr: Option<usize>) {
+    if !angezeigt(o) { return; }
+    let vorgemerkt = unsafe { OFFEN.get(zutat(o).offen as usize).is_some_and(|x| x.0 == o && x.1.iter().any(|(k, _)| *k == "zellen")) };
+    let r = raster(o);
+    if !vorgemerkt { r.neu.clear(); aendere(o, "zellen", String::new()); }
+    if let Some(n) = nr { if r.neu.last() != Some(&(n as u32)) { r.neu.push(n as u32); } }
+}
+fn raster_leeren(o: W) { for i in 0..raster(o).zellen.len() { raster_schreibe(o, i, None); } }
+fn raster_fokus(o: W, nr: usize, nachricht: bool) {
+    if raster(o).fokus == nr { return; }
+    raster(o).fokus = nr;
+    geaendert(o, F_FOKUS, nachricht, jzahl(nr as f64));
+}
+fn raster_groesse(o: W, a: W, b: W) -> bool {
+    let (zn, sn) = match raster_mass(a, b) { Some(x) => x, None => return false };
+    let r = raster(o);
+    if r.z == zn && r.s == sn { raster_leeren(o); raster_fokus(o, 0, true); return true; }
+    r.z = zn; r.s = sn; r.zellen = alloc::vec![None; zn * sn]; r.fokus = 0;
+    for f_ in [F_ZEILEN, F_SPALTEN, F_ZELLEN, F_FOKUS] { schmutzig(o, f_); }
+    aendere(o, "zeilen", jzahl(zn as f64));
+    aendere(o, "spalten", jzahl(sn as f64));
+    aendere(o, "fokus", jzahl(0.0));
+    raster_neu(o, None);
+    raster(o).neu.clear();
+    true
+}
+fn zellen_json(r: &Raster, nummern: impl Iterator<Item = usize>, out: &mut String) {
+    out.push('[');
+    for (n, nr) in nummern.enumerate() {
+        if n > 0 { out.push(','); }
+        out.push('['); json_zahl(nr as f64, out); out.push_str(",{");
+        if let Some(c) = &r.zellen[nr] {
+            let mut erste = true;
+            for i in 0..10 {
+                if zellwert_standard(i, c[i]) { continue; }
+                if !erste { out.push(','); }
+                erste = false;
+                json_text(ZELLE_KURZ[i].as_bytes(), out); out.push(':'); json_wert(c[i], out);
+            }
+        }
+        out.push_str("}]");
+    }
+    out.push(']');
+}
+fn hoert_json(h: &[bool; 4]) -> String {
+    let mut o = String::from("[");
+    for (i, n) in ["klick", "ziehen", "ueber", "taste"].iter().enumerate() { if h[i] { if o.len() > 1 { o.push(','); } json_text(n.as_bytes(), &mut o); } }
+    o.push(']');
+    o
+}
+/// Der Renderer erfährt nur, worauf das Programm hört
+fn raster_hoert(o: W) {
+    let (z, r) = (zutat(o), raster(o));
+    let neu = [z.bei_klick != KARTON, r.bei_ziehen != KARTON || r.bei_ziehende != KARTON, r.bei_ueber != KARTON, z.bei_taste != KARTON];
+    if r.hoert == neu { return; }
+    r.hoert = neu;
+    aendere(o, "hoert", hoert_json(&neu));
+}
+fn raster_animiere(o: W, pos: &[W], ben: &Ben, knoten: i32) -> W {
+    let nr = match raster_nr(o, a(pos, 0), a(pos, 1)) { Some(n) => n, None => return KARTON };
+    let art_ = match anim_art(arg(pos, ben, 2, N_ART)) { Some(x) => x, None => return KARTON };
+    let dauer_ = match anim_dauer(arg(pos, ben, 3, N_DAUER), "animiereZelle") { Some(d) => d, None => return KARTON };
+    let v = arg(pos, ben, 4, N_VERZOEGERUNG);
+    let mut warte = 0.0;
+    if v != UNDEF && v != KARTON {
+        if art(v) != A_DAUER {
+            let mut t = Tb::neu(); t.s("animiereZelle(verzoegerung: …) braucht eine Dauer, nicht "); darstellung(v, &mut t); t.s(".");
+            wirf_tb(K_TYP, &t); return KARTON;
+        }
+        warte = zl::js_round(dauer_ms(v));
+        if !(warte >= 0.0 && warte <= 10000.0) {
+            let mut t = Tb::neu(); t.s("Eine Verzögerung dauert 0ms bis 10s, nicht "); zl::dauer_text(dauer_ms(v), &mut t.0); t.s(".");
+            wirf_tb(K_LAUFZEIT, &t); return KARTON;
+        }
+    }
+    if !anim_offen(o, knoten) { return o; }
+    let mut e = String::from("{\"id\":"); json_text(bytes(zutat(o).id), &mut e);
+    e.push_str(",\"art\":"); json_text(bytes(art_), &mut e);
+    e.push_str(",\"zelle\":"); json_zahl(nr as f64, &mut e);
+    if let Some(ms) = dauer_ { e.push_str(",\"dauer\":"); json_zahl(ms, &mut e); }
+    if warte != 0.0 { e.push_str(",\"verzoegerung\":"); json_zahl(warte, &mut e); }
+    e.push('}');
+    unsafe { if ZELL_ANIM < ZELL_ANIM_MAX { ZELL_ANIM += 1; ANIM.push(e); } }
+    o
+}
+/// Ereignisse eines Rasters; Zellen außerhalb zählen nicht, gesperrt laufen nur beiUeber und beiFokus
+fn raster_ereignis(o: W, typ: &str, ev: &Option<Vec<(String, String)>>, knoten: i32) {
+    let (z, r) = (zutat(o), raster(o));
+    if typ == "ziehende" { if z.aktiv && r.bei_ziehende != KARTON { rufe(r.bei_ziehende, &[], &[], knoten); } return; }
+    let (a, b) = (feld_zahl(ev, "z"), feld_zahl(ev, "s"));
+    let nr = match (a, b) { (Some(a), Some(b)) => match zell_nr(r, a, b) { Some(n) => n, None => return }, _ => return };
+    let (zw, sw) = (zahl(a.unwrap()), zahl(b.unwrap()));
+    match typ {
+        "klick" => if z.aktiv && z.bei_klick != KARTON { rufe(z.bei_klick, &[zw, sw], &[], knoten); },
+        "ziehen" => if z.aktiv && r.bei_ziehen != KARTON { rufe(r.bei_ziehen, &[zw, sw, bool_w(feld(ev, "erste") == Some("b:1"))], &[], knoten); },
+        "ueber" => if r.bei_ueber != KARTON { rufe(r.bei_ueber, &[zw, sw], &[], knoten); },
+        "fokus" => { raster_fokus(o, nr, false); if r.bei_fokus != KARTON { rufe(r.bei_fokus, &[zw, sw], &[], knoten); } }
+        "taste" => if z.aktiv && z.bei_taste != KARTON {
+            if let Some(t) = feld_text(ev, "taste") { if !t.is_empty() { rufe(z.bei_taste, &[neu_str(&t), zw, sw], &[], knoten); } }
+        },
+        _ => {}
+    }
+}
+fn feld_zahl(ev: &Option<Vec<(String, String)>>, k: &str) -> Option<f64> { feld(ev, k)?.strip_prefix("n:")?.parse().ok() }
 
 fn takt_intervall(d: W) -> Option<f64> {
     if art(d) != A_DAUER {
@@ -1112,23 +1436,28 @@ fn tabellen_zeilen(b: W) -> Option<Vec<Vec<W>>> {
 }
 
 pub fn tabelle_hat(o: W, id: u32) -> bool {
-    if ist_theke(o) { return matches!(id, N_ZEIGE | N_BEDIENE | N_SCHLIESSE | N_SETZETITEL | N_TITEL | N_ALSTEXT | N_SCHWEBE | N_BEIZURUECK); }
+    if ist_theke(o) { return matches!(id, N_ZEIGE | N_BEDIENE | N_SCHLIESSE | N_SETZETITEL | N_TITEL | N_ALSTEXT | N_SCHWEBE | N_BEIZURUECK
+        | N_FENSTERBREITE | N_FENSTERHOEHE | N_BEIGROESSE | N_VOLLBILD | N_KANNVOLLBILD); }
     if ist_zettel(o) { return matches!(id, N_WERT | N_SETZE | N_ALSTEXT); }
     let z = zutat(o);
     if matches!(id, N_ID | N_SICHTBAR | N_STIL | N_ALSTEXT | N_HINWEIS | N_MARKE | N_UEBERGANG | N_ANIMIERE | N_BINDE | N_BINDESTIL | N_ZEIGEDICH) { return true; }
     match z.zart {
         0 => matches!(id, N_TEXT | N_SETZETEXT),
         1 => matches!(id, N_TEXT | N_SETZETEXT | N_BEIKLICK | N_AKTIV),
-        2 => matches!(id, N_WERT | N_SETZEWERT | N_BEIAENDERUNG | N_BEIENTER | N_ART | N_MIN | N_SETZEMIN | N_MAX | N_SETZEMAX),
-        3 => matches!(id, N_TEXT | N_SETZETEXT | N_AN | N_SETZEAN | N_BEIAENDERUNG),
+        2 => matches!(id, N_WERT | N_SETZEWERT | N_BEIAENDERUNG | N_BEIENTER | N_ART | N_MIN | N_SETZEMIN | N_MAX | N_SETZEMAX | N_AKTIV | N_NURLESEN),
+        3 => matches!(id, N_TEXT | N_SETZETEXT | N_AN | N_SETZEAN | N_BEIAENDERUNG | N_AKTIV),
         6 => matches!(id, N_AKTIV | N_INTERVALL | N_SETZEINTERVALL | N_BEITAKT),
         7 => matches!(id, N_WERT | N_SETZEWERT | N_TEXT | N_SETZETEXT),
         8 => matches!(id, N_HINZU | N_LEEREN | N_TITEL | N_SETZETITEL | N_KLAPPBAR | N_ZU | N_BEIAENDERUNG),
         9 => matches!(id, N_SPALTEN | N_SETZESPALTEN | N_ZEILEN | N_SETZEZEILEN),
         10 => matches!(id, N_WAEHLE_ASCII | N_GEWAEHLT | N_BEIAENDERUNG | N_TITEL | N_SETZETITEL),
-        11 => matches!(id, N_OPTIONEN | N_SETZEOPTIONEN | N_WAEHLE_ASCII | N_GEWAEHLT | N_BEIAENDERUNG | N_AKTIV),
+        11 => matches!(id, N_OPTIONEN | N_SETZEOPTIONEN | N_WAEHLE_ASCII | N_GEWAEHLT | N_BEIAENDERUNG | N_AKTIV | N_ART),
         12 => matches!(id, N_BEITASTE | N_AKTIV),
         13 => matches!(id, N_TEXT | N_SETZETEXT | N_URL | N_SETZEURL),
+        14 => matches!(id, N_AKTIV | N_ZEILEN | N_SPALTEN | N_SETZEGROESSE | N_ZELLE | N_LIESZELLE | N_LEEREZELLEN | N_ANIMIEREZELLE | N_FOKUS | N_SETZEFOKUS
+            | N_BEIKLICK | N_BEIZIEHEN | N_BEIZIEHENDE | N_BEIUEBER | N_BEIFOKUS | N_BEITASTE),
+        15 => matches!(id, N_HINZU | N_LEEREN | N_ART | N_TITEL | N_SETZETITEL | N_OEFFNE | N_SCHLIESSE | N_OFFEN | N_BEISCHLIESSEN),
+        16 => false,
         _ => matches!(id, N_HINZU | N_LEEREN),
     }
 }
@@ -1160,12 +1489,7 @@ pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
             return setter(o, F_UEBERGANG, pos[0]);
         }
         (_, N_ANIMIERE) => {
-            let a_ = arg(pos, ben, 0, N_ART);
-            let art_ = text(if a_ == UNDEF { KARTON } else { a_ }); if sig() { return KARTON; }
-            if !ANIMATIONEN.contains(&s(art_)) {
-                let mut t = Tb::neu(); t.s("Animation '").t(art_).s("' gibt es nicht. Erlaubt: puls, huepfen, wackeln, funkeln, einblenden, aufpoppen.");
-                wirf_tb(K_LAUFZEIT, &t); return KARTON;
-            }
+            let art_ = match anim_art(arg(pos, ben, 0, N_ART)) { Some(x) => x, None => return KARTON };
             let dauer_ = match anim_dauer(arg(pos, ben, 1, N_DAUER), "animiere") { Some(d) => d, None => return KARTON };
             if !anim_offen(o, knoten) { return o; }
             let mut e = String::from("{\"id\":"); json_text(bytes(zutat(o).id), &mut e);
@@ -1183,6 +1507,45 @@ pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
         (2, N_MAX) => { quelle(o, F_MAX); return z.max; }
         (2, N_SETZEMIN) => return setter(o, F_MIN, a(pos, 0)),
         (2, N_SETZEMAX) => return setter(o, F_MAX, a(pos, 0)),
+        // K-195: nurlesen(d)/nurlesen(), Art der Auswahl (fest, keine Quelle)
+        (2, N_NURLESEN) => {
+            if pos.is_empty() { quelle(o, F_NURLESEN); return bool_w(z.nurlesen); }
+            return setter(o, F_NURLESEN, pos[0]);
+        }
+        (11, N_ART) => return neu_str(AUSWAHL_ARTEN[z.unterart as usize]),
+        // K-193: Raster
+        (14, N_ZEILEN) => { quelle(o, F_ZEILEN); return zahl(raster(o).z as f64); }
+        (14, N_SPALTEN) => { quelle(o, F_SPALTEN); return zahl(raster(o).s as f64); }
+        (14, N_SETZEGROESSE) => return if raster_groesse(o, a(pos, 0), a(pos, 1)) { o } else { KARTON },
+        (14, N_ZELLE) => return match raster_nr(o, a(pos, 0), a(pos, 1)) { Some(nr) if raster_zelle(o, nr, ben) => o, _ => KARTON },
+        (14, N_LIESZELLE) => {
+            let nr = match raster_nr(o, a(pos, 0), a(pos, 1)) { Some(n) => n, None => return KARTON };
+            let k = text(if a(pos, 2) == UNDEF { KARTON } else { a(pos, 2) }); if sig() { return KARTON; }
+            let i = match zell_eigenschaft(bytes(k)) { Some(i) => i, None => return KARTON };
+            quelle(o, F_ZELLEN);
+            return raster(o).zellen[nr].unwrap_or_else(zelle_leer)[i];
+        }
+        (14, N_LEEREZELLEN) => { raster_leeren(o); return o; }
+        (14, N_ANIMIEREZELLE) => return raster_animiere(o, pos, ben, knoten),
+        (14, N_FOKUS) => { quelle(o, F_FOKUS); let r = raster(o); return blech(alloc::vec![zahl((r.fokus / r.s + 1) as f64), zahl((r.fokus % r.s + 1) as f64)]); }
+        (14, N_SETZEFOKUS) => return match raster_nr(o, a(pos, 0), a(pos, 1)) { Some(nr) => { raster_fokus(o, nr, true); o } None => KARTON },
+        (14, N_BEIKLICK | N_BEIZIEHEN | N_BEIZIEHENDE | N_BEIUEBER | N_BEIFOKUS | N_BEITASTE) => {
+            let (name, platz): (&str, &mut W) = match id {
+                N_BEIKLICK => ("beiKlick", &mut z.bei_klick), N_BEITASTE => ("beiTaste", &mut z.bei_taste), N_BEIZIEHEN => ("beiZiehen", &mut raster(o).bei_ziehen),
+                N_BEIZIEHENDE => ("beiZiehEnde", &mut raster(o).bei_ziehende), N_BEIUEBER => ("beiUeber", &mut raster(o).bei_ueber), _ => ("beiFokus", &mut raster(o).bei_fokus),
+            };
+            match ui_funktion(a(pos, 0), name) { Some(f) => *platz = f, None => return KARTON }
+            raster_hoert(o);
+            return o;
+        }
+        // K-194: Dialog
+        (15, N_ART) => return neu_str(DIALOG_ARTEN[z.unterart as usize]),
+        (15, N_TITEL) => { quelle(o, F_TITEL); return z.titel; }
+        (15, N_SETZETITEL) => return setter(o, F_TITEL, a(pos, 0)),
+        (15, N_OEFFNE) => return setter(o, F_OFFEN, JA),
+        (15, N_SCHLIESSE) => return setter(o, F_OFFEN, NEIN),
+        (15, N_OFFEN) => { quelle(o, F_OFFEN); return bool_w(z.ist_offen); }
+        (15, N_BEISCHLIESSEN) => { match ui_funktion(a(pos, 0), "beiSchliessen") { Some(f) => { z.bei_schliessen = f; return o; } None => return KARTON } }
         // K-184: Verweis
         (13, N_URL) => { quelle(o, F_URL); return z.url; }
         (13, N_SETZEURL) => return setter(o, F_URL, a(pos, 0)),
@@ -1295,11 +1658,35 @@ fn theke_methode(t: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
             if neu && th.gezeigt != 0 && th.geschlossen == 0 { ui_flush(); if sig() { return KARTON; } fenster_nachricht(obj::<UiTheke>(t)); }
             t
         }
+        // K-198: Größe und Vollbild des Fensters, wie der Renderer sie zuletzt gemeldet hat
+        N_FENSTERBREITE => { quelle(t, F_FENSTERBREITE); zahl(obj::<UiTheke>(t).fenster_breite) }
+        N_FENSTERHOEHE => { quelle(t, F_FENSTERHOEHE); zahl(obj::<UiTheke>(t).fenster_hoehe) }
+        N_KANNVOLLBILD => { quelle(t, F_KANNVOLLBILD); bool_w(obj::<UiTheke>(t).kann_vollbild) }
+        N_BEIGROESSE => { match ui_funktion(a(pos, 0), "beiGroesse") { Some(f) => { obj::<UiTheke>(t).bei_groesse = f; t } None => KARTON } }
+        N_VOLLBILD => {
+            if pos.is_empty() { quelle(t, F_VOLLBILD); return bool_w(obj::<UiTheke>(t).vollbild); }
+            let an = bool_pruefen(pos[0]); if sig() { return KARTON; }
+            let th = obj::<UiTheke>(t);
+            // nur eine Bitte: der Zustand folgt der Meldung des Renderers
+            if th.gezeigt != 0 && th.geschlossen == 0 && th.kann_vollbild && an != th.vollbild {
+                ui_flush(); if sig() { return KARTON; }
+                sende(if an { "{\"v\":1,\"op\":\"vollbild\",\"an\":true}" } else { "{\"v\":1,\"op\":\"vollbild\",\"an\":false}" });
+            }
+            t
+        }
         N_ALSTEXT => text(t),
         _ => crate::std_m::nicht_gefunden(t, id),
     }
 }
 
+/// K-090: Art einer Animation (Textform); None = gibt es nicht
+fn anim_art(w: W) -> Option<W> {
+    let x = text(if w == UNDEF { KARTON } else { w }); if sig() { return None; }
+    if ANIMATIONEN.contains(&s(x)) { return Some(x); }
+    let mut t = Tb::neu(); t.s("Animation '").t(x).s("' gibt es nicht. Erlaubt: "); liste_in(&ANIMATIONEN, &mut t); t.s(".");
+    wirf_tb(K_LAUFZEIT, &t);
+    None
+}
 /// K-090: Dauer einer Animation – Dauer, ganze ms (K-047), 50 ms … 5 s; karton/fehlend → Some(None) (Standard des Renderers)
 fn anim_dauer(d: W, wo: &str) -> Option<Option<f64>> {
     if d == UNDEF || d == KARTON { return Some(None); }
@@ -1330,7 +1717,7 @@ fn anim_offen(z: W, knoten: i32) -> bool {
     true
 }
 
-fn anim_puffer(e: String) { unsafe { if ANIM.len() < ANIM_MAX { ANIM.push(e); } } }
+fn anim_puffer(e: String) { unsafe { if ANIM.len() - ZELL_ANIM < ANIM_MAX { ANIM.push(e); } } }
 
 fn schwebe(pos: &[W], ben: &Ben, knoten: i32) {
     let tx = arg(pos, ben, 0, N_TEXT);
@@ -1344,11 +1731,7 @@ fn schwebe(pos: &[W], ben: &Ben, knoten: i32) {
     let mut farbe = arg(pos, ben, 2, N_FARBE);
     if farbe == UNDEF { farbe = KARTON; }
     if farbe != KARTON {
-        farbe = text(farbe); if sig() { return; }
-        if !FARBEN.contains(&s(farbe)) {
-            let mut t = Tb::neu(); t.s("Wert '").t(farbe).s("' ist für Stil 'farbe' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal.");
-            wirf_tb(K_LAUFZEIT, &t); return;
-        }
+        farbe = match farbe_pruefen(farbe, "Stil '", "farbe", "'") { Some(t) => t, None => return };
     }
     let dauer_ = match anim_dauer(arg(pos, ben, 3, N_DAUER), "schwebe") { Some(d) => d, None => return };
     if !anim_offen(bei, knoten) { return; }
@@ -1376,7 +1759,7 @@ fn zeige(t: W, z: W) {
     let mut o = String::from("{\"v\":1,\"op\":\"baum\",\"wurzel\":");
     baum(z, &mut o);
     if sig() { return; }
-    unsafe { OFFEN.clear(); ANIM.clear(); ZEIGE = KARTON; }
+    unsafe { OFFEN.clear(); ANIM.clear(); ZELL_ANIM = 0; ZEIGE = KARTON; }
     let th = obj::<UiTheke>(t);
     th.wurzel = z;
     if th.gezeigt == 0 || th.geschlossen != 0 {
@@ -1430,7 +1813,7 @@ fn bediene(t: W, knoten: i32) {
         let felder = json_objekt(&ev);
         let typ = feld_text(&felder, "typ");
         if typ.as_deref() == Some("geschlossen") || felder.is_none() {
-            unsafe { OFFEN.clear(); ANIM.clear(); ZEIGE = KARTON; }
+            unsafe { OFFEN.clear(); ANIM.clear(); ZELL_ANIM = 0; ZEIGE = KARTON; }
             let th = obj::<UiTheke>(t);
             th.geschlossen = 1; th.gezeigt = 0;
             return;
@@ -1557,6 +1940,23 @@ fn verteile(ev: &Option<Vec<(String, String)>>, knoten: i32) {
         schliesse(t);
         return;
     }
+    if feld_text(ev, "typ").as_deref() == Some("groesse") {
+        // K-198: Größe und Vollbild des Fensters; der Rückruf läuft nur bei neuer Größe
+        let ganz = |k: &str| feld_zahl(ev, k).filter(|x| zl::ist_ganz(*x) && *x >= 0.0);
+        let (b, h) = match (ganz("breite"), ganz("hoehe")) { (Some(b), Some(h)) => (b, h), _ => return };
+        unsafe { crate::pf::LIMIT_BASIS = crate::z().schritte; }
+        crate::pf::neu_grenze();
+        let t = unsafe { THEKE };
+        let th = obj::<UiTheke>(t);
+        let (voll, kann) = (feld(ev, "vollbild") == Some("b:1"), feld(ev, "kann") == Some("b:1"));
+        let neu = b != th.fenster_breite || h != th.fenster_hoehe;
+        if b != th.fenster_breite { th.fenster_breite = b; schmutzig(t, F_FENSTERBREITE); }
+        if h != th.fenster_hoehe { th.fenster_hoehe = h; schmutzig(t, F_FENSTERHOEHE); }
+        if voll != th.vollbild { th.vollbild = voll; schmutzig(t, F_VOLLBILD); }
+        if kann != th.kann_vollbild { th.kann_vollbild = kann; schmutzig(t, F_KANNVOLLBILD); }
+        if neu && th.bei_groesse != KARTON { rufe(th.bei_groesse, &[zahl(b), zahl(h)], &[], knoten); }
+        return;
+    }
     let id = match feld_text(ev, "id") { Some(i) => i, None => return };
     let z = match finde_id(id.as_bytes()) { Some(z) => z, None => return };
     // nur gezeigte Zutaten bekommen Ereignisse (K-057/K-084)
@@ -1566,6 +1966,7 @@ fn verteile(ev: &Option<Vec<(String, String)>>, knoten: i32) {
     crate::pf::neu_grenze();
     let typ = feld_text(ev, "typ").unwrap_or_default();
     let zz = zutat(z);
+    if zz.zart == 14 { raster_ereignis(z, &typ, ev, knoten); return; }
     match typ.as_str() {
         "takt" => {
             if zz.zart == 6 && zz.aktiv && zz.bei_takt != KARTON {
@@ -1589,6 +1990,7 @@ fn verteile(ev: &Option<Vec<(String, String)>>, knoten: i32) {
         }
         "aenderung" => {
             if zz.zart == 2 {
+                if !zz.aktiv || zz.nurlesen { return; }   // K-195
                 if zz.eingabeart == 1 && !datum_wert(feld(ev, "wert")) { return; }
                 // K-116/K-117: Renderer-Werte gehen über die zentrale Schreibstelle (Bindungen werden schmutzig, keine Nachricht)
                 schreibe_text(z, F_WERT, wert_als_text(ev).unwrap_or_else(|| neu_str("")), false);
@@ -1605,7 +2007,14 @@ fn verteile(ev: &Option<Vec<(String, String)>>, knoten: i32) {
                         }
                     }
                 }
+            } else if zz.zart == 15 {
+                // K-194: der Gast hat geschlossen
+                if !zz.ist_offen || feld(ev, "wert") != Some("b:0") { return; }
+                schreibe_bool(z, F_OFFEN, false, false);
+                let f_ = zutat(z).bei_schliessen;
+                if f_ != KARTON { rufe(f_, &[], &[], knoten); }
             } else if zz.zart == 3 {
+                if !zz.aktiv { return; }   // K-195
                 let v = feld(ev, "wert");
                 schreibe_bool(z, F_AN, v == Some("b:1") || v == Some("s:true"), false);
                 let (f, w) = (zutat(z).bei_aenderung, bool_w(zutat(z).an));
@@ -1636,6 +2045,7 @@ fn verteile(ev: &Option<Vec<(String, String)>>, knoten: i32) {
         }
         "enter" => {
             if zz.zart == 2 {
+                if !zz.aktiv { return; }   // K-195
                 let v = feld(ev, "wert");
                 if zz.eingabeart == 1 && v.is_some() && !datum_wert(v) { return; }
                 if let Some(w) = wert_als_text(ev) { schreibe_text(z, F_WERT, w, false); }
@@ -1662,7 +2072,8 @@ pub fn typ_passt(typ: u32, v: W) -> Option<bool> {
         N_G_THEKE => Some(ist_theke(v)),
         N_G_ZUTAT => Some(ist_zutat(v)),
         N_G_ZETTEL => Some(ist_zettel(v)),
-        N_G_SCHILD | N_G_KNOPF | N_G_EINGABE | N_G_HAKEN | N_G_STAPEL | N_G_REIHE | N_G_TAKT | N_G_FORTSCHRITT | N_G_ABSCHNITT | N_G_TABELLE | N_G_REITER | N_G_AUSWAHL | N_G_TASTATUR | N_G_VERWEIS => Some(ist_zutat(v) && art_name(v) == typ),
+        N_G_SCHILD | N_G_KNOPF | N_G_EINGABE | N_G_HAKEN | N_G_STAPEL | N_G_REIHE | N_G_TAKT | N_G_FORTSCHRITT | N_G_ABSCHNITT | N_G_TABELLE | N_G_REITER | N_G_AUSWAHL | N_G_TASTATUR | N_G_VERWEIS
+            | N_G_RASTER | N_G_DIALOG | N_G_UEBERZUG => Some(ist_zutat(v) && art_name(v) == typ),
         _ => None,
     }
 }

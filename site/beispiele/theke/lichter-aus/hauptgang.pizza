@@ -1,0 +1,78 @@
+// Lichter aus: Feierabend in der Pizzeria! Jeder Klick schaltet einen Ofen und seine vier Nachbarn um.
+// Gespielt wird mit der Maus, dem Finger oder den Pfeiltasten und Enter; „z“ oder Strg+Z nimmt den letzten Zug zurück.
+
+salami SEITE = 5;
+
+Theke theke = neu Theke("Lichter aus", breite: 420, hoehe: 560);
+Raster brett = neu Raster(SEITE, SEITE, name: "Öfen", id: "brett");
+Zettel zuege = neu Zettel(0);
+Zettel an = neu Zettel(0);
+Blech verlauf = [];                       // gespielte Züge als [zeile, spalte]
+
+diavolo leuchtet(salami z, salami s) { serviere (brett.liesZelle(z, s, "zeichen") != ""); }
+
+// Einen Ofen umschalten. Nur geänderte Zellen wandern auf den Bildschirm.
+leer schalte(salami z, salami s) {
+    falls (z < 1 || s < 1 || z > SEITE || s > SEITE) { serviere; }
+    falls (leuchtet(z, s)) {
+        brett.zelle(z, s, zeichen: "", farbe: karton, hinweis: "aus");
+        an.setze(an.wert() - 1);
+    } sonst {
+        brett.zelle(z, s, zeichen: "🔥", farbe: "tomate", hinweis: "an");
+        an.setze(an.wert() + 1);
+    }
+}
+
+leer zug(salami z, salami s) {
+    schalte(z, s); schalte(z - 1, s); schalte(z + 1, s); schalte(z, s - 1); schalte(z, s + 1);
+}
+
+Dialog fertig = neu Dialog("Feierabend!", id: "fertig");
+Schild lob = neu Schild("", id: "lob");
+
+leer klick(salami z, salami s) {
+    zug(z, s);
+    verlauf.hinzu([z, s]);
+    zuege.setze(zuege.wert() + 1);
+    falls (an.wert() == 0) {
+        für (salami i = 1; i <= SEITE; i++) { für (salami k = 1; k <= SEITE; k++) { brett.animiereZelle(i, k, "huepfen", verzoegerung: (i + k) * 40ms); } }
+        lob.setzeText("Alle Öfen sind aus – nach " + zuege.wert() + (zuege.wert() == 1 ? " Zug." : " Zügen."));
+        fertig.oeffne();
+    }
+}
+
+leer zurueck() {
+    falls (verlauf.länge() == 0) { serviere; }
+    Blech letzter = verlauf.letztes();
+    verlauf.entferne(verlauf.länge());
+    zug(letzter.stück(1), letzter.stück(2));
+    zuege.setze(zuege.wert() - 1);
+}
+
+// Aus lauter gespielten Zügen gemischt – so gibt es immer eine Lösung.
+leer neuesSpiel() {
+    fertig.schliesse();
+    für (salami z = 1; z <= SEITE; z++) { für (salami s = 1; s <= SEITE; s++) { falls (leuchtet(z, s)) { schalte(z, s); } sonst { brett.zelle(z, s, hinweis: "aus"); } } }
+    solange (an.wert() == 0) { für (salami i = 1; i <= 8; i++) { zug(Zufall.zahl(1, SEITE), Zufall.zahl(1, SEITE)); } }
+    verlauf = [];
+    zuege.setze(0);
+}
+
+brett.beiKlick((z, s) -> klick(z, s));
+fertig.hinzu(lob);
+fertig.hinzu(neu Knopf("Noch eine Runde", () -> neuesSpiel(), id: "runde"));
+
+Schild stand = neu Schild("", id: "stand").stil("schrift", "gross");
+stand.binde("text", () -> an.wert() + " Öfen an · " + zuege.wert() + (zuege.wert() == 1 ? " Zug" : " Züge"));
+
+neuesSpiel();
+theke.zeige(neu Stapel([
+    neu Schild("Schalte alle Öfen aus. Ein Klick trifft auch die Nachbarn."),
+    stand,
+    brett,
+    neu Reihe([neu Knopf("Zurück", () -> zurueck(), id: "zurueck"), neu Knopf("Neues Spiel", () -> neuesSpiel(), id: "neu")]),
+    neu Tastatur(taste -> { falls (taste == "z" || taste == "Strg+z") { zurueck(); } }, kuerzel: ja, id: "tasten"),
+    fertig
+]));
+theke.bediene();
+Bote.sage("Schicht zu Ende.");

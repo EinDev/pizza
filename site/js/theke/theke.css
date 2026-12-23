@@ -883,8 +883,8 @@
 .theke .theke-reihe > .theke-hat-anteil { flex: var(--theke-anteil) 1 0; width: auto; min-width: 0; }
 .theke .theke-reihe > .theke-hat-anteil.theke-hat-mindestbreite { min-width: var(--theke-mindestbreite); }
 .theke .theke-reihe:has(> .theke-hat-anteil) { flex-wrap: nowrap; }
-.theke.theke-schmal .theke-reihe.theke-reihe-umbruch { flex-wrap: wrap; }
-.theke.theke-schmal .theke-reihe.theke-reihe-umbruch > .theke-zutat { flex: 1 1 100%; width: auto; min-width: 0; }
+.theke[data-schmal] .theke-reihe.theke-reihe-umbruch { flex-wrap: wrap; }
+.theke[data-schmal] .theke-reihe.theke-reihe-umbruch > .theke-zutat { flex: 1 1 100%; width: auto; min-width: 0; }
 
 /* ------------------------------------------------------------------ Raster (K-193)
  * So breit wie der Platz, aber nie höher als das Fenster (--theke-sicht-hoehe, Engine); Schrift in Anteilen der Zellbreite (cqi). */

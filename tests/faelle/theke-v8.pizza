@@ -1,0 +1,19 @@
+// K-195 … K-198: Auswahl als Liste, Eingabe maxlaenge/nurlesen/aktiv, Tastatur kuerzel, Farben, Stile, umbruch, Fenster
+Theke t = neu Theke("v8", breite: 700, hoehe: 400);
+Bote.sage([t.fensterBreite(), t.fensterHoehe(), t.vollbild(), t.kannVollbild()]);
+t.vollbild(ja);
+Auswahl stufe = neu Auswahl(["leicht", "mittel", "schwer"], 2, art: "liste", id: "stufe").beiAenderung(n -> Bote.sage("Stufe " + n));
+Auswahl leiste = neu Auswahl(["a", "b"], id: "leiste");
+Bote.sage(stufe.art() + " " + leiste.art());
+Eingabe kurz = neu Eingabe("", maxlaenge: 5, id: "kurz").beiAenderung(w -> Bote.sage("kurz " + w)).beiEnter(w -> Bote.sage("Enter " + w));
+Eingabe link = neu Eingabe("https://pizza.example", nurlesen: ja, id: "link").beiAenderung(w -> Bote.sage("nie " + w));
+Haken h = neu Haken("ok", id: "h").beiAenderung(d -> Bote.sage("Haken " + d));
+Tastatur tasten = neu Tastatur(taste -> Bote.sage("Taste " + taste), kuerzel: ja, id: "tasten");
+Reihe reihe = neu Reihe([kurz.stil("anteil", 2), link.stil("anteil", 0.5)], umbruch: ja, id: "reihe");
+Stapel chat = neu Stapel(id: "chat").stil("hoechsthoehe", 200).stil("rollen", "ende").stil("hintergrund", "#1A2b3c").stil("farbe", "#ffffff");
+Schild masse = neu Schild("", id: "masse").binde("text", () -> t.fensterBreite() + "x" + t.fensterHoehe() + " " + t.vollbild() + " " + t.kannVollbild());
+Knopf sperre = neu Knopf("Sperre", id: "sperre").beiKlick(() -> { kurz.aktiv(nein); h.aktiv(nein); stufe.aktiv(nein); link.nurlesen(nein); Bote.sage([kurz.aktiv(), h.aktiv(), link.nurlesen()]); });
+Knopf voll = neu Knopf("Voll", id: "voll").beiKlick(() -> { chat.hinzu(neu Schild("vorher")); t.vollbild(!t.vollbild()).vollbild(t.vollbild()); t.schwebe("x", farbe: "#00ff00"); });
+t.beiGroesse((b, ho) -> Bote.sage("Größe " + b + "," + ho));
+t.zeige(neu Stapel([stufe, leiste, reihe, h, tasten, chat, masse, sperre, voll]));
+t.bediene();

@@ -1603,11 +1603,14 @@
       if (aktiv && (e.target === wurzelEl || dialogFlaeche(e.target) || e.target.classList.contains("theke-raster")) && SCROLL_TASTEN.indexOf(name) >= 0) e.preventDefault();
     }
     /** K-114: Nach einem Zeigerklick (Maus/Touch, e.detail > 0) auf ein Bedienelement bleibt der Fokus nicht dort, sondern geht
-     *  an die Wurzel – sonst klickte die nächste Leertaste/Enter den Knopf erneut. Tastatur-Aktivierung (detail 0) bleibt unberührt. */
+     *  an die Wurzel (in einem Dialog an dessen Fläche, K-194) – sonst klickte die nächste Leertaste/Enter den Knopf erneut.
+     *  Tastatur-Aktivierung (detail 0) bleibt unberührt. */
     function zeigerKlick(e) {
       if (zerstoert || !(e.detail > 0) || !bedienelement(e.target)) return;
-      if (dok.activeElement === wurzelEl) return;
-      try { wurzelEl.focus({ preventScroll: true }); } catch (err) { try { wurzelEl.focus(); } catch (err2) { /* egal */ } }
+      for (var i = dialoge.length - 1; i >= 0; i--) {
+        if (dialoge[i].huelle.contains(e.target)) { dialoge[i].flaeche.focus({ preventScroll: true }); return; }
+      }
+      if (dok.activeElement !== wurzelEl) fokusAnWurzel();
     }
     /** Beim baum: Wurzel fokussieren, wenn nichts anderes fokussiert ist (nativ sofort; Playground ohne Fokusdiebstahl). */
     function fokussiereWurzel() {
@@ -1667,7 +1670,7 @@
     function schliesseDialog(d) {
       var i = dialoge.indexOf(d);
       if (i < 0) return;
-      var a = dok.activeElement, innen = !a || a === dok.body || d.huelle.contains(a);
+      var a = dok.activeElement, innen = !a || a === dok.body || a === wurzelEl || d.huelle.contains(a);
       dialoge.splice(i, 1);
       d.el.appendChild(d.huelle);
       sperreDarunter();
@@ -1710,7 +1713,7 @@
       if (zerstoert) return;
       var hoch = wurzelEl.clientHeight;
       if (hoch > 0) wurzelEl.style.setProperty("--theke-sicht-hoehe", hoch + "px");
-      wurzelEl.classList.toggle("theke-schmal", wurzelEl.clientWidth > 0 && wurzelEl.clientWidth < 600);
+      if (wurzelEl.clientWidth > 0 && wurzelEl.clientWidth < 600) wurzelEl.setAttribute("data-schmal", ""); else wurzelEl.removeAttribute("data-schmal");
       ordneDialoge();
       rolleNach();
       if (groesseTimer === null) groesseTimer = zeitgeber.nach(meldeGroesse, 16);

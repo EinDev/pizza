@@ -1,0 +1,5 @@
+{"v":1,"op":"fenster","titel":"Dialoge","breite":480,"hoehe":360}
+{"v":1,"op":"baum","wurzel":{"id":"z4","art":"stapel","kinder":[{"id":"auf","art":"knopf","text":"Auf"},{"id":"ab","art":"knopf","text":"Ab"},{"id":"stand","art":"schild","text":"nein Neues Spiel?"},{"id":"frage","art":"dialog","titel":"Neues Spiel?","kinder":[{"id":"z1","art":"stapel","kinder":[{"id":"name","art":"eingabe","wert":""},{"id":"innen","art":"schild","text":"innen"}]}]},{"id":"blatt","art":"dialog","titel":"","dialogart":"unten","kinder":[]},{"id":"klein","art":"dialog","titel":"","dialogart":"klein","kinder":[{"id":"z2","art":"schild","text":"Tipp"}]},{"id":"z3","art":"ueberzug","kinder":[{"id":"u","art":"schild","text":"unten"},{"id":"o","art":"schild","text":"oben"}]}]}}
+{"v":1,"op":"aendere","aenderungen":[{"id":"frage","offen":true,"titel":"Wirklich?"},{"id":"blatt","kinder":[{"id":"z5","art":"schild","text":"Blatt"}],"offen":true,"stil":{"breite":300}},{"id":"stand","text":"ja Wirklich?"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"stand","text":"nein Wirklich?"}]}
+{"v":1,"op":"aendere","aenderungen":[{"id":"blatt","offen":false},{"id":"klein","offen":true}]}

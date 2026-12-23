@@ -1,0 +1,29 @@
+// K-193: Raster – Zellen, Teil-Updates, Zeiger, Tasten, Fokus, Animationen, Bindungen
+Theke t = neu Theke("Brett", breite: 400, hoehe: 500);
+Raster r = neu Raster(3, 4, name: "Spielfeld", id: "feld");
+Bote.sage(r + " " + r.zeilen() + "×" + r.spalten() + " " + r.fokus());
+
+// benannte Eigenschaften, nicht genannte bleiben
+r.zelle(1, 1, zeichen: "D", farbe: "#C0FFEE", gruppe: 1);
+r.zelle(1, 1, ecke: 3, eckfarbe: "tomate").zelle(3, 4, zeichen: 7, schriftfarbe: "basilikum", rahmen: "#ff0000", rahmenart: "gestrichelt", toenung: "kruste", hinweis: "letzte Zelle");
+Bote.sage([r.liesZelle(1, 1, "zeichen"), r.liesZelle(1, 1, "farbe"), r.liesZelle(1, 1, "gruppe"), r.liesZelle(1, 1, "rahmen"), r.liesZelle(1, 1, "rahmenart"), r.liesZelle(2, 2, "zeichen"), r.liesZelle(3, 4, "hinweis")]);
+
+// Bindungen lesen Zellen, Größe und Fokus
+Schild stand = neu Schild("", id: "stand").binde("text", () -> r.liesZelle(2, 2, "zeichen") + "|" + r.zeilen() + "|" + r.fokus());
+
+r.beiKlick((z, s) -> {
+    r.zelle(z, s, zeichen: r.liesZelle(z, s, "zeichen") == "x" ? karton : "x");
+    r.animiereZelle(z, s, "puls").animiereZelle(z, 1, "aufpoppen", 300ms, verzoegerung: 120ms);
+});
+r.beiZiehen((z, s, erste) -> { r.zelle(z, s, farbe: erste ? "tomate" : "normal", ecke: ""); Bote.sage("ziehen " + z + "," + s + " " + erste); });
+r.beiZiehEnde(() -> Bote.sage("Ende"));
+r.beiUeber((z, s) -> Bote.sage("über " + z + "," + s));
+r.beiFokus((z, s) -> Bote.sage("Fokus " + z + "," + s + " " + r.fokus()));
+Knopf k = neu Knopf("Tasten", id: "tasten").beiKlick(() -> { r.beiTaste((taste, z, s) -> { Bote.sage(taste + " auf " + z + "," + s); r.zelle(z, s, zeichen: taste); }); r.beiUeber(karton); });
+Knopf zu = neu Knopf("Sperren", id: "sperren").beiKlick(() -> r.aktiv(!r.aktiv()));
+Knopf gross = neu Knopf("Größe", id: "groesse").beiKlick(() -> { r.zelle(1, 2, zeichen: "weg"); r.setzeGroesse(2, 2); r.zelle(2, 1, zeichen: "neu").setzeFokus(2, 2); });
+Knopf raus = neu Knopf("Leeren", id: "leeren").beiKlick(() -> { r.leereZellen(); r.zelle(1, 1, zeichen: "").zelle(1, 2, farbe: "normal"); });
+Knopf gleich = neu Knopf("Gleich", id: "gleich").beiKlick(() -> { r.zelle(2, 1, zeichen: "z").zelle(2, 1, zeichen: karton).zelle(1, 1, zeichen: "").setzeGroesse(2, 2); });
+t.zeige(neu Stapel([r, stand, k, zu, gross, raus, gleich]));
+t.bediene();
+Bote.sage(r.fokus() + " " + r.liesZelle(2, 1, "zeichen") + " " + r.aktiv());
