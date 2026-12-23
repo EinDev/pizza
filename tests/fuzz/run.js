@@ -67,6 +67,7 @@ const saatAnteil = zahl(arg('--saat-anteil'), 0.3);
 const SAATEN = [42, 7, 0, -1, 4294967296 + 5, 123456789, 2147483648, 1.5, 'x'];
 console.log(fett('pizza Fuzzing') + grau('  seed=' + seed + ' anzahl=' + anzahl + ' robust=' + robustAnzahl + (eingabeOk ? ' eingabe-anteil=' + eingabeAnteil : ' (Bestellannahme im Interpreter noch nicht verfügbar – keine Eingabe-Programme)') + (thekeOk ? ' theke-anteil=' + thekeAnteil + (taktOk ? '+Takt' : '') : ' (keine Theke im Interpreter)') + (zufallOk ? ' saat-anteil=' + saatAnteil : '') + (vorratOk ? ' vorrat-anteil=' + vorratAnteil : '') + (brigadeOk ? ' brigade-anteil=' + brigadeAnteil : ' (keine Küchenbrigade im Interpreter)')));
 for (const m of MOTOREN) console.log('  Motor ' + m.name.padEnd(17) + (m.verfuegbar ? gruen('verfügbar') : gelb('übersprungen') + grau(' – ' + m.grund)));
+if (M.maengel.length) { for (const g of M.maengel) console.error(rot('✗ ' + g)); process.exit(1); }
 
 const stat = {};
 for (const m of MOTOREN) stat[m.name] = { gleich: 0, abweichung: 0, fallback: 0, speicherlimit: 0, wurf: 0, übersprungen: 0, ms: 0 };

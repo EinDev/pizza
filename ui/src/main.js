@@ -19,7 +19,7 @@ import { erstelleVorschau } from "./vorschau.js";
 import { erstelleHerdAnzeige, herdLaufVorbereiten, nutztHerd, ladeHerdSchema } from "./herd.js";
 import { klangAnbinden, klangLaufVorbereiten, nutztKlang } from "./klang.js";
 import { zerlegeArgumente, ARGUMENTE_HILFE } from "./argumente.js";
-import { VORRAT, VORRAT_BEISPIEL, vorratPraefix, vorratVerfuegbar, vorratLaden, vorratSpeichern as vorratSchreiben, vorratNamen, vorratEntfernen, vorratSchluessel } from "./vorrat.js";
+import { VORRAT, VORRAT_BEISPIEL, vorratPraefix, vorratVerfuegbar, vorratLaden, vorratSpeichern as vorratSchreiben, vorratNamen, vorratEntfernen, vorratSchluessel, vorratKaputtText } from "./vorrat.js";
 import { startApp } from "./app.js";
 import {
   teile, ladeGeteilt, holeLink, loescheLink, holeKonfig, linkAusHash, linkAdressen, teilenQuelle, pruefeSchluessel, dauerText, umfangText,
@@ -230,7 +230,7 @@ async function start() {
     beiUi(n) { vorschau.nachricht(n); },
     beiHerd(ev) { herd.ereignis(ev); },
     beiKlang(ev) { klang.ereignis(ev); },
-    beiVorrat(name, eintraege) { vorratSpeichern(laufVorratPraefix, name, eintraege); },
+    beiVorrat(name, eintraege) { return vorratSpeichern(laufVorratPraefix, name, eintraege); },
     beiStart() {
       herd.beenden();
       klang.start();
@@ -457,13 +457,19 @@ async function start() {
   // ---------- Vorratskammer (K-079 … K-081), Namensräume siehe vorrat.js ----------
   let laufVorratPraefix = VORRAT;
   function vorratSpeichern(praefix, name, eintraege) {
-    if (!vorratSchreiben(praefix, name, eintraege)) toast("Der Vorrat „" + name + "“ konnte im Browser nicht gespeichert werden (Speicher voll?).", "fehler");
+    const ok = vorratSchreiben(praefix, name, eintraege, (n) => toast(vorratKaputtText(n), "fehler"));
+    if (!ok) toast("Der Vorrat „" + name + "“ konnte im Browser nicht gespeichert werden (Speicher voll?).", "fehler");
+    return ok;
   }
 
   // „Vorrat löschen“ (gleiche Texte wie bin/pizza.js --vorrat-loeschen / --vorrat-loeschen-alle).
   // Angeboten werden die Kammern des Tab-Namensraums und alle Kammern mit Namensraum (Kennung raum/name, K-106).
+  // Ein laufendes Programm hält seine Kammern im Speicher und schriebe sie beim nächsten lege() komplett zurück – es wird
+  // vor dem Löschen beendet, wenn es die Kammern benutzen kann (gleicher Präfix oder Kammer mit Namensraum).
   async function vorratLoeschen(kennung) {
     const praefix = vorratPraefix(projekte.aktiv);
+    const betroffen = (namen) => ausfuehrung.laeuft && namen.some((n) => n.includes("/") || praefix === laufVorratPraefix);
+    const laufHinweis = (namen) => (betroffen(namen) ? " Das laufende Programm wird dafür beendet." : "");
     const beispiel = praefix === VORRAT_BEISPIEL;
     if (kennung == null) {
       const namen = vorratNamen(praefix);
@@ -471,9 +477,10 @@ async function start() {
       const welche = beispiel
         ? (mitRaum ? "Alle Vorräte der Beispiele und alle Kammern mit Namensraum" : "Alle Vorräte der Beispiele")
         : "Alle gespeicherten Vorratskammern";
-      const ok = await frage("Alle Vorräte löschen?", welche + " werden gelöscht. Spielstände gehen dabei verloren.", "Alle löschen");
+      const ok = await frage("Alle Vorräte löschen?", welche + " werden gelöscht. Spielstände gehen dabei verloren." + laufHinweis(namen), "Alle löschen");
       if (!ok) return;
-      for (const n of namen) vorratEntfernen(praefix, n);
+      if (betroffen(namen)) ausfuehrung.abbrechen();
+      for (const n of vorratNamen(praefix)) vorratEntfernen(praefix, n);   // auch Kammern, die während der Rückfrage entstanden
       konsoleOeffnen();
       konsole.info("Alle Vorräte gelöscht.");
       return;
@@ -482,8 +489,9 @@ async function start() {
     try { da = localStorage.getItem(vorratSchluessel(praefix, kennung)) !== null; } catch (e) { da = false; }
     if (!da) { konsoleOeffnen(); konsole.info("Vorrat '" + kennung + "' gibt es nicht."); return; }
     const raum = kennung.includes("/") ? " (Kammer mit Namensraum, allen Tabs und App-Links gemeinsam)" : (beispiel ? " (Vorrat der Beispiele)" : "");
-    const ok = await frage("Vorrat löschen?", "Die Vorratskammer „" + kennung + "“" + raum + " wird gelöscht. Ein Spielstand darin geht verloren.", "Löschen");
+    const ok = await frage("Vorrat löschen?", "Die Vorratskammer „" + kennung + "“" + raum + " wird gelöscht. Ein Spielstand darin geht verloren." + laufHinweis([kennung]), "Löschen");
     if (!ok) return;
+    if (betroffen([kennung])) ausfuehrung.abbrechen();
     vorratEntfernen(praefix, kennung);
     konsoleOeffnen();
     konsole.info("Vorrat '" + kennung + "' gelöscht.");

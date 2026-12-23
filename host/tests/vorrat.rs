@@ -72,6 +72,71 @@ fn eintraege_aus_gespeicherter_kammer() {
     assert_eq!(eintraege_roh(r#"[["a",1]]"#), Some(r#"[["a",1]]"#));
 }
 
+/// Gemeinsame Leseregel (HOST-ABI): dieselben Dateien prüfen bin/pizza.js (tests/run-tests.js) und Playground (ui/test/vorrat.mjs).
+#[test]
+fn gespeicherte_kammern_lesen_wie_die_cli() {
+    let quelle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/vorrat");
+    for art in ["lesbar", "unlesbar"] {
+        let mut n = 0;
+        for f in std::fs::read_dir(quelle.join(art)).unwrap() {
+            let bytes = std::fs::read(f.as_ref().unwrap().path()).unwrap();
+            let name = format!("{art}/{}", f.unwrap().file_name().to_string_lossy());
+            let ordner = tmp("vorrat-lesen");
+            std::fs::create_dir_all(&ordner).unwrap();
+            let datei = ordner.join("stand.json");
+            std::fs::write(&datei, &bytes).unwrap();
+            let (code, e) = lauf(&kennung_wat("stand"), Optionen { vorrat: Some(ordner.clone()), ..Default::default() });
+            assert_eq!(code, 0, "{name}");
+            assert_eq!(ausgaben(&e)[0] == "-", art == "unlesbar", "{name}: {:?}", ausgaben(&e));
+            assert_eq!(std::fs::read_to_string(&datei).unwrap(), r#"{"v":1,"name":"stand","eintraege":[["a",7]]}"#, "{name}");
+            // Unlesbares liegt vor dem Überschreiben gesichert daneben.
+            let kaputt = ordner.join("stand.json.kaputt");
+            assert_eq!(std::fs::read(&kaputt).ok(), (art == "unlesbar").then_some(bytes), "{name}");
+            let _ = std::fs::remove_dir_all(&ordner);
+            n += 1;
+        }
+        assert!(n >= 4, "{art}: nur {n} Dateien");
+    }
+    // Beliebig tief geschachtelt wie JSON.parse (kein Stapelüberlauf).
+    let tief = format!(r#"{{"eintraege":[["a",{}{}]]}}"#, "[".repeat(200_000), "]".repeat(200_000));
+    assert!(eintraege_roh(&tief).is_some());
+}
+
+/// Hinweis zu unlesbaren Kammern, gescheitertes Löschen (Exit 1) und geschlossene/volle Ausgabe – Texte wie bin/pizza.js.
+#[test]
+fn unlesbar_unloeschbar_und_volle_ausgabe() {
+    let dir = tmp("vorrat-hinweise");
+    let vorrat = dir.join("vorrat");
+    std::fs::create_dir_all(vorrat.join("raum").join("b.json")).unwrap(); // Ordner statt Datei: Löschen scheitert überall
+    std::fs::create_dir_all(vorrat.join("a.json")).unwrap();
+    std::fs::write(vorrat.join("spielstand.json"), "{").unwrap();
+    let karton = dir.join("zaehler.pkarton");
+    std::fs::write(&karton, wat::parse_str(ZAEHLER_WAT).unwrap()).unwrap();
+    let vorrat_opt = format!("--vorrat={}", vorrat.display());
+    let host = |args: &[&str]| {
+        let out = befehl(env!("CARGO_BIN_EXE_pizza-host")).args(args).stdin(Stdio::null()).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    };
+    assert_eq!(
+        host(&[&vorrat_opt, "--saat=1", karton.to_str().unwrap()]),
+        (Some(0), "neu\n".into(), "Hinweis: Vorratskammer 'spielstand' ist nicht lesbar und gilt als leer (beim Speichern bleibt die alte Datei als spielstand.json.kaputt erhalten).\n".into())
+    );
+    assert_eq!(std::fs::read_to_string(vorrat.join("spielstand.json.kaputt")).unwrap(), "{");
+    assert_eq!(
+        host(&[&vorrat_opt, "--vorrat-loeschen-alle"]),
+        (Some(1), String::new(), "Vorrat 'a' konnte nicht gelöscht werden.\nVorrat 'raum/b' konnte nicht gelöscht werden.\n".into())
+    );
+    assert!(!vorrat.join("spielstand.json").exists() && !vorrat.join("spielstand.json.kaputt").exists());
+    #[cfg(target_os = "linux")]
+    for opt in ["--hilfe", "--version"] {
+        let voll = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
+        let st = befehl(env!("CARGO_BIN_EXE_pizza-host")).arg(opt).stdout(voll).status().unwrap();
+        assert_eq!(st.code(), Some(0), "{opt} bei nicht beschreibbarer Ausgabe");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn vorrat_ohne_speicher_nur_ereignis() {
     let (code, e) = lauf(VORRAT_WAT, Optionen::default());
@@ -95,9 +160,13 @@ fn vorrat_lesen_retry_und_atomar_schreiben() {
     // Zweiter Lauf: Einträge kommen roh zurück (Retry über zu kleinen Puffer).
     let (_, e) = lauf(VORRAT_WAT, Optionen { vorrat: Some(ordner.clone()), ..Default::default() });
     assert_eq!(ausgaben(&e), vec!["1", r#"[["a",7]]"#]);
-    // Speichern schlägt fehl (Ordner ist eine Datei) → < 0.
+    // Speicherort nicht beschreibbar (Ordner ist eine Datei) → Abfrage 0, danach wie ohne Speicherung (HOST-ABI): nur Ereignis, 0.
     let (_, e) = lauf(VORRAT_WAT, Optionen { vorrat: Some(datei.clone()), ..Default::default() });
-    assert_eq!(ausgaben(&e), vec!["1", "-", "-"]);
+    assert_eq!(ausgaben(&e), vec!["0", "-"]);
+    // Speichern schlägt erst später fehl (Raum-Ordner ist eine Datei) → lesen -1, schreiben < 0.
+    std::fs::write(ordner.join("raum"), "").unwrap();
+    let (_, e) = lauf(&kennung_wat("raum/k"), Optionen { vorrat: Some(ordner.clone()), ..Default::default() });
+    assert_eq!(ausgaben(&e), vec!["-", "-"]);
     let _ = std::fs::remove_dir_all(&ordner);
 }
 

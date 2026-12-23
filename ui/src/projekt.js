@@ -162,7 +162,7 @@ export function leseProjektdateiLokal(text) {
   if (text == null) return null;
   const ungueltig = (g) => ({ fehler: `PizzaFehler P0015: pizza.json ist ungültig: ${g}.` });
   let j;
-  try { j = JSON.parse(String(text)); } catch (e) { return ungueltig("kein gültiges JSON"); }
+  try { j = JSON.parse(String(text).replace(/^\ufeff/, "")); } catch (e) { return ungueltig("kein gültiges JSON"); }
   if (!j || typeof j !== "object" || Array.isArray(j)) return ungueltig("kein Objekt");
   if (!("pizza" in j)) return ungueltig('"pizza" fehlt');
   if (!Number.isInteger(j.pizza)) return ungueltig('"pizza" muss eine Ganzzahl sein');
@@ -218,7 +218,7 @@ export function erzeugeProjektdatei({ name, hauptdatei }) {
 /** Felder einer vorhandenen pizza.json ändern (Umbenennen, „Als Hauptdatei“) – null, wenn sie kein gültiges Objekt ist. */
 export function aendereProjektdatei(text, felder) {
   let j;
-  try { j = JSON.parse(String(text)); } catch (e) { return null; }
+  try { j = JSON.parse(String(text).replace(/^\ufeff/, "")); } catch (e) { return null; }
   if (!j || typeof j !== "object" || Array.isArray(j)) return null;
   for (const [k, v] of Object.entries(felder)) j[k] = v;
   return JSON.stringify(j, null, 2) + "\n";

@@ -186,7 +186,7 @@ und werden automatisch aktiv, sobald Skript bzw. Ordner existieren.
 
 | Job | Was | lokal |
 |---|---|---|
-| Interpreter | Interpreter, Beispiele, Doku-Codeblöcke, CLI, Teilen-Dienst Durchreiche (`node --test`) | `npm test` |
+| Interpreter | Erzeugte Dateien aktuell (`pretest`: `pizza.js`, Herd-Schema, Klang- und Testmodelle), Interpreter, Beispiele, Doku-Codeblöcke, CLI, Teilen-Dienst Durchreiche (`node --test`) | `npm test` |
 | Coverage | Zeilen-/Zweig-Coverage von `site/js/pizza.js` (+ `pizzaiolo*`), Bericht als Artefakt `coverage` und im Job-Summary | `npm run coverage` |
 | Prüfstand | unabhängige Konformitätsprüfung gegen `SPEC.md` | `npm run test:pruefstand` |
 | Compiler | pizza → Wasm | `npm run test:wasm` |
@@ -194,6 +194,7 @@ und werden automatisch aktiv, sobald Skript bzw. Ordner existieren.
 | UI | `ui/`: `npm test` + `npm run build`, Theke-Tests (jsdom); warnt, wenn das eingecheckte `site/js/app.bundle.js` vom Build abweicht | `cd ui && npm test && npm run build` |
 | Browser-E2E | Playground in Chrome (`CHROME_PFAD`), Artefakte aus `e2e/artefakte/` | `npm run test:e2e` |
 | Herd | `herd/`: `cargo test` | `cd herd && cargo test` |
+| Rust → Wasm | `laufzeit/` bauen, Wasm-Teile von `herd/` prüfen (die eingecheckten `.wasm` bleiben unberührt) | `cd laufzeit && cargo build --release` |
 | Nativer Host | `host/`: `cargo test` + Release-Build (Linux & Windows), Artefakte `pizza-host-linux`/`-windows` | `cd host && cargo test` |
 | Docker | Image strikt bauen (`SKIP_TESTS=0`, `STRICT_BUILD=1`) + Rauchtest beider Dienste im gehärteten Betrieb | `sh scripts/ci/rauchtest.sh` |
 

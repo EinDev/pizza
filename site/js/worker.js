@@ -164,6 +164,21 @@ function uiWarteRueckruf(sab) {
   };
 }
 
+/* ---------- Vorratskammer (K-081): Speichern auf der Seite, synchron ----------
+ * Gleicher Puffer wie bei der Eingabe: Status 1 = gespeichert, 2 = gescheitert (→ LaufzeitAnanas im Programm). Ohne
+ * SharedArrayBuffer kann der Worker nicht warten – dann bleibt nur die Meldung der Seite. */
+function vorratRueckruf(sab) {
+  var ctrl = sab ? new Int32Array(sab, 0, 2) : null;
+  return function (name, eintraege) {
+    if (ctrl) Atomics.store(ctrl, 0, 0);
+    sende({ typ: "vorrat-speichern", name: name, eintraege: eintraege, antwort: ctrl !== null });
+    if (!ctrl) return true;
+    flush();
+    while (Atomics.load(ctrl, 0) === 0) Atomics.wait(ctrl, 0, 0);
+    return Atomics.load(ctrl, 0) !== 2;
+  };
+}
+
 /* ---------- Herd (HERD.md §7.2): Takt-Weg über den Herd-Puffer, Bildpakete über den Port ----------
  * Puffer (Int32): [0] Folgenummer (Render-Worker zählt hoch), [1] geschlossen, [2] Länge, ab Byte 16 JSON-Takt.
  * Port → Render-Worker: SharedArrayBuffer (Bildfach, einmal je Fenster) · Zahl n (Paket = n Bytes im Fach) · ArrayBuffer
@@ -366,9 +381,9 @@ function starte(d, pool, brigade) {
     // K-087/K-154: feste Wanduhr/Zeitzone nur für Tests (E2E: window.__laufUhr); sonst Systemzeit und -zeitzone
     echtzeit: typeof d.echtzeit === "number" ? d.echtzeit : undefined,
     zone: typeof d.zone === "number" ? d.zone : undefined,
-    // K-080/K-081: Vorrat aus localStorage (von der Seite gelesen) und Rückschreiben über eine Nachricht
+    // K-080/K-081: Vorrat aus localStorage (von der Seite gelesen) und Rückschreiben über die Seite
     vorrat: d.vorrat && typeof d.vorrat === "object" ? d.vorrat : undefined,
-    onVorrat: d.vorratAktiv ? function (name, eintraege) { sende({ typ: "vorrat-speichern", name: name, eintraege: eintraege }); return true; } : undefined,
+    onVorrat: d.vorratAktiv ? vorratRueckruf(typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer ? d.eingabePuffer : null) : undefined,
     onEingabe: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? eingabeRueckruf(d.eingabePuffer) : undefined,
     koeche: pool || undefined,
     onUiWarte: uiWarte,

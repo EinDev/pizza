@@ -6,7 +6,8 @@
  *   { status: "fallback", grund }            – Compiler meldet nichtUnterstuetzt (Wasm/Host)
  *   { status: "wurf", fehler }               – Motor hat eine JS-Exception/Absturz produziert
  *   { status: "übersprungen", grund }        – Motor kann diesen Fall nicht ausführen
- * Motoren, die (noch) nicht existieren, sind nicht "verfuegbar" und werden übersprungen.
+ * Motoren, die (noch) nicht existieren, sind nicht "verfuegbar" und werden übersprungen. Ein Motor, der da ist, aber nicht
+ * lädt, ist dagegen ein Mangel (Liste `maengel`) – run.js und fuzz/run.js enden dann mit Exit 1.
  *
  * Küchenbrigade (THREADS §5 Punkt 3/4, K-104/14): nur für Programme mit `brigade` laufen zusätzlich
  *   interpreter-chaos (Permutation, koeche: 4) · wasm-koeche4 · wasm-chaos (Saat 7) · wasm-rueck (Saat 0) ·
@@ -15,7 +16,7 @@
  *
  * Umgebung:
  *   PIZZA_HOST=<pfad>        nativer Host (sonst host/target/{release,debug}/pizza-host[.exe])
- *   PIZZA_MOTOREN=a,b        nur diese Motoren (z. B. "interpreter,wasm")
+ *   PIZZA_MOTOREN=a,b        nur diese Motoren (z. B. "interpreter,wasm"); jeder genannte muss verfügbar sein (maengel)
  *   PIZZA_KUECHEN_CHAOS=N    feste Chaos-Saat für interpreter-chaos/host-chaos
  */
 const fs = require('fs');
@@ -157,11 +158,11 @@ function ladePizzaiolo() {
     if (!globalThis.PizzaLang) globalThis.PizzaLang = PizzaLang;
     const P = require(p);
     const Z = P && typeof P.run === 'function' ? P : (P && P.Pizzaiolo) || globalThis.Pizzaiolo;
-    if (!Z || typeof Z.run !== 'function') return { fehlt: 'pizzaiolo.js exportiert keine run()-Funktion' };
+    if (!Z || typeof Z.run !== 'function') return { kaputt: true, fehlt: 'pizzaiolo.js exportiert keine run()-Funktion' };
     if (typeof Z.unterstuetzt === 'function' && !Z.unterstuetzt()) return { fehlt: 'Pizzaiolo.unterstuetzt() = nein' };
     return { Z };
   } catch (e) {
-    return { fehlt: 'pizzaiolo.js lädt nicht: ' + (e && e.message) };
+    return { kaputt: true, fehlt: 'pizzaiolo.js lädt nicht: ' + (e && e.message) };
   }
 }
 
@@ -421,8 +422,16 @@ function aufraeumen() {
 }
 
 let ALLE = [interpreter, interpreterChaos, wasm, wasmKoeche4, wasmChaos, wasmRueck, host, hostKoeche4, hostChaos];
-if (process.env.PIZZA_MOTOREN) {
-  const nur = process.env.PIZZA_MOTOREN.split(',').map(s => s.trim());
+const maengel = [];
+if (!process.env.PIZZA_MOTOREN) {
+  if (pz.kaputt) maengel.push(pz.fehlt);
+} else {
+  const nur = process.env.PIZZA_MOTOREN.split(',').map(s => s.trim()).filter(Boolean);
+  for (const n of nur) {
+    const m = ALLE.find(x => x.name === n);
+    if (!m) maengel.push('PIZZA_MOTOREN: unbekannter Motor ' + n + ' (bekannt: ' + ALLE.map(x => x.name).join(', ') + ')');
+    else if (!m.verfuegbar) maengel.push('PIZZA_MOTOREN: Motor ' + n + ' ist nicht verfügbar – ' + m.grund);
+  }
   for (const m of ALLE) if (m !== interpreter && !nur.includes(m.name)) { m.verfuegbar = false; m.grund = 'per PIZZA_MOTOREN abgewählt'; }
 }
 
@@ -484,4 +493,4 @@ function invarianten(r) {
   return p;
 }
 
-module.exports = { benoetigteOptionen, wasmKann, wasmFaehigkeiten, eingabeUnterstuetzt, ALLE, interpreter, interpreterChaos, wasm, wasmKoeche4, wasmChaos, wasmRueck, host, hostKoeche4, hostChaos, chaosSaat, vergleiche, invarianten, normalisiere, aufraeumen, PizzaLang, ROOT };
+module.exports = { benoetigteOptionen, wasmKann, wasmFaehigkeiten, eingabeUnterstuetzt, ALLE, maengel, interpreter, interpreterChaos, wasm, wasmKoeche4, wasmChaos, wasmRueck, host, hostKoeche4, hostChaos, chaosSaat, vergleiche, invarianten, normalisiere, aufraeumen, PizzaLang, ROOT };

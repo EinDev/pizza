@@ -1,0 +1,16 @@
+// K-079: 1 MiB je Kammer und 2 MiB für alle geöffneten Kammern, auf das Byte genau (Serialisierung: 41 Bytes + Text)
+Vorratskammer a = neu Vorratskammer("a");
+Vorratskammer b = neu Vorratskammer("b");
+a.lege("x", "x".wiederhole(1048535));
+b.lege("x", "y".wiederhole(1048534));
+probier { b.lege("y", 1); } verbrannt (LaufzeitAnanas f) { Bote.sage((f.nachricht())); }
+b.lege("x", "ü".wiederhole(524267) + "z");
+Bote.sage((a.hole("x").länge() + " " + b.hole("x").länge() + " " + b.schlüssel()));
+Vorratskammer c = neu Vorratskammer("c", namensraum: "raum");
+probier { c.lege("k", 1); } verbrannt (LaufzeitAnanas f) { Bote.sage((f.nachricht() + " " + c.länge())); }
+// entferne und leeren scheitern nie an der Größe, danach ist wieder Platz
+a.entferne("x");
+c.lege("k", 1);
+b.leeren();
+a.lege("neu", "x".wiederhole(1000000));
+Bote.sage((a.schlüssel() + " " + b.länge() + " " + c.hole("k")));

@@ -8,8 +8,9 @@
     "pizza": "bin/pizza.js"
   },
   "scripts": {
-    "pretest": "node scripts/baue-pizza.js --pruefe",
+    "pretest": "node scripts/baue-pizza.js --pruefe && npm run -s pruefe:erzeugt",
     "test": "node tests/run-tests.js",
+    "pruefe:erzeugt": "node herd/baue.js --pruefe && node herd/test-klang.js && node scripts/autos-neon.js --pruefe && node scripts/klaenge-test.js --pruefe && node scripts/modelle-test.js --pruefe",
     "test:pruefstand": "node pruefstand/run.js",
     "test:alles": "node scripts/test-alles.js",
     "coverage": "node scripts/coverage.js",

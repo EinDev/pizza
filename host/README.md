@@ -60,11 +60,14 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
   `%APPDATA%\pizza\vorrat` bzw. `$XDG_DATA_HOME/pizza/vorrat` (sonst `~/.local/share/pizza/vorrat`) – derselbe wie bei `bin/pizza.js`,
   CLI und EXE teilen sich also den Spielstand. `--vorrat=ordner` → anderer Ordner, `--kein-vorrat` → nur im Speicher (W0101).
   Jede Änderung erzeugt das Ereignis `vorrat` (JSON-Modus), die Konsole zeigt nichts an. Speichern fehlgeschlagen →
-  `LaufzeitAnanas: Die Vorratskammer 'x' konnte nicht gespeichert werden.` (macht das Modul).
+  `LaufzeitAnanas: Die Vorratskammer 'x' konnte nicht gespeichert werden.` (macht das Modul). Ordner nicht beschreibbar (Probedatei beim
+  ersten `neu Vorratskammer`) → W0101, nur im Speicher. Vorhandene, aber unlesbare Datei → Hinweis auf stderr, die Kammer gilt als leer,
+  vor dem ersten Speichern wird die alte Datei zu `<name>.json.kaputt` (Leseregel: HOST-ABI, wie `bin/pizza.js`).
 - **Vorrat löschen (K-088/K-106), ohne Programmlauf:** `--vorrat-loeschen <kennung>` (auch `=<kennung>`, Kennung `name` oder
   `raum/name`) → `Vorrat '<kennung>' gelöscht.` bzw. `Vorrat '<kennung>' gibt es nicht.` (Exit 0), ungültige Kennung →
   `Ungültiger Kammername '<kennung>' (erlaubt: a–z, 0–9, '-', 1–40 Zeichen, mit Namensraum 'raum/name').` (Exit 2);
-  `--vorrat-loeschen-alle` → `Alle Vorräte gelöscht.` (auch `<raum>/<name>.json` gültiger Kennung, leer gewordene Raum-Ordner werden entfernt).
+  `--vorrat-loeschen-alle` → `Alle Vorräte gelöscht.` (auch `<raum>/<name>.json` gültiger Kennung, leer gewordene Raum-Ordner werden entfernt);
+  nicht Löschbares → je Kammer `Vorrat '<kennung>' konnte nicht gelöscht werden.` auf stderr, Exit 1.
 - **Wanduhr (K-087):** Import `echtzeit_ms` = Systemzeit in ganzen ms; Testoption `--echtzeit=N` (fest, gerundet, wächst nicht).
 - **Zeitzone (K-154, `src/ortszeit.rs`):** Import `zone_ms` = Ortszeit − UTC (ganze Minuten, Sommerzeit; Windows
   `SystemTimeToTzSpecificLocalTime`, Linux `localtime_r`/`tm_gmtoff`); Testoption `--zone=N` (ms, fest); mit `--echtzeit` ohne `--zone` 0.

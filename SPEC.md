@@ -112,7 +112,7 @@ Projekte (ein Modul, HOST-ABI v2) – Interpreter, Wasm und nativer Host bitglei
   `PizzaFehler P0015: pizza.json ist ungültig: <Grund>.` mit `<Grund>` ∈ `kein gültiges JSON` · `kein Objekt` · `"pizza" fehlt` ·
   `"<feld>" muss ein Text sein` · `"pizza" muss eine Ganzzahl sein` (auch für Werte unter 1) · `"args" muss ein Blech aus Texten sein` ·
   `"<feld>" ist zu lang` (`args`: mehr als 32 Einträge oder einer über 200 Zeichen); ein ungültiger Pfad in `hauptdatei` →
-  `PizzaFehler P0015: "<pfad>" ist kein gültiger Dateipfad …` (Ort `pizza.json`).
+  `PizzaFehler P0015: "<pfad>" ist kein gültiger Dateipfad …` (Ort `pizza.json`). Ein führendes BOM stört beim Auswerten nicht.
 - **Pfade** (eine Regel überall, `PizzaLang.projekt.pruefePfad`): relativ zur Projektwurzel, Trenner `/`, Segmente
   `[a-z0-9_-][a-z0-9_.-]*` (nicht mit `.` beginnend), keine leeren Segmente, kein `.`/`..`, höchstens 120 Zeichen und 8 Ebenen.
   Der Ordner `pruefung/` an der Wurzel gehört **nicht** zum Programm (Testdateien, ARCHITEKTUR §6). Dateiarten: `.pizza`, `.png`,
@@ -1012,7 +1012,9 @@ Einträge mit **[offen …]** beschreiben das Sollverhalten; die genannte Kompon
   (`mische`: n−1). Referenz Saat 7: `zahl(1, 6)` → 1 1 6 5 4 3, `mische([1 .. 5])` → `[4, 2, 3, 5, 1]`.
 - **Vorratskammer (K-079):** `neu Vorratskammer(name)` (`[a-z0-9-]{1,40}`), `lege(k, v)`, `hole(k[, ersatz])`, `hat(k)`, `entferne(k)`,
   `schlüssel()`, `länge()`, `leeren()`, `name()`; Werte: Zahlen (endlich), Texte, Wahrheitswerte, `karton`, Bleche/Speisekarten daraus;
-  tiefe Kopie bei `lege`/`hole`; 1 MiB je Kammer und 2 MiB für alle Kammern eines Programms (passt in jeden localStorage); Schreiben sofort bei jeder Änderung; Textform `Vorratskammer(<kennung>)`.
+  tiefe Kopie bei `lege`/`hole`; 1 MiB je Kammer und 2 MiB für alle geöffneten Kammern eines Programms (passt in jeden localStorage;
+  gemessen an der Serialisierung in UTF-8-Bytes), sonst verwirft `lege` die Änderung mit `LaufzeitAnanas: Die Vorratskammer 'x' ist voll
+  (Limit 1 MiB).` bzw. `LaufzeitAnanas: Der Vorrat ist voll (Limit 2 MiB).` (`entferne`/`leeren` scheitern nie an der Größe); Schreiben sofort bei jeder Änderung; Textform `Vorratskammer(<kennung>)`.
 - **Namensraum (K-106):** `neu Vorratskammer(name, namensraum)` (zweiter Parameter, auch `namensraum:`; fehlend/`karton` = ohne;
   `[a-z0-9-]{1,40}`, sonst `LaufzeitAnanas: Ungültiger Namensraum 'X' (erlaubt: a–z, 0–9, '-', 1–40 Zeichen).`). **Kennung** =
   `name` bzw. `namensraum/name`; sie steht in `optionen.vorrat`, `onVorrat`, dem `vorrat`-Ereignis (`name`), der Serialisierung, im

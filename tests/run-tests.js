@@ -1122,6 +1122,99 @@ function cli() {
     gleich(fs.readdirSync(path.join(ordner, 'Fremd')), ['a.json'], 'ungültiger Raumname wird nicht angefasst');
   });
 
+  test('Vorrat lesen (HOST-ABI, tests/vorrat): lesbare Dateien bleiben erhalten, unlesbare → Hinweis, leer, beim Speichern nach <name>.json.kaputt', () => {
+    const p = datei('stand.pizza', 'Vorratskammer v = neu Vorratskammer("stand");\nBote.sage((v.schlüssel()));\nv.lege("neu", 1);\nv.lege("neu", 2);\n');
+    const nurLesen = datei('nurlesen.pizza', 'Bote.sage(((neu Vorratskammer("stand")).länge()));\n');
+    const hinweis = "Hinweis: Vorratskammer 'stand' ist nicht lesbar und gilt als leer (beim Speichern bleibt die alte Datei als stand.json.kaputt erhalten).\n";
+    for (const art of ['lesbar', 'unlesbar']) for (const f of fs.readdirSync(path.join(ROOT, 'tests', 'vorrat', art))) {
+      const ordner = path.join(tmp, 'lesen-' + art + '-' + f), ziel = path.join(ordner, 'stand.json');
+      const bytes = fs.readFileSync(path.join(ROOT, 'tests', 'vorrat', art, f));
+      fs.mkdirSync(ordner);
+      fs.writeFileSync(ziel, bytes);
+      const l = lauf(['--saat=1', '--vorrat=' + ordner, nurLesen]);
+      gleich([l.code, l.out, l.err], art === 'lesbar' ? [0, '1\n', ''] : [0, '0\n', hinweis], f + ' nur lesen');
+      gleich([fs.readdirSync(ordner), fs.readFileSync(ziel).equals(bytes)], [['stand.json'], true], f + ': Lesen ändert nichts');
+      const r = lauf(['--saat=1', '--vorrat=' + ordner, p]);
+      gleich([r.code, r.out, r.err], art === 'lesbar' ? [0, '[alt]\n', ''] : [0, '[]\n', hinweis], f);
+      gleich(JSON.parse(fs.readFileSync(ziel, 'utf8')).eintraege, art === 'lesbar' ? [['alt', 1], ['neu', 2]] : [['neu', 2]], f);
+      gleich(fs.readdirSync(ordner), art === 'lesbar' ? ['stand.json'] : ['stand.json', 'stand.json.kaputt'], f);
+      if (art === 'unlesbar') {
+        gleich(fs.readFileSync(ziel + '.kaputt').equals(bytes), true, f + ': alter Stand gesichert');
+        gleich(lauf(['--vorrat=' + ordner, '--vorrat-loeschen', 'stand']).code, 0);
+        gleich(fs.readdirSync(ordner), [], f + ': Löschen nimmt die gesicherte Datei mit');
+      }
+    }
+  });
+
+  test('Vorrat: Speicherort nicht beschreibbar → W0101 und Weiterlaufen im Speicher (HOST-ABI); ohne Vorratskammer kein Ordner', () => {
+    const p = datei('unbeschreibbar.pizza', 'Vorratskammer v = neu Vorratskammer("stand");\nv.lege("neu", 1);\nBote.sage((v.schlüssel()));\n');
+    const r = lauf(['--saat=1', '--vorrat=' + path.join(datei('sperre', ''), 'x'), p]);
+    gleich([r.code, r.out, r.err], [0, '[neu]\n', 'W0101: Keine Vorratskammer verfügbar – Zustand wird nicht gespeichert. (Zeile 1, Spalte 19)\n']);
+    const ordner = path.join(tmp, 'unbenutzt');
+    gleich(lauf(['--saat=1', '--vorrat=' + ordner, wuerfel]).code, 0);
+    gleich(fs.existsSync(ordner), false, 'Programm ohne Vorratskammer legt keinen Ordner an');
+  });
+
+  test('Vorrat löschen: nicht löschbare Kammern werden gemeldet, Exit 1 (kein „Alle Vorräte gelöscht.“)', () => {
+    const ordner = path.join(tmp, 'unloeschbar');
+    fs.mkdirSync(path.join(ordner, 'raum', 'b.json'), { recursive: true });   // Ordner statt Datei: unlink scheitert überall
+    fs.mkdirSync(path.join(ordner, 'a.json'));
+    fs.writeFileSync(path.join(ordner, 'weg.json'), '{}');
+    fs.writeFileSync(path.join(ordner, 'weg.json.kaputt'), '{');
+    const r = lauf(['--vorrat=' + ordner, '--vorrat-loeschen-alle']);
+    gleich([r.code, r.out, r.err], [1, '', "Vorrat 'a' konnte nicht gelöscht werden.\nVorrat 'raum/b' konnte nicht gelöscht werden.\n"]);
+    gleich(fs.readdirSync(ordner).sort(), ['a.json', 'raum'], 'der Rest ist weg');
+    const d = datei('kein-ordner', '');
+    const k = lauf(['--vorrat=' + d, '--vorrat-loeschen-alle']);
+    gleich([k.code, k.out, k.err], [1, '', "Vorratsordner '" + d + "' ist nicht lesbar.\n"]);
+  });
+
+  test('--koeche=N (K-100): angenommen und geprüft wie pizza-host; --info zeigt „Köche: 1“ nur bei Programmen mit brigade', () => {
+    const mit = datei('mitbrigade.pizza', 'Bote.sage(([1, 2].brigade(x -> x)));\n');
+    const ohne = datei('ohnebrigade.pizza', '// .brigade nur im Kommentar\nBote.sage(("brigade"));\n');
+    for (const n of ['auto', '1', '4', '64']) gleich([lauf(['--saat=1', '--koeche=' + n, mit]).out], ['[1, 2]\n'], n);
+    for (const n of ['0', '65', '', 'viele', '1.5', '-1']) {
+      const r = lauf(['--koeche=' + n, mit]);
+      gleich([r.code, r.out, r.err], [2, '', '--koeche braucht auto oder eine Zahl von 1 bis 64.\n'], n);
+    }
+    const i = lauf(['--saat=1', '--koeche=4', '--info', mit]);
+    if (!/^— Exit-Code 0 · \d+ Schritte · Uhr \d+ ms · Köche: 1\n$/.test(i.err)) throw new Error('--info: ' + i.err);
+    if (/Köche/.test(lauf(['--saat=1', '--info', ohne]).err)) throw new Error('--info ohne brigade nennt Köche');
+    if (!/--koeche=N/.test(lauf(['--hilfe']).out)) throw new Error('--hilfe nennt --koeche nicht');
+  });
+
+  test('Geschlossene Ausgabe (| head) endet still mit dem Exit-Code des Programms; volle Platte → eine Zeile, Exit 1', () => {
+    if (process.platform === 'win32') return;
+    const p = datei('viel.pizza', 'für (stück i = 0; i < 20000; i++) { Bote.sage(("Zeile " + i)); }\nwirf neu LaufzeitAnanas("Ende");\n');
+    const sh = (befehl) => spawnSync('bash', ['-c', befehl, 'bash', process.execPath, path.join(ROOT, 'bin', 'pizza.js'), p], { encoding: 'utf8', env: Object.assign({}, process.env, { NO_COLOR: '1' }) });
+    if (sh('true').status !== 0) return;   // kein bash (Alpine-Image)
+    const r = sh('"$1" "$2" --kein-vorrat --saat=1 "$3" | head -1; echo "Exit ${PIPESTATUS[0]}"');
+    gleich([r.stdout, r.stderr], ['Zeile 0\nExit 1\n', 'Ungefangene Ananas – LaufzeitAnanas: Ende (Zeile 2, Spalte 1)\n']);
+    if (!fs.existsSync('/dev/full')) return;
+    const v = sh('"$1" "$2" --kein-vorrat --saat=1 --schritte=100 "$3" > /dev/full');
+    gleich([v.status, /^Ausgabe nicht möglich \(ENOSPC\)\.$/m.test(v.stderr), /node:|at /.test(v.stderr)], [1, true, false], '/dev/full: ' + v.stderr);
+  });
+
+  test('Projekte: Verknüpfungen gelten wie ihr Ziel; ohne Ziel oder im Kreis → Hinweis', () => {
+    const wurzel = path.join(tmp, 'links');
+    fs.mkdirSync(path.join(wurzel, 'echt'), { recursive: true });
+    const echt = path.join(tmp, 'echt-ausserhalb');
+    fs.mkdirSync(echt);
+    fs.writeFileSync(path.join(echt, 'karte.pizza'), 'salami ZAHL = 7;\n');
+    fs.writeFileSync(path.join(echt, 'haupt.pizza'), 'bestellt "welt/karte.pizza";\nBote.sage((ZAHL));\n');
+    try {
+      fs.symlinkSync(echt, path.join(wurzel, 'welt'), 'junction');
+      fs.symlinkSync(wurzel, path.join(wurzel, 'echt', 'kreis'), 'junction');
+      fs.symlinkSync(path.join(echt, 'haupt.pizza'), path.join(wurzel, 'hauptgang.pizza'));
+      fs.symlinkSync(path.join(tmp, 'gibtsnicht'), path.join(wurzel, 'leer.pizza'));
+    } catch (e) { if (e.code === 'EPERM') return; throw e; }   // Windows ohne Entwicklermodus
+    for (const mitJson of [false, true]) {
+      if (mitJson) fs.writeFileSync(path.join(wurzel, 'pizza.json'), '\ufeff{"pizza":1}');   // BOM erlaubt (SPEC §2.1)
+      const r = lauf(['--kein-vorrat', '--saat=1', path.join(wurzel, 'hauptgang.pizza')]);
+      gleich([r.code, r.out, r.err], [0, '7\n', !mitJson ? '' : 'Hinweis: echt/kreis/ wird ignoriert (Verknüpfung im Kreis).\nHinweis: leer.pizza wird ignoriert (Verknüpfung ohne Ziel).\n']);
+    }
+  });
+
   test('Projekte (PA1): Ordner, pizza.json, Datei mit bestellt; Orte mit Datei (SPEC §2.6)', () => {
     const wurzel = path.join(tmp, 'teigball');
     const schreibe = (rel, text) => { const p = path.join(wurzel, ...rel.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
@@ -1167,6 +1260,78 @@ function cli() {
     const r = lauf(['--kein-vorrat', '--saat=1', wurzel]);
     gleich([r.code, r.out, r.err], [1, 'Bildchen(5×3) [bilder/a.png, bilder/kaputt.png, daten/gruss.txt, hauptgang.pizza]\n[Hallo, Welt]\n',
       'Ungefangene Ananas – LaufzeitAnanas: bilder/kaputt.png ist kein lesbares Bild (PNG oder JPEG). (Zeile 4, Spalte 1)\n']);
+  });
+
+  // ---- Werkzeuge: Ein Testlauf, der nichts prüft oder zu viel löscht, darf nicht grün sein
+  const node = (args, opt) => {
+    const r = spawnSync(process.execPath, args, Object.assign({ encoding: 'utf8', env: Object.assign({}, process.env, { NO_COLOR: '1' }, opt && opt.env) }));
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  // Kleines Wegwerf-Projekt mit einem Skript aus scripts/ – ROOT der Skripte ist der Ordner darüber
+  const probeProjekt = (name, skript, dateien) => {
+    const wurzel = path.join(tmp, name);
+    const inhalt = Object.assign({ ['scripts/' + skript]: fs.readFileSync(path.join(ROOT, 'scripts', skript)) }, dateien);
+    for (const [rel, text] of Object.entries(inhalt)) {
+      fs.mkdirSync(path.dirname(path.join(wurzel, rel)), { recursive: true });
+      fs.writeFileSync(path.join(wurzel, rel), text);
+    }
+    return wurzel;
+  };
+
+  test('scripts/coverage.js: --aus löscht nie das Projekt oder fremde Dateien', () => {
+    const wurzel = probeProjekt('coverage-probe', 'coverage.js', { 'package.json': '{}', 'tests/run-tests.js': 'console.log("lief");', 'site/notiz.txt': 'bleibt', 'site/lcov.info': 'alt' });
+    for (const aus of ['', '.', './', '..', wurzel, path.dirname(wurzel), path.parse(wurzel).root]) {
+      const r = node([path.join(wurzel, 'scripts', 'coverage.js'), '--aus=' + aus, 'interpreter']);
+      gleich([r.code, /^--aus braucht einen eigenen Ordner/.test(r.err)], [2, true], '--aus=' + aus + ': ' + r.err);
+      gleich(fs.readFileSync(path.join(wurzel, 'site', 'lcov.info'), 'utf8'), 'alt', '--aus=' + aus);
+    }
+    node([path.join(wurzel, 'scripts', 'coverage.js'), '--aus=site', 'interpreter']);
+    gleich(fs.readFileSync(path.join(wurzel, 'site', 'notiz.txt'), 'utf8'), 'bleibt', 'fremde Datei im Ausgabeordner');
+    gleich(fs.existsSync(path.join(wurzel, 'site', '.lauf')), false, 'Hilfsordner aufgeräumt');
+  });
+
+  test('scripts/test-alles.js: Theke und Herd laufen mit, Übersprungenes steht in der Schlusszeile', () => {
+    const wurzel = probeProjekt('alles-probe', 'test-alles.js', {
+      'package.json': '{ "scripts": { "test": "node -e 0" } }', 'tests/theke/node_modules/da': '',
+      'tests/theke/package.json': '{ "scripts": { "test": "node -e \\"process.exit(+(process.env.PROBE_ROT || 0))\\"" } }',
+    });
+    const alles = (rot) => node([path.join(wurzel, 'scripts', 'test-alles.js')], { env: { PROBE_ROT: rot } });
+    const g = alles('0');
+    gleich([g.code, /^ {2}theke +ok/m.test(g.out), g.out.trim().split('\n').pop()], [0, true, '✓ Gegessen – ohne: pruefstand, wasm, differenz, fuzz, ui, herd, host, e2e.'], g.out);
+    const r = alles('1');
+    gleich([r.code, /^ {2}theke +FEHLGESCHLAGEN/m.test(r.out)], [1, true], r.out);
+  });
+
+  test('Prüfstand: Interpreter lädt nicht oder kein Fall passt → Exit 1; Köche-Gegenprobe auch für Projekte', () => {
+    const lauf = (args, interpreter) => node([path.join(ROOT, 'pruefstand', 'run.js'), ...args], { env: interpreter ? { PRUEFSTAND_INTERPRETER: interpreter } : {} });
+    for (const [name, code, grund] of [['wirft', 'throw new Error("kaputt");', 'Interpreter lädt nicht: kaputt'], ['leer', 'module.exports = {};', 'Interpreter exportiert keine run/parse-Funktion']]) {
+      const r = lauf(['A'], datei('interpreter-' + name + '.js', code));
+      gleich([r.code, r.out.includes('Teil A: nicht gelaufen – ' + grund)], [1, true], name + ': ' + r.out);
+    }
+    const r = lauf(['A', 'diesen-fall-gibt-es-nicht']);
+    gleich([r.code, r.out.includes('Kein Fall passt zu')], [1, true], r.out);
+    // Interpreter, dessen Schritte von koeche abhängen: Die Gegenprobe muss es im Projekt kuechenbrigade merken
+    const falsch = datei('interpreter-koeche.js', 'const P = require(' + JSON.stringify(path.join(ROOT, 'site', 'js', 'pizza.js')) + ');\n' +
+      'module.exports = Object.assign({}, P, { run(q, o) { const r = P.run(q, o); if (o && o.koeche === 4) r.schritte++; return r; } });\n');
+    const k = lauf(['A', 'kuechenbrigade'], falsch);
+    gleich([k.code, k.out.includes('Köche-Variante')], [1, true], k.out);
+  });
+
+  test('Differenztests: unbekannter oder fehlender Motor in PIZZA_MOTOREN und kaputtes pizzaiolo.js → Exit 1', () => {
+    const run = path.join(ROOT, 'tests', 'differenz', 'run.js');
+    const u = node([run, 'korpus', '--filter', 'gibtsnicht'], { env: { PIZZA_MOTOREN: 'interpreter-chaos,quatsch' } });
+    gleich([u.code, /unbekannter Motor quatsch/.test(u.err)], [1, true], u.err);
+    const h = node([run, 'korpus', '--filter', 'gibtsnicht'], { env: { PIZZA_MOTOREN: 'host', PIZZA_HOST: path.join(tmp, 'kein-host') } });
+    gleich([h.code, /Motor host ist nicht verfügbar/.test(h.err)], [1, true], h.err);
+    const wurzel = path.join(tmp, 'differenz-probe');
+    for (const d of ['tests/differenz', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(wurzel, d), { recursive: true });
+    fs.mkdirSync(path.join(wurzel, 'site', 'js'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'site', 'js', 'pizza.js'), path.join(wurzel, 'site', 'js', 'pizza.js'));
+    const probe = () => node([path.join(wurzel, 'tests', 'differenz', 'run.js'), 'korpus', '--filter', 'gibtsnicht'], { env: { PIZZA_MOTOREN: '' } });
+    gleich(probe().code, 0, 'fehlender Compiler wird weiter übersprungen');
+    fs.writeFileSync(path.join(wurzel, 'site', 'js', 'pizzaiolo.js'), 'throw new Error("kaputt");');
+    const p = probe();
+    gleich([p.code, /pizzaiolo\.js lädt nicht: kaputt/.test(p.err)], [1, true], p.err);
   });
 
   for (const [name, fn] of tests) {

@@ -119,12 +119,22 @@ class LaufzeitVorrat {
     return Array.from(k.daten, ([s, w]) => [s, this.jsonKopie(w)]);
   }
 
+  kammerGroesse(k) {
+    return new TextEncoder().encode(this.jsonText({ v: 1, name: k.kennung, eintraege: Array.from(k.daten) })).length;
+  }
+
+  // K-079: 1 MiB je Kammer, dann 2 MiB für alle geöffneten Kammern; nur lege() kann scheitern, entferne/leeren nie
   kammerGeaendert(k, schluessel, wert, rueckgaengig) {
-    const groesse = new TextEncoder().encode(this.jsonText({ v: 1, name: k.kennung, eintraege: Array.from(k.daten) })).length;
-    if (groesse > 1048576 && rueckgaengig !== null) {
-      rueckgaengig();
-      throw this.ananas('LaufzeitAnanas', 'Die Vorratskammer \'' + k.kennung + '\' ist voll (Limit 1 MiB).');
+    const groesse = this.kammerGroesse(k);
+    if (rueckgaengig !== null) {
+      let gesamt = groesse;
+      for (const a of this.kammern.values()) if (a !== k) gesamt += a.groesse;
+      if (groesse > 1048576 || gesamt > 2097152) {
+        rueckgaengig();
+        throw this.ananas('LaufzeitAnanas', groesse > 1048576 ? 'Die Vorratskammer \'' + k.kennung + '\' ist voll (Limit 1 MiB).' : 'Der Vorrat ist voll (Limit 2 MiB).');
+      }
     }
+    k.groesse = groesse;
     this.emit({ typ: 'vorrat', name: k.kennung, schluessel, wert: wert === null ? null : this.jsonKopie(wert) });
     if (this.onVorrat !== null) {
       let ok = true;
@@ -157,6 +167,7 @@ class LaufzeitVorrat {
         if (Array.isArray(p) && typeof p[0] === 'string') k.daten.set(p[0], this.jsonKopie(p[1] === undefined ? null : p[1]));
       }
     }
+    k.groesse = this.kammerGroesse(k);
     this.kammern.set(kennung, k);
     return k;
   }

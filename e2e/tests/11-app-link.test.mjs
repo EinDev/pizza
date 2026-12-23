@@ -366,6 +366,28 @@ e2e("App-Link: Laufzeitfehler wird angezeigt", async ({ page, server, basis }) =
 });
 
 // ---------------------------------------------------------------- Vorrat mit Namensraum (K-106): ein Stand für alle Fassungen
+e2e("App-Link, Vorrat: Verweigert der Browser das Speichern, bekommt das Programm die LaufzeitAnanas (K-081, wie im Playground)", async ({ page, server, basis }) => {
+  const { id } = await server.teilen.lege({ name: "vorratvoll", code: [
+    'Vorratskammer v = neu Vorratskammer("gross");',
+    'probier { v.lege("b", "x".wiederhole(900000)); Bote.sage(("gelegt")); } verbrannt (LaufzeitAnanas f) { Bote.sage((f.nachricht())); }',
+  ].join("\n") });
+  // localStorage bis auf wenig Platz füllen (Grenze je Herkunft rund 5 Mio. Zeichen)
+  await page.goto(basis, { waitUntil: "load" });
+  await page.evaluate(() => {
+    for (let n = 1 << 22, i = 0; n >= 1024;) { try { localStorage.setItem("e2e-fuell-" + i, "x".repeat(n)); i++; } catch (e) { n >>= 1; } }
+  });
+  try {
+    await page.goto(basis + "#app=" + id, { waitUntil: "load" });
+    await page.reload({ waitUntil: "load" });   // nur der Hash hat sich geändert
+    await warteEnde(page);
+    const t = await konsolenText(page);
+    assert.match(t, /Die Vorratskammer 'gross' konnte nicht gespeichert werden\./);
+    assert.doesNotMatch(t, /gelegt/);
+  } finally {
+    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("e2e-fuell-")) localStorage.removeItem(k); });
+  }
+});
+
 e2e("App-Link, Vorrat mit Namensraum: zwei verschiedene Fassungen (zwei Links, anderer Code) teilen pizza.vorrat.<raum>/<name>", async ({ page, neueSeite, server, basis }) => {
   const FASSUNG_A = [
     'Vorratskammer v = neu Vorratskammer("stand", namensraum: "e2e-spiel");',

@@ -244,8 +244,8 @@ pub fn j_lies(b: &[u8]) -> Option<J> { let mut p = Parser { b, i: 0, ebene: 0 };
 // ================================================================ Vorratskammer
 #[repr(C)]
 /// K-106: `name` = Kammername, `raum` = Namensraum (Text) oder KARTON, `kennung` = `name` bzw. `raum/name`
-/// (Schlüssel im HOST-ABI, in der Serialisierung, in Ananas-Texten und der Textform).
-pub struct Kammer { pub art: u32, pub _r: u32, pub name: W, pub raum: W, pub kennung: W, pub daten: Vec<(String, J)> }
+/// (Schlüssel im HOST-ABI, in der Serialisierung, in Ananas-Texten und der Textform); `groesse` = Bytes der Serialisierung.
+pub struct Kammer { pub art: u32, pub _r: u32, pub name: W, pub raum: W, pub kennung: W, pub daten: Vec<(String, J)>, pub groesse: usize }
 
 static mut KAMMERN: Vec<W> = Vec::new();
 static mut W0101: bool = false;
@@ -386,18 +386,23 @@ fn schluessel_pruefen(v: W) -> Option<String> {
     None
 }
 
-/// kammerGeaendert: Größenprüfung (mit Rückgängig), Ereignis + Speichern über den Host
+/// kammerGeaendert: Größenprüfung (mit Rückgängig; K-079: 1 MiB je Kammer, dann 2 MiB für alle geöffneten), Ereignis +
+/// Speichern über den Host
 fn geaendert(kw: W, schl: Option<&str>, wert: Option<&J>, rueck: Option<&dyn Fn(&mut Kammer)>) -> bool {
     let k = kammer(kw);
     let json = serialisiere(k);
-    if json.len() > 1048576 {
-        if let Some(r) = rueck {
+    if let Some(r) = rueck {
+        let andere: usize = unsafe { KAMMERN.iter() }.filter(|&&a| a != kw).map(|&a| kammer(a).groesse).sum();
+        if json.len() > 1048576 || json.len() + andere > 2097152 {
             r(kammer(kw));
-            let mut t = Tb::neu(); t.s("Die Vorratskammer '").t(k.kennung).s("' ist voll (Limit 1 MiB).");
+            let mut t = Tb::neu();
+            if json.len() > 1048576 { t.s("Die Vorratskammer '").t(k.kennung).s("' ist voll (Limit 1 MiB)."); }
+            else { t.s("Der Vorrat ist voll (Limit 2 MiB)."); }
             wirf_tb(K_LAUFZEIT, &t);
             return false;
         }
     }
+    kammer(kw).groesse = json.len();
     let mut e = String::from("{\"schluessel\":");
     match schl { Some(x) => j_text(x, &mut e), None => e.push_str("null") }
     e.push_str(",\"wert\":");
@@ -471,7 +476,8 @@ pub fn neue_kammer(pos: &[W], ben: &Ben, knoten: i32) -> W {
             break;
         }
     }
-    let k = neu_w(Kammer { art: A_KAMMER, _r: 0, name, raum, kennung, daten });
+    let k = neu_w(Kammer { art: A_KAMMER, _r: 0, name, raum, kennung, daten, groesse: 0 });
+    kammer(k).groesse = serialisiere(kammer(k)).len();
     unsafe { KAMMERN.push(k); }
     k
 }
@@ -481,7 +487,7 @@ pub fn tabelle_hat(id: u32) -> bool { matches!(id, N_LEGE | N_HOLE | N_HAT | N_E
 pub fn kammer_methode(o: W, id: u32, pos: &[W], ben: &Ben) -> W {
     let _frei = crate::freigeben();   // Einträge, Serialisierung und Ereignis gehören der Laufzeit
     // Küchenbrigade S3: Kammern entstehen nur in der Hauptküche – jede gehört ihr
-    if matches!(id, N_LEGE | N_ENTFERNE | N_LEEREN) && crate::kueche::wache_kammer(bytes(kammer(o).name)) { return KARTON; }
+    if matches!(id, N_LEGE | N_ENTFERNE | N_LEEREN) && crate::kueche::wache_kammer(bytes(kammer(o).kennung)) { return KARTON; }
     match id {
         N_LEGE => {
             let s_ = match schluessel_pruefen(a(pos, 0)) { Some(x) => x, None => return KARTON };

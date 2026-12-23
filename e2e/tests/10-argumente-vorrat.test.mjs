@@ -306,3 +306,50 @@ e2e("Vorrat löschen mit Namensraum: Kennung raum/name in jedem Tab angeboten, L
   // ungültige Schlüssel wurden nicht angefasst (sie gehören der UI nicht)
   assert.equal(await page.evaluate(() => localStorage.getItem("pizza.vorrat.a/b/c")), "{}");
 });
+
+e2e("Vorrat löschen während eines Laufs: Rückfrage kündigt das Ende an, Programm wird beendet, der alte Stand kommt nicht zurück", async ({ page, oeffne }) => {
+  await oeffne();
+  await setzeCode(page, [
+    'Vorratskammer v = neu Vorratskammer("stand", namensraum: "e2e-lauf");',
+    'v.lege("gold", 1000);',
+    'margherita x = Bestellannahme.frage("weiter? ");',
+    'v.lege("runde", 2);',
+  ].join("\n"));
+  await page.focus("#editor .cm-content");
+  await strg(page, "Enter");
+  await page.waitForSelector('[data-testid="konsole-eingabe"]', { visible: true });
+  assert.deepEqual(await vorratSchluessel(page), ["pizza.vorrat.e2e-lauf/stand"]);
+  await paletteEintraege(page, "Vorrat löschen");
+  await paletteWaehle(page, "Vorrat löschen: e2e-lauf/stand");
+  await page.waitForSelector("#dialog-frage[open]");
+  assert.match(await page.$eval("#dialog-text", (d) => d.textContent), /Das laufende Programm wird dafür beendet\./);
+  await page.$eval(S.dialogJa, (k) => k.click());
+  await page.waitForFunction(() => [...document.querySelectorAll("#konsole-inhalt .k-info")].some((z) => z.textContent.includes("gelöscht")));
+  assert.equal(await page.evaluate(() => document.body.classList.contains("laeuft")), false, "Lauf beendet");
+  assert.deepEqual(await vorratSchluessel(page), []);
+});
+
+e2e("Vorrat: Verweigert der Browser das Speichern, bekommt das Programm die LaufzeitAnanas (K-081, synchron)", async ({ page, oeffne }) => {
+  await oeffne();
+  await setzeCode(page, [
+    'Vorratskammer v = neu Vorratskammer("gross");',
+    'v.lege("a", 1);',
+    'probier { v.lege("b", "x".wiederhole(900000)); Bote.sage(("gelegt")); } verbrannt (LaufzeitAnanas f) { Bote.sage((f.nachricht())); }',
+    'v.leeren();',
+    'Bote.sage(("Ende"));',
+  ].join("\n"));
+  // localStorage bis auf wenig Platz füllen (Grenze je Herkunft rund 5 Mio. Zeichen)
+  await page.evaluate(() => {
+    let n = 1 << 22, i = 0;
+    while (n >= 1024) { try { localStorage.setItem("e2e-fuell-" + i, "x".repeat(n)); i++; } catch (e) { n >>= 1; } }
+    localStorage.removeItem("e2e-fuell-" + (i - 1));
+  });
+  try {
+    await page.focus("#editor .cm-content");
+    await strg(page, "Enter");
+    await warteLaufEnde(page);
+    assert.equal(await konsolenAusgabe(page), "Die Vorratskammer 'gross' konnte nicht gespeichert werden.\nEnde\n");
+  } finally {
+    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("e2e-fuell-")) localStorage.removeItem(k); });
+  }
+});
