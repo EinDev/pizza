@@ -262,8 +262,15 @@ impl Lauf {
     // ------------------------------------------------------------ von der Activity (UI-Faden)
 
     /// Neue Activity: Stand noch einmal schicken. Die Ansichten verbinden sich danach selbst.
-    pub fn verbinde(&self) {
+    ///
+    /// `geoeffnet`: Der Nutzer hat die App gerade geöffnet (nicht: Android baut die Activity neu auf). Ist der Lauf dann schon zu Ende
+    /// und die App nur noch nicht ganz weg, schlösse sie sich vor seinen Augen → `true`: Sie braucht einen neuen Lauf (`Neustart.java`).
+    #[must_use]
+    pub fn verbinde(&self, geoeffnet: bool) -> bool {
         let z = sperre(&self.zustand);
+        if z.schliessen && geoeffnet {
+            return true;
+        }
         self.post.verwerfe(0..100);
         // ganz nach vorn: was für eine Ansicht noch im Fach liegt, verfiele sonst, weil es sie noch nicht gibt
         if z.schliessen {
@@ -272,6 +279,7 @@ impl Lauf {
             self.post.sende_vorn(art::ANSICHT, a as i64);
         }
         self.post.wecke();
+        false
     }
 
     /// App sichtbar oder verdeckt: Herd und Klang halten an, Konsole und Theke laufen weiter.
@@ -369,8 +377,8 @@ mod tests {
         let code = warte(&l, art::ENDE).zahl;
         let t = text(&l);
         assert_eq!((code, t.as_str()), (0, "Hallo aus der EXE\n— Programm beendet (Exit-Code 0)\n"));
-        // eine neue Activity sieht dasselbe
-        l.verbinde();
+        // eine neue Activity sieht dasselbe, auch wenn der Nutzer die App neu öffnet
+        assert!(!l.verbinde(true));
         assert_eq!(warte(&l, art::ANSICHT).zahl, Ansicht::Konsole as i64);
         assert_eq!(text(&l), t);
     }
@@ -390,9 +398,12 @@ mod tests {
         l.fenster(Ansicht::Herd, true);
         l.fertig(0);
         assert_eq!(warte(&l, art::SCHLIESSEN).art, art::SCHLIESSEN);
-        // die neue Activity schließt auch gleich
-        l.verbinde();
+        // die neu aufgebaute Activity schließt auch gleich
+        assert!(!l.verbinde(false));
         assert_eq!(l.post.nimm().map(|n| n.art), Some(art::SCHLIESSEN));
+        // wer die App gleich wieder öffnet, bekommt einen neuen Lauf statt eines Fensters, das zugeht
+        assert!(l.verbinde(true));
+        assert_eq!(l.post.nimm(), None);
 
         for (offen, code, fehler) in [(true, 3, false), (true, 0, true), (false, 0, false)] {
             let l = neu();
@@ -451,7 +462,7 @@ mod tests {
         let l = neu();
         l.fenster(Ansicht::Theke, true);
         l.post.sende(art::THEKE, 0, "a();");
-        l.verbinde();
+        assert!(!l.verbinde(true));
         let arten: Vec<i32> = std::iter::from_fn(|| l.post.nimm()).map(|n| n.art).collect();
         assert_eq!(arten, [art::ANSICHT, art::THEKE]);
     }

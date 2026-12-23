@@ -153,10 +153,24 @@ e2e("Android: dritte Plattform, eigener Name und Symbol, signierte APK, Update d
     assert.match(await text(p2, "#android-schluessel-meldung"), /„Süße Pizza“/);
     assert.deepEqual(await p2.$$eval("#android-kennung option", (l) => l.map((o) => o.textContent)), ["Neue App", "„Süße Pizza“ aktualisieren"]);
     await p2.select("#android-kennung", await p2.$$eval("#android-kennung option", (l) => l[1].value));
-    assert.equal((await baue(p2)).fehler, null);
+    // Dieses Projekt war noch nie diese App: erst fragen, dann ihre Vorratskammern übernehmen
+    const bisher = await p2.evaluate(() => window.__downloads.length);
+    await p2.click("#exe-los");
+    await p2.waitForSelector("#dialog-frage[open]", { timeout: 15_000 });
+    assert.match(await text(p2, "#dialog-frage"), /„Süße Pizza“ durch dieses Projekt ersetzt.*Vorratskammern/s);
+    await p2.click('#dialog-frage button[value="nein"]');
+    await p2.waitForFunction(() => !document.getElementById("exe-los").disabled, { timeout: 10_000, polling: 50 });
+    assert.equal(await p2.evaluate(() => window.__downloads.length), bisher, "Abbrechen baut nichts");
+    await p2.click("#exe-los");
+    await p2.waitForSelector("#dialog-frage[open]", { timeout: 15_000 });
+    await p2.click("#dialog-ja");
+    await p2.waitForFunction((n) => window.__downloads.length > n && !document.getElementById("exe-los").disabled, { timeout: 30_000, polling: 50 }, bisher);
+    assert.equal(await sichtbar(p2, "#exe-fehler"), false);
     const umgezogen = await letzterDownload(p2);
     assert.equal(manifestTexte(umgezogen.daten).paket, m.paket, "gleiche App");
     assert.equal(pruefeSignatur(umgezogen.daten).v2.fingerprint256, sig.v2.fingerprint256, "gleicher Schlüssel");
+    assert.equal((await baue(p2)).fehler, null, "beim zweiten Mal ohne Rückfrage");
+    assert.equal(manifestTexte((await letzterDownload(p2)).daten).paket, m.paket);
     // Kaputte Datei
     fs.writeFileSync(path.join(TMP, "falsch.json"), "{}");
     await datei.uploadFile(path.join(TMP, "falsch.json"));
@@ -215,6 +229,56 @@ e2e("Android: Fehler ohne Verbindung und ohne WebCrypto sind verständlich, der 
   await waehle(page, "windows-x64");
   assert.equal(await sichtbar(page, "#exe-fehler"), false);
   assert.equal(await page.$eval("#exe-los", (b) => b.disabled), false);
+});
+
+e2e("Android: Uhr geht wieder richtig – der nächste Bau bleibt ein Update; zu alter Browser sperrt vor dem Download", { timeout: 60_000, vorLaden: downloadsHalten }, async ({ page, oeffne }) => {
+  await binAbfangen(page);
+  await oeffne();
+  await neuesProjekt(page);
+  await dialogOeffnen(page);
+  await waehle(page, "android");
+  const version = () => page.evaluate(() => JSON.parse(localStorage.getItem("pizza.androidApps"))[0].versionCode);
+  const imManifest = async (n) => { const b = Buffer.alloc(5); b[0] = 0x10; b.writeUInt32LE(n, 1); return liesZip((await letzterDownload(page)).daten)["AndroidManifest.xml"].daten.includes(b); };
+  await page.evaluate(() => { const jetzt = Date.now; window.__uhr = jetzt; Date.now = () => jetzt() + 3_600_000; });
+  assert.equal((await baue(page)).fehler, null);
+  const vor = await version();
+  assert.ok(await imManifest(vor));
+  await page.evaluate(() => { Date.now = window.__uhr; });
+  assert.equal((await baue(page)).fehler, null);
+  assert.equal(await version(), vor + 1);
+  assert.ok(await imManifest(vor + 1));
+
+  // Wie Chromium 80 bis 102: DecompressionStream ohne „deflate-raw“
+  await page.evaluate(() => { window.DecompressionStream = class { constructor() { throw new TypeError("Unsupported compression format"); } }; });
+  await waehle(page, "windows-x64");
+  await waehle(page, "android");
+  await page.waitForFunction(() => document.getElementById("exe-los").disabled, { timeout: 10_000, polling: 50 });
+  assert.match(await text(page, "#exe-fehler"), /Browser ist zu alt/);
+});
+
+e2e("Android: geteiltes Projekt mit dem Namen einer eigenen App wird eine neue App", { timeout: 60_000, vorLaden: downloadsHalten }, async ({ page, oeffne }) => {
+  await oeffne();
+  await setzeCode(page, 'Bote.sage(("fremd"));');
+  await page.click("#knopf-teilen");
+  await page.waitForFunction(() => document.getElementById("dialog-teilen").open && !document.getElementById("teilen-senden").disabled, { timeout: 10_000, polling: 50 });
+  await page.click("#teilen-senden");
+  await page.waitForFunction(() => { const s = document.querySelector('#dialog-teilen [data-schritt="fertig"]'); return s && !s.hidden; }, { timeout: 15_000, polling: 50 });
+  const link = new URL(await page.$eval("#teilen-url", (f) => f.value)).hash;
+  const andere = await seite({ vorLaden: downloadsHalten });
+  try {
+    const p = andere.page;
+    await binAbfangen(p);
+    await andere.oeffne(link);
+    await p.waitForFunction(() => /fremd/.test(document.querySelector("#editor .cm-content").textContent), { timeout: 15_000, polling: 50 });
+    // Eine gebaute App, deren Projekt es hier nicht mehr gibt
+    await p.evaluate(() => localStorage.setItem("pizza.androidApps", JSON.stringify([{ kennung: "meins", name: "Tic-Tac-Toe", schluessel: "f", gesichert: true }])));
+    await dialogOeffnen(p);
+    await waehle(p, "android");
+    await p.type("#android-name", "Tic-Tac-Toe");
+    await p.keyboard.press("Tab");
+    assert.deepEqual(await p.$$eval("#android-kennung option", (l) => l.map((o) => [o.textContent, o.selected])), [["Neue App", true], ["„Tic-Tac-Toe“ aktualisieren", false]]);
+    assert.deepEqual(andere.probleme, []);
+  } finally { await andere.kontext.close(); }
 });
 
 e2e("Android: Projekt während des Bauens gewechselt – jede App bleibt bei ihrem Projekt", { timeout: 60_000, vorLaden: downloadsHalten }, async ({ page, oeffne }) => {

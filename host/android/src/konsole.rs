@@ -252,7 +252,16 @@ impl Konsole {
     }
 
     pub fn ende(&self, exit_code: i32) {
-        self.innen().ende = Some(exit_code);
+        {
+            // Nach einem Abbruch der Hülle läuft der Programm-Faden noch aus: Seine Fragen bekommen „Ende der Eingabe“, auch eine offene
+            let mut i = self.innen();
+            i.ende = Some(exit_code);
+            i.eof = true;
+            if i.anfrage.take().is_some() {
+                i.antwort = Some(None);
+                self.geantwortet.notify_all();
+            }
+        }
         self.hinweis(&format!("— Programm beendet (Exit-Code {})", exit_code));
         self.post.sende_stand(art::ENDE, exit_code as i64, "");
     }
@@ -345,8 +354,10 @@ impl Konsole {
             i = self.geantwortet.wait(i).unwrap_or_else(|e| e.into_inner());
         };
         i.anfrage = None;
-        i.eof = antwort.is_none();
-        self.post.sende_stand(art::EINGABE, -1, "");
+        i.eof |= antwort.is_none();
+        if i.ende.is_none() {
+            self.post.sende_stand(art::EINGABE, -1, "");
+        }
         antwort
     }
 
@@ -692,6 +703,25 @@ mod tests {
             assert_eq!(alles(&k), vec![(soll, "x\n".into())]);
         }
         assert!(k.fehler_gemeldet());
+    }
+
+    #[test]
+    fn nach_dem_ende_fragt_niemand_mehr() {
+        // eine offene Frage: der Abbruch weckt sie
+        let k = Arc::new(konsole());
+        let k2 = k.clone();
+        let f = std::thread::spawn(move || k2.frage(false, "Name? "));
+        while sperre(&k.innen).anfrage.is_none() {
+            std::thread::yield_now();
+        }
+        k.ende(2);
+        assert_eq!(f.join().unwrap(), None);
+        // eine spätere: gleich „Ende der Eingabe“, und die Ansicht erfährt nichts davon
+        assert_eq!(k.frage(true, "Alter? "), None);
+        k.verbinde();
+        let arten: Vec<i32> = std::iter::from_fn(|| k.post.nimm()).map(|n| n.art).collect();
+        assert_eq!(arten, [art::KONSOLE, art::ENDE]);
+        assert_eq!(k.text(), "— Programm beendet (Exit-Code 2)\n");
     }
 
     #[test]

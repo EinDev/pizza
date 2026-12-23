@@ -15,6 +15,9 @@ interface Ansicht {
     /** Ist ab jetzt zu sehen bzw. nicht mehr (andere Ansicht vorn). */
     void gezeigt(boolean an);
 
+    /** Die App ist (wieder) zu sehen und diese Ansicht vorn. */
+    default void sichtbar() {}
+
     /** Vollbild ohne Systemleisten (Spiele)? Sonst hält die Hülle die Ränder für Leisten und Tastatur frei. */
     boolean vollbild();
 

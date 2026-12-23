@@ -4,6 +4,7 @@
 //!
 //! Hier steht nur das Verhalten; gezeichnet wird in `Steuerung.java`. Alle Längen in logischen Pixeln (dp ≙ CSS-Pixel).
 
+use crate::lage::Lage;
 use crate::zeichner::Tun;
 
 /// Bis zur vollen Auslenkung.
@@ -193,19 +194,79 @@ impl Steuerung {
     }
 }
 
-/// Bekommt die Steuerung einen Sprungknopf? Der Playground sieht nach, ob `"Leertaste"` im Quelltext steht; im Karton stehen die
-/// Texte des Programms unverändert (UTF-8) in den Daten.
-pub fn braucht_sprung(pkarton: &[u8]) -> bool {
-    const NAME: &[u8] = b"Leertaste";
-    let mut rest = pkarton;
-    while let Some(i) = rest.iter().position(|b| *b == NAME[0]) {
-        rest = &rest[i..];
-        if rest.starts_with(NAME) {
-            return true;
-        }
-        rest = &rest[1..];
+/// Finger ohne Handy-Steuerung: Jeder ist die linke Maustaste, auch ein zweiter, wie im Playground (`pointerdown` … in `ui/src/herd.js`)
+/// und im Fenster der EXE. Dazu die Rohbewegung, denn der Playground meldet sie auch ohne Mausfang.
+#[derive(Default)]
+pub struct Fingermaus {
+    /// Finger auf dem Schirm mit letzter Lage (logische Pixel)
+    finger: Vec<(i32, f64, f64)>,
+    /// Lage des Spielfelds und Gerätepixel je logischem Pixel
+    lage: Option<(Lage, f64)>,
+}
+
+impl Fingermaus {
+    pub fn lege(&mut self, lage: Lage, dichte: f64) {
+        self.lage = Some((lage, dichte));
     }
-    false
+
+    /// Lage in der Ansicht (Gerätepixel) → Pixel des Bildpuffers; auch neben dem Spielfeld (wie der Rand im Fenster der EXE).
+    pub fn zeiger(&self, x: f64, y: f64) -> Option<Tun> {
+        let (l, _) = self.lage.filter(|(l, _)| l.breite > 0 && l.hoehe > 0)?;
+        Some(Tun::Zeiger(
+            (x - l.x as f64) * l.puffer.0 as f64 / l.breite as f64,
+            (y - l.y as f64) * l.puffer.1 as f64 / l.hoehe as f64,
+        ))
+    }
+
+    /// Ein Finger (logische Pixel) → Eingaben für das Programm.
+    pub fn finger(&mut self, was: Finger, id: i32, x: f64, y: f64) -> Vec<Tun> {
+        let d = self.lage.map_or(1.0, |l| l.1);
+        let zeiger = self.zeiger(x * d, y * d);
+        let stelle = self.finger.iter().position(|f| f.0 == id);
+        match (was, stelle) {
+            (Finger::Unten, _) => {
+                self.finger.retain(|f| f.0 != id);
+                self.finger.push((id, x, y));
+                zeiger.into_iter().chain([Tun::Knopf(1, true)]).collect()
+            }
+            // Finger der eben entfernten Handy-Steuerung zählen nicht
+            (_, None) => Vec::new(),
+            (Finger::Bewegt, Some(i)) => {
+                let (_, x0, y0) = std::mem::replace(&mut self.finger[i], (id, x, y));
+                if (x, y) == (x0, y0) {
+                    return Vec::new();
+                }
+                [Tun::Bewegung(x - x0, y - y0)].into_iter().chain(zeiger).collect()
+            }
+            (Finger::Hoch, Some(i)) => {
+                self.finger.remove(i);
+                zeiger.into_iter().chain([Tun::Knopf(1, false)]).collect()
+            }
+            (Finger::Abbruch, Some(i)) => {
+                self.finger.remove(i);
+                vec![Tun::Loslassen]
+            }
+        }
+    }
+
+    /// Alle Finger vergessen (Fokus weg, die Handy-Steuerung übernimmt).
+    pub fn los(&mut self) -> Vec<Tun> {
+        if self.finger.is_empty() {
+            return Vec::new();
+        }
+        self.finger.clear();
+        vec![Tun::Knopf(1, false)]
+    }
+}
+
+/// Bekommt die Steuerung einen Sprungknopf? Der Playground sieht nach, ob `"Leertaste"` im Quelltext steht. Im Karton liegt jeder Text
+/// des Programms unverändert (UTF-8) hinter seinem Kopf: 1, Länge, 0, Adresse, je 4 Byte (`text` in
+/// `site/js/pizzaiolo/backend-wasm.js`). Der Kopf gehört zum Vergleich, sonst zählte auch „Springen mit Leertaste“.
+/// Dass der Pizzaiolo ihn noch so schreibt, prüft `ui/test/android.mjs`.
+pub fn braucht_sprung(pkarton: &[u8]) -> bool {
+    const KOPF: &[u8] = &[1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0];
+    const NAME: &[u8] = b"Leertaste";
+    pkarton.windows(16 + NAME.len()).any(|f| f.ends_with(NAME) && f.starts_with(KOPF))
 }
 
 #[cfg(test)]
@@ -299,8 +360,50 @@ mod tests {
 
     #[test]
     fn sprung_steht_im_karton() {
-        assert!(braucht_sprung(b"LeerLeertaste"));
-        assert!(!braucht_sprung(b"Leertast"));
+        let text = |t: &str| [&[1, 0, 0, 0, t.len() as u8, 0, 0, 0, 0, 0, 0, 0, 0x10, 0xb2, 0x10, 0], t.as_bytes()].concat();
+        assert!(braucht_sprung(&text("Leertaste")));
+        assert!(braucht_sprung(&[text("Leer"), text("Mit Leertaste"), text("Leertaste"), text("x")].concat()));
+        assert!(!braucht_sprung(&text("Leertast")));
         assert!(!braucht_sprung(b""));
+        // nur erwähnt: kein Knopf, wie im Playground
+        for nur in ["Schiessen mit Leertaste, E = Tuer", "Leertaste, dann Enter", "Mit Leertaste"] {
+            assert!(!braucht_sprung(&text(nur)), "{}", nur);
+        }
+    }
+
+    fn fingermaus() -> Fingermaus {
+        // 2 Gerätepixel je logischem; Spielfeld 1600 × 900 ab (100, 50), Puffer halb so fein
+        let mut f = Fingermaus::default();
+        f.lege(Lage { x: 100, y: 50, breite: 1600, hoehe: 900, puffer: (800, 450) }, 2.0);
+        f
+    }
+
+    #[test]
+    fn finger_ohne_mausfang_melden_lage_und_rohbewegung() {
+        let mut f = fingermaus();
+        assert_eq!(f.finger(Finger::Unten, 0, 100.0, 50.0), [Tun::Zeiger(50.0, 25.0), Tun::Knopf(1, true)]);
+        assert_eq!(f.finger(Finger::Bewegt, 0, 125.0, 58.0), [Tun::Bewegung(25.0, 8.0), Tun::Zeiger(75.0, 33.0)]);
+        assert_eq!(f.finger(Finger::Bewegt, 0, 125.0, 58.0), [], "steht still");
+        assert_eq!(f.finger(Finger::Hoch, 0, 125.0, 58.0), [Tun::Zeiger(75.0, 33.0), Tun::Knopf(1, false)]);
+        assert_eq!(f.finger(Finger::Bewegt, 0, 1.0, 1.0), []);
+        // neu aufgesetzt: der Sprung dahin ist keine Bewegung
+        assert_eq!(f.finger(Finger::Unten, 0, 50.0, 25.0), [Tun::Zeiger(0.0, 0.0), Tun::Knopf(1, true)]);
+    }
+
+    #[test]
+    fn ein_zweiter_finger_zaehlt_wie_im_playground() {
+        let mut f = fingermaus();
+        f.finger(Finger::Unten, 0, 50.0, 25.0);
+        assert_eq!(f.finger(Finger::Unten, 3, 150.0, 25.0), [Tun::Zeiger(100.0, 0.0), Tun::Knopf(1, true)]);
+        assert_eq!(f.finger(Finger::Hoch, 3, 150.0, 25.0), [Tun::Zeiger(100.0, 0.0), Tun::Knopf(1, false)]);
+        // der erste liegt noch
+        assert_eq!(f.finger(Finger::Bewegt, 0, 51.0, 25.0), [Tun::Bewegung(1.0, 0.0), Tun::Zeiger(1.0, 0.0)]);
+        assert_eq!(f.finger(Finger::Abbruch, 0, 51.0, 25.0), [Tun::Loslassen]);
+        f.finger(Finger::Unten, 1, 50.0, 25.0);
+        assert_eq!(f.los(), [Tun::Knopf(1, false)]);
+        assert_eq!(f.finger(Finger::Hoch, 1, 50.0, 25.0), [], "die Steuerung hat übernommen");
+        assert_eq!(f.los(), []);
+        // Fläche noch nicht ausgelegt: Knopf ja, Lage unbekannt
+        assert_eq!(Fingermaus::default().finger(Finger::Unten, 0, 1.0, 1.0), [Tun::Knopf(1, true)]);
     }
 }

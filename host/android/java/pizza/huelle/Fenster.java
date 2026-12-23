@@ -20,9 +20,9 @@ import java.util.Collections;
 
 /**
  * Herd-Fenster: eine {@link SurfaceView}, auf die der Herd-Faden in Rust direkt zeichnet (Vulkan bzw. OpenGL ES), und die Eingaben.
- * Ein Finger ist die linke Maustaste, dazu Maus und Tastatur, wie im Fenster der EXE. Will das Programm die Maus fangen, bekommt es
+ * Finger sind die linke Maustaste, dazu Maus und Tastatur, wie im Fenster der EXE. Will das Programm die Maus fangen, bekommt es
  * am Touchscreen die Handy-Steuerung des Playgrounds; mit angeschlossener Maus fängt der nächste Klick ins Bild sie, Esc gibt sie
- * frei. Wo das Spielfeld liegt und was die Steuerung tut, rechnet Rust ({@code src/lage.rs}, {@code src/steuerung.rs}).
+ * frei. Wo das Spielfeld liegt und was Finger und Steuerung tun, rechnet Rust ({@code src/lage.rs}, {@code src/steuerung.rs}).
  */
 final class Fenster implements Ansicht, SurfaceHolder.Callback {
     /** Bei gefangener Touchpad-Fläche: So viele Mauspixel entsprechen ihrer ganzen Breite. */
@@ -37,8 +37,6 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     private static Fenster aktuell;
     private boolean geschlossen;
     private int knoepfe;
-    /** Finger, der als Maus zählt (−1 = keiner); weitere Finger zählen nicht. */
-    private int finger = -1;
     /** Letzte Lage der Maus für die Rohbewegung, NaN = unbekannt. */
     private float mausX = Float.NaN, mausY;
     /** Gedrückte Tasten mit dem gemeldeten Namen: Beim Loslassen kann die Umschalttaste schon oben sein (A gedrückt, a losgelassen). */
@@ -126,8 +124,6 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
     private void zeigeSteuerung() {
         if (fang == 0 || steuerung != null || aktuell != this || buehne.hasPointerCapture()
                 || !huelle.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) return;
-        // ein Finger, der bis eben die Maus war, ist es nicht mehr
-        finger = -1;
         setzeKnoepfe(0);
         steuerung(true, fang == 2);
         steuerung = new Steuerung(huelle, !hilfeGezeigt);
@@ -155,7 +151,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
                 : Collections.<Rect>emptyList());
     }
 
-    /** Alle Finger eines Ereignisses an die Steuerung. */
+    /** Alle Finger eines Ereignisses an Rust: für die Handy-Steuerung, ohne sie als linke Maustaste. */
     private void steuere(MotionEvent e) {
         int art = e.getActionMasked();
         if (art == MotionEvent.ACTION_MOVE || art == MotionEvent.ACTION_CANCEL) {
@@ -166,7 +162,7 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
             boolean handballen = Build.VERSION.SDK_INT >= 33 && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
             steuere(e, e.getActionIndex(), handballen ? 3 : 2);
         }
-        steuerung.zeichne();
+        if (steuerung != null) steuerung.zeichne();
     }
 
     private void steuere(MotionEvent e, int i, int was) {
@@ -315,24 +311,8 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
             mausFrei();
             zeigeSteuerung();
         }
-        if (steuerung != null) {
-            steuere(e);
-            return true;
-        }
-        if (art == MotionEvent.ACTION_CANCEL) {
-            allesLos();
-            return true;
-        }
-        if (art == MotionEvent.ACTION_DOWN) finger = e.getPointerId(0);
-        int i = finger < 0 ? -1 : e.findPointerIndex(finger);
-        if (i < 0) return true;
-        zeige(e.getX(i), e.getY(i));
-        if (art == MotionEvent.ACTION_DOWN) {
-            setzeKnoepfe(1);
-        } else if (art == MotionEvent.ACTION_UP || art == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == i) {
-            finger = -1;
-            setzeKnoepfe(0);
-        }
+        if (steuerung == null && art == MotionEvent.ACTION_CANCEL) allesLos();
+        else steuere(e);
         return true;
     }
 
@@ -345,20 +325,13 @@ final class Fenster implements Ansicht, SurfaceHolder.Callback {
         }
         mausX = x;
         mausY = y;
-        zeige(x, y);
-    }
-
-    /** Lage in der Ansicht → Pixel des Bildpuffers; auch neben dem Spielfeld (wie der Rand im Fenster der EXE). */
-    private void zeige(float x, float y) {
-        if (lage[2] == 0 || lage[3] == 0) return;
-        zeiger((x - lage[0]) * lage[4] / lage[2], (y - lage[1]) * lage[5] / lage[3]);
+        zeiger(x, y);
     }
 
     /** Fokus weg, Geste abgebrochen, andere Ansicht vorn. */
     private void allesLos() {
         if (aktuell != this) return;
         knoepfe = 0;
-        finger = -1;
         mausX = Float.NaN;
         tasten.clear();
         loslassen();

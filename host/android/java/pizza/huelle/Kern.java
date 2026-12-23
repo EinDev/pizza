@@ -31,11 +31,15 @@ final class Kern {
         }
     }
 
-    /** Verbindet die Activity; der erste Aufruf im Prozess startet das Programm. */
-    static void verbinde(Huelle h) {
+    /**
+     * Verbindet die Activity; der erste Aufruf im Prozess startet das Programm. {@code geoeffnet}: vom Nutzer, nicht von Android neu
+     * aufgebaut. {@code true}: Der Lauf ist schon zu Ende, es braucht einen neuen ({@link Neustart}).
+     */
+    static boolean verbinde(Huelle h, boolean geoeffnet) {
+        // Auch vor einem Neustart: Die alte Activity beendet sonst den Prozess, bevor er begonnen hat ({@link #trenne})
         huelle = h;
         Context app = h.getApplicationContext();
-        starte(app.getAssets(), app.getFilesDir().getPath());
+        return starte(app.getAssets(), app.getFilesDir().getPath(), geoeffnet);
     }
 
     /** {@code false}: Eine andere Activity hat schon übernommen (die App wurde gleich nach dem Verlassen wieder geöffnet). */
@@ -74,7 +78,7 @@ final class Kern {
         }
     }
 
-    private static native void starte(AssetManager anlagen, String datenordner);
+    private static native boolean starte(AssetManager anlagen, String datenordner, boolean geoeffnet);
     private static native void sichtbar(boolean an);
     private static native int naechste();
     private static native long zahl();

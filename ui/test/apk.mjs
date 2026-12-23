@@ -59,6 +59,9 @@ for (const utf8 of [false, true]) {
 
 // ---------- Name, Kennung, Version ----------
 for (const [ein, aus] of [["", "pizza"], [null, "pizza"], ["  \n\t ", "pizza"], ["\u200d\ufe0f", "pizza"], ["Spiel.pizza", "Spiel"], ["a\ud800b\udc00\udc00", "ab"], ["\u202eexe.apk", "exe.apk"],
+  // Unsichtbares allein ist kein Name; Schreibrichtungszeichen entfallen überall, Verbinder in Emojis bleiben
+  ["\u3164", "pizza"], ["\u2800\u2800", "pizza"], ["\u00ad", "pizza"], ["\u2060", "pizza"], ["\u115f\u1160\uffa0", "pizza"], ["\u{e0041}", "pizza"], ["\u061c\u206a\u206f", "pizza"],
+  ["\u061ca\u206ab\u206f", "ab"], ["👨‍🍳❤️", "👨‍🍳❤️"], ["\u3164x", "\u3164x"],
   ["Luigi's \"<&>\"\n x", "Luigi's \"<&>\" x"], ["x".repeat(500), "x".repeat(80)], ["🍕".repeat(100), "🍕".repeat(80)]]) assert.equal(PizzaApk.anzeigename(ein), aus);
 const ida = await PizzaApk.anwendungsId("a");
 assert.match(ida, /^pizza\.app\.p[0-9a-f]{20}$/);
@@ -73,6 +76,15 @@ await assert.rejects(baue({ schluessel: undefined }), /Signaturschlüssel fehlt/
   const vorher = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 60000);
   const m = liesZip(await baue({ versionCode: undefined }))["AndroidManifest.xml"].daten;
   assert.ok([0, 1, 2].some((i) => { const b = Buffer.alloc(5); b[0] = 0x10; b.writeUInt32LE(vorher + i, 1); return m.includes(b); }));
+}
+
+{ // Höher als beim letzten Mal, auch wenn die Uhr damals vorging
+  const uhr = PizzaApk.versionCode();
+  assert.ok(Math.abs(uhr - (Date.now() - Date.UTC(2020, 0, 1)) / 60000) <= 1);
+  assert.equal(PizzaApk.versionCode(uhr + 60), uhr + 61);
+  assert.ok(PizzaApk.versionCode(7) >= uhr);
+  assert.equal(PizzaApk.versionCode(2100000000), 2100000000, "an der Grenze gleich: Android nimmt gleiche Nummern an");
+  for (const v of [null, NaN, -5, 1.5, "9999999", 2100000001]) assert.ok(PizzaApk.versionCode(v) - uhr <= 1, String(v));
 }
 
 // ---------- Symbol ----------
@@ -188,6 +200,21 @@ const fetch = async (url) => { geholt.push(url); return { ok: true, status: 200,
     await assert.rejects(schluessel.laden("{}"), code("KEIN_WEBCRYPTO"));
   } finally { Object.defineProperty(globalThis, "crypto", echt); }
   assert.deepEqual(geholt, []);
+}
+{ // Chromium 80 bis 102 kennt DecompressionStream, aber kein „deflate-raw“; ältere kennen beides nicht: Meldung vor dem Download
+  const echt = globalThis.DecompressionStream;
+  const alt = code("BROWSER_ZU_ALT", /Browser ist zu alt/);
+  for (const ersatz of [undefined, class { constructor(f) { if (f !== "gzip") throw new TypeError("Unsupported compression format"); } }]) {
+    globalThis.DecompressionStream = ersatz;
+    geholt = [];
+    try {
+      assert.throws(PizzaApk.pruefeUmgebung, alt);
+      await assert.rejects(PizzaExe.baue(pkarton, ziel, { fetch, projektId: "p1" }), alt);
+      await assert.rejects(baue(), alt, "auch ohne Vorprüfung nicht „Vorlage beschädigt“");
+    } finally { globalThis.DecompressionStream = echt; }
+    assert.deepEqual(geholt, []);
+  }
+  PizzaApk.pruefeUmgebung();
 }
 
 console.log("apk: ok");

@@ -206,8 +206,20 @@ final class Konsole implements Ansicht {
 
     @Override
     public void gezeigt(boolean an) {
-        // Gleich und nicht erst nach NACH_ANTWORT_MS: Die nächste Ansicht will die Tastatur vielleicht selbst
-        if (!an) eingabeWeg();
+        if (!an) {
+            // Gleich und nicht erst nach NACH_ANTWORT_MS: Die nächste Ansicht will die Tastatur vielleicht selbst
+            eingabeWeg();
+            return;
+        }
+        plane();
+        // Die Frage kam, als die Konsole noch verdeckt war: Den Fokus hat dann der erste Knopf bekommen
+        if (offen) frage();
+    }
+
+    /** Die App ist wieder zu sehen. */
+    @Override
+    public void sichtbar() {
+        plane();
     }
 
     @Override
@@ -295,6 +307,12 @@ final class Konsole implements Ansicht {
     private void hole() {
         // Eine abgelöste Ansicht (Ende einer Auswahl beim Wechsel hell/dunkel) nähme der neuen sonst Stücke weg
         if (auswahl != null || !Kern.verbunden(huelle)) return;
+        // Was niemand sieht, wird auch nicht gesetzt: Verdeckte Blöcke misst Android erst beim Zurückkommen, alle in einem Bild, und die
+        // App stünde. Der Text wartet in der Mitschrift; danach geht es wie nach einer Flut ans Ende (vorspulen).
+        if (!huelle.zeigt(this)) {
+            letztesBild = 0;
+            return;
+        }
         long jetzt = SystemClock.uptimeMillis();
         if (letztesBild != 0) menge = jetzt - letztesBild > BILD_MS ? Math.max(200, menge / 2) : Math.min(16000, menge * 2);
         letztesBild = jetzt;
@@ -502,6 +520,11 @@ final class Konsole implements Ansicht {
             setze(entwurf);
             entwurf = "";
         }
+        frage();
+    }
+
+    /** Eingabezeile mit Fokus und Tastatur. */
+    private void frage() {
         zeile.setVisibility(View.VISIBLE);
         feld.requestFocus();
         folgen = true;

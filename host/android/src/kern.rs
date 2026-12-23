@@ -23,15 +23,14 @@ pub extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _: *mut c_void) -> jint {
     })
 }
 
-/// `static native void starte(AssetManager anlagen, String datenordner)`: startet das Programm beim ersten Aufruf im
-/// Prozess; danach verbindet sich nur die neue Activity.
+/// `static native boolean starte(AssetManager anlagen, String datenordner, boolean geoeffnet)`: startet das Programm beim ersten
+/// Aufruf im Prozess; danach verbindet sich nur die neue Activity. `true`: der Lauf ist vorbei, neu starten ([`Lauf::verbinde`](crate::lauf::Lauf::verbinde)).
 #[no_mangle]
-pub extern "system" fn Java_pizza_huelle_Kern_starte(env: *mut JNIEnv, _k: jclass, anlagen: jobject, ordner: jstring) {
+pub extern "system" fn Java_pizza_huelle_Kern_starte(env: *mut JNIEnv, _k: jclass, anlagen: jobject, ordner: jstring, geoeffnet: jboolean) -> jboolean {
     grenze(|| {
         let (l, neu) = lege_an(|| Post::neu(Box::new(wecke)));
         if !neu {
-            l.verbinde();
-            return;
+            return l.verbinde(geoeffnet);
         }
         // Verweis bleibt bis zum Prozessende: die eingeblendete Datei gehört dem AssetManager
         let anlagen = unsafe { ((**env).v1_6.NewGlobalRef)(env, anlagen) };
@@ -39,6 +38,7 @@ pub extern "system" fn Java_pizza_huelle_Kern_starte(env: *mut JNIEnv, _k: jclas
             Some(p) => l.starte(p, Some(PathBuf::from(rust_text(env, ordner)).join("vorrat")), grafik),
             None => l.abbruch(KEIN_PROGRAMM),
         }
+        false
     })
 }
 

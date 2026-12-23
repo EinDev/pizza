@@ -75,6 +75,13 @@ impl Post {
         self.sende(art, zahl, text);
     }
 
+    /// Wie [`Post::sende_stand`], aber eine noch nicht abgeholte 0 („aus“) bleibt vor dem neuen Wert liegen: Aus und gleich wieder an
+    /// ist für den Empfänger ein neuer Anfang und nicht dasselbe wie „war die ganze Zeit an“.
+    pub fn sende_schalter(&self, art: i32, zahl: i64) {
+        sperre(&self.fach).retain(|n| n.art != art || (zahl != 0 && n.zahl == 0));
+        self.sende(art, zahl, "");
+    }
+
     /// Vor alle anderen (Stand für eine neue Activity); weckt nicht.
     pub fn sende_vorn(&self, art: i32, zahl: i64) {
         sperre(&self.fach).push_front(Nachricht { art, zahl, text: String::new() });
@@ -116,6 +123,19 @@ mod tests {
         assert_eq!(p.nimm(), None);
         p.sende(art::KONSOLE, 0, "");
         assert_eq!(n.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn schalter_behaelt_das_aus_vor_dem_an() {
+        let p = Post::neu(Box::new(|| {}));
+        let mut soll = |folge: &[i64], rest: &[i64]| {
+            folge.iter().for_each(|z| p.sende_schalter(art::MAUSFANG, *z));
+            assert_eq!(std::iter::from_fn(|| p.nimm()).map(|n| n.zahl).collect::<Vec<_>>(), rest, "{:?}", folge);
+        };
+        soll(&[1], &[1]);
+        soll(&[0, 1], &[0, 1]);
+        soll(&[0, 1, 0, 2, 0, 1, 1], &[0, 1]);
+        soll(&[1, 0], &[0]);
     }
 
     #[test]

@@ -3,11 +3,11 @@
 //
 // Android ersetzt eine installierte App nur, wenn BEIDES gleich ist: der Schlüssel (PizzaApk) und die Kennung, aus der der
 // Paketname entsteht (projektId, sonst die ID des Projekts in diesem Browser). Nach „Browserdaten gelöscht“ oder auf einem anderen
-// Gerät sind auch die Projekt-IDs neu – deshalb merkt sich der Playground die gebauten Apps ({ kennung, name }), legt sie der
+// Gerät sind auch die Projekt-IDs neu – deshalb merkt sich der Playground die gebauten Apps ({ kennung, name, versionCode }), legt sie der
 // Sicherungsdatei bei und bietet Apps ohne Projekt beim Bauen zum Aktualisieren an.
 const $ = (id) => document.getElementById(id);
 
-export const APPS = "pizza.androidApps";                 // [{ kennung, name, schluessel (Fingerabdruck), gesichert }]
+export const APPS = "pizza.androidApps";                 // [{ kennung, name, schluessel (Fingerabdruck), gesichert, versionCode? }]
 export const SCHLUESSEL_STAND = "pizza.androidSchluessel"; // { fingerabdruck, gesichert: Zeit | null } – nie der Schlüssel selbst
 const MAX_APPS = 300;
 const SYMBOL_GROESSE = 432, SYMBOL_SICHTBAR = 288;       // adaptives Symbol: 108 dp, sichtbar bleiben die mittleren 72 dp
@@ -29,36 +29,47 @@ export function merkeApps(speicher, neu) {
   speicher.setze(APPS, JSON.stringify([...neu, ...leseApps(speicher).filter((a) => !weg.has(a.kennung))].slice(0, MAX_APPS)));
 }
 
+/** versionCode des letzten Baus als Feld; ohne (ältere Einträge) oder unbrauchbar: keins. Grenzen wie in site/js/apk.js. */
+const mitVersion = (v) => (Number.isInteger(v) && v >= 1 && v <= 2100000000 ? { versionCode: v } : {});
+
 /** Schlüssel-Sicherung (PizzaApk.schluessel.sichern) um die damit unterschriebenen Apps ergänzen → Text der Datei. */
 export function ergaenzeSicherung(text, apps) {
   const j = JSON.parse(text);
-  j.apps = apps.filter((a) => a.schluessel === j.fingerabdruck).map(({ kennung, name }) => ({ kennung, name }));
+  j.apps = apps.filter((a) => a.schluessel === j.fingerabdruck).map(({ kennung, name, versionCode }) => ({ kennung, name, ...mitVersion(versionCode) }));
   return JSON.stringify(j, null, 2) + "\n";
 }
 
-/** Apps aus einer Sicherungsdatei (die Datei selbst hat PizzaApk.schluessel.laden schon geprüft). */
-export function appsAusSicherung(text, fingerabdruck) {
+/**
+ * Apps aus einer Sicherungsdatei (die Datei selbst hat PizzaApk.schluessel.laden schon geprüft). `da`: hier gemerkte Apps – der höhere
+ * versionCode gilt, denn eine alte Sicherung weiß nichts von späteren Bauten.
+ */
+export function appsAusSicherung(text, fingerabdruck, da = []) {
   let j = null;
   try { j = JSON.parse(String(text).replace(/^\ufeff/, "")); } catch (e) { /* keine Apps */ }
   return (j && Array.isArray(j.apps) ? j.apps : []).filter(istApp).slice(0, MAX_APPS)
-    .map((a) => ({ kennung: a.kennung, name: a.name.slice(0, 80), schluessel: fingerabdruck, gesichert: true }));
+    .map((a) => {
+      const hier = da.find((x) => x.kennung === a.kennung);
+      const versionen = [a, hier].flatMap((x) => Object.values(mitVersion(x && x.versionCode)));
+      return { kennung: a.kennung, name: a.name.slice(0, 80), schluessel: fingerabdruck, gesichert: true, ...mitVersion(Math.max(...versionen)) };
+    });
 }
 
 /**
  * Welche App kann das Projekt werden? Die eigene (neu oder schon gebaut) und gemerkte Apps, zu denen es hier kein Projekt mehr
  * gibt. Vorgewählt: die zuletzt gebaute, sonst eine verwaiste gleichen Namens, sonst die eigene.
  * Die Vorgabenamen „willkommen“ und „unbenannt-1“ zählen nicht als gleich: So heißen auch ganz andere Projekte, und sie
- * überschrieben die installierte App.
+ * überschrieben die installierte App. Bei fremden Projekten (`fremd`: aus einem geteilten Link) zählt der Name nie: Den hat ein
+ * anderer gewählt, und sein Programm bekäme die App des Nutzers samt ihren Vorratskammern.
  * @returns {{ wahl: [{ kennung, name, neu }], vorwahl: string }}
  */
-export function appWahl({ projektId, kennung, name, apps, fingerabdruck, belegt }) {
+export function appWahl({ projektId, kennung, name, apps, fingerabdruck, belegt, fremd = false }) {
   const passend = apps.filter((a) => !fingerabdruck || a.schluessel === fingerabdruck);
   const eigene = passend.find((a) => a.kennung === projektId);
   const wahl = [{ kennung: projektId, name: eigene ? eigene.name : name, neu: !eigene }];
   for (const a of passend) if (a.kennung !== projektId && (a.kennung === kennung || !belegt.has(a.kennung))) wahl.push({ kennung: a.kennung, name: a.name, neu: false });
   const klein = (s) => String(s).trim().toLowerCase();
   const da = (k) => wahl.some((w) => w.kennung === k);
-  const gleich = !eigene && !/^(willkommen|unbenannt(-\d+)?)$/.test(klein(name)) && wahl.find((w) => !w.neu && klein(w.name) === klein(name));
+  const gleich = !fremd && !eigene && !/^(willkommen|unbenannt(-\d+)?)$/.test(klein(name)) && wahl.find((w) => !w.neu && klein(w.name) === klein(name));
   return { wahl, vorwahl: kennung && da(kennung) ? kennung : gleich ? gleich.kennung : projektId };
 }
 
@@ -187,7 +198,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
         s = await PA.schluessel.laden(text, { ersetzen: true });
       }
       merkeStand(s, Date.now());
-      const apps = appsAusSicherung(text, s.fingerabdruck);
+      const apps = appsAusSicherung(text, s.fingerabdruck, leseApps(speicher));
       merkeApps(speicher, apps);
       zeigeStand();
       zeigeWahl();
@@ -202,6 +213,7 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     const p = projekt.aktiv(), s = stand();
     const { wahl, vorwahl } = appWahl({
       projektId: p.id, kennung: p.app && p.app.kennung, name: name(), apps: leseApps(speicher), fingerabdruck: s && s.fingerabdruck, belegt: projekt.belegteKennungen(),
+      fremd: /^teilen:/.test(p.quelle || ""),
     });
     wahlFeld.replaceChildren(...wahl.map((w) => {
       const o = document.createElement("option");
@@ -277,12 +289,15 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
     async zeige(an) {
       feld.hidden = !an;
       if (!an) return null;
-      try { (await holePacker()).pruefeUmgebung(); } catch (e) { return e.code === "KEIN_WEBCRYPTO" ? e.message : null; } // Ladefehler: beim Bauen noch einmal versuchen
+      try { (await holePacker()).pruefeUmgebung(); } catch (e) { return ["KEIN_WEBCRYPTO", "BROWSER_ZU_ALT"].includes(e.code) ? e.message : null; } // Ladefehler: beim Bauen noch einmal versuchen
       return null;
     },
     sperre(an) { feld.disabled = an; },
     /** Was gebaut wird, beim Klick festgehalten: Der Dialog lässt sich schließen und das Projekt wechseln, während gebaut wird. */
-    plan: () => ({ id: projekt.aktiv().id, name: name(), kennung: wahlFeld.value || projekt.aktiv().id, symbol }),
+    plan() {
+      const p = projekt.aktiv(), kennung = wahlFeld.value || p.id;
+      return { id: p.id, name: name(), kennung, symbol, eigene: kennung === p.id || kennung === (p.app && p.app.kennung) };
+    },
     /** Schlüssel holen und Optionen für PizzaExe.baue; null = der Nutzer hat abgebrochen. `melde(anteil 0…1)`: Vorlage laden. */
     async vorbereiten(plan, ziel, melde) {
       const PA = await holePacker(), { kennung } = plan;
@@ -294,10 +309,16 @@ export function erstelleAndroidTeil({ speicher, frage, ladeDatei, projekt }) {
         const ja = await frage("Anderer Schlüssel", "„" + alt.name + "“ wurde zuletzt mit einem anderen Schlüssel gebaut. Android nimmt die neue Datei nicht als Update an: " +
           "Du müsstest die installierte App erst deinstallieren und verlierst dabei ihre Spielstände. Hast du eine Sicherung des alten Schlüssels, brich ab und lade sie.", "Trotzdem bauen", "Abbrechen");
         if (!ja) { bereich.open = true; zeigeStand(); return null; }
+      } else if (alt && !plan.eigene) {
+        // Nur beim ersten Mal; danach steht die Kennung am Projekt
+        const ja = await frage("App ersetzen?", "Beim Installieren wird „" + alt.name + "“ durch dieses Projekt ersetzt. Es bekommt auch ihre Vorratskammern, also gespeicherte " +
+          "Spielstände und Daten. Mach das nur, wenn es dieselbe App ist. Sonst brich ab und wähle bei „Installierte App“ etwas anderes.", "Aktualisieren", "Abbrechen");
+        if (!ja) return null;
       }
+      const versionCode = PA.versionCode(alt && alt.versionCode);
       return {
-        app: { kennung, name: plan.name, schluessel: schluessel.fingerabdruck, gesichert: !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck) }, projekt: plan.id,
-        optionen: { name: plan.name, projektId: kennung, schluessel, symbol: plan.symbol || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
+        app: { kennung, name: plan.name, schluessel: schluessel.fingerabdruck, gesichert: !!(alt && alt.gesichert && alt.schluessel === schluessel.fingerabdruck), versionCode }, projekt: plan.id,
+        optionen: { name: plan.name, projektId: kennung, schluessel, versionCode, symbol: plan.symbol || undefined, fetch: fetchMitFortschritt(ziel.groesse, melde) },
       };
     },
     /** Nach dem Download: App merken, bei Bedarf an die Sicherung erinnern. */

@@ -6,8 +6,10 @@
  *     bilderordner    Bildschirmfotos und bei Fehlern das Geräteprotokoll
  * Wie der Download im Playground: Pizzaiolo kompiliert, PizzaExe/PizzaApk packen und signieren, dann installieren und bedienen.
  *   Konsole  Mitschrift (mit getippter Eingabe) = Ereignisse des Interpreters; ungefangene Ananas; Vorratskammern überleben den Neustart
- *            und liegen byte-gleich wie bei bin/pizza.js (braucht root per adb, also Emulator-Images ohne Play Store)
- *   Herd     zeichnet und bewegt sich, Zurück beendet; Mitschrift eines Spiels, das sein Fenster schließt und neu öffnet = Interpreter
+ *            und liegen byte-gleich wie bei bin/pizza.js (braucht root per adb, also Emulator-Images ohne Play Store);
+ *            eine Ausgabeflut baut hinter dem Startbildschirm keine Ansichten auf
+ *   Herd     zeichnet und bewegt sich, Zurück beendet; Mitschrift eines Spiels, das sein Fenster schließt und neu öffnet = Interpreter;
+ *            Finger mit und ohne Mausfang, zweite Frage mit Fokus in der Eingabezeile, gleich nach Zurück wieder öffnen
  *   Theke    Fenster zeigt Schilder und reagiert auf den Knopf; Zurück beendet
  * Nur Theke-Programme dürfen eine WebView anlegen. Umgebung: ANDROID_HOME, ANDROID_SERIAL, PIZZA_ZEITFAKTOR (langsame Emulatoren),
  * PIZZA_NUR (z. B. herd,theke).
@@ -63,7 +65,7 @@ function schirm(paket) {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((x) => [x[1], klartext(x[2])]));
     const [l, o, r, u] = (a.bounds || '').match(/-?\d+/g)?.map(Number) || [0, 0, 0, 0];
-    return { paket: a.package, klasse: a.class, text: a.text, beschreibung: a['content-desc'], x: (l + r) >> 1, y: (o + u) >> 1 };
+    return { paket: a.package, klasse: a.class, text: a.text, beschreibung: a['content-desc'], fokus: a.focused === 'true', x: (l + r) >> 1, y: (o + u) >> 1 };
   }).filter((k) => k.paket === paket);
 }
 const tippe = (k) => shell('input', 'tap', String(k.x), String(k.y));
@@ -183,6 +185,24 @@ async function konsole() {
   starte(p2);
   vergleiche(await warteAufEnde(p2), erwartet(falsch, {}), 'ungefangene Ananas, Exit-Code 1');
   foto('konsole-ananas');
+
+  // Ausgabeflut hinter dem Startbildschirm: Verdeckte Ansichten misst Android erst beim Zurückkommen, alle in einem Bild
+  const p3 = await installiere('flut', 'salami n = 0;\nsolange (ja) { n = n + 1; Bote.sage(("Zeile " + n)); }\n');
+  const ansichten = () => Number((/Views:\s+(\d+)/.exec(shell('dumpsys', 'meminfo', p3)) || [])[1]);
+  // Kein uiautomator: Es wartet auf einen ruhigen Bildschirm, und den gibt es hier nie
+  const rollt = async () => { const a = pixel().rgba; await schlafe(1000); return !a.equals(pixel().rgba); };
+  starte(p3);
+  ok(await bis(() => ansichten() > 12 && rollt(), 60), 'Flut läuft');
+  shell('input', 'keyevent', 'KEYCODE_HOME');
+  await schlafe(2000 * FAKTOR);
+  const vorher = ansichten();
+  await schlafe(10000 * FAKTOR);
+  const nachher = ansichten();
+  ok(vorher > 0 && nachher <= vorher, 'verdeckt kommen keine Ansichten dazu (' + vorher + ' → ' + nachher + ')');
+  shell('am', 'start', '-W', '-n', p3 + '/pizza.huelle.Huelle');
+  ok(await bis(() => (shell('dumpsys', 'window').match(/mCurrentFocus=.*/g) || []).some((z) => z.includes(p3)) && rollt()), 'wieder vorn läuft sie weiter');
+  zurueck();
+  ok(await bis(() => !prozess(p3)), 'Zurück beendet auch die Flut');
 }
 
 async function vorrat() {
@@ -241,6 +261,47 @@ async function herd() {
   const p3 = await installiere('kniff', kniff);
   starte(p3);
   vergleiche(await warteAufEnde(p3, 60), erwartet(kniff, { uiEreignisse: takte }), 'nach gefangener Ananas geht das Spiel weiter');
+
+  // Gleich nach „Zurück“ wieder geöffnet: ein neuer Lauf, auch wenn der alte Prozess noch da ist
+  starte(paket);
+  await bis(() => tomate().n > 60, 60);
+  shell('input keyevent KEYCODE_BACK; sleep 1; am start -n ' + paket + '/pizza.huelle.Huelle');
+  await schlafe(10000 * FAKTOR);
+  ok(await bis(() => prozess(paket) && tomate().n > 60, 60), 'gleich wieder geöffnet: das Spiel läuft');
+  shell('am', 'force-stop', paket);
+
+  // Zwei Fragen aus dem Spiel: Die Konsole kommt jedes Mal erst nach vorn, getippt wird ohne die Zeile anzutippen
+  const fragen = 'Herd herd = neu Herd("Fragen", breite: 160, hoehe: 90);\nherd.kreis(80, 45, 20);\nherd.backe(() -> {\n'
+    + '    falls (herd.bildnummer() == 5 || herd.bildnummer() == 60) { Bote.sage(("Ciao " + Bestellannahme.frage(("Name? ")))); }\n'
+    + '    falls (herd.bildnummer() == 70) { wirf neu LaufzeitAnanas("Feierabend"); }\n});\n';
+  const p4 = await installiere('fragen', fragen), namen = ['Ada', 'Bo'];
+  starte(p4);
+  for (const [i, n] of namen.entries()) {
+    const da = await bis(() => { const k = schirm(p4), f = eingabefeld(k); return f && mitschrift(k).split('Name? ').length === i + 2 && f; }, 60);
+    if (!ok(!!da && da.fokus, 'Frage ' + (i + 1) + ' aus dem Spiel: die Eingabezeile hat den Fokus')) foto('herd-frage-' + (i + 1));
+    shell('input', 'text', n);
+    shell('input', 'keyevent', 'KEYCODE_ENTER');
+  }
+  const antworten = namen.slice();
+  vergleiche(await warteAufEnde(p4, 60), erwartet(fragen, { uiEreignisse: Array(80).fill(takte[0]), onEingabe: () => antworten.shift() }), 'beide Antworten kommen an');
+
+  // Finger: Rohbewegung ohne Mausfang; Mausfang aus und im selben Takt wieder an – die Steuerung fängt danach neu
+  const finger = 'Herd herd = neu Herd("Finger", breite: 640, hoehe: 360);\nherd.kreis(320, 180, 40);\nsalami schritt = 0;\nherd.backe(() -> {\n'
+    + '    falls (schritt == 0 && herd.maus() && herd.mausDX() < -2) { schritt = 1; Bote.sage(("gezogen")); herd.mausFangen(ja); }\n'
+    + '    sonst falls (schritt == 1 && herd.mausGefangen()) { schritt = 2; Bote.sage(("gefangen")); herd.mausFangen(nein); herd.mausFangen(ja); }\n'
+    + '    sonst falls (schritt == 2 && !herd.mausGefangen()) { schritt = 3; Bote.sage(("frei")); }\n'
+    + '    sonst falls (schritt == 3 && herd.mausGefangen()) { schritt = 4; Bote.sage(("wieder gefangen")); }\n'
+    + '    sonst falls (schritt == 4 && herd.mausDX() < -2) { Bote.sage(("umgesehen")); wirf neu LaufzeitAnanas("Feierabend"); }\n});\n';
+  const p5 = await installiere('finger', finger);
+  starte(p5);
+  const { breite: b, hoehe: h } = pixel();
+  let t = '';
+  await bis(() => {
+    // rechte Hälfte, nach links: Umsehen
+    shell('input', 'swipe', String(Math.round(b * 0.85)), String(h >> 1), String(Math.round(b * 0.6)), String(h >> 1), '400');
+    return BEENDET.test(t = mitschrift(schirm(p5)));
+  }, 90);
+  ok(t.startsWith('gezogen\ngefangen\nfrei\nwieder gefangen\numgesehen\n'), 'Wischen dreht den Blick mit und ohne Mausfang, auch nach nein und ja in einem Takt: ' + JSON.stringify(t));
 }
 
 async function theke() {

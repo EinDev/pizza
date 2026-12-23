@@ -280,7 +280,7 @@ impl<G: Grafik> Zeichner<G> {
     }
 
     fn melde_fang(&self) {
-        self.lauf.post.sende_stand(art::MAUSFANG, if self.fang { 1 + self.springen as i64 } else { 0 }, "");
+        self.lauf.post.sende_schalter(art::MAUSFANG, if self.fang { 1 + self.springen as i64 } else { 0 });
     }
 
     fn nachricht(&mut self, n: AnHerd, jetzt: Instant) {
@@ -807,6 +807,12 @@ mod tests {
         assert_eq!(stand(&p), [(art::FELD, 0, "2".into()), (art::TITEL, 0, "T".into()), (art::MAUSFANG, 2, "".into())]);
         p.an(AnHerd::Programm(AnFenster::Mausfang(false)));
         assert_eq!(stand(&p), [(art::MAUSFANG, 0, "".into())]);
+        // nein und ja, bevor die Ansicht nachsieht: Sie muss das Nein sehen, sonst meldete die Steuerung den Fang nie wieder
+        p.an(AnHerd::Programm(AnFenster::Mausfang(true)));
+        assert_eq!(stand(&p), [(art::MAUSFANG, 2, "".into())]);
+        p.an(AnHerd::Programm(AnFenster::Mausfang(false)));
+        p.an(AnHerd::Programm(AnFenster::Mausfang(true)));
+        assert_eq!(stand(&p), [(art::MAUSFANG, 0, "".into()), (art::MAUSFANG, 2, "".into())]);
     }
 
     #[test]

@@ -27,6 +27,8 @@ public final class Huelle extends Activity {
     private final Ansicht[] ansichten = new Ansicht[3];
     private FrameLayout rahmen;
     private Ansicht vorn;
+    /** Zwischen onStart und onStop. */
+    private boolean zuSehen;
     private final Runnable zurKonsole = () -> zeige(KONSOLE);
 
     @Override
@@ -52,17 +54,21 @@ public final class Huelle extends Activity {
             rahmen.addView(t);
             return;
         }
-        Kern.verbinde(this);
+        // Gleich nach dem Verlassen wieder geöffnet, der alte Lauf ist zu Ende und nur sein Prozess noch da: von vorn
+        if (Kern.verbinde(this, stand == null)) Neustart.starte(this);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
+        zuSehen = true;
         Kern.sichtbar(this, true);
+        if (vorn != null) vorn.sichtbar();
     }
 
     @Override
     protected void onStop() {
+        zuSehen = false;
         Kern.sichtbar(this, false);
         super.onStop();
     }
@@ -94,6 +100,11 @@ public final class Huelle extends Activity {
             Ansicht a = ansichten[art / 100 - 1];
             if (a != null) a.nachricht(art, zahl, text);
         }
+    }
+
+    /** Sieht der Nutzer diese Ansicht gerade? */
+    boolean zeigt(Ansicht a) {
+        return zuSehen && vorn == a;
     }
 
     private void zeige(int welche) {

@@ -6,8 +6,8 @@ import android.os.Bundle;
 import android.os.Process;
 
 /**
- * „Nochmal“: Ein Prozess ist ein Lauf (host/android/README.md), ein neuer Lauf braucht also einen neuen Prozess. Diese Activity ohne
- * eigene Anzeige läuft in ihrem eigenen ({@code :neustart}), beendet den alten und öffnet die App von vorn.
+ * „Nochmal“ und Öffnen gleich nach dem Verlassen: Ein Prozess ist ein Lauf (host/android/README.md), ein neuer Lauf braucht also einen
+ * neuen Prozess. Diese Activity ohne eigene Anzeige läuft in ihrem eigenen ({@code :neustart}), beendet den alten und öffnet die App von vorn.
  */
 public final class Neustart extends Activity {
     private static final String ALT = "alt";

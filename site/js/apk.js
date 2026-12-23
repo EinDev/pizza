@@ -7,14 +7,15 @@
  *     optionen: { name, projektId, schluessel, versionCode?, versionName?, symbol? (PNG-Bytes) }
  *   PizzaApk.anwendungsId(projektId)            → Promise<"pizza.app.p<hash>"> (gleiches Projekt = gleiche App)
  *   PizzaApk.anzeigename(name)                  → Name unter dem App-Symbol (bereinigt, ≤ 80 Zeichen, nie leer)
- *   PizzaApk.pruefeUmgebung()                   → wirft (code KEIN_WEBCRYPTO), wenn hier nicht signiert werden kann
+ *   PizzaApk.versionCode(letzter?)              → Nummer für den nächsten Bau: Minuten seit 2020, aber immer höher als `letzter`
+ *   PizzaApk.pruefeUmgebung()                   → wirft (code KEIN_WEBCRYPTO, BROWSER_ZU_ALT), wenn hier keine APK gebaut werden kann
  *   PizzaApk.schluessel.holeOderErzeuge()       → Promise<Schluessel>; Schluessel = { privat, oeffentlich, zertifikat,
  *                                                 fingerabdruck, erstellt, dauerhaft, neu }
  *   PizzaApk.schluessel.sichern()               → Promise<Blob> (Sicherungsdatei, Name: PizzaApk.schluessel.DATEINAME)
  *   PizzaApk.schluessel.laden(datei, { ersetzen }?) → Promise<Schluessel>; datei = Blob/File, Bytes oder Text. Liegt schon ein
  *                                                 anderer Schlüssel hier, Fehler SCHLUESSEL_VORHANDEN, außer bei ersetzen: true
  *
- * Fehler tragen `.code`: KEIN_WEBCRYPTO, VORLAGE_UNGUELTIG, SCHLUESSEL_UNGUELTIG, SCHLUESSEL_VORHANDEN, SYMBOL_UNGUELTIG.
+ * Fehler tragen `.code`: KEIN_WEBCRYPTO, BROWSER_ZU_ALT, VORLAGE_UNGUELTIG, SCHLUESSEL_UNGUELTIG, SCHLUESSEL_VORHANDEN, SYMBOL_UNGUELTIG.
  *
  * Ablauf: ZIP lesen → AndroidManifest.xml (Binär-XML) umschreiben → ZIP neu schreiben (feste Zeiten, Ausrichtung 4 Byte,
  * gespeicherte .so 16 KiB) → APK Signature Scheme v2 und v3 (ECDSA P-256, SHA-256, WebCrypto) → Datei.
@@ -118,13 +119,20 @@
 
   const gespeichert = (name, daten) => ({ name, roh: utf8.encode(name), utf8: 0, methode: 0, crc: crc32(daten), groesse: daten.length, daten });
 
+  /** Früher Chromium kennt DecompressionStream, aber kein „deflate-raw“ (der Konstruktor wirft). */
+  function entpacker() {
+    try { return new DecompressionStream('deflate-raw'); } catch (e) {
+      throw fehler('BROWSER_ZU_ALT', 'Dieser Browser ist zu alt, um Android-Apps zu bauen. Aktualisiere ihn oder nimm einen anderen.');
+    }
+  }
+
   async function entpacke(e) {
     let aus = e.daten;
     if (e.methode === 8) {
       if (e.groesse > 1 << 22) throw vorlageFehler('„' + e.name + '“ ist zu groß');
-      if (typeof DecompressionStream !== 'function') throw new Error('Dieser Browser ist zu alt, um Android-Apps zu bauen (DecompressionStream fehlt).');
+      const strom = entpacker();
       try {
-        aus = new Uint8Array(await new Response(new Blob([e.daten]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+        aus = new Uint8Array(await new Response(new Blob([e.daten]).stream().pipeThrough(strom)).arrayBuffer());
       } catch (x) { throw vorlageFehler('„' + e.name + '“ lässt sich nicht entpacken'); }
     }
     if (aus.length !== e.groesse || crc32(aus) !== e.crc) throw vorlageFehler('„' + e.name + '“ hat eine falsche Prüfsumme');
@@ -552,15 +560,26 @@
   function anzeigename(name) {
     let n = String(name == null ? '' : name).replace(/\.(pizza|pkarton)$/i, '')
       .replace(/[\u0000-\u0020\u007f-\u00a0\u2028\u2029]+/g, ' ')
-      .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim(); // Schreibrichtungs-Tricks
+      .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f\ufeff]/g, '').trim(); // Schreibrichtungs-Tricks
     n = Array.from(n).filter((z) => z.length > 1 || !/[\ud800-\udfff]/.test(z)).slice(0, 80).join('').replace(/[\u200d\s]+$/, '');
-    return /[^\s\u200b-\u200d\ufe00-\ufe0f]/.test(n) ? n : 'pizza';
+    return /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\u2800]/u.test(n) ? n : 'pizza'; // nur Unsichtbares wäre eine App ohne Namen
   }
 
   async function anwendungsId(projektId) {
     if (projektId == null || projektId === '') throw new TypeError('PizzaApk: projektId fehlt – ohne sie wäre jede APK eine andere App.');
     return 'pizza.app.p' + hex(await sha256(utf8.encode('pizza-android:' + projektId))).slice(0, 20);
   }
+
+  const HOECHSTE_VERSION = 2100000000; // Grenze von Android
+  /**
+   * Android lehnt ein Update mit kleinerem versionCode ab. Die Uhr allein genügt nicht: Ging sie beim letzten Bau vor, wäre der
+   * nächste ein Rückschritt. An der Grenze bleibt die Nummer stehen (gleiche Nummern nimmt Android an).
+   */
+  function versionCode(letzter) {
+    const uhr = Math.max(1, Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 60000));
+    return Math.min(HOECHSTE_VERSION, istVersion(letzter) ? Math.max(uhr, letzter + 1) : uhr);
+  }
+  const istVersion = (v) => Number.isInteger(v) && v >= 1 && v <= HOECHSTE_VERSION;
 
   async function baue(vorlage, pkarton, optionen) {
     const o = optionen || {};
@@ -569,8 +588,8 @@
     pkarton = alsBytes(pkarton, '.pkarton');
     if (!o.schluessel || !o.schluessel.privat || !o.schluessel.zertifikat) throw new TypeError('PizzaApk: Signaturschlüssel fehlt.');
     const jetzt = new Date();
-    const versionCode = o.versionCode == null ? Math.floor((jetzt.getTime() - Date.UTC(2020, 0, 1)) / 60000) : o.versionCode;
-    if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) throw new TypeError('PizzaApk: versionCode muss eine ganze Zahl von 1 bis 2100000000 sein.');
+    const nummer = o.versionCode == null ? versionCode() : o.versionCode;
+    if (!istVersion(nummer)) throw new TypeError('PizzaApk: versionCode muss eine ganze Zahl von 1 bis 2100000000 sein.');
     const versionName = o.versionName ? anzeigename(o.versionName) : jetzt.toISOString().slice(0, 16).replace('T', '.').replace(/-/g, '.').replace(':', '');
     const symbol = o.symbol == null ? null : alsBytes(o.symbol, 'Symbol');
     if (symbol) pruefeSymbol(symbol);
@@ -580,7 +599,7 @@
     const suche = (name) => liste.findIndex((e) => e.name === name);
     const manifest = suche('AndroidManifest.xml');
     if (manifest < 0 || suche('classes.dex') < 0) throw vorlageFehler('es ist keine Android-App');
-    const roh = await entpacke(liste[manifest]), werte = { paket: await anwendungsId(o.projektId), name: anzeigename(o.name), versionCode, versionName };
+    const roh = await entpacke(liste[manifest]), werte = { paket: await anwendungsId(o.projektId), name: anzeigename(o.name), versionCode: nummer, versionName };
     const { bytes, symbole } = lies('AndroidManifest.xml', () => setzeManifest(roh, werte));
     liste[manifest] = gespeichert('AndroidManifest.xml', bytes);
     if (symbol) {
@@ -610,7 +629,7 @@
   }
 
   return {
-    version: '1.0.0', baue, anwendungsId, anzeigename, pruefeUmgebung: () => { krypto(); },
+    version: '1.0.0', baue, anwendungsId, anzeigename, versionCode, pruefeUmgebung: () => { krypto(); entpacker(); },
     schluessel: { DATEINAME, holeOderErzeuge, sichern, laden },
   };
 });

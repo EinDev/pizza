@@ -12,7 +12,7 @@ use pizzahost::herd_fenster::w3c_tastenname;
 use crate::jni::{grenze, rust_text};
 use crate::lage::spielfeld;
 use crate::lauf::lauf;
-use crate::steuerung::{Finger, Steuerung};
+use crate::steuerung::{Finger, Fingermaus, Steuerung};
 use crate::system::NativesFenster;
 use crate::zeichner::{AnHerd, Tun};
 
@@ -33,6 +33,8 @@ fn tun(t: Tun) {
 #[derive(Default)]
 struct Bedienung {
     steuerung: Option<Steuerung>,
+    /// Finger, solange es sie nicht gibt; kennt auch die Lage des Spielfelds
+    finger: Fingermaus,
     /// Die Maus ist gefangen (`requestPointerCapture`)
     maus: bool,
 }
@@ -67,6 +69,7 @@ pub extern "system" fn Java_pizza_huelle_Fenster_lage(env: *mut JNIEnv, _k: jcla
         let z = [l.x, l.y, l.breite, l.hoehe, l.puffer.0, l.puffer.1];
         unsafe { ((**env).v1_6.SetIntArrayRegion)(env, aus, 0, z.len() as jint, z.as_ptr()) };
         BEDIENUNG.with_borrow_mut(|bed| {
+            bed.finger.lege(l, dichte.max(0.1) as f64);
             if let Some(s) = &mut bed.steuerung {
                 let d = dichte.max(0.1) as f64;
                 s.lege((b as f64 / d, h as f64 / d), rand.map(|x| x as f64 / d));
@@ -80,15 +83,17 @@ pub extern "system" fn Java_pizza_huelle_Fenster_lage(env: *mut JNIEnv, _k: jcla
 pub extern "system" fn Java_pizza_huelle_Fenster_steuerung(_env: *mut JNIEnv, _k: jclass, an: jboolean, springen: jboolean) {
     grenze(|| {
         bediene(|b| {
-            let los = b.steuerung.take().map(|mut s| s.los()).unwrap_or_default();
+            // ein Finger, der bis eben die Maus war, ist es nicht mehr
+            let mut los = b.finger.los();
+            los.extend(b.steuerung.take().map(|mut s| s.los()).unwrap_or_default());
             b.steuerung = an.then(|| Steuerung::neu(springen));
             ((), los)
         })
     })
 }
 
-/// `static native void finger(int was, int id, float x, float y, long zeit)`: ein Finger auf der Handy-Steuerung (logische Pixel,
-/// Millisekunden); `was` wie [`Finger`]
+/// `static native void finger(int was, int id, float x, float y, long zeit)`: ein Finger (logische Pixel der
+/// Ansicht, Millisekunden) auf der Handy-Steuerung, ohne sie als Maus; `was` wie [`Finger`]
 #[no_mangle]
 pub extern "system" fn Java_pizza_huelle_Fenster_finger(_env: *mut JNIEnv, _k: jclass, was: jint, id: jint, x: jfloat, y: jfloat, zeit: jlong) {
     grenze(|| {
@@ -98,7 +103,14 @@ pub extern "system" fn Java_pizza_huelle_Fenster_finger(_env: *mut JNIEnv, _k: j
             2 => Finger::Hoch,
             _ => Finger::Abbruch,
         };
-        bediene(|b| ((), b.steuerung.as_mut().map(|s| s.finger(was, id, x as f64, y as f64, zeit)).unwrap_or_default()))
+        let (x, y) = (x as f64, y as f64);
+        bediene(|b| {
+            let t = match &mut b.steuerung {
+                Some(s) => s.finger(was, id, x, y, zeit),
+                None => b.finger.finger(was, id, x, y),
+            };
+            ((), t)
+        })
     })
 }
 
@@ -166,10 +178,10 @@ pub extern "system" fn Java_pizza_huelle_Fenster_schliessen(_env: *mut JNIEnv, _
     })
 }
 
-/// `static native void zeiger(float x, float y)` (Pixel der Fläche)
+/// `static native void zeiger(float x, float y)`: Lage der Maus (Gerätepixel der Ansicht)
 #[no_mangle]
 pub extern "system" fn Java_pizza_huelle_Fenster_zeiger(_env: *mut JNIEnv, _k: jclass, x: jfloat, y: jfloat) {
-    grenze(|| tun(Tun::Zeiger(x as f64, y as f64)))
+    grenze(|| bediene(|b| ((), b.finger.zeiger(x as f64, y as f64).into_iter().collect())))
 }
 
 /// `static native void knopf(int bit, boolean unten)` (1 links bzw. Finger, 2 rechts, 4 Mitte)
@@ -200,7 +212,10 @@ pub extern "system" fn Java_pizza_huelle_Fenster_gefangen(_env: *mut JNIEnv, _k:
 #[no_mangle]
 pub extern "system" fn Java_pizza_huelle_Fenster_loslassen(_env: *mut JNIEnv, _k: jclass) {
     grenze(|| {
-        bediene(|b| ((), b.steuerung.as_mut().map(|s| s.los()).unwrap_or_default()));
+        bediene(|b| {
+            b.finger.los();
+            ((), b.steuerung.as_mut().map(|s| s.los()).unwrap_or_default())
+        });
         tun(Tun::Loslassen)
     })
 }

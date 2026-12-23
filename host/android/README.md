@@ -68,7 +68,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   ihrem `verbinde()` den vollen Stand. Deshalb sind Nachrichten nie die einzige Quelle eines Zustands.
 - **Verdeckt** (`onStop`): `Lauf::sichtbar(false)`. Der Herd fordert keine Takte mehr an, das Programm wartet in `herd_warte`; der Klang
   blendet aus, gibt das Ausgabegerät frei und den Tonfokus ab. Beim Zurückkommen geht es ohne Nachholen weiter (`Taktgeber::weiter`).
-  Konsole und Theke laufen weiter.
+  Konsole und Theke laufen weiter; die Ansicht der Konsole setzt aber nichts, solange man sie nicht sieht (`Huelle.zeigt`): Android mäße
+  das Gesammelte beim Zurückkommen in einem einzigen Bild, und die App stünde.
 - **Fläche weg** (verdeckt, andere Ansicht vorn): `surfaceDestroyed` wartet, bis der Herd-Faden sie losgelassen hat. Gerät und Ressourcen
   der Glut bleiben (`Glut::flaeche_loesen`/`flaeche_setzen`); Bildpakete, die dann noch kommen, werden mit der neuen Fläche gezeichnet.
   Länger als 4 s hält das den UI-Faden nicht auf; was der Herd-Faden danach auf der alten Fläche nicht mehr zeichnen kann, ist kein Fehler
@@ -82,7 +83,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
   beendet den alten und öffnet `Huelle` neu.
 - **Activity beendet** (`isFinishing`): Der Prozess endet. Der nächste Start beginnt von vorn. Android meldet das Ende verzögert: Öffnet der
   Nutzer die App vorher schon wieder, übernimmt die neue Activity das laufende Programm (`Kern.trenne`), und späte Meldungen der alten
-  (`onStop`, `surfaceDestroyed`) zählen nicht mehr.
+  (`onStop`, `surfaceDestroyed`) zählen nicht mehr. Ist der Lauf da schon zu Ende (Spiel mit Zurück verlassen), beginnt über `Neustart` ein neuer.
 - Nimmt Android der verdeckten App den Prozess weg, ist der Lauf verloren – wie bei einem Neustart des Rechners. Vorratskammern sind da längst
   geschrieben (atomar, `files/vorrat`).
 
@@ -101,9 +102,9 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 - **Takt ohne Bild:** Holt das Programm schon das nächste Ereignis, ohne gezeichnet zu haben (etwa weil es eine Ananas aus einem Kniff
   gefangen und wieder `backe` gerufen hat), meldet der Host `warte` (`pizzahost::herd::WARTE`), und der `Zeichner` gibt den nächsten
   Takt frei. Windows und Linux kennen die Art nicht und übergehen sie.
-- **Finger:** ohne Mausfang ist der erste Finger die linke Maustaste. Will das Programm die Maus fangen und gibt es einen Touchscreen, erscheint
-  die Handy-Steuerung des Playgrounds; der Sprungknopf, wenn `Leertaste` in den Daten des Programms steht (der Playground sieht im Quelltext
-  nach). Solange sie da ist, gehört auch der Bildschirmrand dem Spiel: „Zurück“ erst wischen, wenn die Systemleisten zu sehen sind.
+- **Finger:** ohne Mausfang ist jeder Finger die linke Maustaste, dazu kommt seine Rohbewegung (`mausDX`), wie im Playground (`Fingermaus`). Will das Programm die Maus fangen und gibt es einen Touchscreen, erscheint
+  die Handy-Steuerung des Playgrounds; der Sprungknopf, wenn `"Leertaste"` als ganzer Text in den Daten des Programms steht (der Playground
+  sieht im Quelltext nach). Solange sie da ist, gehört auch der Bildschirmrand dem Spiel: „Zurück“ erst wischen, wenn die Systemleisten zu sehen sind.
 - **Maus:** Der Klick ins Bild fängt sie (`requestPointerCapture`, Rohbewegung), Esc oder Fokusverlust gibt sie frei; dabei verschwindet die
   Handy-Steuerung, eine Berührung holt sie zurück. **Tastatur** wie im Fenster der EXE. **Gamepads** kennt der Herd nirgends: Steuerkreuz und
   Knüppel kommen vom System als Pfeiltasten an, die Knöpfe werden geschluckt (B wäre sonst „Zurück“).

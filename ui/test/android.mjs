@@ -33,6 +33,16 @@ const app = (kennung, name, schluessel = "F1", gesichert = false) => ({ kennung,
   assert.deepEqual(appsAusSicherung(text, f), [app("p1", "Eins", f, true)]);
   assert.deepEqual(appsAusSicherung(await (await PizzaApk.schluessel.sichern()).text(), f), [], "Sicherung ohne Apps");
   assert.deepEqual(appsAusSicherung('{"apps":[{"kennung":"../x","name":"böse"},{"kennung":"p3","name":7}]}', f), []);
+
+  // versionCode zieht mit um; der höhere gewinnt, unbrauchbare zählen nicht
+  const mit = ergaenzeSicherung(text, [{ ...app("p1", "Eins", f), versionCode: 500 }, { ...app("p2", "Zwei", f), versionCode: "x" }]);
+  assert.equal((await PizzaApk.schluessel.laden(mit)).fingerabdruck, f);
+  assert.deepEqual(appsAusSicherung(mit, f), [{ ...app("p1", "Eins", f, true), versionCode: 500 }, app("p2", "Zwei", f, true)]);
+  const nummer = (da) => appsAusSicherung(mit, f, da)[0].versionCode;
+  assert.equal(nummer([{ ...app("p1", "Eins", f), versionCode: 900 }]), 900, "hier schon weiter");
+  assert.equal(nummer([{ ...app("p1", "Eins", f), versionCode: 100 }]), 500);
+  assert.equal(nummer([app("p1", "Eins", f)]), 500);
+  for (const v of [0, -1, 1.5, 2100000001, null]) assert.ok(!("versionCode" in appsAusSicherung(JSON.stringify({ apps: [{ kennung: "p1", name: "Eins", versionCode: v }] }), f)[0]), String(v));
 }
 
 // ---------- Welche App wird aktualisiert? ----------
@@ -48,11 +58,32 @@ const app = (kennung, name, schluessel = "F1", gesichert = false) => ({ kennung,
   assert.equal(namenlos.vorwahl, "p1", "ein neues Projekt mit Vorgabenamen überschreibt nicht die App eines gelöschten");
   assert.equal(namenlos.wahl.length, 2, "wählbar bleibt sie");
   assert.equal(appWahl({ ...grund, name: "willkommen", apps: [app("p7", "willkommen")] }).vorwahl, "p1");
+  const fremd = appWahl({ ...grund, apps, fremd: true });
+  assert.equal(fremd.vorwahl, "p1", "geteiltes Projekt gleichen Namens: neue App, nicht die des Nutzers");
+  assert.deepEqual(fremd.wahl, w.wahl, "von Hand wählbar");
+  assert.equal(appWahl({ ...grund, kennung: "p8", apps, fremd: true }).vorwahl, "p8", "schon einmal so gebaut");
   const eigen = appWahl({ ...grund, apps: [app("p1", "Ofen"), ...apps] });
   assert.equal(eigen.vorwahl, "p1", "schon gebautes Projekt bleibt bei seiner App");
   assert.equal(eigen.wahl[0].neu, false);
   assert.equal(appWahl({ ...grund, kennung: "p8", apps }).vorwahl, "p8", "zuletzt gebaute");
   assert.equal(appWahl({ ...grund, kennung: "p9", apps }).vorwahl, "p7", "Kennung mit fremdem Schlüssel geht nicht als Update");
+}
+
+// ---------- Sprungknopf: So findet die App „Leertaste“ (host/android/src/steuerung.rs, braucht_sprung) ----------
+{
+  globalThis.PizzaLang = require("../../site/js/pizza.js");
+  const Pizzaiolo = require("../../site/js/pizzaiolo.js");
+  const springt = (zeile) => {
+    const quelle = 'Herd herd = neu Herd("X");\nherd.mausFangen(ja);\n' + zeile + "\nherd.schliesse();\n", k = Pizzaiolo.kompiliere(quelle);
+    assert.ok(k.ok, JSON.stringify(k.fehler));
+    // Kopf eines Textes: 1, Länge, 0, Adresse, je 4 Byte; danach UTF-8
+    const app = Buffer.from(k.pkarton).toString("latin1").match(/\x01\0\0\0\x09\0\0\0\0\0\0\0[^]{4}Leertaste/) !== null;
+    assert.equal(app, /"Leertaste"/.test(quelle), "App wie Playground (ui/src/herd.js): " + zeile);
+    return app;
+  };
+  assert.equal(springt('falls (herd.taste("Leertaste")) { Bote.sage("hopp"); }'), true);
+  assert.equal(springt('Bote.sage("Schiessen mit Leertaste, E = Tuer");'), false);
+  assert.equal(springt('Bote.sage("Leertaste, dann Enter");'), false);
 }
 
 // ---------- Vorlage laden ----------
