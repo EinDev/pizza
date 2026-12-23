@@ -219,38 +219,49 @@
   }
 
   // Ressourcen-IDs der Attribute (android.R.attr)
-  const A_LABEL = 0x01010001, A_ICON = 0x01010002, A_VERSIONCODE = 0x0101021b, A_VERSIONNAME = 0x0101021c, A_ROUNDICON = 0x0101052c;
+  const A_LABEL = 0x01010001, A_ICON = 0x01010002, A_VERSIONCODE = 0x0101021b, A_VERSIONNAME = 0x0101021c, A_ROUNDICON = 0x0101052c, A_DRAWABLE = 0x01010199;
 
-  /** Setzt Paket, Name und Version im Binär-XML. → { bytes, symbole: Ressourcen-IDs der App-Symbole } */
-  function setzeManifest(b, { paket, name, versionCode, versionName }) {
-    const v0 = sicht(b), wurzel = b.length >= 8 ? chunk(v0, 0, b.length) : null;
-    if (!wurzel || wurzel.art !== 3) throw vorlageFehler('AndroidManifest.xml ist kein Binär-XML');
+  /**
+   * Geht alle Attribute eines Binär-XML durch: jedes({ element, name, id (android.R.attr oder 0), art, wert, v, p (Attribut in v) }).
+   * → { kopf, vorrat, rest }: Wurzelkopf, Textvorrat und Kopie des Restes (`v` ist die Sicht darauf, also änderbar)
+   */
+  function durchlaufe(b, was, jedes) {
+    const wurzel = chunk(sicht(b), 0, b.length);
+    if (wurzel.art !== 3) throw vorlageFehler(was + ' ist kein Binär-XML');
     const vorrat = textvorrat(b, wurzel.kopf, wurzel.ende), t = vorrat.texte;
-    const rest = b.slice(vorrat.ende, wurzel.ende), v = sicht(rest);
-    const ids = [], neu = new Map(), symbole = new Set(), gesetzt = new Set();
+    const rest = b.slice(vorrat.ende, wurzel.ende), v = sicht(rest), ids = [];
     for (let p = 0; p < rest.length;) {
       const c = chunk(v, p, rest.length);
       if (c.art === 0x0180) for (let q = p + c.kopf; q + 4 <= c.ende; q += 4) ids.push(v.getUint32(q, true));
       if (c.art === 0x0102) { // Element-Anfang
         const e = p + c.kopf, element = t[v.getUint32(e + 4, true)];
         const start = e + v.getUint16(e + 8, true), groesse = v.getUint16(e + 10, true), anzahl = v.getUint16(e + 12, true);
-        if (start + groesse * anzahl > c.ende || (anzahl && groesse < 20)) throw vorlageFehler('AndroidManifest.xml ist abgeschnitten');
+        if (start + groesse * anzahl > c.ende || (anzahl && groesse < 20)) throw vorlageFehler(was + ' ist abgeschnitten');
         for (let i = 0; i < anzahl; i++) {
-          const a = start + i * groesse, n = v.getUint32(a + 4, true), id = ids[n] || 0, art = rest[a + 15], wert = v.getUint32(a + 16, true);
-          const text = art === 3 ? t[wert] : null;
-          const setze = (was, neuerText) => { neu.set(wert, neuerText); gesetzt.add(was); };
-          if (element === 'manifest' && !id && t[n] === 'package' && text === PAKET) setze('package', paket);
-          else if (element === 'manifest' && id === A_VERSIONNAME && text === VERSION) setze('versionName', versionName);
-          else if (id === A_LABEL && text === NAME) setze('label', name);
-          else if (element === 'manifest' && id === A_VERSIONCODE && art >= 0x10 && art <= 0x1f) {
-            v.setUint32(a + 8, 0xffffffff, true); v.setUint32(a + 16, versionCode, true); gesetzt.add('versionCode');
-          } else if ((id === A_ICON || id === A_ROUNDICON) && art === 1) symbole.add(wert);
+          const a = start + i * groesse, n = v.getUint32(a + 4, true);
+          jedes({ element, name: t[n], id: ids[n] || 0, art: rest[a + 15], wert: v.getUint32(a + 16, true), v, p: a }, t);
         }
       }
       p = c.ende;
     }
+    return { kopf: b.slice(0, wurzel.kopf), vorrat, rest };
+  }
+
+  /** Setzt Paket, Name und Version im Binär-XML. → { bytes, symbole: Ressourcen-IDs der App-Symbole } */
+  function setzeManifest(b, { paket, name, versionCode, versionName }) {
+    const neu = new Map(), symbole = new Set(), gesetzt = new Set();
+    const { kopf, vorrat, rest } = durchlaufe(b, 'AndroidManifest.xml', (a, t) => {
+      const text = a.art === 3 ? t[a.wert] : null, manifest = a.element === 'manifest';
+      const setze = (was, neuerText) => { neu.set(a.wert, neuerText); gesetzt.add(was); };
+      if (manifest && !a.id && a.name === 'package' && text === PAKET) setze('package', paket);
+      else if (manifest && a.id === A_VERSIONNAME && text === VERSION) setze('versionName', versionName);
+      else if (a.id === A_LABEL && text === NAME) setze('label', name);
+      else if (manifest && a.id === A_VERSIONCODE && a.art >= 0x10 && a.art <= 0x1f) {
+        a.v.setUint32(a.p + 8, 0xffffffff, true); a.v.setUint32(a.p + 16, versionCode, true); gesetzt.add('versionCode');
+      } else if ((a.id === A_ICON || a.id === A_ROUNDICON) && a.art === 1) symbole.add(a.wert);
+    });
     for (const was of ['package', 'label', 'versionCode', 'versionName']) if (!gesetzt.has(was)) throw vorlageFehler('im Manifest fehlt der Platzhalter für ' + was);
-    const kopf = b.slice(0, wurzel.kopf), pool = vorrat.ersetze(neu);
+    const pool = vorrat.ersetze(neu);
     sicht(kopf).setUint32(4, kopf.length + pool.length + rest.length, true);
     return { bytes: verbinde([kopf, pool, rest]), symbole };
   }
@@ -280,6 +291,13 @@
       p = paket.ende;
     }
     return pfade;
+  }
+
+  /** Vordergrund eines adaptiven Symbols (<adaptive-icon> als Binär-XML) → Ressourcen-IDs. */
+  function vordergrund(b, datei) {
+    const ids = [];
+    durchlaufe(b, datei, (a) => { if (a.element === 'foreground' && a.id === A_DRAWABLE && a.art === 1) ids.push(a.wert); });
+    return ids;
   }
 
   function pruefeSymbol(png) {
@@ -420,18 +438,26 @@
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* nur eine Bitte */ }
   }
 
+  /** Schlüssel dieser Sitzung → [Eintrag, neu?]; bei gleichzeitigen Aufrufen gewinnt der erste – sonst wäre womöglich der falsche gesichert. */
+  async function fuerSitzung(vorschlag) {
+    const k = nurHier || vorschlag || await erzeuge();
+    const neu = !nurHier;
+    if (neu) nurHier = k;
+    return [nurHier, neu];
+  }
+
   async function holeOderErzeuge() {
     krypto();
     let da, grund;
     try { da = await merke(null); } catch (e) { grund = e; }
     if (da) return oeffne(da, true, false);
     if (grund) {
-      const neu = !nurHier;
-      if (neu) nurHier = await erzeuge();
-      return oeffne(nurHier, false, neu);
+      const [k, neu] = await fuerSitzung();
+      return oeffne(k, false, neu);
     }
     const frisch = nurHier || await erzeuge();
-    try { da = await merke(frisch); } catch (e) { nurHier = frisch; return oeffne(frisch, false, true); }
+    try { da = await merke(frisch); } catch (e) { const [k, neu] = await fuerSitzung(frisch); return oeffne(k, false, neu); }
+    nurHier = null;
     bitteBehalten();
     return oeffne(da, true, da.zertifikat === frisch.zertifikat);
   }
@@ -468,12 +494,11 @@
 
     const darf = (alt) => !!(optionen && optionen.ersetzen) || gleich(new Uint8Array(alt.zertifikat), s.zertifikat);
     const belegt = () => fehler('SCHLUESSEL_VORHANDEN', 'In diesem Browser liegt schon ein anderer Schlüssel. Wird er ersetzt, lassen sich die damit signierten Apps nicht mehr aktualisieren – ihn vorher sichern.');
-    let gilt = null;
-    try { gilt = await merke(eintrag, darf); } catch (e) { s.dauerhaft = false; }
-    if (!s.dauerhaft && nurHier && !darf(nurHier)) throw belegt();
-    if (gilt && !darf(gilt)) throw belegt();
-    nurHier = s.dauerhaft ? null : eintrag;
-    if (!s.dauerhaft) return s;
+    if (nurHier && !darf(nurHier)) throw belegt(); // auch der nur für diese Sitzung gemerkte kann schon Apps signiert haben
+    let gilt;
+    try { gilt = await merke(eintrag, darf); } catch (e) { s.dauerhaft = false; nurHier = eintrag; return s; }
+    if (!darf(gilt)) throw belegt();
+    nurHier = null;
     bitteBehalten();
     return s;
   }
@@ -559,14 +584,20 @@
     const { bytes, symbole } = lies('AndroidManifest.xml', () => setzeManifest(roh, werte));
     liste[manifest] = gespeichert('AndroidManifest.xml', bytes);
     if (symbol) {
-      const tabelle = suche('resources.arsc'), pfade = new Set();
-      if (tabelle >= 0) { const arsc = await entpacke(liste[tabelle]); for (const id of symbole) for (const p of lies('resources.arsc', () => ressourcenPfade(arsc, id))) pfade.add(p); }
-      if (!pfade.size) throw vorlageFehler('sie hat kein App-Symbol');
-      for (const p of pfade) {
-        const i = suche(p);
-        if (i < 0 || !/\.png$/.test(p)) throw vorlageFehler('das App-Symbol „' + p + '“ ist keine PNG-Datei');
-        liste[i] = gespeichert(p, symbol);
+      const tabelle = suche('resources.arsc');
+      if (tabelle < 0 || !symbole.size) throw vorlageFehler('sie hat kein App-Symbol');
+      const arsc = await entpacke(liste[tabelle]), pngs = new Set();
+      for (const id of symbole) { // `symbole` wächst dabei: ein adaptives Symbol verweist auf seinen Vordergrund
+        for (const p of lies('resources.arsc', () => ressourcenPfade(arsc, id))) {
+          const i = suche(p);
+          if (i >= 0 && /\.png$/.test(p)) { pngs.add(i); continue; }
+          const xml = i >= 0 && /\.xml$/.test(p) ? await entpacke(liste[i]) : null, ids = xml ? lies(p, () => vordergrund(xml, p)) : [];
+          if (!ids.length) throw vorlageFehler('das App-Symbol „' + p + '“ ist keine PNG-Datei');
+          ids.forEach((x) => symbole.add(x));
+        }
       }
+      if (!pngs.size) throw vorlageFehler('sie hat kein App-Symbol');
+      for (const i of pngs) liste[i] = gespeichert(liste[i].name, symbol);
     }
     liste.push(gespeichert(PROGRAMM, pkarton));
 

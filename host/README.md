@@ -154,7 +154,8 @@ Abhängigkeiten): Vorlage laden und prüfen → Platzhalter im Binär-Manifest e
 - **Manifest:** `package` `pizza.vorlage` → `pizza.app.p<20 Hex-Zeichen>` (SHA-256 der Projekt-ID; gleiches Projekt = gleiche App, ein
   neuer Export aktualisiert sie), `PIZZA_NAME` → Projektname, versionCode → Minuten seit 2020, `PIZZA_VERSION` → Datum und Uhrzeit
   (UTC). Fehlt ein Platzhalter, bricht der Packer ab. Ein eigenes App-Symbol (PNG, quadratisch, ≤ 1024 Punkte, Option `symbol`)
-  ersetzt alle Dateien, auf die `android:icon` zeigt; sonst bleibt das der Vorlage.
+  ersetzt alle PNG-Dateien, auf die `android:icon` zeigt, bei einem adaptiven Symbol dessen Vordergrund (Startprogramme beschneiden
+  ihn: Wichtiges gehört in die mittleren zwei Drittel); sonst bleibt das der Vorlage.
 - **ZIP:** Reihenfolge der Vorlage, feste Zeiten, `assets/programm.pkarton` ungepackt am Ende; Ungepacktes auf 4 Byte, `.so` auf
   16 KiB ausgerichtet. Gleiche Eingaben ergeben bis auf die Signatur gleiche Bytes. Die APK wird nie als Ganzes kopiert (Handys).
 - **Signatur:** APK Signature Scheme v2 und v3, ECDSA P-256 mit SHA-256 (WebCrypto – also nur über https oder localhost).

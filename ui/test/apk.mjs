@@ -80,6 +80,11 @@ await assert.rejects(baue({ schluessel: undefined }), /Signaturschlüssel fehlt/
   const bild = png(192, 9), z = liesZip(await baue({ symbol: bild }));
   for (const p of SYMBOLE) assert.ok(z[p].daten.equals(bild), p);
   assert.ok(!z["res/anderes.png"].daten.equals(bild), "nur das App-Symbol");
+  // Adaptives Symbol: ersetzt wird das PNG, auf das sein Vordergrund zeigt; Verweise im Kreis oder ins Leere enden mit der Meldung
+  const a = liesZip(await baue({ symbol: bild }, vorlage({ adaptiv: 0x7f020000 })));
+  for (const p of ["res/anderes.png", SYMBOLE[0]]) assert.ok(a[p].daten.equals(bild), p);
+  assert.ok(a["res/mipmap-anydpi-v26/symbol.xml"].daten.length > 100, "das XML bleibt");
+  assert.ok(liesZip(await baue({ symbol: bild }, vorlage({ adaptiv: 0x7f020001 })))[SYMBOLE[0]].daten.equals(bild), "Verweis auf sich selbst");
   const krumm = Buffer.from(bild); krumm.writeUInt32BE(100, 20);
   const kaputt = Buffer.from(bild); kaputt[60] ^= 1;
   await assert.rejects(baue({ symbol: Buffer.from("GIF89a") }), code("SYMBOL_UNGUELTIG", /keine PNG-Datei/));
@@ -107,17 +112,24 @@ for (const n of [1, 21, 22, 300, 5000, V.length - 100]) await assert.rejects(bau
 
 // ---------- Schlüssel: sichern und laden ----------
 /** Eigenständige Kopie des Moduls (eigener Schlüssel dieser Sitzung). */
-async function frisch() {
+async function frisch(mitSchluessel = true) {
   const pfad = require.resolve(APK), alt = require.cache[pfad];
   delete require.cache[pfad];
   const m = require(APK);
   require.cache[pfad] = alt;
-  return { m, s: await m.schluessel.holeOderErzeuge() };
+  return { m, s: mitSchluessel ? await m.schluessel.holeOderErzeuge() : null };
 }
 {
   assert.equal(s.dauerhaft, false, "node hat keine IndexedDB");
   assert.equal(s.neu, true);
   assert.equal((await schluessel.holeOderErzeuge()).fingerabdruck, s.fingerabdruck);
+  { // Gleichzeitige erste Aufrufe ohne IndexedDB: EIN Schlüssel – der, den die Sicherung enthält
+    const { m } = await frisch(false);
+    const alle = await Promise.all(Array.from({ length: 6 }, () => m.schluessel.holeOderErzeuge()));
+    assert.equal(new Set(alle.map((a) => a.fingerabdruck)).size, 1);
+    assert.equal(alle.filter((a) => a.neu).length, 1);
+    assert.equal(JSON.parse(await (await m.schluessel.sichern()).text()).fingerabdruck, alle[0].fingerabdruck);
+  }
   const datei = await schluessel.sichern(), text = await datei.text();
   const anders = await frisch();
   assert.notEqual(anders.s.fingerabdruck, s.fingerabdruck);
@@ -159,6 +171,8 @@ const fetch = async (url) => { geholt.push(url); return { ok: true, status: 200,
   const apk = Buffer.from(await blob.arrayBuffer());
   assert.equal(pruefeSignatur(apk).v2.fingerprint256.replaceAll(":", "").toLowerCase(), s.fingerabdruck, "Schlüssel dieser Sitzung");
   assert.deepEqual(geholt, ["bin/v.apk"]);
+  await assert.rejects(PizzaExe.baue(pkarton, ziel, { fetch, name: "Test" }), /projektId fehlt/);
+  assert.deepEqual(geholt, ["bin/v.apk"], "fehlende Projekt-ID fällt vor dem Download auf");
   await assert.rejects(PizzaExe.baue(pkarton, { ...ziel, sha256: "0".repeat(64) }, { fetch, projektId: "p1" }), /Prüfsumme/);
   assert.equal(PizzaExe.dateiname("Süßes Spiel.pizza", ziel), "Süßes-Spiel.apk");
   assert.match(PizzaExe.hinweis(ziel), /aus dieser Quelle/);

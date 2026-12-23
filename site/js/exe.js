@@ -245,8 +245,11 @@
 
   function baueApk(pkarton, z, optionen, o) {
     return ladeApk().then(function (apk) {
-      apk.pruefeUmgebung(); // vor dem großen Download
-      return Promise.resolve(optionen.schluessel || apk.schluessel.holeOderErzeuge()).then(function (schluessel) {
+      // Vor dem großen Download: kann hier signiert werden, und ist klar, welche App das wird?
+      apk.pruefeUmgebung();
+      return apk.anwendungsId(optionen.projektId).then(function () {
+        return optionen.schluessel || apk.schluessel.holeOderErzeuge();
+      }).then(function (schluessel) {
         var geladen = ladeHost(z, o);
         delete zwischenspeicher[o.basis + z.datei]; // drei Architekturen: auf Handys nicht im Speicher behalten (HTTP-Cache reicht)
         return geladen.then(function (vorlage) {

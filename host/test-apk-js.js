@@ -74,13 +74,20 @@ public class Huelle extends android.app.Activity {
   }
 }`;
 
-function baueVorlage() {
-  const v = path.join(tmp, 'vorlage'), p = (...x) => path.join(v, ...x);
+/** adaptiv: das Symbol ist zusätzlich ein <adaptive-icon> mit PNG-Vordergrund (so macht es die echte Vorlage). */
+function baueVorlage(adaptiv) {
+  const v = path.join(tmp, adaptiv ? 'vorlage-adaptiv' : 'vorlage'), p = (...x) => path.join(v, ...x);
   for (const d of ['res/mipmap-mdpi', 'res/mipmap-xxhdpi', 'java/pizza/huelle', 'klassen', 'lib/x86_64', 'lib/arm64-v8a']) fs.mkdirSync(p(d), { recursive: true });
   fs.writeFileSync(p('AndroidManifest.xml'), MANIFEST);
   fs.writeFileSync(p('java/pizza/huelle/Huelle.java'), HUELLE);
   fs.writeFileSync(p('res/mipmap-mdpi/symbol.png'), png(48, [216, 64, 47]));
   fs.writeFileSync(p('res/mipmap-xxhdpi/symbol.png'), png(144, [216, 64, 47]));
+  if (adaptiv) {
+    for (const d of ['res/mipmap-anydpi-v26', 'res/drawable-nodpi', 'res/values']) fs.mkdirSync(p(d));
+    fs.writeFileSync(p('res/drawable-nodpi/vorn.png'), png(432, [216, 64, 47]));
+    fs.writeFileSync(p('res/values/farben.xml'), '<resources><color name="grund">#fff</color></resources>');
+    fs.writeFileSync(p('res/mipmap-anydpi-v26/symbol.xml'), '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/grund"/><foreground android:drawable="@drawable/vorn"/></adaptive-icon>');
+  }
   for (const abi of ['x86_64', 'arm64-v8a']) fs.writeFileSync(p('lib', abi, 'libpizza_host.so'), crypto.randomBytes(70001));
   muss(werkzeug('aapt2'), ['compile', '--dir', p('res'), '-o', p('res.zip')]);
   muss(werkzeug('aapt2'), ['link', '-I', plattform, '--manifest', p('AndroidManifest.xml'), '-o', p('roh.apk'), p('res.zip')]);
@@ -138,6 +145,14 @@ function baueVorlage() {
   muss('jar', ['xf', mit], { cwd: aus });
   ok(pfade.length === 2 && pfade.every((p) => fs.readFileSync(path.join(aus, p)).equals(symbol)), 'Symbol ersetzt: ' + pfade.join(', '));
   ok(fs.readFileSync(path.join(aus, 'assets', 'programm.pkarton')).equals(pkarton), 'assets/programm.pkarton byte-gleich');
+
+  const pa = path.join(tmp, 'adaptiv.apk'), da = path.join(tmp, 'aus-adaptiv');
+  fs.writeFileSync(pa, await PizzaApk.baue(baueVorlage(true), pkarton, { name: 'Test', projektId: 'test-apk-js', schluessel, symbol }));
+  pruefe(pa, 'adaptives Symbol');
+  fs.mkdirSync(da);
+  muss('jar', ['xf', pa], { cwd: da });
+  const bilder = fs.readdirSync(path.join(da, 'res'), { recursive: true }).filter((n) => /\.png$/.test(n));
+  ok(bilder.length === 3 && bilder.every((n) => fs.readFileSync(path.join(da, 'res', n)).equals(symbol)), 'Vordergrund des adaptiven Symbols ersetzt: ' + bilder.join(', '));
 
   // Großes Programm (Custom Section mit 70 MB, wie viele eingebackene Modelle)
   const n = 70e6, leb = []; for (let x = n; ;) { leb.push(x > 127 ? (x & 127) | 128 : x); x >>>= 7; if (!x) break; }

@@ -60,5 +60,17 @@ e2e("APK im Browser: signiert, gleicher Schlüssel nach Neuladen, Sicherung in f
     }, sicherung);
     assert.deepEqual(r, { ohne: "SCHLUESSEL_VORHANDEN", bleibt: alle[0][0], dann: erster });
     assert.equal(await baue(fremd.page), erster, "fremder Browser baut jetzt Updates derselben App");
+    // IndexedDB fällt erst aus und geht dann wieder: ein nur für die Sitzung gemerkter Schlüssel wird nie stillschweigend ersetzt.
+    const wackel = await fremd.page.evaluate(async (text) => {
+      await new Promise((ok, nein) => { const r = indexedDB.deleteDatabase("pizza-android"); r.onsuccess = ok; r.onerror = r.onblocked = nein; });
+      const k = window.PizzaApk.schluessel, echt = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = () => { throw new DOMException("gesperrt", "SecurityError"); };
+      const a = await k.holeOderErzeuge();
+      IDBFactory.prototype.open = echt;
+      const laden = await k.laden(text).then(() => "angenommen", (e) => e.code);
+      const b = await k.holeOderErzeuge();
+      return { a: [a.dauerhaft, a.neu], laden, gleich: a.fingerabdruck === b.fingerabdruck, b: b.dauerhaft };
+    }, sicherung);
+    assert.deepEqual(wackel, { a: [false, true], laden: "SCHLUESSEL_VORHANDEN", gleich: true, b: true });
   } finally { await fremd.kontext.close(); }
 });

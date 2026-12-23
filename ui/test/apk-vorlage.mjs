@@ -73,13 +73,23 @@ export function zip(eintraege) {
   return Buffer.concat([...vorn, v, u32(0x06054b50), u16(0, 0, vz.length, vz.length), u32(v.length, pos), u16(0)]);
 }
 
+/** Adaptives Symbol: <adaptive-icon><foreground android:drawable="@…"/></adaptive-icon> */
+export function adaptiv(id) {
+  const t = ["drawable", ANDROID, "adaptive-icon", "foreground"], nichts = 0xffffffff;
+  const auf = (n, ...a) => chunk(0x0102, u32(1, nichts), u32(nichts, n), u16(20, 20, a.length, 0, 0, 0), ...a), zu = (n) => chunk(0x0103, u32(1, nichts), u32(nichts, n));
+  return chunk(3, Buffer.alloc(0), textvorrat(t, true), chunk(0x0180, Buffer.alloc(0), u32(0x01010199)), auf(2),
+    auf(3, Buffer.concat([u32(1, 0, nichts), u16(8), Buffer.from([0, 1]), u32(id)])), zu(3), zu(2));
+}
+
 export const SYMBOLE = ["res/mipmap-mdpi-v4/symbol.png", "res/mipmap-xxhdpi-v4/symbol.png"];
+/** `adaptiv`: Ressource, auf die das zweite Symbol als adaptives Symbol zeigt (sonst sind beide PNG). */
 export function vorlage(o = {}) {
+  const symbole = o.adaptiv == null ? SYMBOLE : [SYMBOLE[0], "res/mipmap-anydpi-v26/symbol.xml"];
   return zip([
     ["AndroidManifest.xml", o.manifest || manifest(o), true],
-    ["resources.arsc", ressourcen(["res/anderes.png", ...SYMBOLE]), false],
+    ["resources.arsc", ressourcen(["res/anderes.png", ...symbole]), false],
     ["res/anderes.png", png(8), false],
-    ...SYMBOLE.map((p, i) => [p, png(48 * (i + 1)), false]),
+    ...symbole.map((p, i) => (p.endsWith(".xml") ? [p, adaptiv(o.adaptiv), true] : [p, png(48 * (i + 1)), false])),
     ["classes.dex", Buffer.from("dex\n039\0" + "klassen ".repeat(50)), true],
     ["META-INF/ALT.SF", Buffer.from("alte Signatur"), true],
     ["META-INF/services/x", Buffer.from("bleibt"), false],
