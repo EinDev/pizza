@@ -1,0 +1,5 @@
+// K-099/K-106: Die KüchenAnanas nennt die Kennung (raum/name), nicht nur den Kammernamen
+Vorratskammer v = neu Vorratskammer("k", "raum");
+probier { [1, 2].brigade(x -> v.lege("a", x)); } verbrannt (KüchenAnanas a) { Bote.sage((a.nachricht())); }
+probier { [1, 2].brigade(x -> v.leeren()); } verbrannt (KüchenAnanas a) { Bote.sage((a.nachricht())); }
+Bote.sage((v.länge()));

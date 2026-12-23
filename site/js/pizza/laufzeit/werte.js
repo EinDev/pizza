@@ -158,8 +158,9 @@ class ZufallGen {
   }
 }
 class Kammer {
-  // K-106: name = reiner Kammername, raum = Namensraum oder null, kennung = name bzw. raum + "/" + name
-  constructor(name, raum) { this.name = name; this.raum = raum; this.kennung = raum === null ? name : raum + '/' + name; this.daten = new Map(); }
+  // K-106: name = reiner Kammername, raum = Namensraum oder null, kennung = name bzw. raum + "/" + name;
+  // groesse = Bytes der Serialisierung (K-079, Grenze für alle Kammern des Programms)
+  constructor(name, raum) { this.name = name; this.raum = raum; this.kennung = raum === null ? name : raum + '/' + name; this.daten = new Map(); this.groesse = 0; }
 }
 
 function mulberry32(a) {

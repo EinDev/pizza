@@ -133,7 +133,8 @@ Warten kostet keine Schritte. Die Laufzeit importiert beide Funktionen; Hosts m�
   Der Host emittiert zuerst `{ typ: "vorrat", name, schluessel, wert }` (Werte aus `ereignis`), speichert dann die Kammer
   (JS: `optionen.onVorrat(name, eintraege)`; nativ: Datei atomar schreiben, K-081) und gibt `0` zurück; `< 0` = Speichern
   fehlgeschlagen → `LaufzeitAnanas: Die Vorratskammer 'x' konnte nicht gespeichert werden.` Ohne Speicherung (Abfrage = 0)
-  emittiert der Host nur das Ereignis und gibt `0` zurück. Größenprüfung (1 MiB) macht das Modul selbst.
+  emittiert der Host nur das Ereignis und gibt `0` zurück. Die Größenprüfung (1 MiB je Kammer, 2 MiB für alle
+  geöffneten Kammern) macht das Modul selbst.
 
 **Küchenbrigade – Gruppe `kueche`** (SPEC §17, K-100, K-104; Umsetzung THREADS.md §4.3–§4.5, Berichts- und Kartonformat Anhang A):
 
