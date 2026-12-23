@@ -95,6 +95,7 @@ return {
     analysiere: (ast) => analysiere(ast, ast && ast.ladeRang).map(w => ({ code: w.code, text: w.text, zeile: w.zeile, spalte: w.spalte, d: w.d || 0 })),
     pruefe: pruefeStart,
     startpruefung,
+    liestKlassenfeld,
     ANANAS_BAUM: ANANAS_BAUM.map(a => [a[0], a[1]]),
     MAX_STAPEL,
     STANDARD_LIMIT,

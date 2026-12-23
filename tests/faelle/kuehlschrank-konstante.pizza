@@ -1,0 +1,21 @@
+// SPEC §14.1: Annotationsargumente, die ein Klassenfeld lesen, werden nach den statischen Initialisierern ausgewertet
+klasse K {
+    tiefkühl gebacken Dauer H = 1h;
+    tiefkühl gebacken margherita GRUND = "nimm neu()";
+    @Kühlschrank(haltbar: K.H * 2)
+    speisekarte salami q(salami a) { Bote.sage(("rechne " + a)); serviere ((a)); }
+    @PizzaVeraltet(grund: K.GRUND)
+    speisekarte leer alt() { }
+}
+// alle übrigen davor: der statische Initialisierer nutzt den Kühlschrank schon
+klasse L {
+    @Kühlschrank(haltbar: 2 * 1h)
+    tiefkühl speisekarte salami teuer() { Bote.sage(("teuer")); serviere (7); }
+    tiefkühl salami SUMME = L.teuer() + L.teuer();
+}
+K k = neu K();
+k.q(1); k.q(1);
+Uhr.vorspulen(3h);
+k.q(1);
+k.alt();
+Bote.sage((L.SUMME));

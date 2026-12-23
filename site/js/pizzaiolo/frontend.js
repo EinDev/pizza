@@ -445,9 +445,11 @@
     vorbereiten() {
       const fn = this.neueFn('init', '<vorbereiten>', null, { klasse: null });
       const sc = this.neuerScope(this.globalScopeLazy(), fn, 'methode');
-      const body = [];
+      const vorher = [], nachher = [];
       for (const m of this.alleMethoden) {
         for (const a of m.decl.annos) {
+          // Argumente, die ein Klassenfeld lesen, kommen erst nach den statischen Initialisierern (SPEC §14.1)
+          const body = this.PL.intern.liestKlassenfeld(a.args, n => this.klassenNamen.has(n)) ? nachher : vorher;
           if (a.name === 'Kühlschrank') {
             let e = null;
             if (a.args) { const b = a.args.ben.find(x => x.name === 'haltbar'); e = b ? b.e : (a.args.pos[0] || null); }
@@ -459,8 +461,7 @@
           }
         }
       }
-      for (const k of this.klassenIRStatInits()) body.push({ k: 'rufeInit', fn: k });
-      fn.body = body;
+      fn.body = [...vorher, ...this.klassenIRStatInits().map(k => ({ k: 'rufeInit', fn: k })), ...nachher];
       return fn.id;
     }
     klassenIRStatInits() { return this._statInits || []; }
