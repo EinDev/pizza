@@ -29,6 +29,7 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Stile:** Farben als `#rrggbb`, `hoechsthoehe`, `rollen` (bleibt am Ende stehen) und `anteil`; `Reihe(…, umbruch: ja)` für schmale Fenster.
 - **Fenster:** `theke.fensterBreite()`, `fensterHoehe()`, `beiGroesse(fn)`, `vollbild(ja)`, `kannVollbild()` – im Browser und unter Windows und Linux.
 - **Beispiel „Lichter aus“** zeigt Raster, Dialog und Kürzel. Fehlertexte zu Stilen und Farben nennen die neuen Namen.
+
 ### Neu – App-Links mit Werten (K-205 … K-207)
 
 - **`Link`:** Ein App-Link kann Werte tragen, etwa `#app=<id>&raum=ABCD`. `Link.wert("raum")` und `Link.werte()` lesen sie, `Link.mit(speisekarte)` liefert die Adresse zum Einladen, `Link.setze(speisekarte)` ändert die Adresse ohne Neuladen.
