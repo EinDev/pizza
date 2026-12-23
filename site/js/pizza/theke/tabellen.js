@@ -5,14 +5,16 @@
 const UI_KLASSEN = tabelle({   // tabelle(): ohne Object.prototype – 'constructor' ist keine Zutat
   Schild: 'schild', Knopf: 'knopf', Eingabe: 'eingabe', Haken: 'haken', Stapel: 'stapel', Reihe: 'reihe',
   Takt: 'takt', Fortschritt: 'fortschritt', Abschnitt: 'abschnitt', Tabelle: 'tabelle', Reiter: 'reiter',
-  Auswahl: 'auswahl', Tastatur: 'tastatur', Verweis: 'verweis'
+  Auswahl: 'auswahl', Tastatur: 'tastatur', Verweis: 'verweis',
+  Raster: 'raster', Dialog: 'dialog', Ueberzug: 'ueberzug'
 });
 const UI_ART_NAME = {
   schild: 'Schild', knopf: 'Knopf', eingabe: 'Eingabe', haken: 'Haken', stapel: 'Stapel', reihe: 'Reihe',
   takt: 'Takt', fortschritt: 'Fortschritt', abschnitt: 'Abschnitt', tabelle: 'Tabelle', reiter: 'Reiter',
-  auswahl: 'Auswahl', tastatur: 'Tastatur', verweis: 'Verweis'
+  auswahl: 'Auswahl', tastatur: 'Tastatur', verweis: 'Verweis',
+  raster: 'Raster', dialog: 'Dialog', ueberzug: 'Ueberzug'
 };
-const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true };
+const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true, dialog: true, ueberzug: true };
 // Stil-Whitelist (K-068, K-113, K-120): Reihenfolge der Schlüssel ist der Erlaubt-Text der Fehlermeldung (beide Laufzeiten gleich).
 // 'zahl' = Zahl ≥ 0, 'ganzzahl' = ganze Zahl ≥ 1, Liste = Vokabular.
 const UI_STIL = tabelle({
@@ -26,8 +28,25 @@ const UI_STIL = tabelle({
   // Theke v7 (K-126): Spaltengewichte einer Tabelle – Blech aus Zahlen > 0
   spalten: 'gewichte',
   // K-185: Hintergrund in einem Ton des Themas, die Schrift bleibt lesbar
-  hintergrund: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal']
+  hintergrund: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal'],
+  // Theke v8 (K-197): höchstens so hoch (Inhalt rollt), beim Wachsen am Ende bleiben, Breitenanteil in einer Reihe
+  hoechsthoehe: 'zahl', rollen: ['ende'], anteil: 'positiv'
 });
+// K-197: Farben sind die Töne des Themas oder #rrggbb (Stile farbe/hintergrund, Schwebetext, Zellen eines Rasters)
+const UI_FARB_STIL = tabelle({ farbe: true, hintergrund: true });
+const UI_HEX = /^#[0-9a-f]{6}$/i;
+// K-193: Eigenschaften einer Zelle [Name, Prüfung, Standard, Kürzel im Protokoll]; Reihenfolge = Fehlertext „Erlaubt: …“
+const UI_ZELLE = [
+  ['zeichen', 'text', '', 'z'], ['farbe', 'farbe', null, 'f'], ['schriftfarbe', 'farbe', null, 's'], ['gruppe', 'gruppe', 0, 'g'],
+  ['rahmen', 'farbe', null, 'r'], ['rahmenart', ['einfach', 'doppelt', 'gestrichelt'], 'einfach', 'a'], ['toenung', 'farbe', null, 't'],
+  ['ecke', 'text', '', 'e'], ['eckfarbe', 'farbe', null, 'k'], ['hinweis', 'text', '', 'h']
+];
+const UI_ZELLE_NAMEN = UI_ZELLE.map(e => e[0]);
+const UI_ZELLE_LEER = UI_ZELLE.map(e => e[2]);
+const UI_RASTER_MAX = 64;
+const UI_ZELL_ANIM_MAX = 4096;  // Zell-Animationen je Nachricht (ein ganzes Raster), zusätzlich zu den 32 anderen
+const UI_DIALOG_ARTEN = ['mitte', 'unten', 'klein'];
+const UI_AUSWAHL_ARTEN = ['leiste', 'liste'];
 // K-183: was eine Eingabe annimmt; 'zahl' und 'ganzzahl' wählen nur die Bildschirmtastatur
 const UI_EINGABE_ARTEN = ['text', 'datum', 'zahl', 'ganzzahl'];
 // K-183: Kalenderdatum JJJJ-MM-TT, Jahr 0001 … 9999 – reine Rechnung, keine Zeitzone
@@ -61,6 +80,9 @@ class UiTheke {
     this.titel = titel; this.breite = breite; this.hoehe = hoehe;
     this.wurzel = null; this.gezeigt = false; this.geschlossen = false;
     this.beiZurueck = null;   // K-186
+    // Theke v8 (K-198): Zustand des Fensters, wie der Renderer ihn meldet; abh wie bei UiZutat
+    this.fensterBreite = breite; this.fensterHoehe = hoehe; this.vollbild = false; this.kannVollbild = false;
+    this.beiGroesse = null; this.abh = null;
   }
 }
 class UiZutat {
@@ -80,6 +102,14 @@ class UiZutat {
     this.spalten = null; this.zeilen = null;               // Tabelle
     this.eingabeart = 'text'; this.min = ''; this.max = ''; // Eingabe (K-183)
     this.url = '';                                         // Verweis (K-184)
+    this.maxlaenge = 0; this.nurlesen = false;             // Eingabe (K-195)
+    this.umbruch = false; this.kuerzel = false;            // Reihe (K-197), Tastatur (K-196)
+    this.unterart = '';                                    // Auswahl (leiste|liste, K-195), Dialog (mitte|unten|klein, K-194)
+    this.offen = false; this.beiSchliessen = null;         // Dialog (K-194)
+    // Raster (K-193): Größe, Name, Zellen (null = leer, sonst Werte in der Reihenfolge von UI_ZELLE), Fokuszelle (0-basiert),
+    // hoert = Rückrufe, die der Renderer kennen muss; zellNeu = geänderte Zellen seit dem letzten Senden
+    this.rz = 0; this.rs = 0; this.name = ''; this.zellen = null; this.fokus = 0; this.hoert = []; this.zellNeu = null;
+    this.beiZiehen = null; this.beiZiehEnde = null; this.beiUeber = null; this.beiFokus = null;
     this.abh = null;        // Theke v5 (K-116): Protokollfeld → Set<UiBindung>, die dieses Feld gelesen haben
     this.bindungen = null;  // Theke v5: Feld bzw. 's:'+Stilschlüssel → UiBindung
   }
@@ -115,9 +145,7 @@ const ZUTAT_M = {
     return z;
   },
   'animiere': function (z, pos, ben, node) {
-    const a = arg(pos, ben, 0, 'art');
-    const art = this.text(a === undefined ? null : a);
-    if (UI_ANIMATIONEN.indexOf(art) < 0) throw this.ananas('LaufzeitAnanas', 'Animation \'' + art + '\' gibt es nicht. Erlaubt: ' + UI_ANIMATIONEN.join(', ') + '.');
+    const art = this.uiAnimArt(arg(pos, ben, 0, 'art'));
     const dauer = this.uiAnimDauer(arg(pos, ben, 1, 'dauer'), 'animiere');
     if (!this.uiAnimOffen(z, node)) return z;
     const e = { id: z.id, art };
@@ -174,12 +202,17 @@ const UI_CONTAINER_M = {
   }
 };
 const UI_AKTIV_M = { 'aktiv': uiUeberladen('aktiv') };
+// K-193: Rückruf eines Rasters; der Renderer erfährt nur, worauf das Programm hört
+function uiRasterRueckruf(name) {
+  return function (z, pos) { z[name] = this.uiFunktion(pos[0], name); this.rasterHoert(z); return z; };
+}
 const UI_TABELLEN = {
   schild: uiTabelle(UI_TEXT_M),
   knopf: uiTabelle(Object.assign({}, UI_TEXT_M, UI_AKTIV_M, {
     'beiKlick': function (z, pos) { z.beiKlick = this.uiFunktion(pos[0], 'beiKlick'); return z; }
   })),
-  eingabe: uiTabelle({
+  eingabe: uiTabelle(Object.assign({}, UI_AKTIV_M, {
+    'nurlesen': uiUeberladen('nurlesen'),
     'wert': function (z) { this.uiLies(z, 'wert'); return z.wert; },
     'setzeWert': uiSetter('wert'),
     'art': function (z) { return z.eingabeart; },
@@ -189,8 +222,8 @@ const UI_TABELLEN = {
     'setzeMax': uiSetter('max'),
     'beiAenderung': function (z, pos) { z.beiAenderung = this.uiFunktion(pos[0], 'beiAenderung'); return z; },
     'beiEnter': function (z, pos) { z.beiEnter = this.uiFunktion(pos[0], 'beiEnter'); return z; }
-  }),
-  haken: uiTabelle(Object.assign({}, UI_TEXT_M, {
+  })),
+  haken: uiTabelle(Object.assign({}, UI_TEXT_M, UI_AKTIV_M, {
     'an': function (z) { this.uiLies(z, 'an'); return z.an; },
     'setzeAn': uiSetter('an'),
     'beiAenderung': function (z, pos) { z.beiAenderung = this.uiFunktion(pos[0], 'beiAenderung'); return z; }
@@ -244,6 +277,7 @@ const UI_TABELLEN = {
   }),
   // K-109: Auswahl – genau eine Option gewählt
   auswahl: uiTabelle(Object.assign({}, UI_AKTIV_M, {
+    'art': function (z) { return z.unterart; },
     'optionen': function (z) { this.uiLies(z, 'optionen'); return z.optionen.slice(); },
     'setzeOptionen': uiSetter('optionen'),
     'waehle': uiSetter('gewaehlt'),
@@ -258,14 +292,44 @@ const UI_TABELLEN = {
   verweis: uiTabelle(Object.assign({}, UI_TEXT_M, {
     'url': function (z) { this.uiLies(z, 'url'); return z.url; },
     'setzeUrl': uiSetter('url')
-  }))
+  })),
+  // K-193: Raster – Spielbrett aus Zellen, Zeilen und Spalten zählen ab 1
+  raster: uiTabelle(Object.assign({}, UI_AKTIV_M, {
+    'zeilen': function (z) { this.uiLies(z, 'zeilen'); return z.rz; },
+    'spalten': function (z) { this.uiLies(z, 'spalten'); return z.rs; },
+    'setzeGroesse': function (z, pos) { this.rasterGroesse(z, pos[0], pos[1]); return z; },
+    'zelle': function (z, pos, ben) { this.rasterZelle(z, this.rasterNr(z, pos[0], pos[1]), ben); return z; },
+    'liesZelle': function (z, pos) {
+      const nr = this.rasterNr(z, pos[0], pos[1]);
+      const i = this.zellEigenschaft(pos[2]);
+      this.uiLies(z, 'zellen');
+      return (z.zellen[nr] || UI_ZELLE_LEER)[i];
+    },
+    'leereZellen': function (z) { this.rasterLeeren(z); return z; },
+    'animiereZelle': function (z, pos, ben, node) { this.rasterAnimiere(z, pos, ben, node); return z; },
+    'beiKlick': uiRasterRueckruf('beiKlick'), 'beiZiehen': uiRasterRueckruf('beiZiehen'), 'beiZiehEnde': uiRasterRueckruf('beiZiehEnde'),
+    'beiUeber': uiRasterRueckruf('beiUeber'), 'beiFokus': uiRasterRueckruf('beiFokus'), 'beiTaste': uiRasterRueckruf('beiTaste'),
+    'fokus': function (z) { this.uiLies(z, 'fokus'); return [Math.floor(z.fokus / z.rs) + 1, z.fokus % z.rs + 1]; },
+    'setzeFokus': function (z, pos) { this.uiSetze(z, 'fokus', this.rasterNr(z, pos[0], pos[1]), 'setter'); return z; }
+  })),
+  // K-194: Dialog – Zutat über der übrigen Theke; Ueberzug – zwei Zutaten übereinander
+  dialog: uiTabelle(Object.assign({}, UI_CONTAINER_M, {
+    'art': function (z) { return z.unterart; },
+    'titel': function (z) { this.uiLies(z, 'titel'); return z.titel; },
+    'setzeTitel': uiSetter('titel'),
+    'oeffne': function (z) { this.uiSetze(z, 'offen', true, 'setter'); return z; },
+    'schliesse': function (z) { this.uiSetze(z, 'offen', false, 'setter'); return z; },
+    'offen': function (z) { this.uiLies(z, 'offen'); return z.offen; },
+    'beiSchliessen': function (z, pos) { z.beiSchliessen = this.uiFunktion(pos[0], 'beiSchliessen'); return z; }
+  })),
+  ueberzug: uiTabelle({})
 };
 // Theke v5 (K-116): bindbare Eigenschaften je Art (Reihenfolge = Fehlertext „Bindbar: …“); sichtbar, hinweis, marke (K-124) für jede Zutat
 const UI_BINDBAR = {
-  schild: ['text'], knopf: ['text', 'aktiv'], eingabe: ['wert', 'min', 'max'], haken: ['text', 'an'], stapel: [], reihe: [],
+  schild: ['text'], knopf: ['text', 'aktiv'], eingabe: ['wert', 'min', 'max', 'aktiv', 'nurlesen'], haken: ['text', 'an', 'aktiv'], stapel: [], reihe: [],
   takt: ['aktiv', 'intervall'], fortschritt: ['wert', 'text'], abschnitt: ['titel', 'klappbar', 'zu'], tabelle: ['spalten', 'zeilen'],
   reiter: ['gewaehlt'], auswahl: ['optionen', 'gewaehlt', 'aktiv'], tastatur: ['aktiv'],
-  verweis: ['text', 'url']
+  verweis: ['text', 'url'], raster: ['aktiv'], dialog: ['titel', 'offen'], ueberzug: []
 };
 const UI_BINDBAR_ALLE = ['sichtbar', 'hinweis', 'marke'];
 // Protokollfeld → internes Feld der UiZutat, wo die Namen abweichen
@@ -288,6 +352,18 @@ const THEKE_M = tabelle({
     if (neu && t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiFenster(t); }
     return t;
   },
+  // Theke v8 (K-198): Größe und Vollbild des Fensters, wie der Renderer sie zuletzt gemeldet hat
+  'fensterBreite': function (t) { this.uiLies(t, 'fensterBreite'); return t.fensterBreite; },
+  'fensterHoehe': function (t) { this.uiLies(t, 'fensterHoehe'); return t.fensterHoehe; },
+  'beiGroesse': function (t, pos) { t.beiGroesse = this.uiFunktion(pos[0], 'beiGroesse'); return t; },
+  'kannVollbild': function (t) { this.uiLies(t, 'kannVollbild'); return t.kannVollbild; },
+  'vollbild': function (t, pos) {
+    if (!pos.length) { this.uiLies(t, 'vollbild'); return t.vollbild; }
+    const an = this.bool(pos[0]);
+    // nur eine Bitte: der Zustand folgt der Meldung des Renderers
+    if (t.gezeigt && !t.geschlossen && t.kannVollbild && an !== t.vollbild) { this.uiFlush(); this.uiSende({ v: 1, op: 'vollbild', an }); }
+    return t;
+  },
   'schwebe': function (t, pos, ben, node) {
     const tx = arg(pos, ben, 0, 'text');
     const text = this.text(tx === undefined ? null : tx);
@@ -297,8 +373,7 @@ const THEKE_M = tabelle({
     let farbe = arg(pos, ben, 2, 'farbe');
     if (farbe === undefined) farbe = null;
     if (farbe !== null) {
-      farbe = this.text(farbe);
-      if (UI_STIL.farbe.indexOf(farbe) < 0) throw this.ananas('LaufzeitAnanas', 'Wert \'' + farbe + '\' ist für Stil \'farbe\' nicht erlaubt. Erlaubt: ' + UI_STIL.farbe.join(', ') + '.');
+      farbe = this.uiFarbe(farbe, 'Stil \'farbe\'');
     }
     const dauer = this.uiAnimDauer(arg(pos, ben, 3, 'dauer'), 'schwebe');
     if (!this.uiAnimOffen(bei, node)) return t;

@@ -84,6 +84,12 @@ class LaufzeitTheke {
         if (z.eingabeart === 'datum') this.uiDatum(z.wert);
         z.min = this.uiGrenze(z, arg(pos, ben, 3, 'min'));
         z.max = this.uiGrenze(z, arg(pos, ben, 4, 'max'));
+        const ml = arg(pos, ben, 5, 'maxlaenge');
+        if (ml !== undefined && ml !== null) {
+          if (typeof ml !== 'number' || !Number.isInteger(ml) || ml < 0) throw this.ananas('TypAnanas', 'Eingabe(maxlaenge: …) braucht eine ganze Zahl ≥ 0, nicht ' + this.darstellung(ml) + '.');
+          z.maxlaenge = ml;
+        }
+        const nl = arg(pos, ben, 6, 'nurlesen'); z.nurlesen = nl === undefined || nl === null ? false : this.bool(nl);
         break;
       }
       case 'haken': {
@@ -130,11 +136,33 @@ class LaufzeitTheke {
         z.optionen = this.auswahlOptionen(arg(pos, ben, 0, 'optionen'));
         const g = arg(pos, ben, 1, 'gewaehlt');
         z.gewaehlt = g === undefined || g === null ? 1 : this.auswahlOption(z, g);
+        z.unterart = this.uiUnterart(arg(pos, ben, 2, 'art'), 'Auswahl', UI_AUSWAHL_ARTEN);
         break;
       }
-      case 'tastatur':
+      case 'tastatur': {
         z.beiTaste = this.uiFunktion(arg(pos, ben, 0, 'beiTaste'), 'Tastatur');
+        const kz = arg(pos, ben, 1, 'kuerzel'); z.kuerzel = kz === undefined || kz === null ? false : this.bool(kz);
         break;
+      }
+      case 'raster': {
+        const [zn, sn] = this.rasterMass(arg(pos, ben, 0, 'zeilen'), arg(pos, ben, 1, 'spalten'));
+        z.rz = zn; z.rs = sn; z.zellen = new Array(zn * sn).fill(null);
+        const n = arg(pos, ben, 2, 'name'); z.name = n === undefined || n === null ? '' : this.text(n);
+        break;
+      }
+      case 'dialog': {
+        const t = arg(pos, ben, 0, 'titel'); z.titel = t === undefined || t === null ? '' : this.text(t);
+        const k = arg(pos, ben, 1, 'inhalt');
+        z.unterart = this.uiUnterart(arg(pos, ben, 2, 'art'), 'Dialog', UI_DIALOG_ARTEN);
+        if (k !== undefined && k !== null) this.uiKind(z, k);
+        break;
+      }
+      case 'ueberzug': {
+        const u = arg(pos, ben, 0, 'unten'), o = arg(pos, ben, 1, 'oben');
+        this.uiKind(z, u === undefined ? null : u);
+        this.uiKind(z, o === undefined ? null : o);
+        break;
+      }
       case 'verweis': {
         const t = arg(pos, ben, 0, 'text'); z.text = t === undefined ? '' : this.text(t);
         z.url = this.uiUrl(arg(pos, ben, 1, 'url'));
@@ -146,10 +174,141 @@ class LaufzeitTheke {
           if (!Array.isArray(b)) throw this.ananas('TypAnanas', UI_ART_NAME[art] + ' braucht ein Blech mit Zutaten, nicht ' + this.darstellung(b) + '.');
           for (const k of b) this.uiKind(z, k);
         }
+        if (art === 'reihe') { const u = arg(pos, ben, 1, 'umbruch'); z.umbruch = u === undefined || u === null ? false : this.bool(u); }
       }
     }
     this.uiZutaten.set(z.id, z);
     return z;
+  }
+
+  // Unterart einer Zutat (Auswahl K-195, Dialog K-194) – fest ab dem Anlegen; fehlend/karton → die erste
+  uiUnterart(a, wo, erlaubt) {
+    if (a === undefined || a === null) return erlaubt[0];
+    const t = this.text(a);
+    if (erlaubt.indexOf(t) < 0) throw this.ananas('LaufzeitAnanas', wo + '-Art \'' + t + '\' gibt es nicht. Erlaubt: ' + erlaubt.join(', ') + '.');
+    return t;
+  }
+
+  // K-197: Themenfarbe oder #rrggbb (wo = „Stil 'farbe'“ bzw. „'farbe' einer Zelle“)
+  uiFarbe(w, wo) {
+    const t = this.text(w);
+    if (UI_STIL.farbe.indexOf(t) < 0 && !UI_HEX.test(t)) {
+      throw this.ananas('LaufzeitAnanas', 'Wert \'' + t + '\' ist für ' + wo + ' nicht erlaubt. Erlaubt: ' + UI_STIL.farbe.join(', ') + ' oder #rrggbb.');
+    }
+    return t;
+  }
+
+  // ---------- Theke v8: Raster (K-193) ----------
+  rasterMass(a, b) {
+    const ok = n => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= UI_RASTER_MAX;
+    if (!ok(a) || !ok(b)) {
+      const d = x => this.darstellung(x === undefined ? null : x);
+      throw this.ananas('LaufzeitAnanas', 'Ein Raster hat 1 bis ' + UI_RASTER_MAX + ' Zeilen und Spalten, nicht ' + d(a) + ' × ' + d(b) + '.');
+    }
+    return [a, b];
+  }
+  /** Zelle (Zeile, Spalte ab 1) → Nummer ab 0, zeilenweise */
+  rasterNr(z, a, b) {
+    if (!this.rasterHat(z, a, b)) {
+      const t = x => this.text(x === undefined ? null : x);
+      throw this.ananas('KeinStückAnanas', 'Zelle (' + t(a) + ', ' + t(b) + ') gibt es nicht – das Raster hat ' + z.rz + ' Zeile' + (z.rz === 1 ? '' : 'n')
+        + ' und ' + z.rs + ' Spalte' + (z.rs === 1 ? '' : 'n') + '.');
+    }
+    return (a - 1) * z.rs + b - 1;
+  }
+  rasterHat(z, a, b) {
+    return typeof a === 'number' && typeof b === 'number' && Number.isInteger(a) && Number.isInteger(b) && a >= 1 && a <= z.rz && b >= 1 && b <= z.rs;
+  }
+  zellEigenschaft(k) {
+    const t = this.text(k === undefined ? null : k), i = UI_ZELLE_NAMEN.indexOf(t);
+    if (i < 0) throw this.ananas('LaufzeitAnanas', 'Eine Zelle hat kein \'' + t + '\'. Erlaubt: ' + UI_ZELLE_NAMEN.join(', ') + '.');
+    return i;
+  }
+  /** Wert einer Zelleneigenschaft prüfen; karton → Standard */
+  zellWert(i, w) {
+    const [name, art, leer] = UI_ZELLE[i];
+    if (w === null || w === undefined) return leer;
+    if (art === 'text') return this.text(w);
+    if (art === 'farbe') { const f = this.uiFarbe(w, '\'' + name + '\' einer Zelle'); return f === 'normal' ? null : f; }
+    if (art === 'gruppe') {
+      if (typeof w !== 'number' || !Number.isInteger(w) || w < 0) throw this.ananas('TypAnanas', '\'gruppe\' einer Zelle braucht eine ganze Zahl ≥ 0, nicht ' + this.darstellung(w) + '.');
+      return w;
+    }
+    const t = this.text(w);
+    if (art.indexOf(t) < 0) throw this.ananas('LaufzeitAnanas', 'Wert \'' + t + '\' ist für \'' + name + '\' einer Zelle nicht erlaubt. Erlaubt: ' + art.join(', ') + '.');
+    return t;
+  }
+  /** Erst alles prüfen, dann schreiben: eine Ananas lässt die Zelle, wie sie ist */
+  rasterZelle(z, nr, ben) {
+    if (ben === null || ben === undefined) return;
+    const neu = (z.zellen[nr] || UI_ZELLE_LEER).slice();
+    for (const k of Object.keys(ben)) { const i = this.zellEigenschaft(k); neu[i] = this.zellWert(i, ben[k]); }
+    this.rasterSchreibe(z, nr, uiGleich(neu, UI_ZELLE_LEER) ? null : neu);
+  }
+  rasterSchreibe(z, nr, neu) {
+    const alt = z.zellen[nr];
+    if (alt === neu || alt !== null && neu !== null && uiGleich(alt, neu)) return;
+    z.zellen[nr] = neu;
+    this.uiSchmutzig(z, 'zellen');
+    this.rasterNeu(z, nr);
+  }
+  /** Zelle fürs nächste Senden vormerken (nur gezeigt); nr < 0: nur das Feld anlegen */
+  rasterNeu(z, nr) {
+    if (!this.uiAngezeigt(z)) return;
+    const e = this.uiOffen.get(z.id);
+    if (e === undefined || !('zellen' in e)) z.zellNeu = new Set();
+    this.uiAendere(z, 'zellen', null);
+    if (nr >= 0) z.zellNeu.add(nr);
+  }
+  rasterLeeren(z) { for (let i = 0; i < z.zellen.length; i++) this.rasterSchreibe(z, i, null); }
+  rasterGroesse(z, a, b) {
+    const [zn, sn] = this.rasterMass(a, b);
+    if (zn === z.rz && sn === z.rs) { this.rasterLeeren(z); this.uiSetze(z, 'fokus', 0, 'setter'); return; }
+    z.rz = zn; z.rs = sn; z.zellen = new Array(zn * sn).fill(null); z.fokus = 0;
+    for (const f of ['zeilen', 'spalten', 'zellen', 'fokus']) this.uiSchmutzig(z, f);
+    this.uiAendere(z, 'zeilen', zn);
+    this.uiAendere(z, 'spalten', sn);
+    this.uiAendere(z, 'fokus', 0);
+    this.rasterNeu(z, -1);
+    if (z.zellNeu !== null) z.zellNeu.clear();
+  }
+  /** Protokollform: [[Nummer, {Kürzel: Wert}], …] in Zellreihenfolge, je Zelle nur Abweichungen vom Standard */
+  rasterZellen(z, nummern) {
+    return nummern.map(nr => {
+      const o = {}, w = z.zellen[nr];
+      if (w !== null) for (let i = 0; i < w.length; i++) if (w[i] !== UI_ZELLE[i][2]) o[UI_ZELLE[i][3]] = w[i];
+      return [nr, o];
+    });
+  }
+  rasterHoert(z) {
+    const l = [];
+    if (z.beiKlick !== null) l.push('klick');
+    if (z.beiZiehen !== null || z.beiZiehEnde !== null) l.push('ziehen');
+    if (z.beiUeber !== null) l.push('ueber');
+    if (z.beiTaste !== null) l.push('taste');
+    this.uiSetze(z, 'hoert', l, 'setter');
+  }
+  rasterAnimiere(z, pos, ben, node) {
+    const nr = this.rasterNr(z, pos[0], pos[1]);
+    const art = this.uiAnimArt(arg(pos, ben, 2, 'art'));
+    const dauer = this.uiAnimDauer(arg(pos, ben, 3, 'dauer'), 'animiereZelle');
+    const v = arg(pos, ben, 4, 'verzoegerung');
+    let warte = 0;
+    if (v !== undefined && v !== null) {
+      if (!(v instanceof Dauer)) throw this.ananas('TypAnanas', 'animiereZelle(verzoegerung: …) braucht eine Dauer, nicht ' + this.darstellung(v) + '.');
+      warte = Math.round(v.ms);
+      if (!(warte >= 0 && warte <= 10000)) throw this.ananas('LaufzeitAnanas', 'Eine Verzögerung dauert 0ms bis 10s, nicht ' + dauerText(v.ms) + '.');
+    }
+    if (!this.uiAnimOffen(z, node)) return;
+    const e = { id: z.id, art, zelle: nr };
+    if (dauer !== null) e.dauer = dauer;
+    if (warte !== 0) e.verzoegerung = warte;
+    if (this.uiZellAnim < UI_ZELL_ANIM_MAX) { this.uiZellAnim++; this.uiAnim.push(e); }
+  }
+  uiAnimArt(a) {
+    const art = this.text(a === undefined ? null : a);
+    if (UI_ANIMATIONEN.indexOf(art) < 0) throw this.ananas('LaufzeitAnanas', 'Animation \'' + art + '\' gibt es nicht. Erlaubt: ' + UI_ANIMATIONEN.join(', ') + '.');
+    return art;
   }
 
   taktIntervall(d) {
@@ -246,16 +405,32 @@ class LaufzeitTheke {
         if (z.eingabeart !== 'text') o.eingabeart = z.eingabeart;
         if (z.min !== '') o.min = z.min;
         if (z.max !== '') o.max = z.max;
+        if (z.maxlaenge !== 0) o.maxlaenge = z.maxlaenge;
+        if (z.nurlesen) o.nurlesen = true;
+        if (!z.aktiv) o.aktiv = false;
         break;
-      case 'haken': o.text = z.text; o.an = z.an; break;
+      case 'haken': o.text = z.text; o.an = z.an; if (!z.aktiv) o.aktiv = false; break;
+      case 'reihe': if (z.umbruch) o.umbruch = true; break;
       case 'takt': o.intervall = z.intervall; if (!z.aktiv) o.aktiv = false; break;
       case 'fortschritt': o.wert = z.fortschritt; if (z.text !== '') o.text = z.text; break;
       case 'abschnitt': o.titel = z.titel; if (z.klappbar) o.klappbar = true; if (z.zu) o.zu = true; break;
       case 'tabelle': o.spalten = z.spalten.slice(); o.zeilen = z.zeilen.map(x => x.slice()); break;
       case 'reiter': o.titel = z.titelListe.slice(); o.gewaehlt = z.gewaehlt; break;
-      case 'auswahl': o.optionen = z.optionen.slice(); o.gewaehlt = z.gewaehlt; if (!z.aktiv) o.aktiv = false; break;
-      case 'tastatur': if (!z.aktiv) o.aktiv = false; break;
+      case 'auswahl': o.optionen = z.optionen.slice(); o.gewaehlt = z.gewaehlt; if (z.unterart !== 'leiste') o.auswahlart = z.unterart; if (!z.aktiv) o.aktiv = false; break;
+      case 'tastatur': if (z.kuerzel) o.kuerzel = true; if (!z.aktiv) o.aktiv = false; break;
       case 'verweis': o.text = z.text; o.url = z.url; break;
+      case 'raster': {
+        o.zeilen = z.rz; o.spalten = z.rs;
+        const belegt = [];
+        for (let i = 0; i < z.zellen.length; i++) if (z.zellen[i] !== null) belegt.push(i);
+        o.zellen = this.rasterZellen(z, belegt);
+        if (z.name !== '') o.name = z.name;
+        if (z.fokus !== 0) o.fokus = z.fokus;
+        if (z.hoert.length) o.hoert = z.hoert.slice();
+        if (!z.aktiv) o.aktiv = false;
+        break;
+      }
+      case 'dialog': o.titel = z.titel; if (z.unterart !== 'mitte') o.dialogart = z.unterart; if (z.offen) o.offen = true; break;
     }
     if (z.hinweis !== '') o.hinweis = z.hinweis;
     if (z.marke !== '') o.marke = z.marke;
@@ -295,7 +470,7 @@ class LaufzeitTheke {
       case 'url': return this.uiUrl(v);
       case 'hinweis': case 'marke': return v === undefined || v === null ? '' : this.text(v);
       case 'titel': return this.text(v);
-      case 'an': case 'aktiv': case 'sichtbar': case 'uebergang': case 'klappbar': case 'zu': return this.bool(v);
+      case 'an': case 'aktiv': case 'offen': case 'nurlesen': case 'sichtbar': case 'uebergang': case 'klappbar': case 'zu': return this.bool(v);
       case 'intervall': return this.taktIntervall(v);
       case 'spalten': return this.tabellenZeile(v, 'setzeSpalten');
       case 'zeilen': return this.tabellenZeilen(v);
@@ -313,6 +488,11 @@ class LaufzeitTheke {
       if (typeof w !== 'number' || !(w >= 0) || !isFinite(w)) throw this.ananas('TypAnanas', 'Stil \'' + k + '\' braucht eine Zahl ≥ 0, nicht ' + this.darstellung(w) + '.');
       return w;
     }
+    if (art === 'positiv') {
+      // K-197: anteil – Zahl > 0
+      if (typeof w !== 'number' || !(w > 0) || !isFinite(w)) throw this.ananas('TypAnanas', 'Stil \'' + k + '\' braucht eine Zahl > 0, nicht ' + this.darstellung(w) + '.');
+      return w;
+    }
     if (art === 'ganzzahl') {
       // K-113: zeilen – ganze Zahl ≥ 1
       if (typeof w !== 'number' || !Number.isInteger(w) || w < 1) throw this.ananas('TypAnanas', 'Stil \'' + k + '\' braucht eine ganze Zahl ≥ 1, nicht ' + this.darstellung(w) + '.');
@@ -325,6 +505,7 @@ class LaufzeitTheke {
       }
       return w.slice();
     }
+    if (UI_FARB_STIL[k] === true) return this.uiFarbe(w, 'Stil \'' + k + '\'');
     const t = this.text(w);
     if (art.indexOf(t) < 0) throw this.ananas('LaufzeitAnanas', 'Wert \'' + t + '\' ist für Stil \'' + k + '\' nicht erlaubt. Erlaubt: ' + art.join(', ') + '.');
     return t;
@@ -509,13 +690,14 @@ class LaufzeitTheke {
     // K-115: vorgemerkte kinder-Listen jetzt aus dem aktuellen Zustand (in Eintragsreihenfolge)
     for (const a of aenderungen) {
       if ('kinder' in a) a.kinder = this.uiKinder(this.uiZutaten.get(a.id));
+      if ('zellen' in a) { const z = this.uiZutaten.get(a.id); a.zellen = this.rasterZellen(z, Array.from(z.zellNeu).sort((x, y) => x - y)); z.zellNeu = null; }
     }
     for (const a of aenderungen) {
       if ('stil' in a) { const z = this.uiZutaten.get(a.id); if (z !== undefined) z.stilNull = null; }
     }
     const n = { v: 1, op: 'aendere', aenderungen };
     if (this.uiZeigeId !== null) { n.zeige = this.uiZeigeId; this.uiZeigeId = null; }
-    if (this.uiAnim.length > 0) { n.animationen = this.uiAnim; this.uiAnim = []; }
+    if (this.uiAnim.length > 0) { n.animationen = this.uiAnim; this.uiAnim = []; this.uiZellAnim = 0; }
     this.uiSende(n);
   }
 
@@ -543,7 +725,7 @@ class LaufzeitTheke {
   }
 
   uiAnimPuffer(e) {
-    if (this.uiAnim.length < UI_ANIM_MAX) this.uiAnim.push(e);
+    if (this.uiAnim.length - this.uiZellAnim < UI_ANIM_MAX) this.uiAnim.push(e);
   }
 
   uiZeige(t, z) {
@@ -552,7 +734,7 @@ class LaufzeitTheke {
     this.uiBindungenAuswerten();  // K-116: vor dem Bau des Baums
     const wurzel = this.uiBaum(z);  // vor jeder Änderung: zu tiefe Zutaten lassen die Theke, wie sie ist
     this.uiOffen.clear();
-    this.uiAnim = [];
+    this.uiAnim = []; this.uiZellAnim = 0;
     this.uiZeigeId = null;
     t.wurzel = z;
     if (!t.gezeigt || t.geschlossen) {
@@ -596,7 +778,7 @@ class LaufzeitTheke {
       const ev = this.uiNaechstesEreignis();
       if (ev.typ === 'geschlossen') {
         this.uiOffen.clear();
-        this.uiAnim = [];
+        this.uiAnim = []; this.uiZellAnim = 0;
         this.uiZeigeId = null;
         t.geschlossen = true;
         t.gezeigt = false;
@@ -619,12 +801,25 @@ class LaufzeitTheke {
       if (t.beiZurueck === null || !this.bool(this.rufe(t.beiZurueck, [], null, node))) this.uiSchliesse(t);
       return;
     }
+    if (ev.typ === 'groesse') {
+      // K-198: Größe und Vollbild des Fensters; der Rückruf läuft nur bei neuer Größe
+      const t = this.uiTheke, b = ev.breite, h = ev.hoehe;
+      if (!Number.isInteger(b) || !Number.isInteger(h) || b < 0 || h < 0) return;
+      this.limitBasis = this.schritte;
+      this.neuGrenze();
+      const neu = b !== t.fensterBreite || h !== t.fensterHoehe;
+      const w = { fensterBreite: b, fensterHoehe: h, vollbild: ev.vollbild === true, kannVollbild: ev.kann === true };
+      for (const f of Object.keys(w)) if (t[f] !== w[f]) { t[f] = w[f]; this.uiSchmutzig(t, f); }
+      if (neu && t.beiGroesse !== null) this.rufe(t.beiGroesse, [b, h], null, node);
+      return;
+    }
     const z = typeof ev.id === 'string' ? this.uiZutaten.get(ev.id) : undefined;
     // Nur gezeigte Zutaten bekommen Ereignisse (K-057/K-084)
     if (z === undefined || !this.uiAngezeigt(z)) return;
     // K-087: jeder Rückruf beginnt mit frischem Schrittbudget (schritte/Uhr zählen weiter)
     this.limitBasis = this.schritte;
     this.neuGrenze();
+    if (z.art === 'raster') { this.rasterEreignis(z, ev, node); return; }
     switch (ev.typ) {
       case 'takt':
         if (z.art === 'takt' && z.aktiv && z.beiTakt !== null) {
@@ -640,11 +835,13 @@ class LaufzeitTheke {
         // Renderer-Werte gehen durch die zentrale Schreibstelle (schmutzige Bindungen, K-117-Gleichheit), werden aber
         // nicht zurückgesendet (K-057) und dürfen gebundene Eigenschaften setzen (K-116); der Rückruf läuft immer.
         if (z.art === 'eingabe') {
+          if (!z.aktiv || z.nurlesen) break;   // K-195
           // K-183: was kein Datum ist, zählt nicht
           if (z.eingabeart === 'datum' && !(ev.wert === '' || typeof ev.wert === 'string' && uiDatumOk(ev.wert))) break;
           this.uiSetze(z, 'wert', ev.wert === undefined || ev.wert === null ? '' : String(ev.wert), 'ereignis');
           if (z.beiAenderung !== null) this.rufe(z.beiAenderung, [z.wert], null, node);
         } else if (z.art === 'haken') {
+          if (!z.aktiv) break;   // K-195
           this.uiSetze(z, 'an', ev.wert === true || ev.wert === 'true', 'ereignis');
           if (z.beiAenderung !== null) this.rufe(z.beiAenderung, [z.an], null, node);
         } else if (z.art === 'reiter') {
@@ -657,6 +854,11 @@ class LaufzeitTheke {
           if (!z.klappbar) break;
           this.uiSetze(z, 'zu', ev.wert === true || ev.wert === 'true', 'ereignis');
           if (z.beiAenderung !== null) this.rufe(z.beiAenderung, [z.zu], null, node);
+        } else if (z.art === 'dialog') {
+          // K-194: der Gast hat geschlossen
+          if (!z.offen || ev.wert !== false) break;
+          this.uiSetze(z, 'offen', false, 'ereignis');
+          if (z.beiSchliessen !== null) this.rufe(z.beiSchliessen, [], null, node);
         } else if (z.art === 'auswahl') {
           // K-109: nur aktiv, ganze Zahl 1 … Anzahl
           if (!z.aktiv) break;
@@ -674,12 +876,32 @@ class LaufzeitTheke {
         break;
       case 'enter':
         if (z.art === 'eingabe') {
+          if (!z.aktiv) break;   // K-195
           if (z.eingabeart === 'datum' && ev.wert !== undefined && !(ev.wert === '' || typeof ev.wert === 'string' && uiDatumOk(ev.wert))) break;
           if (ev.wert !== undefined && ev.wert !== null) this.uiSetze(z, 'wert', String(ev.wert), 'ereignis');
           if (z.beiEnter !== null) this.rufe(z.beiEnter, [z.wert], null, node);
         }
         break;
     }
+  }
+
+  // K-193: Ereignisse eines Rasters; Zellen außerhalb zählen nicht, gesperrt laufen nur beiUeber und beiFokus
+  rasterEreignis(z, ev, node) {
+    let f = null, args = [];
+    if (ev.typ === 'ziehende') { if (z.aktiv) f = z.beiZiehEnde; } else {
+      if (!this.rasterHat(z, ev.z, ev.s)) return;
+      args = [ev.z, ev.s];
+      switch (ev.typ) {
+        case 'klick': if (z.aktiv) f = z.beiKlick; break;
+        case 'ziehen': if (z.aktiv) f = z.beiZiehen; args.push(ev.erste === true); break;
+        case 'ueber': f = z.beiUeber; break;
+        case 'fokus': this.uiSetze(z, 'fokus', this.rasterNr(z, ev.z, ev.s), 'ereignis'); f = z.beiFokus; break;
+        case 'taste':
+          if (z.aktiv && typeof ev.taste === 'string' && ev.taste !== '') { f = z.beiTaste; args.unshift(ev.taste); }
+          break;
+      }
+    }
+    if (f !== null) this.rufe(f, args, null, node);
   }
 }
 laufzeitTeil(LaufzeitTheke);

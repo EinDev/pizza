@@ -104,6 +104,9 @@
 .theke .theke-farbe-kruste     { --theke-ton: var(--theke-kruste);     --theke-ton-hover: var(--theke-kruste-hover);     --theke-ton-text: var(--theke-kruste-text);     --theke-ton-schrift: var(--theke-kruste-schrift);     --theke-ton-flaeche: var(--theke-kruste-flaeche);     --theke-ton-rand: var(--theke-kruste-rand); }
 .theke .theke-farbe-mozzarella { --theke-ton: var(--theke-mozzarella); --theke-ton-hover: var(--theke-mozzarella-hover); --theke-ton-text: var(--theke-mozzarella-text); --theke-ton-schrift: var(--theke-mozzarella-schrift); --theke-ton-flaeche: var(--theke-mozzarella-flaeche); --theke-ton-rand: var(--theke-mozzarella-rand); }
 
+/* v8 (K-197): eigene Farbe #rrggbb – die Engine rechnet Schrift, Fläche und Rand aus */
+.theke .theke-farbe-eigen { --theke-ton: var(--theke-eigen); --theke-ton-hover: var(--theke-eigen); --theke-ton-text: var(--theke-eigen-text); --theke-ton-schrift: var(--theke-eigen); --theke-ton-flaeche: var(--theke-eigen-flaeche); --theke-ton-rand: var(--theke-eigen-rand); --theke-ring: var(--theke-eigen-rand); }
+
 /* ------------------------------------------------------------------ Grundgerüst */
 .theke {
   box-sizing: border-box;
@@ -630,6 +633,21 @@
 .theke .theke-knopf[class*="theke-hintergrund-"]:hover:not(:disabled) { border-color: var(--theke-text-3); }
 .theke .theke-knopf[class*="theke-hintergrund-"]:disabled { background: var(--theke-flaeche-2); border-color: var(--theke-rand); }
 
+/* v8 (K-197): eigener Hintergrund #rrggbb – alles darauf (Schrift, Felder, Karten) richtet sich nach der berechneten Schriftfarbe */
+.theke :where(.theke-hintergrund-eigen) {
+  --theke-hg: var(--theke-eigen-grund);
+  --theke-hg-rand: var(--theke-eigen-linie);
+  --theke-text: var(--theke-eigen-schrift);
+  --theke-text-2: var(--theke-eigen-schrift-2);
+  --theke-text-3: var(--theke-eigen-schrift-2);
+  --theke-ton-schrift: var(--theke-eigen-schrift);
+  --theke-flaeche: var(--theke-eigen-hauch);
+  --theke-flaeche-2: var(--theke-eigen-hauch);
+  --theke-rand: var(--theke-eigen-linie);
+  --theke-rand-stark: var(--theke-eigen-linie);
+  color: var(--theke-text);
+}
+
 /* ================================================================== v4-Zutaten (K-107 … K-113, SPEC §16.7) */
 
 /* ------------------------------------------------------------------ Auswahl: Segment-Leiste (role=radiogroup) */
@@ -851,6 +869,214 @@
 .theke .theke-ueb-aus { animation: theke-ueb-aus var(--theke-anim-dauer, 200ms) ease-in both; pointer-events: none; }   /* Zutat oder Teil (Abschnitt-Inhalt) */
 @keyframes theke-ueb-ein { from { opacity: 0; } to { opacity: 1; } }
 @keyframes theke-ueb-aus { from { opacity: 1; } to { opacity: 0; } }
+
+/* v8 (K-193): verzögertes Einblenden/Aufpoppen – bis zum Start noch nicht zu sehen */
+.theke .theke-anim-wartet { opacity: 0; }
+
+/* ================================================================== v8 (K-193 … K-199, SPEC §16.12) */
+
+/* ------------------------------------------------------------------ Stile hoechsthoehe, rollen, anteil; Reihe mit umbruch */
+.theke .theke-hat-hoechsthoehe { max-height: var(--theke-hoechsthoehe); }
+.theke .theke-hat-hoechsthoehe:not(.theke-raster, .theke-knopf, .theke-eingabe, .theke-dialog),
+.theke .theke-rollen-ende { overflow-y: auto; scrollbar-width: thin; }
+.theke .theke-behaelter.theke-hat-hoechsthoehe > .theke-zutat { flex-shrink: 0; }
+.theke .theke-reihe > .theke-hat-anteil { flex: var(--theke-anteil) 1 0; width: auto; min-width: 0; }
+.theke .theke-reihe > .theke-hat-anteil.theke-hat-mindestbreite { min-width: var(--theke-mindestbreite); }
+.theke .theke-reihe:has(> .theke-hat-anteil) { flex-wrap: nowrap; }
+.theke.theke-schmal .theke-reihe.theke-reihe-umbruch { flex-wrap: wrap; }
+.theke.theke-schmal .theke-reihe.theke-reihe-umbruch > .theke-zutat { flex: 1 1 100%; width: auto; min-width: 0; }
+
+/* ------------------------------------------------------------------ Raster (K-193)
+ * So breit wie der Platz, aber nie höher als das Fenster (--theke-sicht-hoehe, Engine); Schrift in Anteilen der Zellbreite (cqi). */
+.theke-raster {
+  --theke-brett-hoehe: calc(var(--theke-sicht-hoehe, 100vh) - 40px);
+  width: 100%;
+  min-width: 0;
+  outline: none;
+}
+.theke .theke-raster.theke-hat-hoehe { --theke-brett-hoehe: var(--theke-hoehe); }
+.theke .theke-raster.theke-hat-hoechsthoehe { --theke-brett-hoehe: min(var(--theke-hoechsthoehe), var(--theke-sicht-hoehe, 100vh) - 40px); }
+.theke-reihe > .theke-raster { flex: 1 1 240px; width: auto; }
+.theke-ueberzug > .theke-raster { justify-self: stretch; }
+.theke-raster-brett {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(var(--theke-spalten-zahl), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--theke-zeilen-zahl), minmax(0, 1fr));
+  gap: 1px;
+  aspect-ratio: var(--theke-spalten-zahl) / var(--theke-zeilen-zahl);
+  max-width: calc(var(--theke-brett-hoehe) * var(--theke-spalten-zahl) / var(--theke-zeilen-zahl));
+  margin: 0 auto;
+  border: 1px solid var(--theke-rand-stark);
+  background: var(--theke-rand-stark);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.theke-raster.theke-ausrichtung-start > .theke-raster-brett { margin-left: 0; }
+.theke-raster.theke-ausrichtung-ende > .theke-raster-brett { margin-right: 0; }
+.theke .theke-zutat.theke-raster[class*="theke-ausrichtung-"] { align-self: auto; }
+.theke-raster-klickbar > .theke-raster-brett { cursor: pointer; }
+.theke-raster-ziehbar > .theke-raster-brett { touch-action: none; }
+.theke-raster-zeile { display: contents; }
+.theke-zelle {
+  --theke-linie: max(2px, .6cqi);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--theke-zelle-grund, var(--theke-flaeche));
+  color: var(--theke-zelle-schrift, var(--theke-text));
+  font-size: calc(100cqi / var(--theke-spalten-zahl));
+}
+.theke-zelle-getoent::before { content: ""; position: absolute; inset: 0; background: var(--theke-zelle-ton); opacity: .5; }
+/* Linien der Gruppen: jede Zelle zeichnet ihre Hälfte, die Fuge dazwischen gehört beiden */
+.theke-zelle::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 0 solid var(--theke-text);
+  pointer-events: none;
+}
+.theke-zelle-oben::after { border-top-width: var(--theke-linie); }
+.theke-zelle-unten::after { border-bottom-width: var(--theke-linie); }
+.theke-zelle-links::after { border-left-width: var(--theke-linie); }
+.theke-zelle-rechts::after { border-right-width: var(--theke-linie); }
+.theke-zelle-inhalt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 0 solid var(--theke-zelle-rahmen);
+  font-size: calc(1em * min(.62, 1.35 / var(--theke-laenge, 1)));
+  font-weight: 600;
+  line-height: 1;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.theke-zelle[class*="theke-zelle-rahmen-"] > .theke-zelle-inhalt { inset: var(--theke-linie); border-width: max(2px, .11em); }
+.theke-zelle-rahmen-doppelt > .theke-zelle-inhalt { border-style: double; border-width: max(3px, .2em) !important; }
+.theke-zelle-rahmen-gestrichelt > .theke-zelle-inhalt { border-style: dashed; }
+.theke-zelle-ecke {
+  position: absolute;
+  top: 6%;
+  right: 6%;
+  max-width: 88%;
+  overflow: hidden;
+  font-size: max(.27em, 7px);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.theke-zelle-ecke-farbig { min-width: 1.25em; padding: 0 .28em; border-radius: 1em; background: var(--theke-ecke-grund); color: var(--theke-ecke-schrift); text-align: center; }
+.theke-zelle[class*="theke-anim-"] { z-index: 2; }
+.theke-raster-tasten .theke-zelle-fokus { z-index: 3; outline: 3px solid var(--theke-fokus); outline-offset: -3px; box-shadow: inset 0 0 0 4px var(--theke-flaeche); }
+.theke-raster[aria-disabled] > .theke-raster-brett { cursor: default; }
+
+/* ------------------------------------------------------------------ Ueberzug (K-194): beide Zutaten in derselben Gitterzelle */
+.theke-ueberzug { display: grid; grid-template-columns: minmax(0, 1fr); }
+.theke-ueberzug > .theke-zutat { grid-area: 1 / 1; min-width: 0; }
+.theke-ueberzug > .theke-zutat + .theke-zutat { place-self: center; z-index: 4; max-width: 100%; }
+.theke-ueberzug > .theke-abschnitt + .theke-abschnitt, .theke-ueberzug > .theke-raster + .theke-abschnitt { box-shadow: 0 8px 28px rgb(0 0 0 / .28); }
+
+/* ------------------------------------------------------------------ Dialog (K-194) */
+.theke .theke-dialog-ort { display: none !important; }
+.theke-gesperrt { overflow: hidden; scrollbar-gutter: stable; }
+.theke-dialog-ebene {
+  position: absolute;
+  z-index: 20;
+  left: var(--theke-x, 0px);
+  top: var(--theke-y, 0px);
+  width: var(--theke-b, 100%);
+  height: var(--theke-h, 100%);
+  overflow: hidden;
+  pointer-events: none;
+}
+.theke-dialog-huelle { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.theke-dialog-huelle-mitte, .theke-dialog-huelle-unten { pointer-events: auto; background: rgb(20 14 8 / .5); overscroll-behavior: contain; animation: theke-ueb-ein .15s ease-out; }
+.theke-dialog-huelle-unten { align-items: flex-end; padding: 32px 0 0; }
+.theke-dialog-huelle-klein { display: block; padding: 0; }
+.theke-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  max-height: 100%;
+  min-width: 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--theke-rand);
+  border-radius: 14px;
+  background: var(--theke-flaeche);
+  color: var(--theke-text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / .3);
+  pointer-events: auto;
+  outline: none;
+}
+.theke .theke-dialog.theke-hat-breite { max-width: 100%; }
+.theke .theke-dialog.theke-hat-hoechsthoehe { max-height: min(100%, var(--theke-hoechsthoehe)); }
+.theke-dialog-mitte { animation: theke-dialog-auf .16s ease-out; }
+.theke-dialog-unten { max-width: 640px; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); animation: theke-dialog-hoch .2s ease-out; }
+.theke-dialog-klein { position: absolute; left: var(--theke-x, 8px); top: var(--theke-y, 8px); width: max-content; max-width: min(360px, calc(100% - 16px)); max-height: calc(100% - 16px); padding: 12px 14px; border-radius: 11px; box-shadow: 0 6px 22px rgb(0 0 0 / .24); }
+.theke-dialog-kopf { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.theke-dialog-titel { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 17px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.theke-dialog-klein .theke-dialog-titel { font-size: 14.5px; }
+.theke-dialog-zu {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -4px -8px -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theke-text-2);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.theke-dialog-zu:hover { background: var(--theke-flaeche-2); color: var(--theke-text); }
+.theke-dialog-zu:focus-visible { outline: 2px solid var(--theke-fokus); }
+.theke-dialog-inhalt { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 3px 6px; scrollbar-width: thin; }
+@keyframes theke-dialog-auf { from { opacity: 0; transform: scale(.96); } }
+@keyframes theke-dialog-hoch { from { transform: translateY(40%); opacity: 0; } }
+
+/* ------------------------------------------------------------------ Auswahl als Aufklappliste (K-195) */
+.theke-auswahl-liste { position: relative; display: inline-block; max-width: 100%; min-width: 0; align-self: flex-start; }
+.theke-reihe > .theke-auswahl-liste { align-self: center; }
+.theke-auswahl-feld {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: 38px;
+  margin: 0;
+  padding: 7px 34px 7px 12px;
+  border: 1px solid var(--theke-rand-stark);
+  border-radius: 9px;
+  background: var(--theke-flaeche);
+  color: var(--theke-text);
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.theke-auswahl-feld option { background: Canvas; color: CanvasText; }
+.theke-auswahl-feld:focus-visible { outline: 2px solid var(--theke-fokus); outline-offset: 1px; }
+.theke-auswahl-feld:disabled { cursor: not-allowed; }
+.theke-auswahl-liste::after { content: "▾"; position: absolute; right: 13px; top: 50%; transform: translateY(-50%); color: var(--theke-text-2); pointer-events: none; }
+.theke-auswahl-liste.theke-inaktiv { opacity: .55; }
+
+.theke:fullscreen { width: 100%; height: 100%; }
+.theke-eingabe:read-only:not(:disabled) { background: var(--theke-flaeche-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .theke .theke-dialog, .theke .theke-dialog-huelle { animation: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .theke * { transition: none !important; }
