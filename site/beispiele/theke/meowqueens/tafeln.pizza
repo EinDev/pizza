@@ -20,6 +20,10 @@ Schild zeitschild(Spiel spiel) {
 Schild katzenschild(Spiel spiel) {
     serviere (neu Schild("").binde("text", () -> "🐈 " + spiel.katzen.wert() + "/" + spiel.gelegt.wert()));
 }
+// Am Telefon ist wenig Platz: Zeit und Katzen übereinander
+Stapel kurzstand(Spiel spiel) {
+    serviere (neu Stapel([zeitschild(spiel).stil("schrift", "klein"), katzenschild(spiel).stil("schrift", "klein")]).stil("abstand", 0));
+}
 Reihe standzeile(Spiel spiel) {
     Schild stufe = neu Schild("", id: "stufe").hinweis("So schwer ist dieses Brett");
     stufe.binde("text", () -> { spiel.zug.wert(); serviere (STUFENNAMEN.stück(spiel.partie.brett.stufe)); });

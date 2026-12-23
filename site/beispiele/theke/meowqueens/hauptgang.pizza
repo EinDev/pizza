@@ -26,12 +26,12 @@ Abschnitt gewonnen = neu Abschnitt("", [
         .binde("sichtbar", () -> spiel.darf.wert()),
 ], id: "gewonnen");
 gewonnen.binde("sichtbar", () -> spiel.geloest.wert());
-Ueberzug spielbrett = neu Ueberzug(feld.raster, gewonnen);
+Ueberzug spielbrett = neu Ueberzug(feld.raster, gewonnen).stil("anteil", 1);
 
 Schild zuschauer = neu Schild("", id: "zuschauer").stil("hintergrund", "basilikum");
 zuschauer.binde("sichtbar", () -> spiel.raum.schautZu.wert());
 
-Abschnitt hinweis = hinweistafel(spiel);
+Abschnitt hinweis = hinweistafel(spiel).stil("anteil", 1);
 Raumtafel raumtafel = neu Raumtafel(spiel);
 Chattafel chattafel = neu Chattafel(spiel);
 
@@ -77,7 +77,7 @@ Dialog blatt = neu Dialog("🐈 Menü", neu Stapel([
 ]), art: "unten", id: "blatt");
 Reihe leiste = neu Reihe([
     neu Knopf("☰", () -> { blatt.oeffne(); }, id: "blatt-auf").stil("farbe", "mozzarella").hinweis("Menü"),
-    zeitschild(spiel), katzenschild(spiel).stil("anteil", 1),
+    kurzstand(spiel).stil("anteil", 1),
     hinweisknopf(spiel, "💡", () -> { }, "leiste-hinweis"),
     spielknopf(spiel, "↶", "Zurück", () -> { spiel.zurueck(); }, "leiste-zurueck"),
     spielknopf(spiel, "↷", "Vor", () -> { spiel.vor(); }, "leiste-vor"),
@@ -85,6 +85,7 @@ Reihe leiste = neu Reihe([
 ]).stil("abstand", 6);
 
 Stapel telefonbrett = neu Stapel([]).stil("abstand", 8);
+Reihe quer = neu Reihe([]).stil("senkrecht", "oben");     // Telefon quer gehalten: Hinweis neben dem Brett
 Stapel telefon = neu Stapel([leiste, telefonbrett, blatt]).stil("abstand", 8);
 
 // ------------------------------------------------------------------------------------------------- Fenster
@@ -94,18 +95,24 @@ Zettel schmal = neu Zettel(karton);
 schreibtisch.binde("sichtbar", () -> schmal.wert() == nein);
 telefon.binde("sichtbar", () -> schmal.wert() == ja);
 
+margherita lage = "";
+
 leer ordneAn() {
-    diavolo jetzt = theke.fensterBreite() <= 720 || theke.fensterHoehe() <= 500;
-    falls (jetzt == schmal.wert()) { serviere; }
-    schmal.setze(jetzt);
+    margherita jetzt = theke.fensterHoehe() <= 500 ? "quer" : (theke.fensterBreite() <= 720 ? "hoch" : "tisch");
+    falls (jetzt == lage) { serviere; }
+    lage = jetzt;
+    schmal.setze(jetzt != "tisch");
     // Brett, Hinweis, Raum und Chat gibt es nur einmal – sie ziehen in die andere Ansicht um.
     für (Stapel s : [links, rechts, telefonbrett, raumplatz]) { s.leeren(); }
-    falls (jetzt) {
-        telefonbrett.hinzu(zuschauer).hinzu(spielbrett).hinzu(hinweis);
-        raumplatz.hinzu(raumtafel.tafel).hinzu(chattafel.tafel);
-    } sonst {
+    quer.leeren();
+    falls (jetzt == "tisch") {
         links.hinzu(zuschauer).hinzu(stand).hinzu(tischknoepfe).hinzu(spielbrett);
         rechts.hinzu(hinweis).hinzu(solo).hinzu(raumtafel.tafel).hinzu(chattafel.tafel);
+    } sonst {
+        raumplatz.hinzu(raumtafel.tafel).hinzu(chattafel.tafel);
+        telefonbrett.hinzu(zuschauer);
+        falls (jetzt == "quer") { telefonbrett.hinzu(quer); quer.hinzu(spielbrett).hinzu(hinweis); }
+        sonst { telefonbrett.hinzu(spielbrett).hinzu(hinweis); }
     }
 }
 
