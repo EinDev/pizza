@@ -36,6 +36,11 @@ assert.deepEqual(PizzaExe.gruppen(ablage), ["zwischenablage"]);
 assert.deepEqual(PizzaExe.fehlendeGruppen(ablage, ohneAngabe), ["zwischenablage"]);
 const gebaut = JSON.parse("[" + /"gruppen": \[([^\]]+)\]/.exec(fs.readFileSync(new URL("../../host/baue-ziele.sh", import.meta.url), "utf8"))[1] + "]");
 assert.deepEqual(PizzaExe.fehlendeGruppen(ablage, { ...ohneAngabe, gruppen: gebaut }), []);
+// Stammtisch (SPEC §19) genauso; die Android-Hülle hat keinen
+const tisch = backe('Stammtisch t = neu Stammtisch("x");');
+assert.deepEqual(PizzaExe.gruppen(tisch), ["stammtisch"]);
+assert.deepEqual(PizzaExe.fehlendeGruppen(tisch, { ...ohneAngabe, gruppen: gebaut }), []);
+assert.match(PizzaExe.gruppenMeldung(["stammtisch"], { art: "apk" }), /kann die Android-App noch nicht/);
 
 // Meldungen
 assert.equal(PizzaExe.gruppenMeldung([]), "");

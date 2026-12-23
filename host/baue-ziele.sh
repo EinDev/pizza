@@ -162,8 +162,10 @@ for z in $ZIELE; do
   cp "$quelle" "$AUS/$datei"
   chmod "$(case "$z" in android) echo 644 ;; *) echo 755 ;; esac)" "$AUS/$datei"
   groesse=$(wc -c < "$AUS/$datei" | tr -d ' ')
-  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang", "zwischenablage"%s], "voraussetzung": "%s" }' \
-    "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(case "$z" in android) printf '"art": "apk", ' ;; esac)" "$(case "$z" in android) ;; *) printf ', "stammtisch"' ;; esac)" "$(voraussetzung "$z")")
+  eintrag=$(printf '    { "id": "%s", "name": "%s", "triple": "%s", "datei": "%s", "endung": "%s", "groesse": %s, "sha256": "%s", %s"theke": true, "gruppen": ["theke", "vorrat", "echtzeit", "kueche", "herd", "klang", "zwischenablage", "stammtisch"], "voraussetzung": "%s" }' \
+    "$z" "$(anzeigename "$z")" "$t" "$datei" "$e" "$groesse" "$sha" "$(case "$z" in android) printf '"art": "apk", ' ;; esac)" "$(voraussetzung "$z")")
+  # Die Android-Hülle hat keine Netzberechtigung und darum keinen Stammtisch (SPEC §19, K-204)
+  if [ "$z" = android ]; then eintrag=$(printf '%s' "$eintrag" | sed 's/, "stammtisch"\]/]/'); fi
   if [ -z "$eintraege" ]; then eintraege="$eintrag"; else eintraege="$eintraege,
 $eintrag"; fi
   gebaut=$((gebaut + 1))
