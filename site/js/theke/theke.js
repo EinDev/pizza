@@ -1,6 +1,7 @@
 /* pizza v3.1 – Theke: Render-Engine des UI-Frameworks (THEKE.md, Protokoll v1).
  *
  *   var t = PizzaTheke.erzeuge(container, { sende: function (ereignis) {}, thema: "auto", fenster: function (info) {} });
+ *     // optional: unterwegs: function () { return [ereignis, …]; } – gesendete, vom Programm noch nicht abgeholte Ereignisse
  *   t.empfange(nachricht);   // Objekt oder JSON-String (Programm → Renderer)
  *   t.schliessen();          // Einbettung schließt das Fenster → sendet einmalig {"typ":"geschlossen"}
  *   t.zerstoere();           // räumt Listener und DOM auf (sendet nichts)
@@ -180,6 +181,68 @@
     }
   });
 
+  // Eingabe: z.programm = der Text, von dem aus der Gast weitergetippt hat; z.gesendet = gemeldete Ereignisse, die das Programm
+  // vielleicht noch nicht verarbeitet hat (nur wenn die Einbettung optionen.unterwegs kennt, sonst leer).
+  var eingabeZustand = new WeakMap();
+
+  /** Verarbeitete Meldungen vergessen (Reihenfolge = Sendereihenfolge). */
+  function raeumeGesendet(z) {
+    var offen = z.ctx.unterwegs() || [];
+    while (z.gesendet.length && offen.indexOf(z.gesendet[0]) < 0) z.programm = z.gesendet.shift().wert;
+  }
+  function meldeEingabe(z, typ) {
+    z.gehalten = null;                         // neuer Text: eine während der Komposition gemerkte Antwort ist überholt
+    raeumeGesendet(z);
+    var e = z.ctx.sende(typ, { wert: z.el.value });
+    if (e) z.gesendet.push(e);
+  }
+  /** Der Gast hat aus `alt` den Text `neu` gemacht, das Programm aus `alt` aber `w`: dieselbe Änderung auf `w` übertragen. */
+  function uebertrage(alt, neu, w) {
+    if (alt === neu) return w;
+    if (alt === w) return neu;
+    var p = 0, s = 0, n = Math.min(alt.length, neu.length);
+    while (p < n && alt[p] === neu[p]) p++;
+    if (p && /[\uD800-\uDBFF]/.test(alt[p - 1])) p--;                       // Emoji nie zerteilen
+    while (s < n - p && alt[alt.length - 1 - s] === neu[neu.length - 1 - s]) s++;
+    if (s && /[\uDC00-\uDFFF]/.test(alt[alt.length - s])) s--;
+    var weg = alt.length - p - s;
+    if (weg && weg === alt.length) return neu;                             // alles ersetzt
+    var von = Math.min(p, w.length), bis = Math.min(p + weg, w.length);
+    if (w.length !== alt.length && endetAuf(w, alt.slice(alt.length - s))) { bis = w.length - s; von = Math.max(0, bis - weg); }
+    return w.slice(0, von) + neu.slice(p, neu.length - s) + w.slice(bis);
+  }
+  /** Endet w auf ende? Groß/klein egal (viele Felder schreiben nur groß). */
+  function endetAuf(w, ende) { return w.length >= ende.length && w.slice(w.length - ende.length).toLowerCase() === ende.toLowerCase(); }
+  /** Wert setzen; ist das Feld fokussiert, bleibt die Schreibmarke an ihrer Stelle im Text statt ans Ende zu springen. */
+  function setzeFeldText(el, w) {
+    if (el.value === w) return;                // gleicher Wert: nichts anfassen
+    if (el.ownerDocument.activeElement !== el) { el.value = w; return; }
+    var alt = el.value, von = el.selectionStart, bis = el.selectionEnd, richtung = el.selectionDirection;
+    function stelle(i) {
+      if (i === alt.length) return w.length;
+      if (w.slice(0, i) === alt.slice(0, i)) return i;
+      if (endetAuf(w, alt.slice(i))) return w.length - (alt.length - i);
+      return Math.min(i, w.length);
+    }
+    el.value = w;
+    el.setSelectionRange(stelle(von), stelle(bis), richtung);
+  }
+  /** Wert vom Programm. Noch nicht verarbeitete Tasten gehen nicht verloren: sie werden auf den neuen Wert übertragen, im Feld
+   *  und in den wartenden Meldungen – so stimmen Feld und wert() danach überein. */
+  function setzeEingabeWert(z, w) {
+    raeumeGesendet(z);
+    if (z.komponiert) {
+      // Ein Schreiben ins Feld bräche die Komposition ab (IME, Handy-Tastatur) und verdoppelte den Text: erst danach setzen.
+      // Ist schon neuerer Text unterwegs, übernimmt das Programm ohnehin diesen.
+      z.gehalten = z.gesendet.length || z.el.value === w ? null : { wert: w };
+      return;
+    }
+    var text = w;
+    for (var i = 0; i < z.gesendet.length; i++) text = z.gesendet[i].wert = uebertrage(z.programm, z.gesendet[i].wert, w);
+    z.programm = w;
+    setzeFeldText(z.el, text);
+  }
+
   registriere("eingabe", {
     felder: ["wert", "platzhalter", "aktiv"],
     erzeuge: function (k, ctx) {
@@ -188,15 +251,22 @@
       el.className = "theke-eingabe";
       el.setAttribute("autocomplete", "off");
       el.setAttribute("spellcheck", "false");
-      ctx.bei("input", function () { ctx.sende("aenderung", { wert: el.value }); });
+      var z = { ctx: ctx, el: el, programm: "", gesendet: [], komponiert: false, gehalten: null };
+      eingabeZustand.set(el, z);
+      ctx.bei("input", function () { meldeEingabe(z, "aenderung"); });
+      ctx.bei("compositionstart", function () { z.komponiert = true; });
+      ctx.bei("compositionend", function () {
+        z.komponiert = false;
+        if (z.gehalten) setzeEingabeWert(z, z.gehalten.wert);
+        z.gehalten = null;
+      });
       ctx.bei("keydown", function (e) {
-        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ctx.sende("enter", { wert: el.value }); }
+        if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); meldeEingabe(z, "enter"); }
       });
       return el;
     },
     aktualisiere: function (el, f) {
-      // Nur bei echter Änderung setzen – sonst springt der Cursor, während getippt wird.
-      if (hat.call(f, "wert")) { var w = alsText(f.wert); if (el.value !== w) el.value = w; }
+      if (hat.call(f, "wert")) setzeEingabeWert(eingabeZustand.get(el), alsText(f.wert));
       if (hat.call(f, "platzhalter")) {
         var p = alsText(f.platzhalter);
         el.placeholder = p;
@@ -899,6 +969,7 @@
     var geschlossen = false, zerstoert = false;
     var titel = "";
     var zeitgeber = baueZeitgeber(optionen.zeitgeber, dok);
+    var unterwegsFn = typeof optionen.unterwegs === "function" ? optionen.unterwegs : function () { return null; };
 
     var wurzelEl = dok.createElement("div");
     wurzelEl.className = "theke";
@@ -970,7 +1041,32 @@
     function fokussiereWurzel() {
       var a = dok.activeElement;
       if (a && a !== dok.body) return;
+      fokusAnWurzel();
+    }
+    function fokusAnWurzel() {
       try { wurzelEl.focus({ preventScroll: true }); } catch (e) { try { wurzelEl.focus(); } catch (e2) { /* egal */ } }
+    }
+
+    function bedienbar(el) { return gezeigt(el) && !el.disabled; }
+    /** Fokus vor einer Änderung merken: { el, gruppe } oder null (nichts in der Theke fokussiert). gruppe: Auswahl/Reiter-Leiste. */
+    function merkeFokus() {
+      var a = dok.activeElement;
+      if (!a || a === wurzelEl || !wurzelEl.contains(a)) return null;
+      return { el: a, gruppe: a.closest ? a.closest(".theke-auswahl, .theke-reiter-leiste") : null };
+    }
+    /** Nach der Änderung: wurde das fokussierte Element verschoben, bekommt es den Fokus zurück; ist es weg, versteckt oder
+     *  inaktiv, die aktuelle Option bzw. der aktuelle Tab seiner Gruppe, sonst die Wurzel – sonst läge der Fokus auf body und
+     *  keine Taste erreichte mehr eine Tastatur (K-110). Ohne Tastatur im Baum bleibt er dort: der Browser merkt sich die Stelle,
+     *  und Tab geht beim nächsten Bedienelement weiter. War der Fokus nicht in der Theke, wird nie einer geholt. */
+    function retteFokus(vorher) {
+      if (!vorher || geschlossen) return;
+      var a = dok.activeElement;
+      if (a && a !== dok.body && a !== vorher.el) return;
+      var ziel = vorher.el;
+      if (!bedienbar(ziel)) ziel = vorher.gruppe && vorher.gruppe.querySelector('[tabindex="0"]');
+      if (ziel && bedienbar(ziel)) {
+        if (a !== ziel) ziel.focus({ preventScroll: true });
+      } else if (inhalt.querySelector(".theke-tastatur")) fokusAnWurzel();
     }
 
     // -------------------------------------------------------------- v3: Animationen & uebergang
@@ -1230,15 +1326,18 @@
       return {
         dokument: dok,
         id: id,
-        /** Sendet {typ, id, ...extra} ans Programm. */
+        /** Sendet {typ, id, ...extra} ans Programm; liefert das Ereignis (null = nicht gesendet). */
         sende: function (typ, extra) {
-          if (geschlossen) return;
+          if (geschlossen) return null;
           // Ausblendende Zutat (uebergang) ist sofort nicht mehr bedienbar – auch wenn der Browser inert nicht kennt.
-          if (eintrag.el && eintrag.el.closest && eintrag.el.closest(".theke-ueb-aus")) return;
+          if (eintrag.el && eintrag.el.closest && eintrag.el.closest(".theke-ueb-aus")) return null;
           var e = { typ: typ, id: id };
           if (extra) for (var k in extra) if (hat.call(extra, k)) e[k] = extra[k];
           sende(e);
+          return e;
         },
+        /** Gesendete Ereignisse, die das Programm noch nicht verarbeitet hat (optionen.unterwegs), sonst null. */
+        unterwegs: function () { return unterwegsFn(); },
         /** Registriert einen DOM-Listener, der beim Entfernen automatisch gelöst wird. */
         bei: function (typ, fn, ziel) {
           ziel = ziel || eintrag.el;
@@ -1366,21 +1465,36 @@
       var vorher = [].slice.call(el.children);
       var neu = [];
       for (var i = 0; i < kinder.length; i++) {
+        loeseVomAlten(kinder[i], el);
         var c = baue(kinder[i]);
         if (neu.indexOf(c) >= 0) { warne("Zutat mehrfach im Baum:", kinder[i] && kinder[i].id); continue; }
         neu.push(c);
       }
-      // Erst die neuen Kinder einsortieren (verschiebt wiederverwendete Elemente), dann Reste abmelden.
-      for (var m = 0; m < neu.length; m++) {
-        if (el.children[m] !== neu[m]) el.insertBefore(neu[m], el.children[m] || null);
+      // Erst Reste abmelden, dann einsortieren. Ein bleibendes Kind mit dem Fokus wird nie aus dem DOM genommen (das kostete den
+      // Fokus mitten im Tippen): seine Nachbarn wandern um es herum.
+      var rest = [].slice.call(el.children);
+      for (var j = 0; j < rest.length; j++) {
+        if (neu.indexOf(rest[j]) < 0) { entferneRekursiv(rest[j]); el.removeChild(rest[j]); }
       }
-      var rest = [].slice.call(el.children, neu.length);
-      for (var j = 0; j < rest.length; j++) { entferneRekursiv(rest[j]); el.removeChild(rest[j]); }
+      for (var m = 0; m < neu.length; m++) {
+        if (el.children[m] === neu[m]) continue;
+        if (neu[m].parentNode === el && neu[m].contains(dok.activeElement)) {
+          while (el.children[m] !== neu[m]) el.appendChild(el.children[m]);
+        } else el.insertBefore(neu[m], el.children[m] || null);
+      }
       if (besitzer && besitzer.uebergang === true && besitzer.gebaut === true && neueKinder && !reduziert()) {
         for (var n = 0; n < neu.length; n++) {
           if (vorher.indexOf(neu[n]) < 0) neueKinder.push(neu[n]);   // Einblenden startet nach def.aktualisiere (aktualisiereEintrag)
         }
       }
+    }
+
+    /** Kommt eine bekannte Zutat aus einem anderen Behälter, wird sie dort zuerst herausgelöst – sonst meldete der alte Behälter
+     *  sie später in derselben Nachricht als Rest ab, und sie bliebe sichtbar, aber tot (K-115). */
+    function loeseVomAlten(k, el) {
+      var e = istObjekt(k) && k.id !== undefined && k.id !== null ? knoten.get(String(k.id)) : null;
+      var alt = e && e.el.parentNode;
+      if (alt && alt !== el && !e.el.contains(el)) alt.removeChild(e.el);
     }
 
     function leereAlles() {
@@ -1424,6 +1538,7 @@
       aendere: function (n) {
         var liste = n.aenderungen;
         if (!Array.isArray(liste)) { warne("aendere ohne aenderungen-Liste"); liste = []; }
+        var fokus = merkeFokus();
         for (var i = 0; i < liste.length; i++) {
           var a = liste[i];
           if (!istObjekt(a) || a.id === undefined || a.id === null) { warne("Ungültige Änderung ignoriert:", a); continue; }
@@ -1431,6 +1546,7 @@
           if (!e) { warne("Änderung für unbekannte Zutat ignoriert:", a.id); continue; }
           try { aktualisiereEintrag(e, a); } catch (err) { warne("Änderung fehlgeschlagen:", err); }
         }
+        retteFokus(fokus);
         // v3: erst alle Änderungen, dann die Animationen (eine Nachricht = ein Bild; einblenden auf ein neues Kind wirkt).
         spieleAnimationen(n.animationen);
       },

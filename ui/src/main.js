@@ -225,6 +225,7 @@ async function start() {
     beiEreignis: (ev) => { if (herd.aktiv && ev && ev.typ === "geschlossen") herd.nutzerSchliesst(); else ausfuehrung.uiEreignis(ev); },
     beiZu: () => editor.view.focus(),
     beiVerdeckt: (an) => { fensterVoll = an; wendeInertAn(); },
+    unterwegs: () => ausfuehrung.uiUnterwegs(),
   });
   const herd = erstelleHerdAnzeige({ vorschau, beiMeldung: (text) => konsole.system(text, "fehler") });
   // Klang (K-153): Wiedergabe mit WebAudio, Stummschalter im Kopf des Vorschaufensters

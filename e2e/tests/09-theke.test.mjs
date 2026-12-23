@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   e2e, setzeCode, strg, schlafe, warteLaufEnde, konsolenAusgabe, exitBadge, EXIT_TEXT, SITE, SCHMAL,
-  ereignisseLeeren, ausgabeAusEreignissen, VORSCHAU_ZU, warteAufBediene, thekeEreignis,
+  ereignisseLeeren, ausgabeAusEreignissen, VORSCHAU_ZU, warteAufBediene, thekeEreignis, warteEingabeOderEnde, sendeEingabe,
 } from "../hilfen.mjs";
 
 const FENSTER = "#vorschau";
@@ -330,4 +330,184 @@ e2e("Tastatur (K-114): Mausklick auf Kauf-Knopf, dann Leertaste → nur taste; T
   await page.keyboard.press("Escape");
   await warteLaufEnde(page);
   assert.equal(await konsolenAusgabe(page), "kauf\ntaste Leertaste\ntaste Enter\nhaken\ntaste Tab\nkauf\ntaste Escape\n");
+});
+
+const warteText = (page, id, text) => page.waitForFunction((i, t) => document.querySelector(`#vorschau [data-theke-id="${i}"]`)?.textContent === t, { timeout: 8000 }, id, text);
+const feldWert = (page) => page.$eval('#vorschau [data-theke-id="e"]', (e) => e.value);
+const warteFeld = (page, text) => page.waitForFunction((t) => document.querySelector('#vorschau [data-theke-id="e"]')?.value === t, { timeout: 8000 }, text);
+const schliesseUndWarte = async (page) => { await page.click(VORSCHAU_ZU); await warteLaufEnde(page); };
+
+e2e("zeige() nach schliesse() oder X öffnet das Fenster wieder (K-058)", async ({ page, oeffne }) => {
+  await oeffne();
+  for (const [weg, waehler] of [["schliesse()", '#vorschau [data-theke-id="weiter"]'], ["X", VORSCHAU_ZU]]) {
+    await starteTheke(page, [
+      'Theke t = neu Theke("Eins", breite: 300, hoehe: 160);',
+      't.zeige(neu Knopf("Weiter", () -> { t.schliesse(); }, id: "weiter"));',
+      "t.bediene();",
+      'Bote.sage("Fenster zu");',
+      'Schild s = neu Schild("-", id: "s");',
+      't.zeige(neu Stapel([s, neu Tastatur(x -> { falls (x == "f") { t.schliesse(); } sonst { s.setzeText(x); } })]));',
+      "t.bediene();",
+      'Bote.sage("Ende");',
+    ].join("\n"));
+    await page.click(waehler);
+    await page.waitForSelector(`${FENSTER}:not([hidden]) [data-theke-id="s"]`, { visible: true, timeout: 8000 });
+    // Fokus liegt wieder in der Theke: die Tastatur hört ohne Klick
+    await page.keyboard.press("ArrowLeft");
+    await warteText(page, "s", "Links");
+    await page.keyboard.press("f");
+    await warteLaufEnde(page);
+    assert.equal(await fensterZu(page), true, weg);
+    assert.equal(await ausgabeAusEreignissen(page), "Fenster zu\nEnde\n", weg);
+  }
+});
+
+e2e("X während eines Rückrufs, der danach zeige() ruft: das Fenster bleibt zu; erst ein zeige() nach bediene() öffnet es wieder", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, [
+    'Theke t = neu Theke("Seiten", breite: 300, hoehe: 160);',
+    'Knopf k = neu Knopf("Weiter", () -> { t.zeige(neu Schild("Seite 2", id: "s2")); Bote.sage("Seite 2"); }, id: "weiter");',
+    "t.zeige(k);",
+    "t.bediene();",
+    'Bote.sage("zu");',
+    'margherita a = Bestellannahme.lies();',
+    't.zeige(neu Schild("Seite 3", id: "s3"));',
+    "t.bediene();",
+  ].join("\n"));
+  await page.evaluate((zu) => {
+    window.__auf = 0;
+    new MutationObserver(() => { if (!document.getElementById("vorschau").hidden) window.__auf++; }).observe(document.getElementById("vorschau"), { attributes: true, attributeFilter: ["hidden"] });
+    // beides in einem Zug: das X liegt schon in der Schlange, wenn der Rückruf seine neue Seite schickt
+    document.querySelector('#vorschau [data-theke-id="weiter"]').click();
+    document.querySelector(zu).click();
+  }, VORSCHAU_ZU);
+  assert.equal(await warteEingabeOderEnde(page), "eingabe");
+  assert.equal(await ausgabeAusEreignissen(page), "Seite 2\nzu\n");
+  assert.deepEqual([await fensterZu(page), await page.evaluate(() => window.__auf)], [true, 0], "geht nicht wieder auf");
+  await sendeEingabe(page, "ja");
+  await page.waitForSelector(`${FENSTER}:not([hidden]) [data-theke-id="s3"]`, { visible: true, timeout: 8000 });
+  await schliesseUndWarte(page);
+});
+
+e2e("Tastatur hört sofort und bleibt am Leben: ohne Knopf, inaktiver/versteckter Knopf, Knopf im Rückruf abgeschaltet (K-110)", async ({ page, oeffne }) => {
+  await oeffne();
+  const prog = (extra, kinder) => [
+    'Theke t = neu Theke("Spiel", breite: 300, hoehe: 200);',
+    'Schild s = neu Schild("-", id: "s");',
+    "Tastatur k = neu Tastatur(x -> { s.setzeText(x); });",
+    'Knopf start = neu Knopf("Start", id: "start");',
+    extra,
+    `t.zeige(neu Stapel([k, s${kinder}]));`,
+    "t.bediene();",
+  ].join("\n");
+  for (const [extra, kinder] of [["", ""], ["start.aktiv(nein);", ", start"], ["start.sichtbar(nein);", ", start"]]) {
+    await starteTheke(page, prog(extra, kinder));
+    await page.waitForFunction(() => document.activeElement?.classList.contains("theke"), { timeout: 5000 });
+    await page.keyboard.press("ArrowLeft");
+    await warteText(page, "s", "Links");
+    await schliesseUndWarte(page);
+  }
+  for (const danach of ["start.aktiv(nein);", "start.sichtbar(nein);"]) {
+    await starteTheke(page, prog(`start.beiKlick(() -> { ${danach} s.setzeText("los"); });`, ", start"));
+    await page.waitForFunction(() => document.activeElement?.dataset.thekeId === "start", { timeout: 5000 });
+    await page.keyboard.press("Enter");
+    await warteText(page, "s", "los");
+    await page.keyboard.press("ArrowRight");
+    await warteText(page, "s", "Rechts");
+    await schliesseUndWarte(page);
+  }
+});
+
+e2e("Eingabe: Tippen bei langsamem Rückruf, Schreibmarke in der Mitte und Komposition", async ({ page, oeffne }) => {
+  await oeffne();
+  // Chat: x kommt, während der Rückruf noch rechnet – es bleibt im Feld, und wert() liefert genau das Gezeigte
+  await starteTheke(page, [
+    'Theke t = neu Theke("Chat", breite: 300, hoehe: 200);',
+    'Eingabe e = neu Eingabe("", id: "e"); Schild s = neu Schild("-", id: "s");',
+    'Knopf k = neu Knopf("Zeig", () -> { s.setzeText("[" + e.wert() + "]"); }, id: "k");',
+    'e.beiEnter(w -> { für (salami i = 0; i < 900000; i++) { } e.setzeWert(""); s.setzeText("leer"); });',
+    "t.zeige(neu Stapel([e, s, k])); t.bediene();",
+  ].join("\n"));
+  await page.focus('#vorschau [data-theke-id="e"]');
+  await page.keyboard.type("hallo");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("x");
+  await warteText(page, "s", "leer");
+  assert.equal(await feldWert(page), "x");
+  await page.click('#vorschau [data-theke-id="k"]');
+  await warteText(page, "s", "[x]");
+  await schliesseUndWarte(page);
+
+  await starteTheke(page, [
+    'Theke t = neu Theke("Groß", breite: 300, hoehe: 200);',
+    'Eingabe e = neu Eingabe("", id: "e");',
+    "e.beiAenderung(w -> { e.setzeWert(w.groß()); });",
+    "t.zeige(neu Stapel([e])); t.bediene();",
+  ].join("\n"));
+  await page.focus('#vorschau [data-theke-id="e"]');
+  await page.keyboard.type("pizza");
+  await warteFeld(page, "PIZZA");
+  await page.keyboard.press("Home");
+  for (const [taste, soll] of [["x", "XPIZZA"], ["y", "XYPIZZA"], ["z", "XYZPIZZA"]]) {
+    await page.keyboard.type(taste);
+    await warteFeld(page, soll);
+  }
+  // IME: der Text wird während der Komposition nicht umgeschrieben (sonst „KKAKAF…“), danach schon
+  await page.$eval('#vorschau [data-theke-id="e"]', (e) => { e.select(); });
+  await page.keyboard.press("Backspace");
+  await warteFeld(page, "");
+  const cdp = await page.createCDPSession();
+  for (const text of ["k", "ka", "kaf", "kafe"]) {
+    await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await schlafe(80);
+  }
+  assert.equal(await feldWert(page), "kafe");
+  await cdp.send("Input.insertText", { text: "kafe" });
+  await warteFeld(page, "KAFE");
+  await schliesseUndWarte(page);
+});
+
+e2e("Eingabe behält den Fokus beim Umbau mit leeren()/hinzu(), auch wenn davor etwas wegfällt", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, [
+    'Theke t = neu Theke("Formular", breite: 300, hoehe: 200);',
+    'Eingabe e = neu Eingabe("", id: "e"); Schild s = neu Schild("Bitte ausfüllen", id: "s"); Stapel st = neu Stapel([s, e]);',
+    'e.beiAenderung(w -> { st.leeren(); falls (w == "") { st.hinzu(s); } st.hinzu(e); });',
+    "t.zeige(st); t.bediene();",
+  ].join("\n"));
+  await page.focus('#vorschau [data-theke-id="e"]');
+  await page.keyboard.type("hallo", { delay: 60 });
+  await warteFeld(page, "hallo");
+  await page.waitForFunction(() => !document.querySelector('#vorschau [data-theke-id="s"]'), { timeout: 5000 });
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.thekeId), "e");
+  await schliesseUndWarte(page);
+});
+
+e2e("stil hoehe: Stapel und Abschnitt rollen, ihre Kinder behalten ihre Höhe (K-122); gewählte Option bleibt unter dem Zeiger lesbar", async ({ page, oeffne }) => {
+  await oeffne();
+  await starteTheke(page, [
+    'Theke t = neu Theke("Lager", breite: 420, hoehe: 700);',
+    'Blech<Zutat> b = [neu Tabelle(["Sorte"], [["Margherita"], ["Salami"]], id: "tab"), neu Auswahl(["klein", "groß"], id: "a").stil("farbe", "mozzarella"),',
+    '  neu Fortschritt(0.5, id: "f"), neu Schild("zwei Zeilen", id: "z").stil("zeilen", 2), neu Stapel([neu Schild("innen")], id: "i").stil("hoehe", 60)];',
+    "Blech<Zutat> c = [];",
+    'für (salami i : [1 .. 12]) { b.hinzu(neu Schild("Bestellung " + i)); c.hinzu(neu Schild("Offen " + i)); }',
+    't.zeige(neu Stapel([neu Stapel(b, id: "st").stil("hoehe", 200), neu Abschnitt("Offen", c, id: "ab").stil("hoehe", 120)]));',
+    "t.bediene();",
+  ].join("\n"));
+  const m = await page.evaluate(() => {
+    const q = (id) => document.querySelector(`#vorschau [data-theke-id="${id}"]`);
+    const h = (id) => q(id).offsetHeight;
+    const inhalt = q("ab").querySelector(".theke-abschnitt-inhalt");
+    return { st: h("st"), rollt: q("st").scrollHeight > 200, tab: h("tab") >= q("tab").firstChild.offsetHeight, a: h("a") >= 36, f: h("f") >= 8, z: h("z") >= 30, i: h("i"),
+      ab: h("ab"), abRollt: inhalt.scrollHeight > inhalt.clientHeight, abDicht: q("ab").scrollHeight <= q("ab").offsetHeight };
+  });
+  assert.deepEqual(m, { st: 200, rollt: true, tab: true, a: true, f: true, z: true, i: 60, ab: 120, abRollt: true, abDicht: true });
+  const farbe = () => page.$eval('#vorschau .theke-auswahl-option-an', (o) => getComputedStyle(o).color);
+  await page.click('#vorschau [data-theke-id="a"] button:nth-child(2)');
+  await schlafe(300);   // Farbübergang
+  const unterZeiger = await farbe();
+  await page.mouse.move(1, 1);
+  await schlafe(300);
+  assert.equal(unterZeiger, await farbe());
+  await schliesseUndWarte(page);
 });

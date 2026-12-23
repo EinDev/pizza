@@ -108,7 +108,7 @@ export function startApp(wert) {
   // Thema: wie im Playground (gemerkte Wahl, sonst OS – auch live)
   const vorschau = erstelleVorschau({
     beiEreignis: (ev) => { if (herd.aktiv && ev && ev.typ === "geschlossen") herd.nutzerSchliesst(); else ausfuehrung.uiEreignis(ev); },
-    beiZu: null, vollbild: true,
+    beiZu: null, unterwegs: () => ausfuehrung.uiUnterwegs(), vollbild: true,
     beiVerdeckt: (an) => { konsoleEl.inert = an; },
   });
   // Herd (H6): Spielfeld bildschirmfüllend, seitentreu (die Glut passt ein); ohne Statuszeile

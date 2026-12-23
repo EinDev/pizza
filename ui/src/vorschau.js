@@ -31,7 +31,7 @@ export function ladeRenderer() {
   return rendererVersprechen;
 }
 
-export function erstelleVorschau({ beiEreignis, beiZu, beiVerdeckt = null, vollbild = false }) {
+export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, beiVerdeckt = null, vollbild = false }) {
   // beiVerdeckt(an): das Fenster füllt den Bildschirm – die Seite dahinter darf den Fokus nicht mehr bekommen (inert)
   // vollbild (App-Link): Größe/Position macht das CSS, nichts messen und nichts für den Playground merken
   const fenster = document.getElementById("vorschau");
@@ -120,17 +120,19 @@ export function erstelleVorschau({ beiEreignis, beiZu, beiVerdeckt = null, vollb
     theke = R.erzeuge(inhalt, {
       thema: themaJetzt(),
       sende: (ev) => beiEreignis(ev),
+      unterwegs,
       fenster: fensterInfo,
       geschlossen: () => schliesseFenster(),
     });
     const liste = warteschlange; warteschlange = [];
     for (const n of liste) theke.empfange(n);
-    // Fokus ins Fenster (erstes bedienbares Element) – nicht, wenn das Programm schon auf eine Eingabe wartet
-    requestAnimationFrame(() => {
-      if (eingabeOffen) return;
-      const ziel = inhalt.querySelector("input, button, [tabindex]:not([tabindex='-1'])");
-      (ziel || fenster).focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() => { if (!eingabeOffen) fokussiere(); });   // nicht, wenn das Programm schon auf eine Eingabe wartet
+  }
+  /** Fokus ins Fenster: erstes bedienbares Element (weder inaktiv noch versteckt), sonst die Theke-Wurzel – dort hört die Tastatur (K-110). */
+  function fokussiere() {
+    if (!theke || !offen) return;
+    const ziel = [...inhalt.querySelectorAll("input, button, [tabindex]:not([tabindex='-1'])")].find((e) => !e.disabled && e.getClientRects().length);
+    (ziel || theke.element).focus({ preventScroll: true });
   }
 
   function schliesseFenster() {
@@ -198,7 +200,14 @@ export function erstelleVorschau({ beiEreignis, beiZu, beiVerdeckt = null, vollb
     /** Protokoll-Nachricht vom Programm (Ereignis typ "ui"). */
     nachricht(n) {
       if (!offen && !theke) oeffne();
-      if (theke) theke.empfange(n); else warteschlange.push(n);
+      if (!theke) { warteschlange.push(n); return; }
+      // Hat das Programm das X noch nicht abgeholt (langsamer Rückruf), gilt seine Nachricht dem alten Fenster – es bleibt zu
+      if (!offen && unterwegs && unterwegs().some((e) => e.typ === "geschlossen")) return;
+      // K-058: nach schliesse()/X öffnet ein neues zeige() (baum) dasselbe Fenster wieder; ein spätes fenster (setzeTitel) nicht
+      const wieder = !offen && n && n.op === "baum";
+      if (wieder) { offen = true; wende(); fenster.hidden = false; }
+      theke.empfange(n);
+      if (wieder) fokussiere();
     },
     setzeThema() { if (theke && theke.setzeThema) theke.setzeThema(themaJetzt()); },
     /** Herd-Fenster (HERD.md §7.2): derselbe Rahmen ohne Theke-Renderer – Titel, Größe K-123 (Programmgröße bis Viewport),
