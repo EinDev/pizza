@@ -2882,6 +2882,36 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Betroffen:** `site/js/theke/fenster.js`, `host/src/theke.rs`, `host/src/laufen.rs`, HOST-ABI §2/§4, THEKE.md §4, `host/README.md`.
   **Status:** umgesetzt.
 
+### K-183 Datums- und Zahlenfelder
+- **Frage:** `Eingabe` war immer ein Textfeld: kein Kalender, auf dem Handy die Buchstabentastatur.
+- **Entscheidung:** `Eingabe(wert, platzhalter, art: "text", min: "", max: "")` mit `art` ∈ `text|datum|zahl|ganzzahl`, fest ab dem Anlegen.
+  `datum` liefert `JJJJ-MM-TT` oder `""`, reine Kalenderrechnung ohne Zeitzone; alles andere wirft beim Anlegen, Setzen und Binden eine
+  fangbare LaufzeitAnanas, ohne Nachricht und ohne belegte ID (Programme erkennen daran, ob es das Datumsfeld gibt). `zahl`/`ganzzahl` ändern nur die
+  Tastatur, nie den Text – `type="number"` würde `320.000` umdeuten; `alsZahl()` bleibt (K-007). Halb getippte Daten meldet der Renderer
+  nicht. `min`/`max` begrenzen den Kalender; prüfen muss das Programm.
+- **Betroffen:** Interpreter, `laufzeit/src/theke.rs`, `site/js/theke/`, SPEC §16.11. **Status:** umgesetzt.
+
+### K-184 Links nach außen: `Verweis`
+- **Frage:** Wie öffnet ein Programm eine Webseite, ohne dass die Theke wegnavigiert?
+- **Entscheidung:** Zutat `Verweis(text, url)`, ein echter Link. Nur `https://` mit einer engen Zeichenliste, höchstens 2048 Zeichen; dieselbe
+  Regel prüfen beide Motoren, der Renderer und der native Host. Kein Ereignis fürs Programm. Im Browser ein neues Fenster ohne `opener`; im
+  nativen Fenster bittet die Seite den Host mit `{"typ":"oeffne","url"}`, der ohne Shell den Browser des Systems startet.
+- **Betroffen:** wie K-183, dazu `host/src/verweis.rs`, `host/src/theke.rs`, THEKE.md §4. **Status:** umgesetzt; die Android-Hülle folgt dort.
+
+### K-185 `zeigeDich`, fette Schrift, Hintergrund
+- **Frage:** In langen Formularen und Chats liegt die neue Frage oft außerhalb des Bildes; Hervorheben ging nur über `farbe`.
+- **Entscheidung:** `zutat.zeigeDich()` ist einmalig wie `animiere`, Feld `zeige` an `aendere`, der letzte Aufruf gewinnt. Bedienelemente bekommen den
+  Fokus, außer der Gast tippt gerade außerhalb der Theke. `stil("schrift", "fett")` und `stil("hintergrund", farbe)` mit den vorhandenen
+  Farbnamen, Kontrast ≥ 4,5 : 1 in beiden Themen. Weiter kein freies CSS.
+- **Betroffen:** wie K-183. **Status:** umgesetzt.
+
+### K-186 Zurück-Taste: `theke.beiZurueck(fn)`
+- **Frage:** Unter Android schließt die Zurück-Taste die App. Wie fängt ein Programm sie ab?
+- **Entscheidung:** `fn()` liefert `ja` (erledigt) oder `nein` (schließen wie `schliesse()`), anderes ist eine TypAnanas, `karton` entfernt den Rückruf.
+  `fenster` trägt `"zurueck":true`, solange es einen Rückruf gibt; nur dann schickt die Hülle `{"typ":"zurueck"}`, sonst `geschlossen`.
+  Playground, App-Link und Desktop senden es nie: Die Zurück-Taste des Browsers gehört dem Browser.
+- **Betroffen:** wie K-183, HOST-ABI §2, `site/js/theke/fenster.js`. **Status:** umgesetzt; die Android-Hülle folgt dort.
+
 ### K-187 `Zwischenablage.lege(text)` – kopieren, nie lesen
 - **Frage:** Programme sollen Text kopieren können (Aufstellungen, Ergebnisse). Im Browser braucht das eine Nutzergeste, der Rückruf läuft
   aber im Worker. Gilt die Geste dann noch?

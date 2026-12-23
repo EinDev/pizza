@@ -25,7 +25,7 @@
   --theke-kruste: #a5612a;        --theke-kruste-hover: #8c5122;   --theke-kruste-text: #ffffff;
   --theke-kruste-schrift: #8f5222; --theke-kruste-flaeche: #f6ebdd; --theke-kruste-rand: #e6cfb2;
   --theke-mozzarella: #f5ecd8;    --theke-mozzarella-hover: #ede0c4; --theke-mozzarella-text: #4a3b22;
-  --theke-mozzarella-schrift: #8a7650; --theke-mozzarella-flaeche: #fdf9f0; --theke-mozzarella-rand: #ece0c6;
+  --theke-mozzarella-schrift: #8a7650; --theke-mozzarella-auf-ton: #6b5936; --theke-mozzarella-flaeche: #fdf9f0; --theke-mozzarella-rand: #ece0c6;
 
   --theke-gold: #e3a008;          --theke-gold-glanz: #fff3c4;
 
@@ -55,7 +55,7 @@
   --theke-kruste: #c47c3c;        --theke-kruste-hover: #d48d4c;   --theke-kruste-text: #1d140c;
   --theke-kruste-schrift: #e6b07c; --theke-kruste-flaeche: #2c241c; --theke-kruste-rand: #523d29;
   --theke-mozzarella: #efe5cf;    --theke-mozzarella-hover: #fbf3e2; --theke-mozzarella-text: #2a2218;
-  --theke-mozzarella-schrift: #f1e6cc; --theke-mozzarella-flaeche: #26241f; --theke-mozzarella-rand: #4a4436;
+  --theke-mozzarella-schrift: #f1e6cc; --theke-mozzarella-auf-ton: #f1e6cc; --theke-mozzarella-flaeche: #26241f; --theke-mozzarella-rand: #4a4436;
 
   --theke-gold: #ffc940;          --theke-gold-glanz: #fff6d6;
 
@@ -83,7 +83,7 @@
     --theke-kruste: #c47c3c;        --theke-kruste-hover: #d48d4c;   --theke-kruste-text: #1d140c;
     --theke-kruste-schrift: #e6b07c; --theke-kruste-flaeche: #2c241c; --theke-kruste-rand: #523d29;
     --theke-mozzarella: #efe5cf;    --theke-mozzarella-hover: #fbf3e2; --theke-mozzarella-text: #2a2218;
-    --theke-mozzarella-schrift: #f1e6cc; --theke-mozzarella-flaeche: #26241f; --theke-mozzarella-rand: #4a4436;
+    --theke-mozzarella-schrift: #f1e6cc; --theke-mozzarella-auf-ton: #f1e6cc; --theke-mozzarella-flaeche: #26241f; --theke-mozzarella-rand: #4a4436;
 
     --theke-gold: #ffc940;          --theke-gold-glanz: #fff6d6;
 
@@ -253,6 +253,27 @@
 .theke .theke-eingabe.theke-farbe-kruste    { --theke-ring: rgb(165 97 42 / .2); }
 .theke .theke-eingabe.theke-farbe-mozzarella { --theke-ton: var(--theke-mozzarella-schrift); --theke-ring: rgb(138 118 80 / .2); }
 
+/* Datum (K-183): das Kalenderzeichen richtet sich nach color-scheme, ist also auch im dunklen Thema zu sehen */
+.theke-eingabe[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+
+/* ------------------------------------------------------------------ Verweis (K-184) */
+.theke-verweis {
+  display: inline-block;
+  align-self: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 0;
+  border-radius: 4px;
+  color: var(--theke-tomate-schrift);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.theke-reihe > .theke-verweis { align-self: center; }
+.theke .theke-verweis[class*="theke-farbe-"] { color: var(--theke-ton-schrift); }
+.theke-verweis:hover { text-decoration-thickness: 2px; }
+
 /* ------------------------------------------------------------------ Haken */
 .theke-haken {
   display: inline-flex;
@@ -300,6 +321,7 @@
 
 /* ------------------------------------------------------------------ Fokus (nur Tastatur) */
 .theke-knopf:focus-visible,
+.theke-verweis:focus-visible,
 .theke-haken-box:focus-visible {
   outline: 2px solid var(--theke-fokus);
   outline-offset: 2px;
@@ -318,6 +340,7 @@
 .theke .theke-haken.theke-hat-abstand { padding: var(--theke-abstand); }
 
 .theke .theke-schrift-klein { font-size: 12.5px; }
+.theke .theke-schrift-fett  { font-weight: 700; }
 .theke .theke-schrift-gross { font-size: 20px; font-weight: 650; letter-spacing: -.01em; line-height: 1.3; }
 .theke .theke-schrift-mono  { font-family: ui-monospace, "SF Mono", "Cascadia Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: .95em; }
 .theke .theke-schild.theke-schrift-klein { color: var(--theke-text-2); }
@@ -584,6 +607,28 @@
 .theke-reiter-tab:focus-visible { outline: 2px solid var(--theke-fokus); outline-offset: -2px; }
 .theke-reiter-seiten { display: flex; flex-direction: column; gap: var(--theke-abstand, 12px); padding-top: 14px; min-width: 0; }
 .theke .theke-reiter-seiten > .theke-reiter-aus { display: none !important; }
+
+/* ------------------------------------------------------------------ Stil hintergrund (K-185): ruhige Fläche in einem Ton des Themas
+ * Die Schrift bleibt bei mindestens 4,5:1 – helle Mozzarella-Schrift wird darauf dunkler. */
+.theke .theke-hintergrund-tomate     { --theke-hg: var(--theke-tomate-flaeche);     --theke-hg-rand: var(--theke-tomate-rand); }
+.theke .theke-hintergrund-basilikum  { --theke-hg: var(--theke-basilikum-flaeche);  --theke-hg-rand: var(--theke-basilikum-rand); }
+.theke .theke-hintergrund-kruste     { --theke-hg: var(--theke-kruste-flaeche);     --theke-hg-rand: var(--theke-kruste-rand); }
+.theke .theke-hintergrund-mozzarella { --theke-hg: var(--theke-mozzarella-flaeche); --theke-hg-rand: var(--theke-mozzarella-rand); }
+.theke .theke-zutat[class*="theke-hintergrund-"] {
+  --theke-mozzarella-schrift: var(--theke-mozzarella-auf-ton);
+  background: var(--theke-hg);
+  border: 1px solid var(--theke-hg-rand);
+}
+.theke-schild[class*="theke-hintergrund-"],
+.theke-haken[class*="theke-hintergrund-"],
+.theke-verweis[class*="theke-hintergrund-"] { padding: 8px 12px; border-radius: 9px; }
+.theke-behaelter[class*="theke-hintergrund-"],
+.theke-reiter[class*="theke-hintergrund-"] { padding: 14px 16px; border-radius: 12px; }
+.theke-eingabe[class*="theke-hintergrund-"]::placeholder { color: var(--theke-text-2); }
+.theke .theke-tabelle[class*="theke-hintergrund-"] thead { background: transparent; }
+.theke .theke-knopf[class*="theke-hintergrund-"]:not(:disabled) { color: var(--theke-text); box-shadow: none; }
+.theke .theke-knopf[class*="theke-hintergrund-"]:hover:not(:disabled) { border-color: var(--theke-text-3); }
+.theke .theke-knopf[class*="theke-hintergrund-"]:disabled { background: var(--theke-flaeche-2); border-color: var(--theke-rand); }
 
 /* ================================================================== v4-Zutaten (K-107 … K-113, SPEC §16.7) */
 

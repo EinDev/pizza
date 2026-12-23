@@ -49,16 +49,18 @@ theke.bediene();
 | `Theke` | Fenster | `(titel = "", breite: 480, hoehe: 360)` | `zeige(zutat)` → Theke, `bediene()`, `schliesse()`, `titel()`, `setzeTitel(t)` |
 | `Schild` | Text/Label | `(text)` | `text()`, `setzeText(t)` |
 | `Knopf` | Button | `(text, beiKlick?)` | `text()`, `setzeText(t)`, `beiKlick(fn)` (fn ohne Argument), `aktiv(diavolo)` / `aktiv()` |
-| `Eingabe` | Textfeld (einzeilig) | `(wert: "", platzhalter: "")` | `wert()`, `setzeWert(t)`, `beiAenderung(fn)` (fn bekommt den Text), `beiEnter(fn)` (fn bekommt den Text) |
+| `Eingabe` | Textfeld (einzeilig); `art: "datum"` mit Kalender, `"zahl"`/`"ganzzahl"` mit Zahlentastatur (K-183) | `(wert: "", platzhalter: "", art: "text", min: "", max: "")` | `wert()`, `setzeWert(t)`, `beiAenderung(fn)` (fn bekommt den Text), `beiEnter(fn)` (fn bekommt den Text) |
+| `Verweis` | Link, öffnet den Browser (nur https, K-184) | `(text, url)` | `text()`, `setzeText(t)`, `url()`, `setzeUrl(t)` |
 | `Haken` | Checkbox | `(text, an: nein)` | `an()`, `setzeAn(diavolo)`, `beiAenderung(fn)` (fn bekommt diavolo) |
 | `Stapel` | Container vertikal | `(Blech<Zutat>)` | `hinzu(zutat)`, `leeren()` |
 | `Reihe` | Container horizontal | `(Blech<Zutat>)` | `hinzu(zutat)`, `leeren()` |
 
 - Gemeinsame Basisklasse **`Zutat`** (`neu Zutat()` → RohlingAnanas; `erbt Knopf` → P0010) mit `id()`, `sichtbar(diavolo)` / `sichtbar()`, `stil(schlüssel, wert)`
-  (eine kleine Whitelist: `breite`, `hoehe`, `abstand`, `ausrichtung`, `schrift` = `"klein"|"normal"|"gross"|"mono"|"riesig"`, `farbe` = Themenfarben `"tomate"|"basilikum"|"mozzarella"|"kruste"|"normal"`,
+  (eine kleine Whitelist: `breite`, `hoehe`, `abstand`, `ausrichtung`, `schrift` = `"klein"|"normal"|"gross"|"mono"|"riesig"|"fett"`, `farbe` und `hintergrund` (K-185) = Themenfarben `"tomate"|"basilikum"|"mozzarella"|"kruste"|"normal"`,
   v4: `zeilen` = feste Zeilenzahl mit „…“, `mindestbreite` in px – K-113; v6: `senkrecht` = `"oben"|"mitte"|"unten"|"strecken"` quer zur Reihe – K-120;
   v7: `spalten` = Spaltengewichte einer Tabelle, z. B. `[1, 6, 3]` – K-126).
-  v6: `marke(t)` / `marke()` – Badge am Reiter-Tab dieser Seite (K-124).
+  v6: `marke(t)` / `marke()` – Badge am Reiter-Tab dieser Seite (K-124). `zeigeDich()` rollt die Zutat ins Bild und fokussiert ein Feld (K-185).
+  `theke.beiZurueck(fn)`: Zurück-Taste unter Android, `ja` = erledigt, `nein` = schließen (K-186).
   Keine freien CSS-Strings (Sicherheit + Portabilität).
 - **v2/v4-Zutaten** (SPEC §16.5/§16.7): `Takt`, `Fortschritt`, `Abschnitt` (v4: `klappbar`/`zu`/`beiAenderung`), `Tabelle`, `Reiter` (v4: `setzeTitel(n, t)`,
   `titel(n)`, Seite ausblenden per `sichtbar`), `Auswahl` (Segment-Umschalter), `Tastatur` (unsichtbar, `beiTaste(fn)` → `fn(taste)`).
@@ -98,6 +100,7 @@ Renderer → Programm (Ereignis):
 {"typ":"geschlossen"}
 {"typ":"takt","id":"t1","anzahl":1}            // v2 Takt
 {"typ":"taste","id":"z9","taste":"Leertaste"}  // v4 Tastatur (K-110)
+{"typ":"zurueck"}                              // Zurück-Taste, nur wenn fenster "zurueck":true trug (K-186)
 ```
 - Unbekannte Felder werden ignoriert (Vorwärtskompatibilität), unbekannte `art` → Platzhalter, unbekanntes `op`/`typ` → ignorieren + Konsolenwarnung.
 - Neue Zutaten/Eigenschaften = neue `art`/Felder; `v` steigt nur bei inkompatiblen Änderungen.
@@ -130,6 +133,10 @@ Imports Modul `pizza`: `ui_senden(ptr, len)` (UTF-8-JSON) und `ui_warte(puffer_p
   Die Render-Engine (`site/js/theke/`) ist ins Binary eingebettet (`include_str!`), kein Netzwerk, kein localhost-Server.
 - Das Wasm-Programm läuft in einem eigenen Thread; das Fenster im Hauptthread (Event-Loop von tao). `ui_warte` blockiert auf einem Kanal.
   Ereignisse bleiben in der Seite (`fenster.js`), bis das Programm wartet; je Warten geht eines hinaus (Brücke, Protokoll bleibt v1, K-182).
+- **Verweis (K-184):** Das Fenster lädt nie etwas anderes als seine eigene Seite. Ein Klick schickt dem Host sofort `{"typ":"oeffne","url":…}`;
+  er prüft die Adresse noch einmal und öffnet ohne Shell den Browser des Systems. Klappt das nicht, geschieht nichts.
+- **Zurück-Taste (K-186):** Hüllen mit so einer Taste merken sich `zurueck` aus jeder `fenster`-Nachricht. `true`: `{"op":"zurueck"}` an die Seite,
+  die es als `{"typ":"zurueck"}` in die Schlange stellt; sonst schließen wie über das X. Playground, App-Link und Desktop senden es nie.
 - Das Fenster erscheint erst beim ersten `zeige`; Programme ohne Theke bleiben reine Konsolenprogramme (kein Fenster).
 - **Terminal (Windows, Nutzerentscheidung):** EXEs mit Theke (Importgruppe `theke`) werden mit PE-Subsystem WINDOWS gebaut und starten
   ohne Terminal; aus einem Terminal gestartet hängen sie sich an dessen Konsole (`AttachConsole`), per Doppelklick gehen Konsolen-Ausgaben
@@ -184,6 +191,7 @@ Tastaturereignisse (`Auswahl`, `Tastatur`, v4 – K-109/K-110).
 - Ereignisse mit unpassendem Ziel (unbekannte ID, inaktiver Knopf, falscher Typ, unbekannter `typ`) werden ignoriert; Haken akzeptiert `true`/`"true"`; `{"typ":"bereit"}` ist intern (K-064).
 - Protokoll: Zustandsfelder immer, `platzhalter`/`aktiv:false`/`sichtbar:false`/`stil` nur bei Abweichung; Renderer akzeptiert in `aendere`-`kinder` auch `{"id"}`-Verweise und behandelt `stil` als Teil-Update (K-067); ein vollständiger Knoten (mit `art`) in `kinder` ist der ganze Zustand – fehlende Felder gelten als Standard, `stil` ersetzt den ganzen Stil (K-115).
 - Stile: Zahlen in Pixeln (auch Kommazahlen), `ausrichtung` `links|mitte|rechts`, Fehlertexte mit erlaubter Liste (K-068); `stil(k, karton)` entfernt den Stil, Nachricht trägt `null` (K-075).
+- Datumsfeld, Zahlentastatur, `Verweis`, `zeigeDich`, `hintergrund`, Zurück-Taste: SPEC §16.11 (K-183 … K-186).
 - HOST-ABI `ui_warte`: Rückgabe = benötigte Länge, Retry mit größerem Puffer (wie K-013); Compiler meldet bis zur Umsetzung `nichtUnterstuetzt` (K-072).
 - **Animationen v3 (K-090 … K-094, SPEC §16.6; umgesetzt: Interpreter U-56, Renderer U-58, Wasm U-57):** `zutat.animiere(art, dauer?)` mit `puls|huepfen|wackeln|funkeln|einblenden|aufpoppen`,
   `theke.schwebe(text, bei?, farbe?, dauer?)` (schwebende „+12“; gleichzeitige Texte am selben Anker stapeln sich senkrecht, K-092; leerer

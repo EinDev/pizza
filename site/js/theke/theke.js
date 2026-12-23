@@ -2,6 +2,7 @@
  *
  *   var t = PizzaTheke.erzeuge(container, { sende: function (ereignis) {}, thema: "auto", fenster: function (info) {} });
  *     // optional: unterwegs: function () { return [ereignis, …]; } – gesendete, vom Programm noch nicht abgeholte Ereignisse
+ *     // optional: oeffne: function (url) {} – öffnet einen Verweis (K-184); ohne sie öffnet der Browser ein neues Fenster
  *   t.empfange(nachricht);   // Objekt oder JSON-String (Programm → Renderer)
  *   t.schliessen();          // Einbettung schließt das Fenster → sendet einmalig {"typ":"geschlossen"}
  *   t.zerstoere();           // räumt Listener und DOM auf (sendet nichts)
@@ -36,8 +37,9 @@
   // ------------------------------------------------------------------ Stil-Whitelist (THEKE.md §2)
   var GROESSE_MAX = 4000;
   var STIL = {
-    schrift: ["klein", "normal", "gross", "riesig", "mono"],
+    schrift: ["klein", "normal", "gross", "riesig", "mono", "fett"],
     farbe: ["tomate", "basilikum", "mozzarella", "kruste", "normal"],
+    hintergrund: ["tomate", "basilikum", "mozzarella", "kruste", "normal"],   // K-185
     ausrichtung: { start: "start", links: "start", oben: "start", mitte: "mitte", zentriert: "mitte",
                    ende: "ende", rechts: "ende", unten: "ende", strecken: "strecken" },
     // v6 (K-120): Lage quer zur Reihe – an einer Reihe für ihre Kinder, an einer Zutat direkt in einer Reihe für sich selbst
@@ -75,7 +77,7 @@
         if (typeof w !== "number" || !isFinite(w)) { warne("Ungültiger Wert für stil.abstand:", w); continue; }
         el.style.setProperty("--theke-abstand", Math.max(0, Math.min(200, w)) + "px");
         el.classList.add("theke-hat-abstand");
-      } else if (k === "schrift" || k === "farbe") {
+      } else if (k === "schrift" || k === "farbe" || k === "hintergrund") {
         if (weg || w === "normal") { setzeKlasse(el, "theke-" + k + "-", null); continue; }
         if (STIL[k].indexOf(w) < 0) { warne("Ungültiger Wert für stil." + k + ":", w); continue; }
         setzeKlasse(el, "theke-" + k + "-", w);
@@ -122,10 +124,10 @@
 
   // K-115: Ein vollständiger Knoten (mit art) in einer kinder-Liste ist der ganze Zustand der Zutat. Felder, die das Programm nur
   // bei Abweichung vom Standard sendet, gelten dort als Standard – auch wenn das Element wiederverwendet wird (Zutat wandert).
-  var STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten"];
+  var STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund"];
   var STANDARD_FELDER = {
     knopf: { aktiv: true }, takt: { aktiv: true }, auswahl: { aktiv: true }, tastatur: { aktiv: true },
-    eingabe: { platzhalter: "" }, fortschritt: { text: "" }, abschnitt: { klappbar: false, zu: false }
+    eingabe: { platzhalter: "", eingabeart: "text", min: "", max: "" }, fortschritt: { text: "" }, abschnitt: { klappbar: false, zu: false }
   };
   function mitStandard(k) {
     var f = { sichtbar: true, hinweis: "", uebergang: false, marke: "" }, x;
@@ -243,16 +245,57 @@
     setzeFeldText(z.el, text);
   }
 
+  // K-183: Datumsfeld – das Programm kennt nur "" und fertige Daten (JJJJ-MM-TT). z.programm = zuletzt gemeldeter oder gesetzter Wert.
+  function datumOk(w) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w), j = m ? +m[1] : 0, mo = m ? +m[2] : 0;
+    if (j < 1 || mo < 1 || mo > 12) return false;
+    var tage = mo === 2 ? (j % 4 === 0 && (j % 100 !== 0 || j % 400 === 0) ? 29 : 28) : [4, 6, 9, 11].indexOf(mo) >= 0 ? 30 : 31;
+    return +m[3] >= 1 && +m[3] <= tage;
+  }
+  /** Fertig ausgefüllt oder ganz leer? Halb Getipptes meldet der Browser als leeren Wert mit badInput. */
+  function datumFertig(el) { return !(el.validity && el.validity.badInput) && (el.value === "" || datumOk(el.value)); }
+  function datumFeld(z) {
+    var el = z.el, ctx = z.ctx;
+    function sende(typ) {
+      var e = ctx.sende(typ, { wert: el.value });
+      if (e) z.gesendet.push(e);
+    }
+    function melde() {
+      if (!datumFertig(el) || el.value === z.programm) return;
+      z.programm = el.value;
+      sende("aenderung");
+    }
+    // keyup: Wer ein Datum Teil für Teil löscht, bekommt für den letzten Teil kein input-Ereignis
+    ["input", "change", "keyup"].forEach(function (typ) { ctx.bei(typ, melde); });
+    ctx.bei("blur", function () { melde(); if (!datumFertig(el)) el.value = z.programm; });
+    ctx.bei("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      melde();
+      if (datumFertig(el)) sende("enter");
+    });
+  }
+  function setzeDatum(z, w) {
+    var offen = z.ctx.unterwegs() || [];
+    z.gesendet = z.gesendet.filter(function (e) { return offen.indexOf(e) >= 0; });
+    if (z.gesendet.length) return;                                // der Gast hat inzwischen neu gewählt – das gilt
+    z.programm = datumOk(w) ? w : "";
+    if (z.el.value !== z.programm || !datumFertig(z.el)) z.el.value = z.programm;
+  }
+  var TASTATUREN = { zahl: "decimal", ganzzahl: "numeric" };      // K-183: nur die Bildschirmtastatur, der Text bleibt, wie er ist
+
   registriere("eingabe", {
-    felder: ["wert", "platzhalter", "aktiv"],
+    felder: ["wert", "platzhalter", "aktiv", "eingabeart", "min", "max"],
     erzeuge: function (k, ctx) {
-      var el = ctx.dokument.createElement("input");
-      el.type = "text";
+      var el = ctx.dokument.createElement("input"), datum = k.eingabeart === "datum";
+      el.type = datum ? "date" : "text";
       el.className = "theke-eingabe";
       el.setAttribute("autocomplete", "off");
       el.setAttribute("spellcheck", "false");
-      var z = { ctx: ctx, el: el, programm: "", gesendet: [], komponiert: false, gehalten: null };
+      if (hat.call(TASTATUREN, k.eingabeart)) el.setAttribute("inputmode", TASTATUREN[k.eingabeart]);
+      var z = { ctx: ctx, el: el, programm: "", gesendet: [], komponiert: false, gehalten: null, datum: datum };
       eingabeZustand.set(el, z);
+      if (datum) { el.max = "9999-12-31"; datumFeld(z); return el; }
       ctx.bei("input", function () { meldeEingabe(z, "aenderung"); });
       ctx.bei("compositionstart", function () { z.komponiert = true; });
       ctx.bei("compositionend", function () {
@@ -266,7 +309,12 @@
       return el;
     },
     aktualisiere: function (el, f) {
-      if (hat.call(f, "wert")) setzeEingabeWert(eingabeZustand.get(el), alsText(f.wert));
+      var z = eingabeZustand.get(el);
+      if (z.datum) {
+        if (hat.call(f, "min")) el.min = alsText(f.min);
+        if (hat.call(f, "max")) el.max = alsText(f.max) || "9999-12-31";   // sonst nähme das Feld sechsstellige Jahre an
+      }
+      if (hat.call(f, "wert")) (z.datum ? setzeDatum : setzeEingabeWert)(z, alsText(f.wert));
       if (hat.call(f, "platzhalter")) {
         var p = alsText(f.platzhalter);
         el.placeholder = p;
@@ -292,6 +340,36 @@
       if (hat.call(f, "text")) txt.textContent = alsText(f.text);
       if (hat.call(f, "an")) box.checked = f.an === true;
       if (hat.call(f, "aktiv")) { box.disabled = f.aktiv === false; el.classList.toggle("theke-inaktiv", f.aktiv === false); }
+    }
+  });
+
+  // K-184: Verweis – ein echter Link in ein neues Fenster; die Theke selbst geht nirgendwohin. Dieselbe Regel wie im Programm.
+  var URL_REGEL = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][!#-;=?-[\]_a-z~]*)?$/i;
+  registriere("verweis", {
+    felder: ["text", "url"],
+    erzeuge: function (k, ctx) {
+      var el = ctx.dokument.createElement("a");
+      el.className = "theke-verweis";
+      el.target = "_blank";
+      el.rel = "noopener noreferrer";
+      el.draggable = false;
+      function klick(e) {
+        if (!ctx.oeffne || (e.type === "auxclick" && e.button !== 1)) return;
+        e.preventDefault();
+        if (el.hasAttribute("href")) ctx.oeffne(el.getAttribute("href"));
+      }
+      ctx.bei("click", klick);
+      ctx.bei("auxclick", klick);
+      return el;
+    },
+    aktualisiere: function (el, f, ctx) {
+      if (hat.call(f, "url")) {
+        var u = alsText(f.url);
+        if (u.length <= 2048 && URL_REGEL.test(u)) el.href = u;
+        else { el.removeAttribute("href"); ctx.warne("Verweis ohne gültige https-Adresse (" + ctx.id + "):", u); }
+      }
+      if (hat.call(f, "text")) el.setAttribute("data-theke-text", alsText(f.text));
+      el.textContent = el.getAttribute("data-theke-text") || el.getAttribute("href") || "";
     }
   });
 
@@ -832,10 +910,13 @@
     return tag === "TEXTAREA" || tag === "SELECT" || ziel.isContentEditable === true;
   }
   /** Bedienelemente der Theke, die Leertaste/Enter selbst auslösen (K-114). */
-  var BEDIENELEMENTE = ".theke-knopf, .theke-abschnitt-knopf, .theke-haken-box, .theke-reiter-tab, .theke-auswahl-option";
+  var BEDIENELEMENTE = ".theke-knopf, .theke-abschnitt-knopf, .theke-haken-box, .theke-reiter-tab, .theke-auswahl-option, .theke-verweis";
   function bedienelement(ziel) {
     return !!(ziel && ziel.nodeType === 1 && typeof ziel.closest === "function" && ziel.closest(BEDIENELEMENTE));
   }
+
+  /** Was zeigeDich (K-185) fokussiert, je Art. */
+  var FOKUS_ZIEL = { eingabe: "input", haken: "input", auswahl: '[tabindex="0"]' };
 
   // ------------------------------------------------------------------ v3: Animations-Registry (K-090 … K-092, SPEC §16.6)
   // Animationen sind Ereignisse, kein Zustand: aendere.animationen wird nach aenderungen abgespielt. Eingebaute Arten laufen
@@ -1020,7 +1101,8 @@
       // K-114: eine Taste gehört genau einem Empfänger. Was ein fokussiertes Bedienelement selbst verarbeitet (Leertaste/Enter
       // klicken es, Pfeile/Pos1/Ende wandern in Reiter/Auswahl – deren Handler haben preventDefault gerufen), erreicht keine Tastatur.
       if (e.defaultPrevented) return;
-      if ((name === "Leertaste" || name === "Enter") && e.target !== wurzelEl && bedienelement(e.target)) return;
+      var link = !!(e.target.closest && e.target.closest(".theke-verweis"));   // ein Link kennt nur Enter
+      if ((name === "Enter" || (name === "Leertaste" && !link)) && e.target !== wurzelEl && bedienelement(e.target)) return;
       var alle = inhalt.querySelectorAll(".theke-zutat"), aktiv = false;
       for (var i = 0; i < alle.length; i++) {
         var en = eintragVon.get(alle[i]);
@@ -1067,6 +1149,15 @@
       if (ziel && bedienbar(ziel)) {
         if (a !== ziel) ziel.focus({ preventScroll: true });
       } else if (inhalt.querySelector(".theke-tastatur")) fokusAnWurzel();
+    }
+
+    /** K-185: Zutat ins Bild holen; ein Bedienelement bekommt den Fokus – außer der Gast ist gerade außerhalb der Theke. */
+    function zeigeZutat(id) {
+      var e = id === undefined || id === null || geschlossen ? null : knoten.get(String(id));
+      if (!e || !gezeigt(e.el)) return;
+      var a = dok.activeElement, ziel = hat.call(FOKUS_ZIEL, e.art) ? e.el.matches(FOKUS_ZIEL[e.art]) ? e.el : e.el.querySelector(FOKUS_ZIEL[e.art]) : null;
+      if (ziel && !ziel.disabled && (!a || a.contains(wurzelEl) || wurzelEl.contains(a))) ziel.focus({ preventScroll: true });
+      if (typeof e.el.scrollIntoView === "function") e.el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduziert() ? "auto" : "smooth" });
     }
 
     // -------------------------------------------------------------- v3: Animationen & uebergang
@@ -1355,6 +1446,10 @@
         blende: function (el, an) { blendeTeil(eintrag, el, an !== false); },
         /** Uhr der Instanz: { jetzt(), setzeIntervall(fn, ms), loescheIntervall(h) } (optionen.zeitgeber, für Tests). */
         zeitgeber: zeitgeber,
+        /** Öffnet eine Adresse über die Einbettung (optionen.oeffne); null = das macht der Browser selbst. */
+        oeffne: typeof optionen.oeffne === "function" ? function (url) {
+          try { optionen.oeffne(url); } catch (e) { warne("oeffne() hat geworfen:", e); }
+        } : null,
         warne: warne
       };
     }
@@ -1519,6 +1614,7 @@
         var info = { titel: titel };
         if (typeof n.breite === "number" && isFinite(n.breite)) info.breite = n.breite;
         if (typeof n.hoehe === "number" && isFinite(n.hoehe)) info.hoehe = n.hoehe;
+        if (n.zurueck === true) info.zurueck = true;   // K-186: das Programm will die Zurück-Taste
         if (info.breite) wurzelEl.style.setProperty("--theke-fenster-breite", info.breite + "px");
         if (info.hoehe) wurzelEl.style.setProperty("--theke-fenster-hoehe", info.hoehe + "px");
         if (titel) wurzelEl.setAttribute("aria-label", titel); else wurzelEl.removeAttribute("aria-label");
@@ -1547,6 +1643,7 @@
           try { aktualisiereEintrag(e, a); } catch (err) { warne("Änderung fehlgeschlagen:", err); }
         }
         retteFokus(fokus);
+        zeigeZutat(n.zeige);
         // v3: erst alle Änderungen, dann die Animationen (eine Nachricht = ein Bild; einblenden auf ein neues Kind wirkt).
         spieleAnimationen(n.animationen);
       },

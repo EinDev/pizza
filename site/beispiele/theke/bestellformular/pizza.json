@@ -2,5 +2,5 @@
   "pizza": 1,
   "name": "Bestellformular",
   "hauptdatei": "hauptgang.pizza",
-  "beschreibung": "Name, Straße und Postleitzahl eintragen: Das Formular prüft die Angaben, zeigt Hinweise und wechselt nach dem Abschicken zur Bestätigung (Enter schickt auch ab)."
+  "beschreibung": "Name, Adresse, Wunschdatum und Trinkgeld eintragen: Das Formular prüft die Angaben, holt das fehlende Feld ins Bild und wechselt nach dem Abschicken zur Bestätigung mit Verweis; ein Knopf oder die Zurück-Taste führt zum Formular."
 }

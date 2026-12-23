@@ -138,7 +138,7 @@ t.bediene();
       "Stil 'spalten' braucht ein Blech aus Zahlen > 0, nicht [].",
       "Stil 'spalten' braucht ein Blech aus Zahlen > 0, nicht [2, 0].",
       "Stil 'spalten' braucht ein Blech aus Zahlen > 0, nicht 4.",
-      "Stil 'spalte' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten.",
+      "Stil 'spalte' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.",
     ],
     ui: [
       fenster("S"),

@@ -184,6 +184,8 @@ müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quar
   `{"op":"warte"}` (`laufen::WARTE`, über `Ui::Fenster.an`), die Seite antwortet mit genau einem Ereignis. So führt der Renderer
   Getipptes nach, das ein langsamer Rückruf sonst überschriebe. Das X meldet der Host der Seite mit `{"op":"geschlossen"}`; bis das
   Programm es abgeholt hat, bleibt das Fenster zu, auch wenn der laufende Rückruf `zeige()` ruft.
+  **Verweis (K-184):** `{"typ":"oeffne","url":…}` geht nicht ans Programm. `src/verweis.rs` prüft die Adresse und startet ohne Shell
+  `xdg-open` (Linux), `open` (macOS) bzw. `ShellExecuteW` (Windows). Die Seite selbst darf nicht wegnavigieren und keine Fenster öffnen.
   Ein erneutes `fenster` durch `setzeTitel` ändert die vom Nutzer gezogene Größe nicht. Kein Neuladen der Seite: Kontextmenü nur in
   Textfeldern (`fenster.js`), Browser-Tasten wie F5 aus (WebView2).
   `op: "schliesse"` → Fenster zu. **Programmende = Fenster zu**, Prozess endet mit dem Exit-Code.

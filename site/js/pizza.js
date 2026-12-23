@@ -34,7 +34,7 @@
   const TYPEN = ['salami', 'funghi', 'margherita', 'diavolo', 'Dauer', 'Blech', 'Speisekarte',
     'Teig', 'Lieferung', 'Zustellung', 'Reste', 'Rohling', 'hawaii',
     'Theke', 'Zutat', 'Schild', 'Knopf', 'Eingabe', 'Haken', 'Stapel', 'Reihe',
-    'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Zettel', 'Zufall', 'Vorratskammer'];
+    'Takt', 'Fortschritt', 'Abschnitt', 'Tabelle', 'Reiter', 'Auswahl', 'Tastatur', 'Verweis', 'Zettel', 'Zufall', 'Vorratskammer'];
 
   const BUILTINS = ['Bote', 'Bestellannahme', 'Uhr', 'Mathe', 'Zufall', 'Spiegel', 'teig', 'bestelle', 'schieb', 'zwischenstand', 'Kiste',
     'Json', 'Zwischenablage'];
@@ -1839,6 +1839,7 @@
       this.uiIdZaehler = 0;
       this.uiOffen = new Map();
       this.uiAnim = [];  // gepufferte Animationen (K-090), Aufrufreihenfolge
+      this.uiZeigeId = null;  // Zutat für zeigeDich (K-185), höchstens eine je Nachricht
       this.uiBindungen = [];      // Theke v5 (K-116): alle Bindungen in Registrierungsreihenfolge
       this.uiBindungLauf = null;  // die gerade ausgewertete Bindung (Quellenerfassung, K-118-Verbote)
       this.uiDirty = false;       // mindestens eine Bindung ist schmutzig
@@ -2676,7 +2677,7 @@
           was = 'kein Zufall';
           break;
         case 'Theke': case 'Zutat': case 'Schild': case 'Knopf': case 'Eingabe': case 'Haken': case 'Stapel': case 'Reihe':
-        case 'Takt': case 'Fortschritt': case 'Abschnitt': case 'Tabelle': case 'Reiter': case 'Auswahl': case 'Tastatur': {
+        case 'Takt': case 'Fortschritt': case 'Abschnitt': case 'Tabelle': case 'Reiter': case 'Auswahl': case 'Tastatur': case 'Verweis': {
           if (this.klassen.has(typ.name) || v === null) {
             const k = this.klassen.get(typ.name);
             if (k === undefined || v === null || this.instanzVon(v, k)) return;
@@ -5981,12 +5982,12 @@
   const UI_KLASSEN = tabelle({   // tabelle(): ohne Object.prototype – 'constructor' ist keine Zutat
     Schild: 'schild', Knopf: 'knopf', Eingabe: 'eingabe', Haken: 'haken', Stapel: 'stapel', Reihe: 'reihe',
     Takt: 'takt', Fortschritt: 'fortschritt', Abschnitt: 'abschnitt', Tabelle: 'tabelle', Reiter: 'reiter',
-    Auswahl: 'auswahl', Tastatur: 'tastatur'
+    Auswahl: 'auswahl', Tastatur: 'tastatur', Verweis: 'verweis'
   });
   const UI_ART_NAME = {
     schild: 'Schild', knopf: 'Knopf', eingabe: 'Eingabe', haken: 'Haken', stapel: 'Stapel', reihe: 'Reihe',
     takt: 'Takt', fortschritt: 'Fortschritt', abschnitt: 'Abschnitt', tabelle: 'Tabelle', reiter: 'Reiter',
-    auswahl: 'Auswahl', tastatur: 'Tastatur'
+    auswahl: 'Auswahl', tastatur: 'Tastatur', verweis: 'Verweis'
   };
   const UI_BEHAELTER = { stapel: true, reihe: true, abschnitt: true, reiter: true };
   // Stil-Whitelist (K-068, K-113, K-120): Reihenfolge der Schlüssel ist der Erlaubt-Text der Fehlermeldung (beide Laufzeiten gleich).
@@ -5994,14 +5995,30 @@
   const UI_STIL = tabelle({
     breite: 'zahl', hoehe: 'zahl', abstand: 'zahl',
     ausrichtung: ['links', 'mitte', 'rechts'],
-    schrift: ['klein', 'normal', 'gross', 'mono', 'riesig'],
+    schrift: ['klein', 'normal', 'gross', 'mono', 'riesig', 'fett'],
     farbe: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal'],
     zeilen: 'ganzzahl', mindestbreite: 'zahl',
     // Theke v6 (K-120): senkrechte Lage – an einer Reihe für ihre Kinder, an einer Zutat direkt in einer Reihe für sich selbst
     senkrecht: ['oben', 'mitte', 'unten', 'strecken'],
     // Theke v7 (K-126): Spaltengewichte einer Tabelle – Blech aus Zahlen > 0
-    spalten: 'gewichte'
+    spalten: 'gewichte',
+    // K-185: Hintergrund in einem Ton des Themas, die Schrift bleibt lesbar
+    hintergrund: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal']
   });
+  // K-183: was eine Eingabe annimmt; 'zahl' und 'ganzzahl' wählen nur die Bildschirmtastatur
+  const UI_EINGABE_ARTEN = ['text', 'datum', 'zahl', 'ganzzahl'];
+  // K-183: Kalenderdatum JJJJ-MM-TT, Jahr 0001 … 9999 – reine Rechnung, keine Zeitzone
+  function uiDatumOk(t) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+    if (m === null) return false;
+    const j = +m[1], mo = +m[2], tag = +m[3];
+    if (j < 1 || mo < 1 || mo > 12 || tag < 1) return false;
+    const schalt = j % 4 === 0 && (j % 100 !== 0 || j % 400 === 0);
+    return tag <= (mo === 2 ? (schalt ? 29 : 28) : mo === 4 || mo === 6 || mo === 9 || mo === 11 ? 30 : 31);
+  }
+  // K-184: nur https, Host ohne Anmeldedaten, sonst druckbares ASCII ohne Leerzeichen und " < > \ ^ ` { | }
+  const UI_URL = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][!#-;=?-[\]_a-z~]*)?$/i;
+  const UI_URL_MAX = 2048;
   // Theke v3 (K-090): Animationsarten (Laufzeit-Liste; Renderer-Registry kennt dieselben Namen)
   const UI_ANIMATIONEN = ['puls', 'huepfen', 'wackeln', 'funkeln', 'einblenden', 'aufpoppen'];
   const UI_ANIM_MAX = 32;  // höchstens 32 Einträge je aendere-Nachricht, weitere entfallen still
@@ -6020,6 +6037,7 @@
     constructor(titel, breite, hoehe) {
       this.titel = titel; this.breite = breite; this.hoehe = hoehe;
       this.wurzel = null; this.gezeigt = false; this.geschlossen = false;
+      this.beiZurueck = null;   // K-186
     }
   }
   class UiZutat {
@@ -6037,6 +6055,8 @@
       this.optionen = null;                                  // Auswahl (K-109)
       this.beiTaste = null;                                  // Tastatur (K-110)
       this.spalten = null; this.zeilen = null;               // Tabelle
+      this.eingabeart = 'text'; this.min = ''; this.max = ''; // Eingabe (K-183)
+      this.url = '';                                         // Verweis (K-184)
       this.abh = null;        // Theke v5 (K-116): Protokollfeld → Set<UiBindung>, die dieses Feld gelesen haben
       this.bindungen = null;  // Theke v5: Feld bzw. 's:'+Stilschlüssel → UiBindung
     }
@@ -6080,6 +6100,11 @@
       const e = { id: z.id, art };
       if (dauer !== null) e.dauer = dauer;
       this.uiAnimPuffer(e);
+      return z;
+    },
+    // K-185: beim nächsten Senden ins Bild holen und ein Bedienelement fokussieren; nicht gezeigt → nichts
+    'zeigeDich': function (z) {
+      if (this.uiAngezeigt(z)) this.uiZeigeId = z.id;
       return z;
     },
     'sichtbar': function (z, pos) {
@@ -6134,6 +6159,11 @@
     eingabe: uiTabelle({
       'wert': function (z) { this.uiLies(z, 'wert'); return z.wert; },
       'setzeWert': uiSetter('wert'),
+      'art': function (z) { return z.eingabeart; },
+      'min': function (z) { this.uiLies(z, 'min'); return z.min; },
+      'setzeMin': uiSetter('min'),
+      'max': function (z) { this.uiLies(z, 'max'); return z.max; },
+      'setzeMax': uiSetter('max'),
       'beiAenderung': function (z, pos) { z.beiAenderung = this.uiFunktion(pos[0], 'beiAenderung'); return z; },
       'beiEnter': function (z, pos) { z.beiEnter = this.uiFunktion(pos[0], 'beiEnter'); return z; }
     }),
@@ -6200,13 +6230,19 @@
     // K-110: Tastatur – unsichtbare Zutat wie Takt
     tastatur: uiTabelle(Object.assign({}, UI_AKTIV_M, {
       'beiTaste': function (z, pos) { z.beiTaste = this.uiFunktion(pos[0], 'beiTaste'); return z; }
+    })),
+    // K-184: Verweis – öffnet den Browser, das Programm erfährt davon nichts
+    verweis: uiTabelle(Object.assign({}, UI_TEXT_M, {
+      'url': function (z) { this.uiLies(z, 'url'); return z.url; },
+      'setzeUrl': uiSetter('url')
     }))
   };
   // Theke v5 (K-116): bindbare Eigenschaften je Art (Reihenfolge = Fehlertext „Bindbar: …“); sichtbar, hinweis, marke (K-124) für jede Zutat
   const UI_BINDBAR = {
-    schild: ['text'], knopf: ['text', 'aktiv'], eingabe: ['wert'], haken: ['text', 'an'], stapel: [], reihe: [],
+    schild: ['text'], knopf: ['text', 'aktiv'], eingabe: ['wert', 'min', 'max'], haken: ['text', 'an'], stapel: [], reihe: [],
     takt: ['aktiv', 'intervall'], fortschritt: ['wert', 'text'], abschnitt: ['titel', 'klappbar', 'zu'], tabelle: ['spalten', 'zeilen'],
-    reiter: ['gewaehlt'], auswahl: ['optionen', 'gewaehlt', 'aktiv'], tastatur: ['aktiv']
+    reiter: ['gewaehlt'], auswahl: ['optionen', 'gewaehlt', 'aktiv'], tastatur: ['aktiv'],
+    verweis: ['text', 'url']
   };
   const UI_BINDBAR_ALLE = ['sichtbar', 'hinweis', 'marke'];
   // Protokollfeld → internes Feld der UiZutat, wo die Namen abweichen
@@ -6217,10 +6253,18 @@
     'schliesse': function (t) { this.uiSchliesse(t); return null; },
     'setzeTitel': function (t, pos) {
       t.titel = this.text(pos[0]);
-      if (t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiSende({ v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe }); }
+      if (t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiFenster(t); }
       return t;
     },
     'titel': function (t) { return t.titel; },
+    // K-186: Zurück-Taste; das Fenster erfährt nur, ob es einen Rückruf gibt
+    'beiZurueck': function (t, pos) {
+      const f = this.uiFunktion(pos[0], 'beiZurueck');
+      const neu = (f === null) !== (t.beiZurueck === null);
+      t.beiZurueck = f;
+      if (neu && t.gezeigt && !t.geschlossen) { this.uiFlush(); this.uiFenster(t); }
+      return t;
+    },
     'schwebe': function (t, pos, ben, node) {
       const tx = arg(pos, ben, 0, 'text');
       const text = this.text(tx === undefined ? null : tx);
@@ -6290,6 +6334,28 @@
       this.emit({ typ: 'ui', nachricht });
     }
 
+    uiFenster(t) {
+      const n = { v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe };
+      if (t.beiZurueck !== null) n.zurueck = true;
+      this.uiSende(n);
+    }
+
+    // K-183/K-184: Prüfung beim Anlegen, Setzen und Binden
+    uiDatum(t) {
+      if (t !== '' && !uiDatumOk(t)) throw this.ananas('LaufzeitAnanas', '\'' + t + '\' ist kein Datum (JJJJ-MM-TT).');
+      return t;
+    }
+    uiGrenze(z, v) {
+      const t = v === undefined || v === null ? '' : this.text(v);
+      if (t !== '' && z.eingabeart !== 'datum') throw this.ananas('LaufzeitAnanas', 'min und max gibt es nur bei einer Eingabe mit art: "datum".');
+      return this.uiDatum(t);
+    }
+    uiUrl(v) {
+      const t = v === undefined ? '' : this.text(v);
+      if (t.length > UI_URL_MAX || !UI_URL.test(t)) throw this.ananas('LaufzeitAnanas', 'Ein Verweis braucht eine https-Adresse, nicht \'' + t + '\'.');
+      return t;
+    }
+
     uiFunktion(f, wo) {
       if (f === null || f === undefined) return null;
       if (f instanceof Funktion || f instanceof Gebunden || f instanceof NativFn) return f;
@@ -6319,6 +6385,13 @@
         case 'eingabe': {
           const w = arg(pos, ben, 0, 'wert'); z.wert = w === undefined ? '' : this.text(w);  // K-102: karton → "karton" (Zustandsfeld)
           const ph = arg(pos, ben, 1, 'platzhalter'); z.platzhalter = ph === undefined || ph === null ? '' : this.text(ph);
+          const a = arg(pos, ben, 2, 'art'); if (a !== undefined && a !== null) z.eingabeart = this.text(a);
+          if (UI_EINGABE_ARTEN.indexOf(z.eingabeart) < 0) {
+            throw this.ananas('LaufzeitAnanas', 'Eingabe-Art \'' + z.eingabeart + '\' gibt es nicht. Erlaubt: ' + UI_EINGABE_ARTEN.join(', ') + '.');
+          }
+          if (z.eingabeart === 'datum') this.uiDatum(z.wert);
+          z.min = this.uiGrenze(z, arg(pos, ben, 3, 'min'));
+          z.max = this.uiGrenze(z, arg(pos, ben, 4, 'max'));
           break;
         }
         case 'haken': {
@@ -6370,6 +6443,11 @@
         case 'tastatur':
           z.beiTaste = this.uiFunktion(arg(pos, ben, 0, 'beiTaste'), 'Tastatur');
           break;
+        case 'verweis': {
+          const t = arg(pos, ben, 0, 'text'); z.text = t === undefined ? '' : this.text(t);
+          z.url = this.uiUrl(arg(pos, ben, 1, 'url'));
+          break;
+        }
         default: {
           const b = arg(pos, ben, 0, 'kinder');
           if (b !== undefined && b !== null) {
@@ -6470,7 +6548,13 @@
       switch (z.art) {
         case 'schild': o.text = z.text; break;
         case 'knopf': o.text = z.text; if (!z.aktiv) o.aktiv = false; break;
-        case 'eingabe': o.wert = z.wert; if (z.platzhalter !== '') o.platzhalter = z.platzhalter; break;
+        case 'eingabe':
+          o.wert = z.wert;
+          if (z.platzhalter !== '') o.platzhalter = z.platzhalter;
+          if (z.eingabeart !== 'text') o.eingabeart = z.eingabeart;
+          if (z.min !== '') o.min = z.min;
+          if (z.max !== '') o.max = z.max;
+          break;
         case 'haken': o.text = z.text; o.an = z.an; break;
         case 'takt': o.intervall = z.intervall; if (!z.aktiv) o.aktiv = false; break;
         case 'fortschritt': o.wert = z.fortschritt; if (z.text !== '') o.text = z.text; break;
@@ -6479,6 +6563,7 @@
         case 'reiter': o.titel = z.titelListe.slice(); o.gewaehlt = z.gewaehlt; break;
         case 'auswahl': o.optionen = z.optionen.slice(); o.gewaehlt = z.gewaehlt; if (!z.aktiv) o.aktiv = false; break;
         case 'tastatur': if (!z.aktiv) o.aktiv = false; break;
+        case 'verweis': o.text = z.text; o.url = z.url; break;
       }
       if (z.hinweis !== '') o.hinweis = z.hinweis;
       if (z.marke !== '') o.marke = z.marke;
@@ -6513,7 +6598,9 @@
     uiWandle(z, feld, v) {
       switch (feld) {
         case 'text': return z.art === 'fortschritt' && (v === undefined || v === null) ? '' : this.text(v);
-        case 'wert': return z.art === 'fortschritt' ? this.fortschrittWert(v) : this.text(v);
+        case 'wert': return z.art === 'fortschritt' ? this.fortschrittWert(v) : z.eingabeart === 'datum' ? this.uiDatum(this.text(v)) : this.text(v);
+        case 'min': case 'max': return this.uiGrenze(z, v);
+        case 'url': return this.uiUrl(v);
         case 'hinweis': case 'marke': return v === undefined || v === null ? '' : this.text(v);
         case 'titel': return this.text(v);
         case 'an': case 'aktiv': case 'sichtbar': case 'uebergang': case 'klappbar': case 'zu': return this.bool(v);
@@ -6724,7 +6811,7 @@
     }
 
     uiFlushSenden() {
-      if (this.uiOffen.size === 0 && this.uiAnim.length === 0) return;
+      if (this.uiOffen.size === 0 && this.uiAnim.length === 0 && this.uiZeigeId === null) return;
       const aenderungen = Array.from(this.uiOffen.values());
       this.uiOffen.clear();
       // K-115: vorgemerkte kinder-Listen jetzt aus dem aktuellen Zustand (in Eintragsreihenfolge)
@@ -6735,6 +6822,7 @@
         if ('stil' in a) { const z = this.uiZutaten.get(a.id); if (z !== undefined) z.stilNull = null; }
       }
       const n = { v: 1, op: 'aendere', aenderungen };
+      if (this.uiZeigeId !== null) { n.zeige = this.uiZeigeId; this.uiZeigeId = null; }
       if (this.uiAnim.length > 0) { n.animationen = this.uiAnim; this.uiAnim = []; }
       this.uiSende(n);
     }
@@ -6773,11 +6861,12 @@
       const wurzel = this.uiBaum(z);  // vor jeder Änderung: zu tiefe Zutaten lassen die Theke, wie sie ist
       this.uiOffen.clear();
       this.uiAnim = [];
+      this.uiZeigeId = null;
       t.wurzel = z;
       if (!t.gezeigt || t.geschlossen) {
         t.gezeigt = true;
         t.geschlossen = false;
-        this.uiSende({ v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe });
+        this.uiFenster(t);
       }
       this.uiSende({ v: 1, op: 'baum', wurzel });
     }
@@ -6816,6 +6905,7 @@
         if (ev.typ === 'geschlossen') {
           this.uiOffen.clear();
           this.uiAnim = [];
+          this.uiZeigeId = null;
           t.geschlossen = true;
           t.gezeigt = false;
           return;
@@ -6829,6 +6919,14 @@
     }
 
     uiVerteile(ev, node) {
+      if (ev.typ === 'zurueck') {
+        // K-186: gehört dem Fenster, nicht einer Zutat; nein (oder kein Rückruf) schließt wie der Nutzer
+        const t = this.uiTheke;
+        this.limitBasis = this.schritte;
+        this.neuGrenze();
+        if (t.beiZurueck === null || !this.bool(this.rufe(t.beiZurueck, [], null, node))) this.uiSchliesse(t);
+        return;
+      }
       const z = typeof ev.id === 'string' ? this.uiZutaten.get(ev.id) : undefined;
       // Nur gezeigte Zutaten bekommen Ereignisse (K-057/K-084)
       if (z === undefined || !this.uiAngezeigt(z)) return;
@@ -6850,6 +6948,8 @@
           // Renderer-Werte gehen durch die zentrale Schreibstelle (schmutzige Bindungen, K-117-Gleichheit), werden aber
           // nicht zurückgesendet (K-057) und dürfen gebundene Eigenschaften setzen (K-116); der Rückruf läuft immer.
           if (z.art === 'eingabe') {
+            // K-183: was kein Datum ist, zählt nicht
+            if (z.eingabeart === 'datum' && !(ev.wert === '' || typeof ev.wert === 'string' && uiDatumOk(ev.wert))) break;
             this.uiSetze(z, 'wert', ev.wert === undefined || ev.wert === null ? '' : String(ev.wert), 'ereignis');
             if (z.beiAenderung !== null) this.rufe(z.beiAenderung, [z.wert], null, node);
           } else if (z.art === 'haken') {
@@ -6882,6 +6982,7 @@
           break;
         case 'enter':
           if (z.art === 'eingabe') {
+            if (z.eingabeart === 'datum' && ev.wert !== undefined && !(ev.wert === '' || typeof ev.wert === 'string' && uiDatumOk(ev.wert))) break;
             if (ev.wert !== undefined && ev.wert !== null) this.uiSetze(z, 'wert', String(ev.wert), 'ereignis');
             if (z.beiEnter !== null) this.rufe(z.beiEnter, [z.wert], null, node);
           }
@@ -6905,7 +7006,7 @@
   // Getter/Setter-Überladungen (aktiv, sichtbar, …) nur mit Argument. Rückruf-Registrierungen (bei…) stehen nicht auf der
   // Verbotsliste von K-118 und bleiben erlaubt.
   const UI_REIN = new Set(['id', 'alsText', 'text', 'wert', 'an', 'intervall', 'titel', 'gewaehlt', 'optionen', 'spalten', 'zeilen',
-    'beiKlick', 'beiAenderung', 'beiEnter', 'beiTakt', 'beiTaste']);
+    'beiKlick', 'beiAenderung', 'beiEnter', 'beiTakt', 'beiTaste', 'art', 'min', 'max', 'url']);
   const UI_UEBERLADEN = new Set(['aktiv', 'sichtbar', 'hinweis', 'marke', 'uebergang', 'klappbar', 'zu']);
   function nurRechnen(tab) {
     for (const k of Object.keys(tab)) {

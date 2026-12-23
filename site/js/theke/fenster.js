@@ -3,9 +3,12 @@
  *   Seite → Host:  window.ipc.postMessage("<Ereignis-JSON>")            (wry-IPC)
  * Beim Start schickt die Seite einmal {"typ":"bereit"} – das ist KEIN Programm-Ereignis; der Host
  * puffert bis dahin seine Nachrichten und reicht "bereit" nicht ans Programm weiter.
- * Neben dem Theke-Protokoll (v1) kennt die Hülle zwei Brücken-Nachrichten des Hosts (K-182), die der Renderer nie sieht:
+ * Neben dem Theke-Protokoll (v1) kennt die Hülle drei Brücken-Nachrichten des Hosts (K-182, K-186), die der Renderer nie sieht:
  *   {"op":"warte"}        das Programm wartet in bediene() → genau ein Ereignis schicken, sobald eines da ist
  *   {"op":"geschlossen"}  der Nutzer hat das Fenster geschlossen → {"typ":"geschlossen"} hinter die wartenden Ereignisse
+ *   {"op":"zurueck"}      Zurück-Taste der Hülle → {"typ":"zurueck"} hinter die wartenden Ereignisse (K-186)
+ * Umgekehrt ist {"typ":"oeffne","url":"https://…"} (Klick auf einen Verweis, K-184) eine Bitte an den Host, kein Programm-Ereignis;
+ * sie geht sofort hinaus, auch wenn das Programm gerade rechnet.
  * Bis zum nächsten "warte" bleiben Ereignisse hier in der Schlange; der Renderer führt sie dort nach (optionen.unterwegs).
  */
 (function () {
@@ -29,12 +32,14 @@
     thema: "auto",
     sende: sende,
     unterwegs: function () { return schlange; },
+    oeffne: function (url) { posten({ typ: "oeffne", url: url }); },
     fenster: function (info) { document.title = info.titel || "Theke"; }
   });
   window.pizzaThekeEmpfange = function (json) {
     if (json === '{"op":"warte"}') {
       if (schlange.length) posten(schlange.shift()); else wartet = true;
     } else if (json === '{"op":"geschlossen"}') theke.schliessen();
+    else if (json === '{"op":"zurueck"}') sende({ typ: "zurueck" });
     else theke.empfange(json);
   };
   // Kein Browser-Kontextmenü („Neu laden“ leerte das Fenster für immer); in Textfeldern bleibt es für Kopieren/Einfügen.

@@ -26,6 +26,28 @@ class LaufzeitTheke {
     this.emit({ typ: 'ui', nachricht });
   }
 
+  uiFenster(t) {
+    const n = { v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe };
+    if (t.beiZurueck !== null) n.zurueck = true;
+    this.uiSende(n);
+  }
+
+  // K-183/K-184: Prüfung beim Anlegen, Setzen und Binden
+  uiDatum(t) {
+    if (t !== '' && !uiDatumOk(t)) throw this.ananas('LaufzeitAnanas', '\'' + t + '\' ist kein Datum (JJJJ-MM-TT).');
+    return t;
+  }
+  uiGrenze(z, v) {
+    const t = v === undefined || v === null ? '' : this.text(v);
+    if (t !== '' && z.eingabeart !== 'datum') throw this.ananas('LaufzeitAnanas', 'min und max gibt es nur bei einer Eingabe mit art: "datum".');
+    return this.uiDatum(t);
+  }
+  uiUrl(v) {
+    const t = v === undefined ? '' : this.text(v);
+    if (t.length > UI_URL_MAX || !UI_URL.test(t)) throw this.ananas('LaufzeitAnanas', 'Ein Verweis braucht eine https-Adresse, nicht \'' + t + '\'.');
+    return t;
+  }
+
   uiFunktion(f, wo) {
     if (f === null || f === undefined) return null;
     if (f instanceof Funktion || f instanceof Gebunden || f instanceof NativFn) return f;
@@ -55,6 +77,13 @@ class LaufzeitTheke {
       case 'eingabe': {
         const w = arg(pos, ben, 0, 'wert'); z.wert = w === undefined ? '' : this.text(w);  // K-102: karton → "karton" (Zustandsfeld)
         const ph = arg(pos, ben, 1, 'platzhalter'); z.platzhalter = ph === undefined || ph === null ? '' : this.text(ph);
+        const a = arg(pos, ben, 2, 'art'); if (a !== undefined && a !== null) z.eingabeart = this.text(a);
+        if (UI_EINGABE_ARTEN.indexOf(z.eingabeart) < 0) {
+          throw this.ananas('LaufzeitAnanas', 'Eingabe-Art \'' + z.eingabeart + '\' gibt es nicht. Erlaubt: ' + UI_EINGABE_ARTEN.join(', ') + '.');
+        }
+        if (z.eingabeart === 'datum') this.uiDatum(z.wert);
+        z.min = this.uiGrenze(z, arg(pos, ben, 3, 'min'));
+        z.max = this.uiGrenze(z, arg(pos, ben, 4, 'max'));
         break;
       }
       case 'haken': {
@@ -106,6 +135,11 @@ class LaufzeitTheke {
       case 'tastatur':
         z.beiTaste = this.uiFunktion(arg(pos, ben, 0, 'beiTaste'), 'Tastatur');
         break;
+      case 'verweis': {
+        const t = arg(pos, ben, 0, 'text'); z.text = t === undefined ? '' : this.text(t);
+        z.url = this.uiUrl(arg(pos, ben, 1, 'url'));
+        break;
+      }
       default: {
         const b = arg(pos, ben, 0, 'kinder');
         if (b !== undefined && b !== null) {
@@ -206,7 +240,13 @@ class LaufzeitTheke {
     switch (z.art) {
       case 'schild': o.text = z.text; break;
       case 'knopf': o.text = z.text; if (!z.aktiv) o.aktiv = false; break;
-      case 'eingabe': o.wert = z.wert; if (z.platzhalter !== '') o.platzhalter = z.platzhalter; break;
+      case 'eingabe':
+        o.wert = z.wert;
+        if (z.platzhalter !== '') o.platzhalter = z.platzhalter;
+        if (z.eingabeart !== 'text') o.eingabeart = z.eingabeart;
+        if (z.min !== '') o.min = z.min;
+        if (z.max !== '') o.max = z.max;
+        break;
       case 'haken': o.text = z.text; o.an = z.an; break;
       case 'takt': o.intervall = z.intervall; if (!z.aktiv) o.aktiv = false; break;
       case 'fortschritt': o.wert = z.fortschritt; if (z.text !== '') o.text = z.text; break;
@@ -215,6 +255,7 @@ class LaufzeitTheke {
       case 'reiter': o.titel = z.titelListe.slice(); o.gewaehlt = z.gewaehlt; break;
       case 'auswahl': o.optionen = z.optionen.slice(); o.gewaehlt = z.gewaehlt; if (!z.aktiv) o.aktiv = false; break;
       case 'tastatur': if (!z.aktiv) o.aktiv = false; break;
+      case 'verweis': o.text = z.text; o.url = z.url; break;
     }
     if (z.hinweis !== '') o.hinweis = z.hinweis;
     if (z.marke !== '') o.marke = z.marke;
@@ -249,7 +290,9 @@ class LaufzeitTheke {
   uiWandle(z, feld, v) {
     switch (feld) {
       case 'text': return z.art === 'fortschritt' && (v === undefined || v === null) ? '' : this.text(v);
-      case 'wert': return z.art === 'fortschritt' ? this.fortschrittWert(v) : this.text(v);
+      case 'wert': return z.art === 'fortschritt' ? this.fortschrittWert(v) : z.eingabeart === 'datum' ? this.uiDatum(this.text(v)) : this.text(v);
+      case 'min': case 'max': return this.uiGrenze(z, v);
+      case 'url': return this.uiUrl(v);
       case 'hinweis': case 'marke': return v === undefined || v === null ? '' : this.text(v);
       case 'titel': return this.text(v);
       case 'an': case 'aktiv': case 'sichtbar': case 'uebergang': case 'klappbar': case 'zu': return this.bool(v);
@@ -460,7 +503,7 @@ class LaufzeitTheke {
   }
 
   uiFlushSenden() {
-    if (this.uiOffen.size === 0 && this.uiAnim.length === 0) return;
+    if (this.uiOffen.size === 0 && this.uiAnim.length === 0 && this.uiZeigeId === null) return;
     const aenderungen = Array.from(this.uiOffen.values());
     this.uiOffen.clear();
     // K-115: vorgemerkte kinder-Listen jetzt aus dem aktuellen Zustand (in Eintragsreihenfolge)
@@ -471,6 +514,7 @@ class LaufzeitTheke {
       if ('stil' in a) { const z = this.uiZutaten.get(a.id); if (z !== undefined) z.stilNull = null; }
     }
     const n = { v: 1, op: 'aendere', aenderungen };
+    if (this.uiZeigeId !== null) { n.zeige = this.uiZeigeId; this.uiZeigeId = null; }
     if (this.uiAnim.length > 0) { n.animationen = this.uiAnim; this.uiAnim = []; }
     this.uiSende(n);
   }
@@ -509,11 +553,12 @@ class LaufzeitTheke {
     const wurzel = this.uiBaum(z);  // vor jeder Änderung: zu tiefe Zutaten lassen die Theke, wie sie ist
     this.uiOffen.clear();
     this.uiAnim = [];
+    this.uiZeigeId = null;
     t.wurzel = z;
     if (!t.gezeigt || t.geschlossen) {
       t.gezeigt = true;
       t.geschlossen = false;
-      this.uiSende({ v: 1, op: 'fenster', titel: t.titel, breite: t.breite, hoehe: t.hoehe });
+      this.uiFenster(t);
     }
     this.uiSende({ v: 1, op: 'baum', wurzel });
   }
@@ -552,6 +597,7 @@ class LaufzeitTheke {
       if (ev.typ === 'geschlossen') {
         this.uiOffen.clear();
         this.uiAnim = [];
+        this.uiZeigeId = null;
         t.geschlossen = true;
         t.gezeigt = false;
         return;
@@ -565,6 +611,14 @@ class LaufzeitTheke {
   }
 
   uiVerteile(ev, node) {
+    if (ev.typ === 'zurueck') {
+      // K-186: gehört dem Fenster, nicht einer Zutat; nein (oder kein Rückruf) schließt wie der Nutzer
+      const t = this.uiTheke;
+      this.limitBasis = this.schritte;
+      this.neuGrenze();
+      if (t.beiZurueck === null || !this.bool(this.rufe(t.beiZurueck, [], null, node))) this.uiSchliesse(t);
+      return;
+    }
     const z = typeof ev.id === 'string' ? this.uiZutaten.get(ev.id) : undefined;
     // Nur gezeigte Zutaten bekommen Ereignisse (K-057/K-084)
     if (z === undefined || !this.uiAngezeigt(z)) return;
@@ -586,6 +640,8 @@ class LaufzeitTheke {
         // Renderer-Werte gehen durch die zentrale Schreibstelle (schmutzige Bindungen, K-117-Gleichheit), werden aber
         // nicht zurückgesendet (K-057) und dürfen gebundene Eigenschaften setzen (K-116); der Rückruf läuft immer.
         if (z.art === 'eingabe') {
+          // K-183: was kein Datum ist, zählt nicht
+          if (z.eingabeart === 'datum' && !(ev.wert === '' || typeof ev.wert === 'string' && uiDatumOk(ev.wert))) break;
           this.uiSetze(z, 'wert', ev.wert === undefined || ev.wert === null ? '' : String(ev.wert), 'ereignis');
           if (z.beiAenderung !== null) this.rufe(z.beiAenderung, [z.wert], null, node);
         } else if (z.art === 'haken') {
@@ -618,6 +674,7 @@ class LaufzeitTheke {
         break;
       case 'enter':
         if (z.art === 'eingabe') {
+          if (z.eingabeart === 'datum' && ev.wert !== undefined && !(ev.wert === '' || typeof ev.wert === 'string' && uiDatumOk(ev.wert))) break;
           if (ev.wert !== undefined && ev.wert !== null) this.uiSetze(z, 'wert', String(ev.wert), 'ereignis');
           if (z.beiEnter !== null) this.rufe(z.beiEnter, [z.wert], null, node);
         }

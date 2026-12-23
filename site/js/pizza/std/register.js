@@ -11,7 +11,7 @@ const TABELLEN = new Map([
 // Getter/Setter-Überladungen (aktiv, sichtbar, …) nur mit Argument. Rückruf-Registrierungen (bei…) stehen nicht auf der
 // Verbotsliste von K-118 und bleiben erlaubt.
 const UI_REIN = new Set(['id', 'alsText', 'text', 'wert', 'an', 'intervall', 'titel', 'gewaehlt', 'optionen', 'spalten', 'zeilen',
-  'beiKlick', 'beiAenderung', 'beiEnter', 'beiTakt', 'beiTaste']);
+  'beiKlick', 'beiAenderung', 'beiEnter', 'beiTakt', 'beiTaste', 'art', 'min', 'max', 'url']);
 const UI_UEBERLADEN = new Set(['aktiv', 'sichtbar', 'hinweis', 'marke', 'uebergang', 'klappbar', 'zu']);
 function nurRechnen(tab) {
   for (const k of Object.keys(tab)) {

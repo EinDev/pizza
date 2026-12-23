@@ -134,6 +134,14 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
   `LaufzeitAnanas: Das ist kein gültiges JSON (Zeichen n).` (K-188)
 - **`Json.schreibe(wert, einzug: 0)`** macht daraus wieder JSON, mit `einzug` 1 bis 8 lesbar eingerückt. Was JSON nicht kennt, wird
   mit Ort abgelehnt, z. B. `(bei faelle[2].datum)`. Beides gleich in Browser, Kommandozeile und nativem Programm.
+- **Datumsfeld:** `neu Eingabe(art: "datum", min: …, max: …)` zeigt den Kalender der Plattform; `wert()` ist immer `JJJJ-MM-TT` oder
+  leer, ohne Verschiebung durch Zeitzonen (K-183).
+- **Zahlentastatur:** `art: "zahl"` und `"ganzzahl"` holen am Handy die passende Tastatur; der Text kommt unverändert an (K-183).
+- **`Verweis(text, url)`** öffnet eine https-Adresse im Browser, das Programm läuft weiter (K-184).
+- **`zeigeDich()`** rollt eine Zutat ins Bild und setzt die Schreibmarke ins Feld; neue Stile `stil("schrift", "fett")` und
+  `stil("hintergrund", …)` (K-185).
+- **`theke.beiZurueck(fn)`** für die Zurück-Taste unter Android (K-186; wirkt, sobald es Android-Apps gibt).
+- Beispiel „Bestellformular“ zeigt Datum, Zahlenfeld, Kopieren, Verweis und `zeigeDich`.
 - **`Zwischenablage.lege(text)`** kopiert Text in die Zwischenablage (`ja` = kopiert, sonst `nein`) – im Playground, im App-Link
   und in der EXE. Lesen kann ein Programm sie nicht. Neue Importgruppe `zwischenablage` für `pizza-host` (K-187).
 - Kopieren-Knöpfe des Playgrounds funktionieren auch in Browsern ohne `navigator.clipboard`.

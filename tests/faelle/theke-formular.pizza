@@ -1,0 +1,62 @@
+// K-183 … K-186: Eingabe-Arten, Verweis, zeigeDich, Zurück-Taste (Ereignisse in .ereignisse)
+Theke t = neu Theke("Formular");
+Zettel frist = neu Zettel("2026-12-31");
+Eingabe d = neu Eingabe("2026-12-22", "Einzug", "datum", "2026-01-01", id: "d");
+d.binde("max", () -> frist.wert());
+d.beiAenderung(w -> Bote.sage(("d '" + w + "'")));
+d.beiEnter(w -> Bote.sage(("d enter '" + w + "'")));
+Eingabe z = neu Eingabe(art: "zahl", platzhalter: "Preis", id: "z");
+z.beiAenderung(w -> Bote.sage(("z '" + w + "' " + w.länge())));
+Eingabe g = neu Eingabe("3", art: "ganzzahl", id: "g");
+Schild s = neu Schild("", id: "s");
+s.binde("text", () -> d.wert() + " bis " + d.max() + " ab " + d.min());
+Verweis v = neu Verweis("BGB", "https://www.gesetze-im-internet.de/bgb/__288.html", id: "v");
+Verweis r = neu Verweis("Rezept", "https://pizza.example/", id: "r");
+r.binde("url", () -> "https://pizza.example/?tag=" + d.wert());
+s.stil("schrift", "fett").stil("hintergrund", "basilikum");
+Stapel alles = neu Stapel([d, z, g, s, v, r], id: "alles");
+
+leer ändern() {
+  // Setzen im Rückruf: nur echte Änderungen, "" leert eine Grenze
+  frist.setze("");
+  d.setzeWert("2024-02-29").setzeMin("");
+  d.setzeMin("");
+  v.setzeText("BGB §288").setzeUrl("https://www.gesetze-im-internet.de/bgb/__288.html");
+  v.setzeUrl("HTTPS://a.example:8443/x?y=[1]#z");
+  s.stil("hintergrund", karton);
+  // zeigeDich: die letzte gewinnt, auch für eine eben erst dazugelegte Zutat; ungezeigt geschieht nichts
+  z.zeigeDich();
+  Eingabe neueste = neu Eingabe(art: "datum", max: "2030-01-01", id: "neu");
+  neueste.zeigeDich();
+  alles.hinzu(neueste);
+  neueste.zeigeDich().animiere("puls");
+}
+g.beiEnter(w -> ändern());
+g.beiAenderung(w -> { falls (w == "zeig") { z.zeigeDich(); } sonst { frist.setze(w); } });
+
+// Fühler für das Datumsfeld bei offener Theke: LaufzeitAnanas, keine ui-Nachricht
+z.beiEnter(w -> {
+  probier { neu Eingabe(art: "datum", wert: "kein Datum"); Bote.sage(("kein Datumsfeld")); }
+  verbrannt (LaufzeitAnanas a) { Bote.sage(("Datumsfeld: " + a.nachricht())); }
+});
+
+salami mal = 0;
+diavolo zurück() {
+  mal += 1;
+  Bote.sage(("zurück " + mal));
+  t.setzeTitel("Formular " + mal);
+  serviere (mal < 2);
+}
+t.beiZurueck(() -> { Bote.sage(("nie gerufen")); serviere (ja); });
+t.beiZurueck(zurück);
+d.zeigeDich();
+t.zeige(alles);
+t.bediene();
+Bote.sage(("zu: " + d.wert() + "|" + d.min() + "|" + d.max() + "|" + z.wert() + "|" + v.url()));
+
+// Zweite Runde: Rückruf erst später gesetzt und wieder entfernt, falsches Ergebnis, zuletzt ohne Rückruf
+t.beiZurueck(karton);
+t.zeige(neu Reihe([neu Knopf("an", () -> { t.beiZurueck(() -> { }); }, id: "an"), neu Knopf("neu", () -> { t.beiZurueck(() -> ja); }, id: "neu2"), neu Knopf("aus", () -> { t.beiZurueck(karton); t.beiZurueck(karton); }, id: "aus")]));
+probier { t.bediene(); } verbrannt (TypAnanas a) { Bote.sage((a.nachricht())); }
+t.bediene();
+Bote.sage(("fertig"));

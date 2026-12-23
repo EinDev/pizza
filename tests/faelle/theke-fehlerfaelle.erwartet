@@ -2,7 +2,7 @@ Die Theke ist leer.
 Ein Rohling ist nicht essbar.
 Es gibt nur eine Theke pro Programm.
 Die ID 'x' gibt es schon.
-Stil 'css' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten.
+Stil 'css' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund.
 Wert 'pink' ist für Stil 'farbe' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal.
 Stil 'breite' braucht eine Zahl ≥ 0, nicht -1.
 zeige() braucht eine Zutat, nicht 5.
@@ -15,3 +15,91 @@ Stapel braucht ein Blech mit Zutaten, nicht 5.
 Methode 'wert' gibt es auf Schild nicht.
 Eine Zutat-ID darf nicht leer sein.
 LaufzeitAnanas
+'kein Datum' ist kein Datum (JJJJ-MM-TT).
+ok
+Eingabe-Art 'uhrzeit' gibt es nicht. Erlaubt: text, datum, zahl, ganzzahl.
+Eingabe-Art '' gibt es nicht. Erlaubt: text, datum, zahl, ganzzahl.
+'2026-02-29' ist kein Datum (JJJJ-MM-TT).
+ok
+'1900-02-29' ist kein Datum (JJJJ-MM-TT).
+ok
+'2026-02-30' ist kein Datum (JJJJ-MM-TT).
+'2026-04-31' ist kein Datum (JJJJ-MM-TT).
+'2026-13-01' ist kein Datum (JJJJ-MM-TT).
+'2026-00-10' ist kein Datum (JJJJ-MM-TT).
+'2026-01-00' ist kein Datum (JJJJ-MM-TT).
+'0000-01-01' ist kein Datum (JJJJ-MM-TT).
+ok
+ok
+'10000-01-01' ist kein Datum (JJJJ-MM-TT).
+'2026-1-1' ist kein Datum (JJJJ-MM-TT).
+'22.12.2026' ist kein Datum (JJJJ-MM-TT).
+' 2026-12-22' ist kein Datum (JJJJ-MM-TT).
+'2026-12-22T00:00' ist kein Datum (JJJJ-MM-TT).
+'2026-12-2٣' ist kein Datum (JJJJ-MM-TT).
+'karton' ist kein Datum (JJJJ-MM-TT).
+ok
+'2026-02-30' ist kein Datum (JJJJ-MM-TT).
+'karton' ist kein Datum (JJJJ-MM-TT).
+'morgen' ist kein Datum (JJJJ-MM-TT).
+'2025-02-29' ist kein Datum (JJJJ-MM-TT).
+'gestern' ist kein Datum (JJJJ-MM-TT).
+'2026-06-31' ist kein Datum (JJJJ-MM-TT).
+'max' von Eingabe(d) ist gebunden – setze den Zettel, nicht die Zutat.
+'art' lässt sich an Eingabe(d) nicht binden. Bindbar: wert, min, max, sichtbar, hinweis, marke.
+datum 2026-12-22 2026-01-01 
+ok
+min und max gibt es nur bei einer Eingabe mit art: "datum".
+min und max gibt es nur bei einer Eingabe mit art: "datum".
+min und max gibt es nur bei einer Eingabe mit art: "datum".
+text ganzzahl
+ok
+ok
+ok
+ok
+ok
+Ein Verweis braucht eine https-Adresse, nicht 'http://a'.
+Ein Verweis braucht eine https-Adresse, nicht 'javascript:alert(1)'.
+Ein Verweis braucht eine https-Adresse, nicht 'file:///etc/passwd'.
+Ein Verweis braucht eine https-Adresse, nicht 'data:text/html,x'.
+Ein Verweis braucht eine https-Adresse, nicht 'https:/a'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://'.
+Ein Verweis braucht eine https-Adresse, nicht 'https:///a'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://nutzer@a/'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a:b@c/'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a:/'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a:123456/'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a:80x'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://ä.de'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/ä'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/ b'.
+Ein Verweis braucht eine https-Adresse, nicht ' https://a'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/
+'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a\b'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/"'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/<'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/>'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/^'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/`'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/{'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/|'.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a/}'.
+Ein Verweis braucht eine https-Adresse, nicht ''.
+Ein Verweis braucht eine https-Adresse, nicht 'https://a_b/'.
+Ein Verweis braucht eine https-Adresse, nicht ''.
+Ein Verweis braucht eine https-Adresse, nicht 'karton'.
+ok
+2048
+2098
+Ein Verweis braucht eine https-Adresse, nicht 'http://a'.
+Ein Verweis braucht eine https-Adresse, nicht 'ftp://a'.
+'ziel' lässt sich an Verweis(z71) nicht binden. Bindbar: text, url, sichtbar, hinweis, marke.
+Verweis(z71) x https://a
+Wert 'rot' ist für Stil 'hintergrund' nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal.
+Wert 'kursiv' ist für Stil 'schrift' nicht erlaubt. Erlaubt: klein, normal, gross, mono, riesig, fett.
+ok
+Eine Bindung rechnet nur – 'zeigeDich' ist darin nicht erlaubt.
+beiZurueck() braucht eine Funktion, z. B. () -> { … }.
+Eine Bindung rechnet nur – 'beiZurueck' ist darin nicht erlaubt.
+Theke(F)

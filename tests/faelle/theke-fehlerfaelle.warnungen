@@ -1,0 +1,3 @@
+W0103: Die Bindung 'wert' von Eingabe(d) liest weder Zettel noch Zutat – sie rechnet nur einmal.
+W0103: Die Bindung 'max' von Eingabe(d) liest weder Zettel noch Zutat – sie rechnet nur einmal.
+W0103: Die Bindung 'url' von Verweis(z71) liest weder Zettel noch Zutat – sie rechnet nur einmal.

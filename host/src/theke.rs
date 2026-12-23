@@ -10,6 +10,8 @@
 //! - Ereignisse warten in der Seite (`fenster.js`), bis `bediene()` wartet ([`WARTE`]); je Warten geht genau eines hinaus (K-182).
 //! - Nutzer schließt das Fenster → die Seite reiht `{"typ":"geschlossen"}` hinter die wartenden Ereignisse; bis das Programm es
 //!   abgeholt hat, bleibt das Fenster zu ([`Bruecke`]). `op: "schliesse"` → Fenster zu.
+//! - Klick auf einen Verweis → `{"typ":"oeffne","url":…}` (nicht ans Programm): der Browser des Systems öffnet ihn ([`crate::verweis`],
+//!   K-184). Das Fenster selbst lädt nie etwas anderes als seine eigene Seite.
 //! - Programmende → Fenster zu, Prozess endet mit dem Exit-Code des Programms.
 //! - Kein Fenster möglich (keine Anzeige, WebView2/WebKitGTK fehlt) → verständliche Meldung, Exit 2 (K-096):
 //!   vorab per [`fenster_moeglich`] (main.rs, nur für Programme mit Theke), sonst beim Öffnen des Fensters.
@@ -42,6 +44,17 @@ const START_URL: &str = "theke://lokal/fenster.html";
 
 /// So lange darf die Seite nach dem X brauchen, bis sie dem wartenden Programm antwortet.
 const FRIST: Duration = Duration::from_secs(2);
+
+/// Liegt die Adresse auf der eigenen Seite? (WebView2 zeigt das Custom-Protocol als `http://theke.localhost/`.)
+fn eigene_seite(url: &str) -> bool {
+    url.starts_with("theke://lokal/") || url.starts_with("http://theke.localhost/")
+}
+
+/// Adresse aus der Brücken-Nachricht `oeffne`; `None` = etwas anderes (ein Ereignis fürs Programm).
+fn oeffne_adresse(json: &str) -> Option<String> {
+    let v = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    (v.get("typ")?.as_str()? == "oeffne").then(|| v.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string())
+}
 
 enum AnHaupt {
     Nachricht(String),
@@ -304,10 +317,14 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
             let kompakt: String = text.chars().filter(|c| !c.is_whitespace()).collect();
             if kompakt.contains("\"typ\":\"bereit\"") {
                 let _ = ipc_proxy.send_event(Fe::Bereit);
+            } else if let Some(url) = oeffne_adresse(text) {
+                crate::verweis::oeffne(&url);
             } else if ipc_bruecke.borrow_mut().ereignis(text) {
                 let _ = ipc_von.send(text.clone());
             }
-        });
+        })
+        .with_navigation_handler(|url| eigene_seite(&url))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
 
     // F5, Strg+R & Co. lüden die Seite neu – der Inhalt der Theke wäre weg (Kontextmenü: fenster.js).
     #[cfg(windows)]
@@ -415,10 +432,10 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
             Event::UserEvent(Fe::Bereit) => {
                 let w = bruecke.borrow_mut().bereit();
                 tue(&webview, w);
-                // Smoke-Test (CI/xvfb): ersten Knopf automatisch klicken → kompletter Rundweg über die WebView.
+                // Smoke-Test (CI/xvfb): ersten Knopf oder Verweis automatisch klicken → kompletter Rundweg über die WebView.
                 if std::env::var_os("PIZZA_THEKE_SMOKE").is_some() {
                     let _ = webview.evaluate_script(
-                        "setTimeout(function(){var b=document.querySelector('button');if(b)b.click();},300);",
+                        "setTimeout(function(){var b=document.querySelector('button,a[href]');if(b)b.click();},300);",
                     );
                 }
             }
@@ -454,7 +471,7 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{neue_groesse, Bruecke, Weiter, GESCHLOSSEN, WARTE, X_GEDRUECKT};
+    use super::{eigene_seite, neue_groesse, oeffne_adresse, Bruecke, Weiter, GESCHLOSSEN, WARTE, X_GEDRUECKT};
 
     fn seite(m: &[&str]) -> Weiter {
         Weiter::Seite(m.iter().map(|x| x.to_string()).collect())
@@ -510,6 +527,17 @@ mod tests {
         assert!(!b.ereignis(GESCHLOSSEN) && b.wartet);
         b.x();
         assert!(b.ereignis(GESCHLOSSEN) && !b.x_offen);
+    }
+
+    /// K-184: nur `oeffne` geht am Programm vorbei, und das Fenster bleibt auf seiner Seite.
+    #[test]
+    fn verweise() {
+        assert_eq!(oeffne_adresse(r#"{"typ":"oeffne","url":"https://a/?b=\u0031"}"#).as_deref(), Some("https://a/?b=1"));
+        assert_eq!(oeffne_adresse(r#"{"typ":"oeffne"}"#).as_deref(), Some(""));
+        assert_eq!(oeffne_adresse(r#"{"typ":"aenderung","id":"e","wert":"{\"typ\":\"oeffne\",\"url\":\"https://a\"}"}"#), None);
+        assert_eq!(oeffne_adresse("oeffne"), None);
+        assert!(eigene_seite("theke://lokal/fenster.html") && eigene_seite("http://theke.localhost/fenster.html"));
+        assert!(!eigene_seite("https://a/") && !eigene_seite("theke://fremd/") && !eigene_seite("http://theke.localhost.example/"));
     }
 
     #[test]

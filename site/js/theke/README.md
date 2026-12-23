@@ -16,7 +16,8 @@ Tests: `tests/theke/` (`npm install && node run.js` – jsdom; `node visuell.mjs
 const theke = PizzaTheke.erzeuge(container, {
   sende(ereignis) {},          // Pflicht: Ereignis ans Programm, z. B. {typ:"klick",id:"z3"}
   thema: "auto",               // "hell" | "dunkel" | "auto" (Standard)
-  fenster(info) {},            // optional: {titel, breite?, hoehe?} bei jedem op "fenster" (auch setzeTitel)
+  fenster(info) {},            // optional: {titel, breite?, hoehe?, zurueck?} bei jedem op "fenster" (auch setzeTitel)
+  oeffne(url) {},              // optional: einen Verweis öffnen (K-184); ohne sie öffnet der Browser ein neues Fenster
   geschlossen() {},            // optional: Programm hat op "schliesse" gesendet → Fenster/Panel zumachen
   unterwegs() {},              // optional: Liste der gesendeten Ereignis-Objekte, die das Programm noch nicht abgeholt hat (s. eingabe)
   zeitgeber: {                 // optional (Tests): Uhr für takt & eigene Zutaten; fehlende Funktionen = Standard
@@ -54,7 +55,8 @@ Gemeinsam für alle Zutaten (in `baum`-Knoten **und** `aendere`-Einträgen, glei
 |---|---|---|
 | `schild` | `text` | – |
 | `knopf` | `text`, `aktiv` | `{"typ":"klick","id"}` (nicht wenn inaktiv) |
-| `eingabe` | `wert`, `platzhalter`, `aktiv` | `{"typ":"aenderung","id","wert":"…"}` bei jeder Eingabe, `{"typ":"enter","id","wert"}` |
+| `eingabe` | `wert`, `platzhalter`, `aktiv`, `eingabeart` (`datum`, `zahl`, `ganzzahl`; nur beim Anlegen), `min`, `max` (nur `datum`) | `{"typ":"aenderung","id","wert":"…"}` bei jeder Eingabe, `{"typ":"enter","id","wert"}` |
+| `verweis` | `text` (leer → die Adresse), `url` | – (öffnet die Adresse, K-184) |
 | `haken` | `text`, `an`, `aktiv` | `{"typ":"aenderung","id","wert":true/false}` |
 | `stapel`, `reihe` | `kinder` (Liste von Knoten) | – |
 | `takt` | `intervall` (ms; < 100 → 100, ungültig → 1000 + Warnung), `aktiv` | `{"typ":"takt","id","anzahl":n}` (n ≥ 1, s. u.) |
@@ -98,6 +100,15 @@ v2-Zutaten (`THEKE-ERWEITERUNGEN.md`, Abschnitt „v2-Zutaten“ in `theke.js`):
   stimmen überein („hallo“ + Enter, währenddessen „x“, Programm leert → im Feld steht „x“). Ohne `unterwegs` gewinnt der `wert` des Programms.
   `fenster.js` (nativer Host) hält dafür selbst eine Schlange: Der Host meldet mit `{"op":"warte"}`, dass `bediene()` wartet, dann geht
   genau ein Ereignis hinaus; `{"op":"geschlossen"}` meldet das X des Fensters (Brücke, nicht Teil des Theke-Protokolls, K-182).
+- **Datumsfeld (K-183):** `<input type="date">`, das Aussehen folgt der Sprache der Plattform. Gemeldet werden nur ganze Daten und `""`, nie ein
+  halb getipptes; wer das Feld halb ausgefüllt verlässt, sieht wieder das letzte Datum. Beim Tippen des Jahres entstehen gültige
+  Zwischenstände (`0002-…`, `0020-…`), die gemeldet werden. `platzhalter` ist nur `aria-label`. `min`/`max` begrenzen den Kalender, nicht das Tippen.
+- **Zahlenfelder (K-183):** `type="text"` mit `inputmode="decimal"` bzw. `"numeric"`; der Text bleibt unverändert. Manche
+  Zahlentastaturen haben kein Minus.
+- **`verweis` (K-184):** `<a target="_blank" rel="noopener noreferrer">`. Der Renderer prüft die Adresse selbst noch einmal; eine falsche wird Text ohne
+  Link. Die Leertaste auf einem Link gehört der `tastatur`, Enter dem Link.
+- **`aendere.zeige` (K-185):** `id` der Zutat, die nach den Änderungen ins Bild rollt; ein Feld bekommt den Fokus, außer der Gast arbeitet gerade
+  außerhalb der Theke. In einem zugeklappten Abschnitt oder auf einer anderen Reiter-Seite geschieht nichts.
 - Unbekannte `art` → sichtbarer Platzhalter „Unbekannte Zutat „x““ (Kinder werden darin trotzdem gezeigt).
   Unbekannte Felder → einmalige Warnung je `art.feld`, unbekanntes `op` → Warnung, `v > 1` → Warnung + Versuch.
 
@@ -108,7 +119,8 @@ v2-Zutaten (`THEKE-ERWEITERUNGEN.md`, Abschnitt „v2-Zutaten“ in `theke.js`):
 | `breite`, `hoehe` | Zahl (px, 0–4000), `"voll"` (100 %), `"auto"` | Custom-Property `--theke-breite/-hoehe` |
 | `abstand` | Zahl (px, 0–200) | Behälter: Lücke zwischen Kindern; sonst Innenabstand |
 | `ausrichtung` | `start`/`links`/`oben`, `mitte`/`zentriert`, `ende`/`rechts`/`unten`, `strecken` | Stapel: Querachse; Reihe: Hauptachse; Einzel-Zutat: Lage im Behälter + Textausrichtung |
-| `schrift` | `klein`, `normal`, `gross`, `riesig`, `mono` | Klasse `theke-schrift-…` (`riesig`: großer Zähler/Knopf) |
+| `schrift` | `klein`, `normal`, `gross`, `riesig`, `mono`, `fett` | Klasse `theke-schrift-…` (`riesig`: großer Zähler/Knopf) |
+| `hintergrund` (K-185) | wie `farbe` | getönter Kasten mit Rand; Schriftfarben darauf ≥ 4,5 : 1 in beiden Themen |
 | `farbe` | `tomate`, `basilikum`, `mozzarella`, `kruste`, `normal` | Schild: Textfarbe; Knopf: Füllung; Eingabe/Haken: Akzent; Behälter: getönte Karte; Auswahl: gewählte Option |
 | `zeilen` (v4) | ganze Zahl ≥ 1 | `--theke-zeilen` + Klasse `theke-hat-zeilen`: der Text von `schild`, `knopf` (innerer `span.theke-knopf-text`) und `haken` ist **genau** n Zeilen hoch (`n × 1lh`, auch bei kurzem Text), längerer Text endet mit „…“ (`line-clamp`); v6 (K-121) ebenso der `abschnitt`-Titel (Kopf bzw. `span.theke-abschnitt-knopf-text` im Klapp-Knopf) und jede `tabelle`-Zelle inkl. Kopfzeile (`span.theke-tabelle-text`; die Tabelle bekommt `table-layout: fixed` – Spalten gleich breit, Text bricht um); andere Zutaten tragen die Property, das CSS ignoriert sie |
 | `mindestbreite` (v4) | wie `breite` (Zahl px 0–4000, `"voll"`, `"auto"`) | `--theke-mindestbreite` + Klasse `theke-hat-mindestbreite` → `min-width` (nie schmaler, darf wachsen); für jede Zutat |
@@ -263,6 +275,11 @@ gültig, `'self'` passt, und es gibt keinen Server. (Inline-`<script>` würde an
 nur die eingebetteten `theke.js`/`theke.css` sind neu).
 Ausnahme: direkt nach dem Laden kommt einmal **`{"typ":"bereit"}`** – kein Programm-Ereignis, **nicht weiterreichen**.
 Vorher eintreffende `ui`-Nachrichten puffert der Host und sendet sie nach `bereit` in Reihenfolge.
+
+Zweite Ausnahme: **`{"typ":"oeffne","url":"https://…"}`** (Klick auf einen Verweis, K-184) – der Host prüft die Adresse noch einmal und öffnet den
+Browser des Systems. Kommt auch, während das Programm rechnet.
+
+Ohne Renderer dazwischen versteht `fenster.js` vom Host: `{"op":"warte"}`, `{"op":"geschlossen"}` (K-182) und `{"op":"zurueck"}` (Zurück-Taste, K-186).
 
 **Host → Seite:** `pizzaThekeEmpfange(<String>)` per `evaluate_script`. Das Argument ist ein **JS-String**, der das
 Protokoll-JSON enthält – also doppelt kodieren, nie roh einsetzen:

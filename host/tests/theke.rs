@@ -145,6 +145,50 @@ fn fenster_smoke() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// K-184 im echten Fenster: Der Klick auf einen Verweis ruft `xdg-open` (hier ein Ersatz im PATH) mit genau der Adresse;
+/// das Programm erfährt nichts und wartet weiter.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore]
+fn fenster_oeffnet_verweis() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+    let dir = std::env::temp_dir().join(format!("pizza-theke-verweis-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = "https://a.example/?x=$(id)&y=1;z";
+    let alt = r#"\"id\":\"z1\",\"art\":\"knopf\",\"text\":\"Backen!\"}]}}") "#.trim_end();
+    let baum = format!(r#"\"id\":\"z1\",\"art\":\"verweis\",\"text\":\"x\",\"url\":\"{url}\"}}]}}}}")"#);
+    let neu = WAT.replace(alt, &baum).replace("(i32.const 100) (i32.const 109)", &format!("(i32.const 100) (i32.const {})", 109 + 5 + url.len()));
+    assert!(neu.contains("verweis"));   // 5 = "verweis"/"x"/,"url":"" gegen "knopf"/"Backen!"
+    let k = dir.join("t.pkarton");
+    std::fs::write(&k, wat::parse_str(&neu).unwrap()).unwrap();
+    let ersatz = dir.join("xdg-open");
+    std::fs::write(&ersatz, "#!/bin/sh\nprintf '%s|' \"$@\" > \"$0.tmp\" && mv \"$0.tmp\" \"$0.aus\"\n").unwrap();
+    std::fs::set_permissions(&ersatz, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut kind = befehl(env!("CARGO_BIN_EXE_pizza-host"))
+        .arg(&k)
+        .env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default()))
+        .env("PIZZA_THEKE_SMOKE", "1")
+        .env("PIZZA_THEKE_UNSICHTBAR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let aus = dir.join("xdg-open.aus");
+    let t = Instant::now();
+    while !aus.exists() && t.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let laeuft = kind.try_wait().unwrap().is_none();
+    let _ = kind.kill();
+    let out = kind.wait_with_output().unwrap();
+    assert_eq!(std::fs::read_to_string(&aus).unwrap_or_default(), format!("{url}|"));
+    assert!(laeuft, "das Programm läuft weiter");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "", "kein Ereignis fürs Programm");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Schreibt `target/theke-smoke.pkarton` (für Smoke-Tests mit cross-gebauten Hosts):
 /// `cargo test --test theke -- --ignored fixture`
 #[test]
