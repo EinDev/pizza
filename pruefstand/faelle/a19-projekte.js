@@ -305,6 +305,11 @@ salami doppelt(salami x) { serviere (x * 2); }
     "a.pizza": "salami summe(salami x) { serviere (x); }\n",
   }), { exit: 2, fehler: { code: "P0016", text: "PizzaFehler P0016: 'summe' gibt es zweimal – in a.pizza (Zeile 1) und in hauptgang.pizza (Zeile 2)." } }),
 
+  F(T, "K-177 §2.4: zweimal in derselben Nebendatei → P0016 beim Start, Ort in der Nebendatei", projekt({
+    "hauptgang.pizza": 'bestellt "a.pizza";\nBote.sage(("läuft nicht"));\n',
+    "a.pizza": "klasse Rand { }\nklasse Teig {\n    klasse Rand { }\n}\n",
+  }), { exit: 2, fehler: { code: "P0016", text: "PizzaFehler P0016: 'Rand' gibt es zweimal – als klasse (Zeile 1) und als klasse (Zeile 3).", datei: "a.pizza", zeile: 3 } }),
+
   F(T, "K-140 §2.4: auch geheimrezept-Namen und Variablen sind projektweit eindeutig", projekt({
     "hauptgang.pizza": 'bestellt "a.pizza";\nsalami menge = 2;\n',
     "a.pizza": "geheimrezept salami menge = 1;\n",

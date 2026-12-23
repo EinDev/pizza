@@ -59,7 +59,7 @@ function run(quelle, optionen) {
 }
 
 // Startprüfung ohne Programmlauf (für Compiler-Frontends – der Wasm-Compiler nutzt genau diese Funktion, PROJEKTE PA2):
-// registriert alle Deklarationen und führt die Prüfungen aus SPEC §14.7 aus (Q0004, P0010, P0011, R0001, A0001, P0013).
+// registriert alle Deklarationen und führt die Prüfungen aus SPEC §14.7 aus (P0016, P0022, Q0004, P0010, P0011, R0001, A0001, P0013).
 // → { fehler: null | { code, text, zeile, spalte, d } wie das fehler-Ereignis (art "pizzafehler", d = Datei-Index),
 //     herdNoetig } – herdNoetig: das Programm braucht den Herd-Kern vor dem Start (K-128, wie in start()).
 function startpruefung(ast) {
@@ -96,7 +96,7 @@ return {
     pruefe: pruefeStart,
     startpruefung,
     liestKlassenfeld,
-    untenSicher,   // Konstruktor: unten(…) auf jedem Weg?
+    hatUnten,      // Konstruktor: steht unten(…) im Rumpf?
     ANANAS_BAUM: ANANAS_BAUM.map(a => [a[0], a[1]]),
     MAX_STAPEL,
     STANDARD_LIMIT,

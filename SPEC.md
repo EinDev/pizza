@@ -172,9 +172,9 @@ Bote.sage((t));
 - Alle obersten Namen (Klassen, Rezepturen, quattrostagioni – auch **verschachtelte**, die ohnehin global registriert werden, §14.5 –,
   Top-Level-Funktionen und -Variablen) liegen in **einem** Projekt-Namensraum. Derselbe Name in zwei Dateien (auch `geheimrezept`-Namen
   und Überladungen einer Top-Level-Funktion über Dateigrenzen) → `PizzaFehler P0016: 'Teig' gibt es zweimal – in rezepte/teig.pizza
-  (Zeile 3) und in hauptgang.pizza (Zeile 10).` (Position: das spätere in Ladereihenfolge). Innerhalb einer Datei gilt alles wie bisher
-  (bei gleichen Typnamen die letzte Deklaration; eine Klasse, deren Name danach an eine Rezeptur oder quattrostagioni geht → P0016, §14.7);
-  eine eigene Klasse gleichen Namens wie eine eingebaute hat projektweit Vorrang.
+  (Zeile 3) und in hauptgang.pizza (Zeile 10).` (Position: das spätere in Ladereihenfolge). Innerhalb einer Datei darf eine
+  Funktion Überladungen haben und eine oberste Variable neu deklariert werden; zwei Typen gleichen Namens (auch verschachtelt) sind
+  auch dort P0016 (beim Start, §14.7, K-177). Eine eigene Klasse gleichen Namens wie eine eingebaute hat projektweit Vorrang.
 - **Sichtbar** in einer Datei sind ihre eigenen obersten Namen und die nicht-`geheimrezept` obersten Namen der Dateien, die sie **direkt**
   bestellt (nicht transitiv); Standardbibliothek und eingebaute Klassen immer. `geheimrezept` auf oberster Ebene = nur in der eigenen
   Datei. Mitglieder von Klassen (`speisekarte`/`familienrezept`/`geheimrezept`) bleiben unverändert (Klassengrenzen, nicht Dateigrenzen).
@@ -242,11 +242,13 @@ Modifikatoren dürfen in beliebiger Reihenfolge stehen.
 
 Mitglieder:
 - Feld: `[mods] Typ name [= ausdruck];`
-- Methode: `[mods] Typ|leer name(Parameter) [wirft A, B] { ... }` (bei `rohling`: `;` statt Rumpf)
+- Methode: `[mods] Typ|leer name(Parameter) [wirft A, B] { ... }` (`;` statt Rumpf nur bei `rohling`-Methoden und in
+  `rohling`-Klassen, sonst P0001, K-177)
 - Konstruktor: `[mods] Name(Parameter) { ... }` – Name = Klassenname.
 - Parameter: `[@Annotation] Typ name`.
 - Im Konstruktor ruft `unten(args);` den Basiskonstruktor auf. Fehlt der Aufruf, wird der Basis-Konstruktor **ohne Argumente** aufgerufen;
   gibt es nur Basiskonstruktoren mit Parametern, ist das ein Aritätsfehler (`LaufzeitAnanas: Konstruktor von 'Basis' erwartet 1 Argument, bekam 0.`, K-037).
+  `unten(…)` steht auf jedem Weg genau einmal oder gar nicht, sonst P0022 (§14.9).
 - `dies` = aktuelle Instanz, `unten.methode()` = Methode der Basisklasse (`unten.methode` ohne `()` = Referenz darauf).
 - Unqualifizierte Namen in Methoden: lokal → Instanzfeld → statisches Feld (eigene Klasse, dann Basis). Unqualifizierte Aufrufe `m()` → Instanz- oder statische Methode.
 - Statische Mitglieder: `Klasse.feld`, `Klasse.methode()`.
@@ -269,7 +271,7 @@ Eine nicht-`rohling`-Klasse, die eine Rezeptur `erfüllt`, muss alle Methoden im
 ```pizza
 quattrostagioni Jahreszeit { FRÜHLING, SOMMER, HERBST, WINTER }
 ```
-Genau **4** Werte, sonst `PizzaFehler Q0004: quattrostagioni braucht genau 4 Werte, nicht N.`
+Genau **4** Werte mit verschiedenen Namen (sonst P0016, §14.7), sonst `PizzaFehler Q0004: quattrostagioni braucht genau 4 Werte, nicht N.`
 Zugriff `Jahreszeit.SOMMER`; Methoden `name()`, `position()` (1–4); `Jahreszeit.werte()` → Blech.
 Textform: der Name (`SOMMER`).
 
@@ -610,7 +612,7 @@ erreichbare Dateien. Nur lesend; Schreiben bleibt Sache der Vorratskammer (§15.
 |---|---|
 | 0 | gegessen (alles gut) |
 | 1 | ungefangene Ananas |
-| 2 | PizzaFehler (Syntax, R0001, Q0004, A0001, P0010, P0011, K0001, P0012 [K-015], Ladeprüfungen P0014 … P0020 [§2.5] …; Host-Ladefehler `HOST` [K-043]) – alle entstehen vor dem Start; einen PizzaFehler zur Laufzeit (früher B0012) gibt es seit K-105 nicht mehr |
+| 2 | PizzaFehler (Syntax, R0001, Q0004, A0001, P0010, P0011, P0016, P0022, K0001, P0012 [K-015], Ladeprüfungen P0014 … P0020 [§2.5] …; Host-Ladefehler `HOST` [K-043]) – alle entstehen vor dem Start; einen PizzaFehler zur Laufzeit (früher B0012) gibt es seit K-105 nicht mehr |
 | 3 | Schrittlimit (P0002) – ein Wand-Zeitlimit gibt es nicht (K-083/3) |
 | 39 | Hawaii |
 
@@ -732,7 +734,9 @@ regelt `EINGABE.md`.
 - Alle Syntaxfehler haben Code P0001 (bzw. K0001) und Ereignis-`art` `"syntax"`, Exit 2. Der K0001-Text enthält den
   tatsächlichen Ausdruck: `serviere x * 2;` → `Klammerpflicht! serviere braucht Klammern: serviere (x * 2);`.
 - **Top-Level-Funktionen** (Snack-Modus): `salami quadrat(salami x) { … }` außerhalb von Klassen, gehoben, auch mit
-  Annotationen und `<T>`. Eine Top-Level-Funktion `hauptgang` wird aufgerufen, wenn keine Klasse einen hat.
+  Annotationen und `<T>`. Ein Rumpf ist Pflicht (`leer f();` → `P0001: Funktion 'f' hat keinen Rumpf { … } – nur Rohling-Methoden
+  enden mit ';'`, Position des `;`; ebenso `Methode 'm' …` in Klassen, K-177). Eine Top-Level-Funktion
+  `hauptgang` wird aufgerufen, wenn keine Klasse einen hat.
 - **`wähle` als Ausdruck:** `margherita s = wähle (x) { fall 1 -> "eins"; standard -> "?"; };` Arme sind Ausdrücke
   (mit `;` oder `,` abgeschlossen) oder Blöcke, deren `serviere` den Wert liefert (ohne die Methode zu verlassen).
   Kein Treffer → `karton`.
@@ -741,7 +745,8 @@ regelt `EINGABE.md`.
   quattrostagioni-Subjekt = Wertname (`fall WINTER ->`).
 - **Überladung** nach Anzahl der Argumente (Positions- + benannte) für Methoden, Konstruktoren und Top-Level-Funktionen;
   passt keine Anzahl, gilt die erste Deklaration (→ Aritätsfehler). Bei Methoden wird die Klassenkette aufwärts gesucht: eine
-  Überladung der Basisklasse, deren Anzahl die Unterklasse nicht selbst deklariert, bleibt erreichbar.
+  Überladung der Basisklasse, deren Anzahl die Unterklasse nicht selbst deklariert, bleibt erreichbar. Zwei mit gleichem Namen und
+  gleicher Parameterzahl in einer Klasse bzw. Datei sind P0016 (§14.7).
 - **Mehrfachdeklaration** `salami a = 1, b, c = a + 2;` (Variablen und Felder); Kommas in `für`-Init und -Update.
 - Präfix `++x;`/`--x;`; `+=` usw. auch für Text und Dauer; `x++` auf Nicht-Zahlen = `x + 1`.
 - Generische Parameter `<T>` an Klassen/Methoden werden übersprungen; `Typ[]` ist erlaubt (ungeprüft);
@@ -774,8 +779,17 @@ regelt `EINGABE.md`.
 - **P0010** (PizzaFehler, Exit 2, beim Start): `Klasse 'K' erbt von 'X' – diese Klasse gibt es nicht.` ·
   `Klasse 'K' erfüllt 'X' – diese Rezeptur gibt es nicht.` · `Rezeptur 'R' erbt von 'X' – diese Rezeptur gibt es nicht.` ·
   `Klasse 'A' erbt im Kreis – das ist ein Teigknoten.` · `Rezeptur 'R' erbt im Kreis – das ist ein Teigknoten.`
-- **P0016** innerhalb einer Datei (beim Start, Position der späteren Deklaration): `'K' gibt es zweimal – als klasse (Zeile 1) und als
-  rezeptur (Zeile 2).` bzw. `… als quattrostagioni (Zeile 2).`
+- **P0016** innerhalb einer Datei (beim Start, Position der späteren Deklaration, K-177):
+  - Typen, auch verschachtelte: `'K' gibt es zweimal – als klasse (Zeile 1) und als rezeptur (Zeile 2).` (`klasse`, `rezeptur`,
+    `quattrostagioni`, auch zweimal dieselbe Art)
+  - Felder einer Klasse (mit und ohne `tiefkühl` zusammen) und quattrostagioni-Werte: `Feld 'x' gibt es in 'K' zweimal (Zeile 2 und
+    Zeile 3).` · `Wert 'A' gibt es in 'Q' zweimal (…).`
+  - gleiche Parameterzahl: `Methode 'm' in 'K' mit 1 Parameter gibt es zweimal (…).` · `Konstruktor von 'K' mit 0 Parametern …` ·
+    `Funktion 'f' mit 2 Parametern …`. Rezepturen dürfen eine Methode mehrfach nennen; Feld und Methode dürfen gleich heißen.
+- **P0022** (beim Start, K-178), Text beginnt mit `Konstruktor von 'K': `. Geprüft in dieser Reihenfolge:
+  `unten(…) muss auf jedem Weg oder gar nicht stehen – nicht in einer Schleife, einem Lambda oder einem Ausdruck.` (Position: dieses
+  `unten`) · `unten(…) muss auf jedem Weg oder gar nicht stehen.` (Position: das erste `unten` im Konstruktor) · `unten(…) darf auf
+  jedem Weg nur einmal stehen.` (Position: das zweite). Regeln in §14.9.
 - **A0001:** `Methode 'm' in 'K' ist mit @PizzaÜberschreibt markiert, überschreibt aber nichts.`
   Als vorhanden gelten Methoden der Basisklassenkette, aller erfüllten Rezepturen
   (inkl. geerbter Rezepturen und der Rezepturen der Basisklassen), `alsText` immer, bei Ananas-Klassen
@@ -787,7 +801,8 @@ regelt `EINGABE.md`.
   bestellt · P0020 zu groß (Sammlung §2.1; Teigmenge §18.5, diese erst nach den Startprüfungen) · P0021 Klangmenge (§18.8, nach der
   Teigmenge). Texte wörtlich in §2.1 … §2.4, §18.5.
   Warnung **W0004** `"<pfad>" ist schon bestellt.` (W00xx = statische Warnungen, W01xx = Laufzeitumgebung).
-- Startprüfungen in dieser Reihenfolge: Q0004/P0010/P0011/P0016 in Quelltextreihenfolge, dann Vererbungszyklen (Klassen, dann Rezepturen), dann
+- Startprüfungen in dieser Reihenfolge: P0016/P0022 in Quelltextreihenfolge der Deklarationen (Mitglieder mit ihrer Klasse), dann
+  Q0004/P0010/P0011 in Quelltextreihenfolge, dann Vererbungszyklen (Klassen, dann Rezepturen), dann
   R0001/A0001 in Quelltextreihenfolge. Der erste Fehler bricht ab. „Quelltextreihenfolge“ heißt in Projekten: Dateien in
   Ladereihenfolge, darin nach Position.
 - Ungefangene Ananas: Zeile = Anweisung, in der geworfen bzw. der Fehler ausgelöst wurde – bei der Bedingung einer Schleife in jedem
@@ -815,8 +830,16 @@ regelt `EINGABE.md`.
   erzeugte Objekt für einen nicht-`tiefkühl` `hauptgang`). Intern von der Laufzeit erzeugte Ananas zählen nicht.
 - Nicht-`tiefkühl` `hauptgang`: Es wird ein Objekt der Klasse (ohne Argumente) erzeugt und die Methode darauf aufgerufen.
 - Konstruktion: ohne `unten(…)` → Basis-Konstruktor ohne Argumente, dann eigene Feld-Initialisierer, dann Rumpf. Mit
-  `unten(…)` im Rumpf laufen Basis-Konstruktion und eigene Feld-Initialisierer an dieser Stelle; das gilt auch in Zweigen, wenn
-  **jeder** Weg `unten(…)` ruft oder wirft (`falls`/`sonst`, `wähle` mit `standard`, Blöcke, `probier` samt allen Fängen). Eine Klasse ohne
+  `unten(…)` im Rumpf laufen Basis-Konstruktion und eigene Feld-Initialisierer an dieser Stelle. Steht `unten(…)` im Rumpf, muss
+  **jeder** Weg es genau einmal rufen oder werfen, sonst P0022 vor dem Start (K-178). Wege bilden `falls`/`sonst`, `wähle`, Blöcke
+  und `probier`; Bedingungen werden nicht ausgerechnet:
+  - `falls` ohne `sonst` und `wähle` ohne `standard` haben einen Weg vorbei; `serviere` beendet einen Weg, `abbrechen` den Arm.
+  - Ein Fang kann vor jeder Anweisung des `probier`-Blocks beginnen, auch vor `unten(…)` (dessen eigene Ananas zählt als „nicht
+    gerufen“): Er muss es selbst rufen oder werfen, und nach `unten(…)` darf im Block dann nichts mehr stehen, was werfen kann.
+    `rand` gehört zu jedem Weg.
+  - In Schleifen (auch mit `abbrechen`), Lambdas, `ofen`-Blöcken und anderen Ausdrücken ist `unten(…)` immer P0022.
+
+  Eine Klasse ohne
   Konstruktor reicht Argumente an die Basis weiter; gibt es nirgends einen Konstruktor, sind Argumente ein Fehler.
 - Arität: `LaufzeitAnanas: Methode 'm' erwartet N Argument(e), bekam M.`; unbekannter benannter Parameter:
   `… hat keinen Parameter 'x'.` (wird zuerst geprüft). Lambdas sind tolerant: fehlende Argumente → `karton`,

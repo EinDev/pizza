@@ -9,7 +9,7 @@ Grundidee: ein **aufgelöster Baum** – nah am AST, aber
 - alle Namen sind aufgelöst (lokal / Zelle / global / dynamisch / Laufzeitname),
 - jeder Knoten trägt Position `p` (Index in `pos`) und statische Stapeltiefe `tf`,
 - Deklarationen sind Registrierungs-Einträge, Funktionen sind flach durchnummeriert,
-- statische Prüfungen sind erledigt: Warnungen (W0666, W0032) und Startfehler (P0010, P0011, Q0004, R0001, A0001).
+- statische Prüfungen sind erledigt: Warnungen (W0666, W0032) und Startfehler (P0010, P0011, P0016, P0022, Q0004, R0001, A0001).
 
 ## 1. Programm
 
@@ -45,7 +45,7 @@ Stücke und Zusammenführen erledigt die Laufzeit (THREADS.md §4.4, K-104).
 `Reg` (Reihenfolge = `registriere()`; innere Klassen direkt nach der äußeren):
 - `{ art: "klasse", name, idx, flags (1 rohling, 2 gebacken, 4 calzone), basis, erfuellt: [name],
   felder: [{ name, typ, flags (1 gebacken, 2 statisch), sicht (0, 1 geheim, 2 familie) }],
-  methoden: [{ name, fn|null, flags (1 statisch), sicht, nparam, pos, mid }], ktoren: [{ fn, hatUnten (jeder Weg ruft unten(…) oder wirft), sicht, mid }],
+  methoden: [{ name, fn|null, flags (1 statisch), sicht, nparam, pos, mid }], ktoren: [{ fn, hatUnten (unten(…) steht im Rumpf), sicht, mid }],
   feldInit: fnId|null, statInit: fnId|null }` – `idx` = Laufzeit-Klassenindex (**17 + n** seit H-K13, davor 16 + n; 0–15 sind die eingebauten Ananas in der
   Reihenfolge von SPEC §9 / K-105: Ananas, GeprüfteAnanas, VerbranntAnanas, LieferAnanas, LaufzeitAnanas, StreitAnanas, RechenAnanas,
   LeererKartonAnanas, RohlingAnanas, GebackenAnanas, TypAnanas, KeinStückAnanas, ZugriffsAnanas, ZugeklapptAnanas, UnbekanntePizzaAnanas,

@@ -1,0 +1,3 @@
+// Derselbe Wertname zweimal: kein quattrostagioni
+quattrostagioni Q { A, B, A, C }
+Bote.sage((Q.A.position()));

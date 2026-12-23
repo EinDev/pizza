@@ -616,7 +616,7 @@ Bote.sage((g.beschreibe()));
 `, ausfuehrbar: true, tier: 1 },
         { art: "ausgabe", text: "Teig, gebacken + Chili" },
         { art: "details", titel: "Konstruktoren, rohling und @PizzaÜberschreibt", inhalt: [
-          { art: "text", md: "- Im Konstruktor ruft `unten(args);` den Konstruktor der Eltern-Klasse auf. Fehlt `unten(…)`, wird der Eltern-Konstruktor **ohne Argumente** aufgerufen. Braucht er Argumente, ist das eine `LaufzeitAnanas` („Konstruktor von 'Ofen' erwartet 1 Argument, bekam 0.“) – also `unten(…)` nicht vergessen. Hat die Kind-Klasse gar keinen eigenen Konstruktor, reicht sie ihre Argumente einfach nach oben durch.\n- `unten.methode()` ruft die Version der Eltern-Klasse.\n- Eine `rohling`-Klasse ist ungebackener Teig: Man kann von ihr erben, aber nicht mit `neu` eine machen. `rohling`-Methoden haben keinen Rumpf – die Kinder müssen sie liefern.\n- `@PizzaÜberschreibt` prüft, dass es die Methode oben wirklich gibt." },
+          { art: "text", md: "- Im Konstruktor ruft `unten(args);` den Konstruktor der Eltern-Klasse auf. Fehlt `unten(…)`, wird der Eltern-Konstruktor **ohne Argumente** aufgerufen. Braucht er Argumente, ist das eine `LaufzeitAnanas` („Konstruktor von 'Ofen' erwartet 1 Argument, bekam 0.“) – also `unten(…)` nicht vergessen. Steht es in Zweigen, muss **jeder Weg** es genau einmal rufen oder eine Ananas werfen: `falls (x) { unten(1); } sonst { unten(2); }` geht, ohne `sonst` gibt es **P0022**, ebenso in einer Schleife. Hat die Kind-Klasse gar keinen eigenen Konstruktor, reicht sie ihre Argumente einfach nach oben durch.\n- `unten.methode()` ruft die Version der Eltern-Klasse.\n- Eine `rohling`-Klasse ist ungebackener Teig: Man kann von ihr erben, aber nicht mit `neu` eine machen. `rohling`-Methoden haben keinen Rumpf, nur ein `;` – die Kinder müssen sie liefern.\n- `@PizzaÜberschreibt` prüft, dass es die Methode oben wirklich gibt." },
           { art: "code", code: code`
 rohling klasse Ofen {
     familienrezept salami grad = 0;
@@ -868,7 +868,7 @@ klasse Teig {
             ["**`bestellt`**", "Pfad relativ zur **Projektwurzel**, nur ganz oben in der Datei. Dieselbe Datei zweimal bestellt: Warnung `W0004`."],
             ["**Reihenfolge**", "Bestellte Dateien laden zuerst (in der Reihenfolge der `bestellt`-Zeilen), die Hauptdatei zuletzt. Ihre Variablen sind also schon gesetzt, wenn die Hauptdatei loslegt."],
             ["**Kreis**", "Bestellt eine Datei (über Umwege) sich selbst oder die Hauptdatei: `P0014`. Was alle brauchen, gehört in eine eigene Nebendatei."],
-            ["**Ein Namensraum**", "Jeder Name gibt es im ganzen Projekt nur einmal – `Teig` in zwei Dateien ist `P0016`."]
+            ["**Ein Namensraum**", "Jeder Name gibt es im ganzen Projekt nur einmal – `Teig` in zwei Dateien ist `P0016`. Zwei Klassen `Teig` in einer Datei auch."]
           ] },
           { art: "text", md: "**Pfade** bestehen nur aus `a–z`, `0–9`, `-`, `_`, `.` und `/` – also `rezepte/belaege.pizza`, nicht `Rezepte/Beläge.pizza`. Erlaubt sind `.pizza`, Bilder (`.png`, `.jpg`), 3D-Modelle (`.glb`, `.gltf` mit `.bin`), Klänge (`.wav`, `.flac`, `.ogg`) und Texte (`.txt`, `.json`, `.csv`, `.md`); höchstens 100 Dateien und 8 MB (`P0020`)." },
           { art: "text", md: "Fehler zeigen jetzt auch die Datei: `Ungefangene Ananas – RechenAnanas: … (rezepte/ofen.pizza, Zeile 2)`. Ein Klick auf die Meldung in der Konsole öffnet die Datei an der richtigen Stelle." }
