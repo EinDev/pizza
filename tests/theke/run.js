@@ -1596,3 +1596,21 @@ test("v7 K-126 Stil spalten: colgroup mit Prozent-Breiten nach Gewicht, fehlende
   assert.equal($("tb").querySelector("colgroup"), null);
   assert.ok(!$("tb").classList.contains("theke-hat-spalten"));
 }));
+
+// ------------------------------------------------------------------ Hülle des nativen Hosts (fenster.html/fenster.js)
+test("fenster.js: kein Browser-Kontextmenü („Neu laden“ leerte das Fenster) außer in Textfeldern", () => {
+  const fs = require("node:fs");
+  const dir = path.dirname(THEKE);
+  const dom = new JSDOM('<!doctype html><div id="theke"></div>', { runScripts: "outside-only" });
+  const post = [];
+  dom.window.ipc = { postMessage: (t) => post.push(JSON.parse(t)) };
+  for (const f of ["theke.js", "fenster.js"]) dom.window.eval(fs.readFileSync(path.join(dir, f), "utf8"));
+  assert.deepEqual(post, [{ typ: "bereit" }]);
+  dom.window.pizzaThekeEmpfange(JSON.stringify(BAUM));
+  const doc = dom.window.document;
+  const menue = (el) => el.dispatchEvent(new dom.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  assert.equal(menue(doc.querySelector("input[type=text]")), true, "Textfeld: Kopieren/Einfügen bleibt");
+  for (const el of [doc.body, doc.documentElement, doc.querySelector("button"), doc.querySelector("input[type=checkbox]")]) {
+    assert.equal(menue(el), false, el.tagName);
+  }
+});

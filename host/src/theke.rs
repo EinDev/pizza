@@ -154,6 +154,20 @@ where
     }
 }
 
+/// Fenstergröße aus einer `fenster`-Nachricht, falls sie zu setzen ist. `setzeTitel` schickt Breite und Höhe jedes Mal
+/// mit; die vom Nutzer gezogene Größe bleibt, solange das Programm keine andere verlangt oder neu öffnet (`zu`).
+fn neue_groesse(letzte: &mut Option<(f64, f64)>, zu: bool, breite: Option<f64>, hoehe: Option<f64>) -> Option<(f64, f64)> {
+    if breite.is_none() && hoehe.is_none() {
+        return None;
+    }
+    let neu = Some((breite.unwrap_or(480.0), hoehe.unwrap_or(360.0)));
+    if *letzte == neu && !zu {
+        return None;
+    }
+    *letzte = neu;
+    neu
+}
+
 enum Nie {}
 
 /// Öffnet Fenster + WebView und betreibt die Event-Loop (kehrt bei Erfolg nie zurück).
@@ -193,6 +207,10 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                 let _ = ipc_von.send(text.clone());
             }
         });
+
+    // F5, Strg+R & Co. lüden die Seite neu – der Inhalt der Theke wäre weg (Kontextmenü: fenster.js).
+    #[cfg(windows)]
+    let builder = wry::WebViewBuilderExtWindows::with_browser_accelerator_keys(builder, false);
 
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     let webview = builder.build(&fenster);
@@ -242,6 +260,7 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
     let mut bereit = false;
     let mut warteschlange: Vec<String> = Vec::new();
     let mut zu = false;
+    let mut groesse: Option<(f64, f64)> = None;
     let _ = proxy.send_event(Fe::Nachricht(erste));
 
     event_loop.run(move |event, _, control_flow| {
@@ -257,8 +276,8 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
                             }
                             let b = v.get("breite").and_then(|x| x.as_f64());
                             let h = v.get("hoehe").and_then(|x| x.as_f64());
-                            if b.is_some() || h.is_some() {
-                                fenster.set_inner_size(LogicalSize::new(b.unwrap_or(480.0), h.unwrap_or(360.0)));
+                            if let Some((b, h)) = neue_groesse(&mut groesse, zu, b, h) {
+                                fenster.set_inner_size(LogicalSize::new(b, h));
                             }
                         }
                         Some("baum") => {
@@ -310,4 +329,21 @@ fn fenster(erste: String, rx: Receiver<AnHaupt>, von: Sender<String>) -> Result<
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::neue_groesse;
+
+    #[test]
+    fn titel_aendert_die_groesse_nicht() {
+        let mut g = None;
+        assert_eq!(neue_groesse(&mut g, false, None, None), None);
+        assert_eq!(neue_groesse(&mut g, false, Some(400.0), Some(300.0)), Some((400.0, 300.0)));
+        // setzeTitel: dieselbe Größe noch einmal → die vom Nutzer gezogene bleibt
+        assert_eq!(neue_groesse(&mut g, false, Some(400.0), Some(300.0)), None);
+        assert_eq!(neue_groesse(&mut g, false, Some(500.0), None), Some((500.0, 360.0)));
+        // neu geöffnet: wieder die Größe des Programms
+        assert_eq!(neue_groesse(&mut g, true, Some(500.0), Some(360.0)), Some((500.0, 360.0)));
+    }
 }

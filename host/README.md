@@ -46,7 +46,9 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
   kommen die Zeilen aus der Datei (danach EOF) – für Tests.
 - `--ereignisse-json`: jedes Ereignis als JSON-Zeile auf stdout, gleiches Schema wie `PizzaLang.run`
   (ARCHITEKTUR §1, EINGABE.md §2), zuletzt `{"typ":"ende","exitCode":…,"schritte":…,"zeitMs":…}`.
-- `--schritte=N` → Export `limit_setzen(N)`; `--info` → Exit-Code/Schritte/Uhr am Ende nach stderr; `--debug` → zeigt bei
+- Geht Ausgabe auf stdout verloren (Platte voll …), endet der Host mit `Ausgabe konnte nicht geschrieben werden: …` auf stderr und
+  Exit 1 statt 0; eine geschlossene Pipe (`… | head`) ist kein Fehler.
+- `--schritte=N` → Export `limit_setzen(N)` (keine Zahl → `Ungültiges Schrittlimit: …`, Exit 2); `--info` → Exit-Code/Schritte/Uhr am Ende nach stderr; `--debug` → zeigt bei
   internen Fehlern zusätzlich `detail: …`.
 - **Zufall (K-077):** `--saat=N` → Export `saat_setzen(N)` vor `start` (keine Ganzzahl → `--saat braucht eine Ganzzahl.`, Exit 2).
   Ohne Option eine echte Saat und die Zeile `Saat: N` auf stderr (grau bei TTY) – nur wenn das Modul `saat_setzen` exportiert.
@@ -88,6 +90,9 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
 pizza-host exe programm.pkarton -o programm.exe
 ./programm.exe arg1 arg2
 ```
+
+Ohne `-o` heißt die Ausgabe wie die Eingabe mit der EXE-Endung des Systems (Linux: ohne Endung). Wäre das die Eingabedatei selbst,
+bricht der Befehl ab (Exit 2).
 
 Die EXE ist eine Kopie des `pizza-host`-Binaries mit angehängtem `.pkarton`:
 
@@ -167,6 +172,8 @@ müssen signiert sein und heruntergeladene Dateien landen in der Gatekeeper-Quar
 - Ablauf: Programm im eigenen Thread, Hauptthread wartet; erst die erste `ui_senden`-Nachricht öffnet Event-Loop,
   Fenster (unsichtbar) und WebView; sichtbar beim ersten `baum`. Nachrichten werden bis `{"typ":"bereit"}` der Seite
   gepuffert und als JS-String an `pizzaThekeEmpfange` übergeben. Nutzer schließt das Fenster → `{"typ":"geschlossen"}`.
+  Ein erneutes `fenster` durch `setzeTitel` ändert die vom Nutzer gezogene Größe nicht. Kein Neuladen der Seite: Kontextmenü nur in
+  Textfeldern (`fenster.js`), Browser-Tasten wie F5 aus (WebView2).
   `op: "schliesse"` → Fenster zu. **Programmende = Fenster zu**, Prozess endet mit dem Exit-Code.
 - **Kein Fenster möglich (K-096, Nutzerentscheidung):** Ein Programm mit Theke bricht vor dem ersten Wasm-Befehl ab
   (Meldung auf stderr, Exit 2, `--debug` zeigt Details) statt mit W0100 weiterzulaufen:
@@ -215,7 +222,8 @@ Programme mit Importgruppe `herd` (Modul `herd` = Kern-Exporte, `pizza.herd_*`, 
   liegt virtuell ab `0x40000000` (`bild_zeiger`). `herd_schreibe`/`herd_lies` kopieren zwischen Programm- und Kern-Speicher,
   `herd_warte` = `ui_warte` (gleiche Quelle), `herd_senden` → Ereignis `{"typ":"herd","art":…}` (JSON des Moduls unverändert, `art`
   zuerst – bitgleich mit Interpreter/Wasm) und Bildpaket (`Kern::paket()`) an den Renderer; `herd_senden(fenster)` öffnet eine
-  geschlossene Quelle wieder. `herd_kern(1)` → 1. Der Kern entsteht beim ersten Aufruf (eine Welt je Lauf).
+  geschlossene Quelle wieder; ist das Fenster schon offen (`setzeTitel`), bekommt der Renderer stattdessen `titel` und ändert nur
+  die Titelzeile. `herd_kern(1)` → 1. Der Kern entsteht beim ersten Aufruf (eine Welt je Lauf).
   Klone (Küchenbrigade): alle `herd.*`/`pizza.herd_*` sind Trap (`Klon rief herd.x`). Unbekannter Import `herd.x` → K-043 mit
   `(Gruppe herd)`. Testhilfe `PIZZA_TEST_OHNE_HERD_KERN=1`: `herd_kern(1)` meldet `PizzaFehler HOST: Der Herd-Kern fehlt (kern.wasm).`
   (Exit 2), `herd.*` trappen.
@@ -233,7 +241,8 @@ Programme mit Importgruppe `herd` (Modul `herd` = Kern-Exporte, `pizza.herd_*`, 
   Fokusverlust = alles losgelassen. **Mausfang (K-155):** `{"art":"mausfang","an":…}` vom Programm setzt den Wunsch; der nächste
   Klick ins Fenster (kommt wie jeder Klick an) fängt die Maus: `set_cursor_grab(Locked)`, sonst `Confined` (Windows), Zeiger aus; Bewegung dann aus
   `DeviceEvent::MouseMotion`, sonst aus dem Zeigerweg (logische Pixel). Esc (verschluckt), Fokusverlust, `an:false` und Fenster zu
-  geben frei. Takt-Felder `bewegung`/`rad` nur ≠ 0, `gefangen` nur bei Wechsel.
+  geben frei. Takt-Felder `bewegung`/`rad` nur ≠ 0, `gefangen` nur bei Wechsel, frühestens im Takt nach dem
+  fangenden Klick. Tasten, die schon vor dem Fokus gehalten waren, zählen erst neu gedrückt.
   Schließen → `{"typ":"geschlossen"}`; `schliesse` des Programms → Fenster zu (ein späteres `fenster` öffnet ein neues);
   **Programmende = Fenster zu**, Prozess endet mit dem Exit-Code. Adapter: im Fensterbetrieb die **echte GPU** (`Adapter::Gpu`),
   ohne passenden Adapter Software-Rückfall (WARP/lavapipe); `HERD_SOFTWARE=1` und `PIZZA_KEIN_DIALOG` erzwingen Software,
@@ -243,8 +252,10 @@ Programme mit Importgruppe `herd` (Modul `herd` = Kern-Exporte, `pizza.herd_*`, 
   Exit 2, `--debug` zeigt `detail`:
   - `Dieses Programm braucht einen Bildschirm für sein Herd-Fenster. Es wurde keiner gefunden (weder DISPLAY noch WAYLAND_DISPLAY nutzbar, z. B. in einer SSH-Sitzung) – bitte in einer grafischen Sitzung starten.`
   - `Dieses Programm braucht für sein Herd-Fenster einen Grafiktreiber (Windows: DirectX 12, Linux: Vulkan oder OpenGL). Es wurde keiner gefunden – bitte den Grafiktreiber installieren bzw. aktualisieren (Linux ohne Grafikkarte: Mesa, z. B. sudo apt install mesa-vulkan-drivers bzw. sudo dnf install mesa-vulkan-drivers).`
+  - Linux ohne libxkbcommon bzw. (unter X11) libxkbcommon-x11, die winit per `dlopen` lädt: `Dieses Programm braucht für sein Herd-Fenster die Tastaturbibliotheken …`
+    (Debian/Ubuntu: `sudo apt install libxkbcommon0 libxkbcommon-x11-0`, Fedora: `sudo dnf install libxkbcommon libxkbcommon-x11`).
   - scheitert erst das Öffnen: `Das Herd-Fenster dieses Programms konnte nicht geöffnet werden.` (Glut ohne jeden Adapter: Grafiktreiber-Meldung).
-  Testhilfen: `PIZZA_TEST_OHNE_ANZEIGE=1`, `PIZZA_TEST_OHNE_GRAFIK=1` (wirken vor jedem Zugriff auf Anzeige/GPU).
+  Testhilfen: `PIZZA_TEST_OHNE_ANZEIGE=1`, `PIZZA_TEST_OHNE_GRAFIK=1`, `PIZZA_TEST_OHNE_XKB=1` (wirken vor jedem Zugriff auf Anzeige/GPU).
 - **Fensterlos mit W0104:** JSON-Modus (außer `PIZZA_HERD=1`), `--ui-ereignisse datei` (takt-Zeilen, erschöpft → `geschlossen`),
   `PIZZA_HERD=0`, Build ohne Feature `herd`. Theke + Herd in einem Programm ist P0013 (kommt nie bis zum Host); käme eins an, gilt der Herd.
 - **Offscreen `--herd-bilder=ordner [--herd-nur=n,m]`:** ohne Fenster, Glut im Programm-Thread auf dem Software-Adapter; jedes Bild
@@ -306,6 +317,7 @@ Docker-Bau (`baue-ziele.sh`): Windows-msvc **4 632 064 Bytes (4,42 MiB)**; Linux
 | `tests/theke.rs` | `ui_senden`/`ui_warte`, `--ui-ereignisse`, Fenster-Smoke-Test |
 | `tests/herd.rs` | Herd: Importe/Kopierweg gegen den Kern, Kern fehlt, Klone, Vorprüfung, `--ui-ereignisse`, Beispiele bitgleich mit `.herd-erwartet`, Offscreen-PNG gegen `tests/herd/wuerfel-30.png` (K-129) – fensterlos, Software-Adapter |
 | `tests/abi.rs` | ABI-Tests (WAT) |
+| `tests/kommandozeile.rs` | Optionswerte wie `bin/pizza.js`, Argumente ohne gültiges UTF-8, verlorene Ausgabe, `exe` nie über die Eingabe |
 | `test.js` | Differenztest gegen den Interpreter |
 | `test-exe-js.js` | Test für `site/js/exe.js` (byte-gleich mit `pizza-host exe`, EXE läuft) |
 | `baue-ziele.sh` | Cross-Builds + `ziele.json` für den Browser-Download |
