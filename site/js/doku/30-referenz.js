@@ -936,6 +936,36 @@
       ]
     },
     {
+      id: "std-zwischenablage",
+      gruppe: STD,
+      ordnung: 587,
+      titel: "Zwischenablage – Text kopieren",
+      tier: 1,
+      inhalt: [
+        { art: "kurz", md: "`Zwischenablage.lege(text)` kopiert einen Text, damit der Nutzer ihn woanders einfügen kann. Zurück kommt `ja` (kopiert) oder `nein`." },
+        {
+          art: "code",
+          ausfuehrbar: true,
+          tier: 1,
+          code: z(
+            "margherita rechnung = \"Margherita\\t8,50 €\\nTonno\\t9,00 €\";",
+            "",
+            "falls (Zwischenablage.lege(rechnung)) {",
+            "    Bote.sage((\"Kopiert – jetzt woanders einfügen.\"));",
+            "} sonst {",
+            "    Bote.sage((\"Kopieren geht hier nicht:\"));",
+            "    Bote.sage((rechnung));",
+            "}"
+          )
+        },
+        { art: "ausgabe", text: "Kopieren geht hier nicht:\nMargherita\t8,50 €\nTonno\t9,00 €" },
+        { art: "text", md: "So sieht es ohne Zwischenablage aus, etwa im Terminal oder in den Tests dieser Doku. Im Playground, im App-Link und in der EXE steht dort `Kopiert – …`. Rechne immer mit `nein`: Der Browser kann ablehnen. Das Programm läuft dann einfach weiter." },
+        { art: "text", md: "- **Zeilenumbrüche, Tabs und Umlaute** bleiben erhalten. Spalten mit `\\t` landen in einer Tabellenkalkulation in eigenen Zellen.\n- **Andere Werte** werden zu Text wie bei `Bote.sage`.\n- **Höchstens 256 KiB** je Aufruf, sonst `nein`.\n- **Lesen** kann ein Programm die Zwischenablage nicht.\n- In einer Küche (`brigade`) gibt es eine `KüchenAnanas`." },
+        { art: "hinweis", ton: "tipp", md: "**Im Browser zählt der Klick:** Kopieren ist nur kurz nach einem Klick oder Tastendruck erlaubt (in Chrome 5 Sekunden, andere Browser können strenger sein). Leg den Text im Rückruf des Knopfs also zuerst ab und rechne danach. Beispiel: `neu Knopf(\"Kopieren\", () -> { Zwischenablage.lege(text); })`" },
+        { art: "hinweis", ton: "info", md: "**EXE unter Linux:** Dort liefert dein Programm den Text selbst. Ist es beendet, ist er weg – außer die Arbeitsumgebung hebt ihn auf." }
+      ]
+    },
+    {
       id: "std-theke",
       gruppe: STD,
       ordnung: 590,
@@ -1610,7 +1640,7 @@
           ]
         },
         { art: "text", md: "Dazu kommen die Typen der Pizza-Funktionen (`Teig<T>`, `Lieferung<T>`, `Zustellung<T>`, `Reste<T>`), die Theke-Zutaten und **deine eigenen Klassen** – jede Klasse ist auch ein Typ." },
-        { art: "text", md: "**Eingebaute Funktionen und Objekte** – ebenfalls keine Keywords: `teig`, `bestelle`, `schieb`, `zwischenstand` sowie `Bote` (`sage`, `schreibe`, `fehler`, `leeren`), `Bestellannahme` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`), `Uhr`, `Mathe`, `Zufall` (auch `neu Zufall(saat)`), `Spiegel`, `Vorratskammer` – und für Fenster die Theke-Zutaten `Theke`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe`, `Abschnitt`, `Reiter`, `Fortschritt`, `Tabelle`, `Takt`, `Auswahl`, `Tastatur`. `auto` ist ein ganz gewöhnlicher Name." },
+        { art: "text", md: "**Eingebaute Funktionen und Objekte** – ebenfalls keine Keywords: `teig`, `bestelle`, `schieb`, `zwischenstand` sowie `Bote` (`sage`, `schreibe`, `fehler`, `leeren`), `Bestellannahme` (`lies`, `frage`, `liesZahl`, `frageZahl`, `hatMehr`), `Uhr`, `Mathe`, `Zufall` (auch `neu Zufall(saat)`), `Spiegel`, `Vorratskammer`, `Zwischenablage` (`lege`) – und für Fenster die Theke-Zutaten `Theke`, `Schild`, `Knopf`, `Eingabe`, `Haken`, `Stapel`, `Reihe`, `Abschnitt`, `Reiter`, `Fortschritt`, `Tabelle`, `Takt`, `Auswahl`, `Tastatur`. `auto` ist ein ganz gewöhnlicher Name." },
         { art: "text", md: "**Einstieg `hauptgang`:** Es zählt nur der Name. Gestartet wird der `hauptgang` der ersten Klasse im Quelltext, gibt es keinen, eine Top-Level-Funktion `hauptgang`. Er darf ohne Parameter auskommen; hat er einen, bekommt der das `Blech<margherita>` der Programm-Argumente. Mehr als ein Parameter ist ein Fehler, ein Rückgabewert wird ignoriert." }
       ]
     },

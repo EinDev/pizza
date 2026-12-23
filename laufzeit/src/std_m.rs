@@ -108,7 +108,7 @@ pub fn modul_hat(m: u32, id: u32) -> bool {
         N_G_SPIEGEL => id == N_FELDER,
         N_G_ZETTEL => id == N_AUS,   // K-125
         _ => (crate::kiste::ist_modul(m) && crate::kiste::modul_hat(m, id)) || (crate::herd::ist_modul(m) && crate::herd::modul_hat(m, id))
-            || crate::klang::modul_hat(m, id),
+            || crate::klang::modul_hat(m, id) || crate::zwischenablage::modul_hat(m, id),
     }
 }
 
@@ -205,6 +205,7 @@ pub fn global_name(id: u32) -> W {
     if let Some(w) = crate::herd::modul_wert(id) { return w; }
     // Klang (SPEC §18.8, K-153): statisch Klang.ton, Klang.noten … (eigene Klasse Klang hat Vorrang)
     if let Some(w) = crate::klang::modul_wert(id) { return w; }
+    if let Some(w) = crate::zwischenablage::modul_wert(id) { return w; }
     let mut t = Tb::neu();
     t.s("'").name(id).s("' ist nicht definiert.");
     wirf_tb(K_LAUFZEIT, &t);
@@ -320,6 +321,7 @@ pub fn modul_methode(m: u32, name: u32, pos: &[W], ben: &Ben, knoten: i32) -> W 
         _ if crate::kiste::ist_modul(m) && crate::kiste::modul_hat(m, name) => crate::kiste::modul_methode(name, pos, ben),
         _ if crate::herd::ist_modul(m) && crate::herd::modul_hat(m, name) => crate::herd::modul_methode(m, name, pos, ben),
         _ if crate::klang::modul_hat(m, name) => crate::klang::modul_methode(name, pos, ben),
+        _ if crate::zwischenablage::modul_hat(m, name) => crate::zwischenablage::lege(pos, ben),
         _ => {
             let _ = knoten;
             let mut t = Tb::neu();

@@ -20,6 +20,7 @@ import { erstelleHerdAnzeige, herdLaufVorbereiten, nutztHerd, ladeHerdSchema } f
 import { klangAnbinden, klangLaufVorbereiten, nutztKlang } from "./klang.js";
 import { zerlegeArgumente, ARGUMENTE_HILFE } from "./argumente.js";
 import { VORRAT, VORRAT_BEISPIEL, vorratPraefix, vorratVerfuegbar, vorratLaden, vorratSpeichern as vorratSchreiben, vorratNamen, vorratEntfernen, vorratSchluessel, vorratKaputtText } from "./vorrat.js";
+import { kopiere } from "./zwischenablage.js";
 import { startApp } from "./app.js";
 import { menueOffen, schliesseMenue } from "./menue.js";
 import {
@@ -826,9 +827,6 @@ async function start() {
   const teilenLaeufe = new Map(); // Projekt-ID → { text }: laufendes Teilen, höchstens eines je Projekt – auch bei geschlossenem Dialog
   function teilenSchritt(name) {
     teilenDlg.querySelectorAll(".teilen-schritt").forEach((s) => { s.hidden = s.dataset.schritt !== name; });
-  }
-  async function kopiere(text) {
-    try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; }
   }
   let konfigVersprechen = null;
   function holeTeilenKonfig() {

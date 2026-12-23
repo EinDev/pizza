@@ -15,7 +15,7 @@ export const TYPEN = new Set(["salami", "funghi", "margherita", "diavolo", "Daue
   "Herd", "Teil", "Form", "Bildchen", "Modell",
   "Rechteck", "Kreis", "Text", "Bild", "Koerper", "Licht", "Kamera", "Bewegung", "Animation", "Partikel"]);
 
-export const BUILTINS = new Set(["Bote", "Bestellannahme", "Uhr", "Mathe", "Zufall", "Spiegel", "Kiste", "teig", "bestelle", "schieb", "zwischenstand"]);
+export const BUILTINS = new Set(["Bote", "Bestellannahme", "Uhr", "Mathe", "Zufall", "Spiegel", "Kiste", "Zwischenablage", "teig", "bestelle", "schieb", "zwischenstand"]);
 
 export const ANANAS = new Set(["Ananas", "GeprüfteAnanas", "VerbranntAnanas", "LieferAnanas", "LaufzeitAnanas",
   "StreitAnanas", "RechenAnanas", "LeererKartonAnanas", "RohlingAnanas", "GebackenAnanas",
@@ -34,6 +34,7 @@ export const MITGLIEDER = {
   Zufall: ["zahl", "saat", "kommazahl", "wahr", "wähle", "mische"],
   Spiegel: ["felder"],
   Kiste: ["text", "zeilen", "gibts", "liste"],   // Projektdateien lesen (SPEC §11.2, K-146)
+  Zwischenablage: ["lege"],   // SPEC §11.3, K-187
   Zettel: ["aus"], // v7 (K-125): abgeleiteter Zettel
 };
 

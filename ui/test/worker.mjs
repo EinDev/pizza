@@ -39,6 +39,28 @@ function neuerWorker(vorbereiten) {
 }
 const ausgabe = (ev) => ev.filter((e) => e.typ === "ausgabe").map((e) => e.text).join("\n");
 
+// Zwischenablage (K-187): Worker meldet „ablage-lege“ sofort und wartet auf die Seite; ohne geteilten Puffer nein (keine Option)
+{
+  const code = 'Bote.sage((Zwischenablage.lege("ä\\nb")));\nBote.sage(("weiter"));';
+  const eingabePuffer = new SharedArrayBuffer(8 + 65536);
+  for (const [status, wort] of [[1, "ja"], [2, "nein"]]) {
+    const w = neuerWorker((ctx) => {
+      Object.assign(ctx, { SharedArrayBuffer, Atomics });
+      const melde = ctx.postMessage;
+      ctx.postMessage = (m) => {
+        melde(m);
+        if ((m.ereignisse || [m]).some((e) => e.typ === "ablage-lege")) Atomics.store(new Int32Array(eingabePuffer), 0, status);
+      };
+    });
+    const ev = await w.sende({ typ: "start", code, motor: "interpreter", eingabePuffer });
+    assert.equal(ev.find((e) => e.typ === "ablage-lege").text, "ä\nb");
+    assert.equal(ausgabe(ev), wort + "\nweiter");
+  }
+  const ev = await neuerWorker().sende({ typ: "start", code, motor: "interpreter" });
+  assert.equal(ausgabe(ev), "nein\nweiter");
+  assert.ok(!ev.some((e) => e.typ === "ablage-lege"));
+}
+
 const HAUPT = 'Bote.sage(("aus der Hauptdatei"));';
 const NEBEN = 'Bote.sage(("aus der Nebendatei"));';
 {

@@ -1,0 +1,5 @@
+// Eine eigene Variable namens Zwischenablage geht vor (K-187).
+Blech<margherita> Zwischenablage = ["a"];
+Zwischenablage = ["a", "b"];
+Bote.sage((Zwischenablage.länge()));
+Bote.sage((Zwischenablage));

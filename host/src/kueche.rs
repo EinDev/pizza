@@ -412,6 +412,7 @@ fn klon_linker(modul: &Module) -> Result<Linker<KlonZustand>, wasmi::errors::Lin
     l.func_wrap("pizza", "kueche_bericht", |_c: C, _: i32, _: i32, _: i32| -> Result<i32, wasmi::Error> {
         Err(verboten("kueche_bericht"))
     })?;
+    l.func_wrap("pizza", "zwischenablage_lege", |_c: C, _: i32, _: i32| -> Result<i32, wasmi::Error> { Err(verboten("zwischenablage_lege")) })?;
     // In Klonen: keine Eingabe (EOF), kein Renderer, innere Brigaden sequentiell.
     l.func_wrap("pizza", "eingabe", |_c: C, _: i32, _: i32, _: i32, _: i32, _: i32| -> i32 { -1 })?;
     l.func_wrap("pizza", "ui_warte", |_c: C, _p: i32, kap: i32| -> i32 { if kap < 0 { 0 } else { -1 } })?;

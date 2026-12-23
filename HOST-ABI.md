@@ -49,6 +49,7 @@ so bei allen Programmen aus genau einer `.pizza`-Datei (SPEC §2.6). Der Host se
 | `zone_ms` | `() -> f64` | Ortszeit − UTC in ms (ganze Minuten, Sommerzeit) für `Uhr.zone()` (K-154) |
 | `vorrat_lesen` | `(name_ptr i32, name_len i32, puffer_ptr i32, puffer_kap i32) -> i32` | Vorratskammer: gespeicherten Inhalt lesen (K-081), siehe unten |
 | `vorrat_schreiben` | `(name_ptr i32, name_len i32, json_ptr i32, json_len i32, ereignis_ptr i32, ereignis_len i32) -> i32` | Vorratskammer: Änderung melden + speichern; Ereignis `{ typ: "vorrat", name, schluessel, wert }` |
+| `zwischenablage_lege` | `(ptr i32, len i32) -> i32` | `Zwischenablage.lege` (SPEC §11.3, K-187): Text (UTF-8) in die Zwischenablage, `1` = kopiert, sonst `0`; siehe unten |
 
 ### Basis-Importe und optionale Importgruppen (abwärtskompatibel)
 
@@ -66,6 +67,8 @@ Ein `.pkarton` importiert **nur, was das Programm braucht**:
   `Form.…`, `Herd.…`, `Bildchen.…` – Letzteres für `Bildchen.laden`, K-145 –, `Modell.…` für `Modell.laden`, H-K16/K-161). Siehe unten „Herd“.
 - **Gruppe `klang` (SPEC §18.8, K-153, H-K14):** Modul `klang` (Exporte von `klang.wasm`) und `klang_kern`, `klang_schreibe`, `klang_lies`,
   `klang_senden` – nur wenn das Programm `Klang` nennt (`Klang.…` oder als Wert, ohne eigene Klasse `Klang`). Siehe unten „Klang“.
+- **Gruppe `zwischenablage` (SPEC §11.3, K-187):** `zwischenablage_lege` – nur wenn das Programm `Zwischenablage` nennt (ohne eigene Klasse
+  dieses Namens).
 - **Gruppe `kueche` (SPEC §17, K-100, K-104):** `kueche_auftrag`, `kueche_bericht` – nur wenn das Programm `brigade` aufruft
   (Methodenaufruf oder Methodenreferenz `….brigade`); dazu der Export `kueche_stueck` (§3). Siehe unten „Küchenbrigade“.
 - Künftige Gruppen und neue Importe in bestehenden Gruppen werden genauso ergänzt (additiv; sie ändern `abi_version` nicht). Die
@@ -117,6 +120,11 @@ Warten kostet keine Schritte. Die Laufzeit importiert beide Funktionen; Hosts m�
 Ein Host mit Fenster soll Ereignisse erst herausgeben, wenn `ui_warte` wartet, und dem Renderer die übrigen als `optionen.unterwegs`
 zeigen (K-182) – sonst überschreibt das Programm, was während eines langsamen Rückrufs getippt wurde.
 
+**`zwischenablage_lege(ptr, len)`** (K-187): Der Host kopiert den Text, wartet auf das Ergebnis und emittiert danach
+`{ typ: "zwischenablage", text, ok }`. Mehr als 262144 Bytes → `0`, ohne es zu versuchen. Kann der Host nicht kopieren (keine
+Zwischenablage, abgelehnt, CLI, Tests), ist das `0`, nie ein Trap. JS-Host: Option `onZwischenablage(text)`, nur `true` zählt; fehlt sie
+oder wirft sie → `0`. pizza-host: `Optionen.zwischenablage` (Rückruf der Hülle, `src/zwischenablage.rs`), `None` → `0`.
+
 **`vorrat_lesen` / `vorrat_schreiben`** (K-079–K-081, K-106):
 - `name` ist die **Kennung** der Kammer (K-106): `name` ohne bzw. `namensraum/name` mit Namensraum (`pizza-imperium/spielstand`),
   beide Teile `[a-z0-9-]{1,40}`. Der Host **prüft die Kennung selbst** (höchstens ein `/`, Teile einzeln) und baut Pfade nur aus
@@ -163,7 +171,7 @@ zeigen (K-182) – sonst überschreibt das Programm, was während eines langsame
 - **Klon-Instanzen** rufen `ausgabe`, `schreibe`, `fehlerausgabe`, `leeren`, `warnung`, `fehler` und `panik` **nie** auf (das
   Modul schreibt Ereignisse und Abbruchstatus in den Bericht; die Hauptinstanz gibt sie beim Zusammenführen über die normalen
   Imports aus). Hosts behandeln solche Aufrufe in Klonen als Trap (K-014), **nie** als Lauf-Abbruch – auch `panik` nicht.
-  In Klonen gilt: `eingabe` → `-1`, `ui_warte` → `-1`/`0`, `ui_senden` und `vorrat_*` → Trap (S4 verhindert Aufrufe),
+  In Klonen gilt: `eingabe` → `-1`, `ui_warte` → `-1`/`0`, `ui_senden`, `vorrat_*` und `zwischenablage_lege` → Trap (S4 verhindert Aufrufe),
   `echtzeit_ms` und `zone_ms` wie sonst, `kueche_auftrag` → `-1` (innere Brigaden laufen im Klon sequentiell).
 - Trap in einem Klon → das Stück gilt als Abbruch „interner Fehler“ (Text K-014, `detail` = Trap-Meldung), Zusammenführen nach D3.
 - Die Anzahl der Köche (`koeche`, §7) wählt der Host; sie darf nie ein Ereignis, einen Exit-Code, `schritte` oder `zeitMs` ändern.

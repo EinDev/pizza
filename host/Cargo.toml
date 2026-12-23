@@ -34,6 +34,11 @@ png = { version = "0.18.1", optional = true }
 pollster = { version = "1", optional = true }
 wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
 
+# Zwischenablage (K-187), nur Text (ohne image-data). Wayland zusätzlich direkt (data-control): KWin reicht den X11-Inhalt eines
+# Programms ohne X11-Fenster nicht weiter – `lege` meldete sonst ja, ohne dass etwas ankommt.
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+
 # winit 0.30: Linux X11/Wayland nur per dlopen (keine neue NEEDED-Bibliothek, K-130); Wayland mit eigener Titelleiste
 # (csd-adwaita, sonst fehlt unter GNOME der Schließen-Knopf).
 [target.'cfg(target_os = "linux")'.dependencies]

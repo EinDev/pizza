@@ -40,7 +40,7 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const ziele = [];
 const lokalBytes = fs.readFileSync(lokal);
 fs.copyFileSync(lokal, path.join(verz, 'lokal' + ext));
-ziele.push({ id: process.platform === 'win32' ? 'windows-lokal' : 'linux-lokal', name: 'lokal', datei: 'lokal' + ext, endung: ext, groesse: lokalBytes.length, sha256: sha(lokalBytes), gruppen: ['theke', 'vorrat', 'echtzeit', 'kueche', 'herd'], _pfad: lokal, _laeuft: true });
+ziele.push({ id: process.platform === 'win32' ? 'windows-lokal' : 'linux-lokal', name: 'lokal', datei: 'lokal' + ext, endung: ext, groesse: lokalBytes.length, sha256: sha(lokalBytes), gruppen: ['theke', 'vorrat', 'echtzeit', 'kueche', 'herd', 'zwischenablage'], _pfad: lokal, _laeuft: true });
 const zieleDir = path.join(__dirname, 'ziele');
 if (fs.existsSync(path.join(zieleDir, 'ziele.json'))) {
   for (const z of JSON.parse(fs.readFileSync(path.join(zieleDir, 'ziele.json'), 'utf8')).ziele) {

@@ -74,6 +74,9 @@ pruefe('optionale Importgruppen (HOST-ABI §2)', () => {
     && imp('Vorratskammer v = neu Vorratskammer("a");').split(',').sort().join(',') !== basis.split(',').concat(['vorrat_lesen', 'vorrat_schreiben']).sort().join(',')) throw new Error('Vorrat');
   const t = imp('Theke t = neu Theke("x"); t.zeige(neu Schild("a"));').split(',');
   if (!t.includes('ui_senden') || !t.includes('ui_warte') || t.includes('vorrat_lesen')) throw new Error('Theke: ' + t);
+  const ablage = (q) => imp(q).split(',').includes('zwischenablage_lege');
+  if (!ablage('Zwischenablage.lege("a");') || !ablage('leer f() { Zwischenablage.lege(text: "a"); }')) throw new Error('Zwischenablage fehlt');
+  if (ablage('Bote.sage(("Zwischenablage"));')) throw new Error('Zwischenablage zu viel');
 });
 
 const faelle = korpus.alle().concat(eigeneFaelle());

@@ -22,6 +22,7 @@ pub mod kueche;
 pub mod herd;
 pub mod klang;
 pub mod kiste;
+pub mod zwischenablage;
 
 use core::panic::PanicInfo;
 use wert::*;

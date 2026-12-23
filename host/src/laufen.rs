@@ -39,12 +39,14 @@ pub struct Optionen {
     pub herd: Option<crate::herd::HerdAnbindung>,
     /// Klang (K-153): Wiedergabe (Gerät oder `--klang-datei`); `None` → stumm (Tests, JSON-Modus, fensterlos).
     pub klang: Option<std::sync::Arc<crate::wiedergabe::Wiedergabe>>,
+    /// Zwischenablage (K-187): `lege(text)` → kopiert?; `None` → `nein` (Tests, JSON-Modus, Hüllen ohne Zwischenablage).
+    pub zwischenablage: Option<crate::zwischenablage::Ablage>,
     /// `--herd-messung`: Zeiten je Sekunde (HERD.md §6).
     pub herd_messung: Option<std::sync::Arc<crate::herd::Messung>>,
 }
 
-/// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche).
-const IMPORTE: [&str; 17] = [
+/// Bekannte Importe `pizza.*` (HOST-ABI §2: Basis + Gruppen theke, vorrat, echtzeit, kueche, zwischenablage).
+const IMPORTE: [&str; 18] = [
     "ausgabe",
     "schreibe",
     "fehlerausgabe",
@@ -62,6 +64,7 @@ const IMPORTE: [&str; 17] = [
     "zone_ms",
     "kueche_auftrag",
     "kueche_bericht",
+    "zwischenablage_lege",
 ];
 
 /// Ist `modul.name` ein bekannter Import (Basis, Gruppen; Gruppe `herd` mit Modul `herd`, HOST-ABI §2)?
@@ -553,6 +556,8 @@ pub(crate) struct Zustand {
     kueche: crate::kueche::Kueche,
     /// Herd (Gruppe `herd`): nativer Kern, nachgebildeter Kern-Speicher, Renderer-Anbindung.
     pub(crate) herd: crate::herd::HerdZustand,
+    /// Zwischenablage (Gruppe `zwischenablage`): Rückruf der Hülle (`None` = keine).
+    zwischenablage: Option<crate::zwischenablage::Ablage>,
     /// Klang (Gruppe `klang`): nativer Erzeuger, nachgebildeter Speicher, Wiedergabe.
     pub(crate) klang: crate::klang::KlangZustand,
 }
@@ -736,7 +741,7 @@ pub fn fuehre_aus(pkarton: &[u8], args: &[String], mut opt: Optionen, senke: &mu
     let kueche = crate::kueche::Kueche::neu(module.clone(), koeche, opt.kuechen_chaos, uhr);
     let herd = crate::herd::HerdZustand::neu(opt.herd.take(), opt.herd_messung.clone());
     let klang = crate::klang::KlangZustand::neu(opt.klang.clone());
-    let zustand = Zustand { senke: std::mem::replace(senke, Senke::Sammeln(Vec::new())), quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang };
+    let zustand = Zustand { senke: std::mem::replace(senke, Senke::Sammeln(Vec::new())), quelle, wartend: None, theke: UiZustand { ui: opt.ui.take(), wartend: None, zu: false, vorgemerkt: None }, panik: false, vorrat: opt.vorrat.take(), vorrat_geprueft: false, vorrat_kaputt: Vec::new(), vorrat_wartend: None, uhr, kueche, herd, klang, zwischenablage: opt.zwischenablage.take() };
     let mut store = Store::new(&engine, zustand);
     let code = lauf(&mut store, &module, args, &opt);
     *senke = std::mem::replace(&mut store.data_mut().senke, Senke::Sammeln(Vec::new()));
@@ -892,6 +897,14 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
                 }
             },
         )?;
+        // Zwischenablage (K-187): 1 = kopiert; ohne Rückruf oder über 256 KiB → 0. Danach das Ereignis `zwischenablage`.
+        linker.func_wrap("pizza", "zwischenablage_lege", |mut c: Caller<'_, Zustand>, p: i32, n: i32| -> i32 {
+            let t = text(&c, p, n);
+            let d = c.data_mut();
+            let ok = d.zwischenablage.as_mut().is_some_and(|a| a.lege(&t));
+            d.senke.sende(Ereignis::Zwischenablage { text: t, ok });
+            ok as i32
+        })?;
         linker.func_wrap("pizza", "leeren", |mut c: Caller<'_, Zustand>| {
             c.data_mut().senke.sende(Ereignis::Leeren);
         })?;

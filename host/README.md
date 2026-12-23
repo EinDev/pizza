@@ -64,6 +64,10 @@ Optionen und Texte wie `bin/pizza.js` (K-082/K-088); `--hilfe` listet alle (der 
   `LaufzeitAnanas: Die Vorratskammer 'x' konnte nicht gespeichert werden.` (macht das Modul). Ordner nicht beschreibbar (Probedatei beim
   ersten `neu Vorratskammer`) → W0101, nur im Speicher. Vorhandene, aber unlesbare Datei → Hinweis auf stderr, die Kammer gilt als leer,
   vor dem ersten Speichern wird die alte Datei zu `<name>.json.kaputt` (Leseregel: HOST-ABI, wie `bin/pizza.js`).
+- **Zwischenablage (K-187, `src/zwischenablage.rs`):** Import `zwischenablage_lege` ruft `Optionen.zwischenablage` (`Ablage`: Text → kopiert?)
+  im Programm-Thread. `pizza-host`/EXE nehmen `zwischenablage::system()` (`arboard`: Windows, macOS, Linux mit X11 oder Wayland), geöffnet
+  beim ersten `lege` und offen bis zum Ende – unter Linux liefert der Prozess den Inhalt selbst. Mit `--ereignisse-json`, `--ui-ereignisse`
+  oder `--herd-bilder` bleibt die Zwischenablage unberührt (`nein`). Eine andere Hülle setzt `Ablage::neu(|text| …)`.
 - **Vorrat löschen (K-088/K-106), ohne Programmlauf:** `--vorrat-loeschen <kennung>` (auch `=<kennung>`, Kennung `name` oder
   `raum/name`) → `Vorrat '<kennung>' gelöscht.` bzw. `Vorrat '<kennung>' gibt es nicht.` (Exit 0), ungültige Kennung →
   `Ungültiger Kammername '<kennung>' (erlaubt: a–z, 0–9, '-', 1–40 Zeichen, mit Namensraum 'raum/name').` (Exit 2);

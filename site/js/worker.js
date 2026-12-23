@@ -123,7 +123,7 @@ function sende(ereignis) {
   var t = jetzt();
   if (t - fensterStart >= FENSTER_MS) { fensterStart = t; gesendet = 0; }
   if (gesendet < DIREKT) { gesendet++; flush(); return; }
-  if (ereignis.typ === "vorrat-speichern" || ereignis.typ === "panik" || ereignis.typ === "ende" || ereignis.typ === "fehler" || ereignis.typ === "motor" || ereignis.typ === "leeren" || puffer.length >= BATCH) flush();
+  if (ereignis.typ === "vorrat-speichern" || ereignis.typ === "ablage-lege" || ereignis.typ === "panik" || ereignis.typ === "ende" || ereignis.typ === "fehler" || ereignis.typ === "motor" || ereignis.typ === "leeren" || puffer.length >= BATCH) flush();
 }
 function jetzt() { return (self.performance && performance.now) ? performance.now() : Date.now(); }
 function meldung(e) { return e && e.message ? e.message : String(e); }
@@ -183,6 +183,19 @@ function vorratRueckruf(sab) {
     flush();
     while (Atomics.load(ctrl, 0) === 0) Atomics.wait(ctrl, 0, 0);
     return Atomics.load(ctrl, 0) !== 2;
+  };
+}
+
+/* ---------- Zwischenablage (K-187): die Seite kopiert, der Worker wartet ----------
+ * Gleicher Puffer: Status 1 = kopiert, sonst nein. Ohne SharedArrayBuffer erfährt der Worker das Ergebnis nicht → keine Option (nein). */
+function ablageRueckruf(sab) {
+  var ctrl = new Int32Array(sab, 0, 2);
+  return function (text) {
+    Atomics.store(ctrl, 0, 0);
+    sende({ typ: "ablage-lege", text: text });
+    flush();
+    while (Atomics.load(ctrl, 0) === 0) Atomics.wait(ctrl, 0, 0);
+    return Atomics.load(ctrl, 0) === 1;
   };
 }
 
@@ -392,6 +405,7 @@ function starte(d, pool, brigade) {
     vorrat: d.vorrat && typeof d.vorrat === "object" ? d.vorrat : undefined,
     onVorrat: d.vorratAktiv ? vorratRueckruf(typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer ? d.eingabePuffer : null) : undefined,
     onEingabe: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? eingabeRueckruf(d.eingabePuffer) : undefined,
+    onZwischenablage: (typeof SharedArrayBuffer !== "undefined" && d.eingabePuffer instanceof SharedArrayBuffer) ? ablageRueckruf(d.eingabePuffer) : undefined,
     koeche: pool || undefined,
     onUiWarte: uiWarte,
     herdKern: typeof WebAssembly !== "undefined" && d.herdKern instanceof WebAssembly.Module ? d.herdKern : undefined,
