@@ -17,5 +17,10 @@
     fenster: function (info) { document.title = info.titel || "Theke"; }
   });
   window.pizzaThekeEmpfange = function (json) { theke.empfange(json); };
+  // Kein Browser-Kontextmenü („Neu laden“ leerte das Fenster für immer); in Textfeldern bleibt es für Kopieren/Einfügen.
+  document.addEventListener("contextmenu", function (e) {
+    var z = e.target;
+    if (!(z && z.closest && z.closest("input:not([type=checkbox]), textarea"))) e.preventDefault();
+  });
   posten({ typ: "bereit" });
 })();

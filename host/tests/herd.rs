@@ -113,6 +113,38 @@ fn importe_auf_dem_nativen_kern() {
     assert_eq!(p.first().map(|x| x.0.as_str()), Some("fenster"));
 }
 
+/// Sendet `fenster` (Titel) fünfmal: öffnen, `setzeTitel`, nach `schliesse`, nach `geschlossen`, wieder `setzeTitel`.
+#[test]
+fn setze_titel_ist_kein_neues_fenster() {
+    let src = r#"(module
+      (import "pizza" "herd_warte" (func $warte (param i32 i32) (result i32)))
+      (import "pizza" "herd_senden" (func $senden (param i32 i32 i32)))
+      (memory (export "memory") 1)
+      (data (i32.const 0) "{\"art\":\"fenster\"}")
+      (data (i32.const 100) "{\"art\":\"schliesse\"}")
+      (func $fenster (call $senden (i32.const 0) (i32.const 17) (i32.const -1)))
+      (func (export "start") (result i32)
+        (call $fenster)
+        (call $fenster)
+        (call $senden (i32.const 100) (i32.const 19) (i32.const -1))
+        (call $fenster)
+        (drop (call $warte (i32.const 1000) (i32.const 512)))
+        (call $fenster)
+        (call $fenster)
+        (i32.const 0)))"#;
+    let wasm = wat::parse_str(src).unwrap();
+    let arten = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let a2 = arten.clone();
+    let anbindung = HerdAnbindung(Box::new(move |art, _, _| a2.lock().unwrap().push(art.to_string())));
+    let mut s = Senke::Sammeln(vec![]);
+    let ui = Ui::Vorgabe(vec![r#"{"typ":"geschlossen"}"#.to_string()].into());
+    assert_eq!(fuehre_aus(&wasm, &[], Optionen { ui: Some(ui), herd: Some(anbindung), ..Default::default() }, &mut s), 0);
+    assert_eq!(*arten.lock().unwrap(), ["fenster", "titel", "schliesse", "fenster", "fenster", "titel"]);
+    // Das Ereignis des Programms bleibt `fenster` (wie Interpreter und Browser).
+    let Senke::Sammeln(e) = s else { unreachable!() };
+    assert_eq!(e.iter().filter(|x| matches!(x, Ereignis::Herd { daten } if daten.contains("fenster"))).count(), 5);
+}
+
 #[test]
 fn ohne_renderer_abfrage_null() {
     // herd_warte(_, -1) ohne Ereignisquelle → 0 (das Modul warnt dann W0104); mit Quelle → 1.
@@ -207,6 +239,7 @@ fn ohne_grafik_meldung_und_exit_2_vor_dem_start() {
     for (var, text) in [
         ("PIZZA_TEST_OHNE_GRAFIK", "braucht für sein Herd-Fenster einen Grafiktreiber"),
         ("PIZZA_TEST_OHNE_ANZEIGE", "braucht einen Bildschirm für sein Herd-Fenster"),
+        ("PIZZA_TEST_OHNE_XKB", "sudo apt install libxkbcommon0 libxkbcommon-x11-0"),
     ] {
         let out = befehl(env!("CARGO_BIN_EXE_pizza-host")).arg("--kein-vorrat").arg(&karton).env(var, "1").stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(2));
@@ -238,19 +271,23 @@ fn wurzel() -> PathBuf {
 
 /// Kompiliert ein Beispiel mit Pizzaiolo (Node); `None` = Node/Compiler fehlt (Test wird übersprungen).
 fn kompiliere(beispiel: &str) -> Option<PathBuf> {
+    kompiliere_datei(&wurzel().join(format!("site/beispiele/herd/{}/hauptgang.pizza", beispiel)), beispiel)
+}
+
+fn kompiliere_datei(quelle: &Path, name: &str) -> Option<PathBuf> {
     let w = wurzel();
     if !w.join("site/js/pizzaiolo.js").exists() {
         eprintln!("übersprungen: site/js/pizzaiolo.js fehlt");
         return None;
     }
-    let ziel = temp(&format!("{}.pkarton", beispiel));
+    let ziel = temp(&format!("{}.pkarton", name));
     let skript = "const p=require('path'),fs=require('fs');const w=process.argv[1];global.PizzaLang=require(p.join(w,'site/js/pizza.js'));\
 const P=require(p.join(w,'site/js/pizzaiolo.js'));const k=P.kompiliere(fs.readFileSync(process.argv[2],'utf8'));\
 if(!k.ok){console.error(JSON.stringify(k.fehler||k.nichtUnterstuetzt));process.exit(1)}fs.writeFileSync(process.argv[3],k.pkarton);";
     let r = std::process::Command::new("node")
         .args(["-e", skript])
         .arg(&w)
-        .arg(w.join(format!("site/beispiele/herd/{}/hauptgang.pizza", beispiel)))
+        .arg(quelle)
         .arg(&ziel)
         .output();
     match r {
@@ -347,4 +384,36 @@ fn offscreen_png_wie_referenz() {
     assert_eq!((b, h), (rb, rh));
     assert_eq!((b, h), (640, 360));
     visuell_gleich(&ist, &soll).unwrap();
+}
+
+/// `setzeTitel` darf hochgeladene Ressourcen (hier die Glyphen des Textes) nicht verlieren: Bild 3 = Bild 2.
+#[test]
+fn offscreen_text_bleibt_nach_setze_titel() {
+    let quelle = temp("titel.pizza");
+    std::fs::write(
+        &quelle,
+        r##"Herd h = neu Herd("Start", breite: 320, hoehe: 180);
+h.hintergrund("#203040");
+h.text("Hallo", 160, 40);
+h.backe(() -> { falls (h.bildnummer() == 3) { h.setzeTitel("Punkte: 1"); } });
+"##,
+    )
+    .unwrap();
+    let Some(karton) = kompiliere_datei(&quelle, "titel") else { return };
+    let ordner = temp("titel-bilder");
+    let _ = std::fs::remove_dir_all(&ordner);
+    let out = befehl(env!("CARGO_BIN_EXE_pizza-host"))
+        .args(["--kein-vorrat", "--saat=1", "--herd-nur=2,4"])
+        .arg(format!("--herd-bilder={}", ordner.display()))
+        .arg(&karton)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let fehler = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{}", fehler);
+    if fehler.contains("keine Glut") {
+        eprintln!("übersprungen: kein Software-Adapter ({})", fehler.trim());
+        return;
+    }
+    assert!(lies_png(&ordner.join("bild-2.png")) == lies_png(&ordner.join("bild-4.png")), "Text fehlt nach setzeTitel");
 }

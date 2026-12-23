@@ -229,7 +229,7 @@
                 ["`herd.mausX()`, `herd.mausY()`", "Mausposition in Spielfeld-Pixeln"],
                 ["`herd.maus(k = 1)` / `herd.klick(k = 1)`", "Maustaste gehalten / gerade gedrückt (1 links, 2 rechts, 3 Mitte); Tippen auf dem Handy zählt als 1"],
                 ["`herd.mausFangen(an = ja)`", "Maus fangen wollen (`nein`: freigeben) – gefangen wird sie mit dem nächsten Klick ins Bild"],
-                ["`herd.mausGefangen()`", "`ja`, solange die Maus gefangen ist (Esc oder Fensterwechsel geben sie frei)"],
+                ["`herd.mausGefangen()`", "`ja`, solange die Maus gefangen ist (Esc, Fensterwechsel oder das Schließen des Fensters geben sie frei)"],
                 ["`herd.mausDX()`, `herd.mausDY()`", "Rohbewegung der Maus in diesem Takt in Pixeln (rechts/unten positiv) – auch ohne Fang"],
                 ["`herd.mausrad()`", "Mausrad in diesem Takt in Rasten (positiv = zu dir hin gedreht)"]
               ]
@@ -265,10 +265,11 @@
             "    funghi n = Mathe.bogen(nick);",
             "    herd.kamera().setzeLage(0, 1.6, 0).schaueAuf(Mathe.sin(g) * Mathe.cos(n), 1.6 + Mathe.sin(n), -Mathe.cos(g) * Mathe.cos(n));",
             "});",
+            "// Fenster zu: die Maus ist wieder frei",
             "Bote.sage((\"Blick \" + gier + \"° / \" + nick + \"°, gefangen: \" + herd.mausGefangen()));"
           )
         },
-        { art: "ausgabe", text: "Blick 30° / 6°, gefangen: ja" }
+        { art: "ausgabe", text: "Blick 30° / 6°, gefangen: nein" }
       ]
     },
     {

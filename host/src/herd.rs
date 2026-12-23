@@ -52,7 +52,8 @@ pub fn importiert_herd(module: &wasmi::Module) -> bool {
     module.imports().any(|i| i.module() == "herd" || (i.module() == "pizza" && i.name().starts_with("herd_")))
 }
 
-/// Ziel der `herd_senden`-Ereignisse (Fenster, Offscreen-PNGs): `(art, json ohne typ, Bildpaket bei „bild“)`.
+/// Ziel der `herd_senden`-Ereignisse (Fenster, Offscreen-PNGs): `(art, json ohne typ, Bildpaket bei „bild“)`;
+/// ein `fenster` bei offenem Fenster (`setzeTitel`) kommt hier als `titel` an.
 /// Läuft im Programm-Thread; das Paket ist nur während des Aufrufs gültig.
 pub struct HerdAnbindung(pub Box<dyn FnMut(&str, &str, Option<&[u8]>) + Send>);
 
@@ -252,6 +253,8 @@ pub struct HerdZustand {
     /// Messung: Zeitpunkt des angenommenen Takts, Anzahl, Kern-Zeit seither.
     takt_seit: Option<(Instant, u32)>,
     kern_zeit: Duration,
+    /// Das Programm hat sein Fenster offen (`fenster` gesendet, seither weder `schliesse` noch `geschlossen`).
+    fenster_offen: bool,
 }
 
 impl HerdZustand {
@@ -665,8 +668,17 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
         let art = art_von(&json).unwrap_or_default();
         let d = c.data_mut();
         // `fenster` öffnet nach einem `geschlossen` wieder (wie `zeige` bei der Theke, K-061): Quelle wieder offen.
+        // Ist es schon offen, kam nur ein neuer Titel (`setzeTitel`): die Anbindung bekommt dann `titel` – ein neues Fenster
+        // verlöre Größe, Eingaben und alle hochgeladenen Ressourcen (§18.5, wie im Browser).
+        let mut art_anbindung = art.as_str();
         if art == "fenster" {
-            d.theke_wieder_offen();
+            let war_zu = d.theke_wieder_offen();
+            if d.herd.fenster_offen && !war_zu {
+                art_anbindung = "titel";
+            }
+            d.herd.fenster_offen = true;
+        } else if art == "schliesse" {
+            d.herd.fenster_offen = false;
         }
         d.senke.sende(Ereignis::Herd { daten: json.clone() });
         // Klang (K-153): Hörer = Kamera dieses Bildes; eine Klang-Datei mischt die Takte bis hierher
@@ -684,7 +696,7 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
         // Messung: die Anbindung zählt nicht zum Programm (offscreen zeichnet sie im Programm-Thread = Glut-Zeit)
         let t_anbindung = Instant::now();
         if let Some(a) = h.anbindung.as_mut() {
-            (a.0)(&art, &json, paket);
+            (a.0)(art_anbindung, &json, paket);
         }
         if art == "bild" {
             if let (Some(m), Some((t, takte))) = (h.messung.clone(), h.takt_seit.take()) {

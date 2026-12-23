@@ -1221,10 +1221,13 @@ fn oeffne() {
     unsafe { k_paket_voll(); }   // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     sende_fenster();
 }
-/// Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153)
+/// Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153);
+/// der Mausfang endet mit dem Fenster (SPEC §18.3)
 fn fenster_zu() {
     crate::klang::schall_aus();
-    welt().offen = false;
+    let h = welt();
+    h.offen = false;
+    h.gefangen = false;
     crate::klang::flush();
 }
 fn schliesse_fenster() {

@@ -484,8 +484,9 @@ pub(crate) struct Zustand {
 
 impl Zustand {
     /// `herd_senden(fenster)` öffnet die Ereignisquelle nach einem `geschlossen` wieder (wie `ui_senden` mit `baum`/`fenster`).
-    pub(crate) fn theke_wieder_offen(&mut self) {
-        self.theke.zu = false;
+    /// Liefert, ob sie zu war.
+    pub(crate) fn theke_wieder_offen(&mut self) -> bool {
+        std::mem::replace(&mut self.theke.zu, false)
     }
 }
 

@@ -446,10 +446,12 @@ const HERD_LAUFZEIT = {
     this.hk.e.paket_voll();     // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
     this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
   },
-  // Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153)
+  // Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153);
+  // der Mausfang endet mit dem Fenster (SPEC §18.3)
   herdFensterZu(h) {
     this.schallAus();
     h.offen = false;
+    h.gefangen = false;
     this.klangFlush();
   },
   herdSchliesseFenster(h) {

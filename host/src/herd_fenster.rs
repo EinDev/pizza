@@ -19,7 +19,7 @@
 //!
 //! Die reinen Teile (Tastennamen, Takt-Planung, Koordinaten, Takt-JSON) sind fensterfrei und werden ohne Fenster getestet.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
@@ -154,6 +154,12 @@ pub struct Eingabe {
     rad: f64,
     pub gefangen: bool,
     gefangen_gemeldet: bool,
+    /// Gerade erst gefangen: der nächste Takt trägt den Klick, `gefangen` meldet erst der danach (SPEC §18.3).
+    fang_neu: bool,
+    /// Rad-Knopf eben losgelassen: die nächste Raste ist sein Nachhall ([`Eingabe::rad_knopf`]).
+    rad_nachhall: bool,
+    /// Tasten, die schon unten waren, als das Fenster den Fokus bekam ([`Eingabe::vor_fokus`]).
+    vor_fokus: HashSet<PhysicalKey>,
 }
 
 impl Eingabe {
@@ -194,14 +200,49 @@ impl Eingabe {
         }
     }
 
+    /// Eine Raste vom Fenstersystem (Vorzeichen wie [`Eingabe::rad`]).
+    pub fn raste(&mut self, r: f64) {
+        if !std::mem::take(&mut self.rad_nachhall) {
+            self.rad(r);
+        }
+    }
+
+    /// X11-Geräte ohne feines Rollen (XTEST, Fernsteuerung) melden das Rad als Knöpfe 4 … 7, und winit 0.30 macht daraus
+    /// je Raste zwei `MouseWheel`: beim Drücken und beim Loslassen. Der rohe Knopf kommt jeweils davor – die Raste nach dem
+    /// Loslassen entfällt. Mäuse mit Rollachse melden hier nichts.
+    pub fn rad_knopf(&mut self, unten: bool) {
+        self.rad_nachhall = !unten;
+    }
+
+    /// Der Klick hat die Maus gefangen.
+    pub fn fang(&mut self) {
+        self.gefangen = true;
+        self.fang_neu = true;
+    }
+
+    /// Gehört ein Drücken zu einer Taste, die schon vor dem Fokus unten war? winit meldet sie bei Fokusgewinn künstlich als
+    /// gedrückt und danach auch ihre erste Wiederholung ohne `repeat`. Wie im Browser gilt sie als losgelassen, bis sie
+    /// wirklich neu gedrückt wird.
+    pub fn vor_fokus(&mut self, taste: PhysicalKey, unten: bool, kuenstlich: bool) -> bool {
+        if !unten {
+            self.vor_fokus.remove(&taste);
+            return false;
+        }
+        if kuenstlich {
+            self.vor_fokus.insert(taste);
+        }
+        self.vor_fokus.contains(&taste)
+    }
+
     /// Fokusverlust: alles losgelassen.
     pub fn loslassen(&mut self) {
+        self.vor_fokus.clear();
         self.gehalten.clear();
         self.knoepfe = 0;
     }
 
     /// `{"typ":"takt","anzahl":n,"tasten":[…],"maus":[x,y],"knoepfe":k}`, dazu nur bei Bedarf `"bewegung":[dx,dy]`,
-    /// `"rad":r` (≠ 0) und `"gefangen":…` (bei Wechsel) – wie `zeichner.js`; setzt die „kurz“-Mengen und Summen zurück.
+    /// `"rad":r` (≠ 0) und `"gefangen":…` (bei Wechsel, frühestens im Takt nach dem fangenden Klick) – wie `zeichner.js`; setzt die „kurz“-Mengen und Summen zurück.
     pub fn takt_json(&mut self, anzahl: u32) -> String {
         let mut tasten: Vec<&String> = self.gehalten.iter().collect();
         tasten.extend(self.kurz.iter().filter(|k| !self.gehalten.contains(k)));
@@ -220,7 +261,7 @@ impl Eingabe {
         if self.rad != 0.0 {
             s.push_str(&format!(",\"rad\":{}", json_zahl(self.rad)));
         }
-        if self.gefangen != self.gefangen_gemeldet {
+        if !std::mem::take(&mut self.fang_neu) && self.gefangen != self.gefangen_gemeldet {
             s.push_str(if self.gefangen { ",\"gefangen\":true" } else { ",\"gefangen\":false" });
             self.gefangen_gemeldet = self.gefangen;
         }
@@ -366,6 +407,8 @@ pub fn offscreen_takte(bis: u64) -> std::collections::VecDeque<String> {
 #[derive(Debug)]
 pub enum AnFenster {
     Fenster { titel: String, breite: f64, hoehe: f64 },
+    /// `setzeTitel` am offenen Fenster.
+    Titel(String),
     Bild(Vec<u8>),
     Schliesse,
     /// `herd.mausFangen(an)`: Wunsch des Programms (der nächste Klick fängt die Maus, `nein` gibt sie frei).
@@ -373,9 +416,10 @@ pub enum AnFenster {
     Fertig(i32),
 }
 
-/// Vorprüfung vor dem ersten Wasm-Befehl (K-130 wie K-096): Anzeige da, Ereignisschleife erzeugbar, Grafikadapter da.
-/// `Err((meldung, detail))` → Abbruch mit Exit 2. Testhilfen: `PIZZA_TEST_OHNE_ANZEIGE=1`, `PIZZA_TEST_OHNE_GRAFIK=1`
-/// (vor jedem Zugriff auf Anzeige/GPU).
+/// Vorprüfung vor dem ersten Wasm-Befehl (K-130 wie K-096): Anzeige da, Tastaturbibliotheken da (Linux), Ereignisschleife
+/// erzeugbar, Grafikadapter da.
+/// `Err((meldung, detail))` → Abbruch mit Exit 2. Testhilfen: `PIZZA_TEST_OHNE_ANZEIGE=1`, `PIZZA_TEST_OHNE_GRAFIK=1`,
+/// `PIZZA_TEST_OHNE_XKB=1` (vor jedem Zugriff auf Anzeige/GPU).
 pub fn vorpruefung() -> Result<EventLoop<AnFenster>, (&'static str, Option<String>)> {
     if std::env::var_os("PIZZA_TEST_OHNE_ANZEIGE").is_some() {
         return Err((crate::anzeige::HERD_KEINE_ANZEIGE, Some("PIZZA_TEST_OHNE_ANZEIGE".into())));
@@ -383,12 +427,38 @@ pub fn vorpruefung() -> Result<EventLoop<AnFenster>, (&'static str, Option<Strin
     if std::env::var_os("PIZZA_TEST_OHNE_GRAFIK").is_some() {
         return Err((crate::anzeige::HERD_KEINE_GRAFIK, Some("PIZZA_TEST_OHNE_GRAFIK".into())));
     }
+    if std::env::var_os("PIZZA_TEST_OHNE_XKB").is_some() {
+        return Err((crate::anzeige::HERD_KEIN_XKB, Some("PIZZA_TEST_OHNE_XKB".into())));
+    }
     if !crate::anzeige::anzeige_vorhanden() {
         return Err((crate::anzeige::HERD_KEINE_ANZEIGE, None));
     }
+    #[cfg(target_os = "linux")]
+    xkb_da().map_err(|d| (crate::anzeige::HERD_KEIN_XKB, Some(d)))?;
     let el = EventLoop::<AnFenster>::with_user_event().build().map_err(|e| (crate::anzeige::HERD_KEINE_ANZEIGE, Some(e.to_string())))?;
     adapter_da().map_err(|d| (crate::anzeige::HERD_KEINE_GRAFIK, Some(d)))?;
     Ok(el)
+}
+
+/// Lassen sich die Tastaturbibliotheken laden, die winit per `dlopen` holt? Fehlt eine, bricht winit mit einer Panik ab statt
+/// mit einem Fehler – deshalb vorher nachsehen. libxkbcommon-x11 nur unter X11 (winit nimmt Wayland, sobald es da ist).
+#[cfg(target_os = "linux")]
+fn xkb_da() -> Result<(), String> {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    extern "C" {
+        fn dlopen(datei: *const c_char, flags: c_int) -> *mut c_void;
+    }
+    const RTLD_NOW: c_int = 2;
+    let laedt = |n: &CStr| !unsafe { dlopen(n.as_ptr(), RTLD_NOW) }.is_null();
+    let gesetzt = |n: &str| std::env::var_os(n).is_some_and(|v| !v.is_empty());
+    let x11 = !gesetzt("WAYLAND_DISPLAY") && !gesetzt("WAYLAND_SOCKET");
+    if !laedt(c"libxkbcommon.so.0") && !laedt(c"libxkbcommon.so") {
+        return Err("libxkbcommon.so.0 lässt sich nicht laden".into());
+    }
+    if x11 && !laedt(c"libxkbcommon-x11.so.0") && !laedt(c"libxkbcommon-x11.so") {
+        return Err("libxkbcommon-x11.so.0 lässt sich nicht laden".into());
+    }
+    Ok(())
 }
 
 /// Gibt es irgendeinen Grafikadapter (GPU oder Software)? Wegwerf-Instanz, ohne Fläche, ohne Zeichnen.
@@ -437,6 +507,7 @@ where
                 breite: json_feld_zahl(json, "breite").unwrap_or(640.0),
                 hoehe: json_feld_zahl(json, "hoehe").unwrap_or(360.0),
             },
+            "titel" => AnFenster::Titel(json_feld_text(json, "titel").unwrap_or_default()),
             "bild" => match paket {
                 Some(b) => AnFenster::Bild(b.to_vec()),
                 None => return,
@@ -588,7 +659,7 @@ impl App {
         let ok = f.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| f.set_cursor_grab(CursorGrabMode::Confined)).is_ok();
         if ok {
             f.set_cursor_visible(false);
-            self.eingabe.gefangen = true;
+            self.eingabe.fang();
         }
     }
 
@@ -672,6 +743,12 @@ impl ApplicationHandler<AnFenster> for App {
     fn user_event(&mut self, el: &ActiveEventLoop, e: AnFenster) {
         match e {
             AnFenster::Fenster { titel, breite, hoehe } => self.oeffne(el, &titel, breite, hoehe),
+            AnFenster::Titel(t) => {
+                // Hat der Nutzer das Fenster eben geschlossen (`geschlossen` ist unterwegs), bleibt es zu.
+                if let Some(f) = self.fenster.as_ref() {
+                    f.set_title(&t);
+                }
+            }
             AnFenster::Bild(p) => {
                 // Zeichnen und präsentieren (vsync), danach den nächsten Takt anfordern (HERD.md §7.1).
                 self.ausstehend = false;
@@ -719,8 +796,8 @@ impl ApplicationHandler<AnFenster> for App {
                 self.gib_maus_frei();
                 self.eingabe.loslassen();
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if event.repeat {
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+                if event.repeat || self.eingabe.vor_fokus(event.physical_key, event.state == ElementState::Pressed, is_synthetic) {
                     return;
                 }
                 // Esc gibt die gefangene Maus frei und geht nicht ans Programm (wie der Browser)
@@ -757,10 +834,10 @@ impl ApplicationHandler<AnFenster> for App {
             WindowEvent::CursorLeft { .. } => self.zeiger = None,
             WindowEvent::MouseWheel { delta, .. } => {
                 let s = self.fenster.as_ref().map(|f| f.scale_factor()).unwrap_or(1.0).max(0.1);
-                self.eingabe.rad(match delta {
-                    MouseScrollDelta::LineDelta(_, y) => -y as f64,
-                    MouseScrollDelta::PixelDelta(p) => -p.y / s / 100.0,
-                });
+                match delta {
+                    MouseScrollDelta::LineDelta(_, y) => self.eingabe.raste(-y as f64),
+                    MouseScrollDelta::PixelDelta(p) => self.eingabe.rad(-p.y / s / 100.0),
+                }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let bit = match button {
@@ -793,10 +870,13 @@ impl ApplicationHandler<AnFenster> for App {
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, e: DeviceEvent) {
         // Rohbewegung der Maus nur, solange sie gefangen ist (sonst zählt die Zeigerbewegung im Fenster)
-        if let DeviceEvent::MouseMotion { delta } = e {
-            if self.eingabe.gefangen {
-                self.eingabe.bewegung(delta.0, delta.1);
+        match e {
+            DeviceEvent::MouseMotion { delta } if self.eingabe.gefangen => self.eingabe.bewegung(delta.0, delta.1),
+            // Knopfnummern sind je System verschieden, 4 … 7 = Rad gilt nur unter X11
+            DeviceEvent::Button { button: 4..=7, state } if cfg!(target_os = "linux") => {
+                self.eingabe.rad_knopf(state == ElementState::Pressed);
             }
+            _ => {}
         }
     }
 
@@ -910,6 +990,58 @@ mod tests {
         assert_eq!(e.takt_json(1), "{\"typ\":\"takt\",\"anzahl\":1,\"tasten\":[],\"maus\":[0,0],\"knoepfe\":0}");
         e.gefangen = false;
         assert_eq!(e.takt_json(1), "{\"typ\":\"takt\",\"anzahl\":1,\"tasten\":[],\"maus\":[0,0],\"knoepfe\":0,\"gefangen\":false}");
+    }
+
+    #[test]
+    fn fang_meldet_erst_der_takt_nach_dem_klick() {
+        // SPEC §18.3: `mausGefangen()` ist im Takt des fangenden Klicks noch nein
+        let mut e = Eingabe::default();
+        e.fang();
+        e.knopf(1, true);
+        assert_eq!(e.takt_json(1), "{\"typ\":\"takt\",\"anzahl\":1,\"tasten\":[],\"maus\":[0,0],\"knoepfe\":1}");
+        assert_eq!(e.takt_json(1), "{\"typ\":\"takt\",\"anzahl\":1,\"tasten\":[],\"maus\":[0,0],\"knoepfe\":1,\"gefangen\":true}");
+        e.gefangen = false;
+        assert!(e.takt_json(1).ends_with(",\"gefangen\":false}"));
+        // gleich wieder frei: es gibt nichts zu melden
+        e.fang();
+        e.gefangen = false;
+        assert!(!e.takt_json(1).contains("gefangen"));
+        assert!(!e.takt_json(1).contains("gefangen"));
+    }
+
+    #[test]
+    fn vor_dem_fokus_gehaltene_taste_gilt_erst_neu_gedrueckt() {
+        use winit::keyboard::KeyCode;
+        let mut e = Eingabe::default();
+        let a = PhysicalKey::Code(KeyCode::KeyA);
+        assert!(!e.vor_fokus(a, true, false)); // wirklich gedrückt
+        e.loslassen();
+        assert!(e.vor_fokus(a, true, true)); // Fokus zurück: künstlich gedrückt …
+        assert!(e.vor_fokus(a, true, false)); // … und die Wiederholung der gehaltenen Taste
+        assert!(!e.vor_fokus(PhysicalKey::Code(KeyCode::KeyB), true, false));
+        assert!(!e.vor_fokus(a, false, false));
+        assert!(!e.vor_fokus(a, true, false)); // neu gedrückt
+        // Fokus wieder weg, dort losgelassen: das nächste Drücken zählt
+        assert!(e.vor_fokus(a, true, true));
+        e.loslassen();
+        assert!(!e.vor_fokus(a, true, false));
+    }
+
+    #[test]
+    fn rad_als_knopf_zaehlt_je_raste_einmal() {
+        let mut e = Eingabe::default();
+        // XTEST: roh gedrückt, Raste, roh losgelassen, Raste (Nachhall)
+        for _ in 0..2 {
+            e.rad_knopf(true);
+            e.raste(-1.0);
+            e.rad_knopf(false);
+            e.raste(-1.0);
+        }
+        assert!(e.takt_json(1).contains("\"rad\":-2"));
+        // Maus mit Rollachse: nur Rasten
+        e.raste(1.0);
+        e.raste(1.0);
+        assert!(e.takt_json(1).contains("\"rad\":2"));
     }
 
     #[test]
