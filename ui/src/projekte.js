@@ -610,7 +610,7 @@ export async function erstelleProjekte({ speicher, willkommen, ablage = null, ka
       if (!p.teilenSchluessel) { p.teilenSchluessel = erzeuge(); await speichereRec(p, ["teilenSchluessel"]); }
       return p.teilenSchluessel;
     },
-    // ----- Android-App (android-dialog.js): { name?, symbol? (PNG), kennung? } – gehört zum Projekt hier, nicht zu ZIP oder Link -----
+    // ----- Android-App (android-dialog.js): { name?, symbol? (PNG), kennung?, schluessel? (Fingerabdruck) } – gehört zum Projekt hier, nicht zu ZIP oder Link -----
     setzeApp(felder, id = rec().id) {
       const p = datensatz(id);
       if (!p) return;

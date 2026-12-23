@@ -2947,6 +2947,41 @@ Listenwert); Interpreter und Wasm-Laufzeit senden bitgleiche `ui`-Nachrichten; R
 - **Betroffen:** SPEC §11, §11.3, §14.4; `site/js/pizza/std/json.js`, `laufzeit/src/json.rs`, `ui/src/woerter.js`, Doku `std-json`;
   Tests `tests/faelle/json-*`, `tests/wasm/json.js`. Hosts und HOST-ABI unverändert. **Status:** umgesetzt.
 
+### K-189 Android-Angaben in `pizza.json`, vorhandene Signaturschlüssel (PKCS#12)
+
+**Frage:** Eine App, die schon anderswo gebaut und installiert ist, soll als pizza-Programm weiterleben und als Update angenommen werden.
+Android verlangt dafür denselben Paketnamen, dasselbe Zertifikat und einen Versionscode, der nicht kleiner ist.
+
+**Entscheidung:**
+- `pizza.json` bekommt das freiwillige Objekt **`android`** (Felder, Regeln und Texte: SPEC §2.1). Eine Regel im Lader (`pruefeAndroid`), die auch
+  Editor und Dialog benutzen; Interpreter, Compiler und CLI melden P0015 gleich. Zur Laufzeit liest es niemand. Beim Paketnamen gilt, was
+  Android prüft: Java-Schlüsselwörter als Stück sind erlaubt (es gibt solche Apps), `_` am Anfang nicht.
+- Der Dialog füllt seine Felder aus `android` vor. Änderungen daran gelten für diesen Bau; Name und Symbol merkt sich der Playground wie bisher nur
+  dann am Projekt, wenn `pizza.json` sie nicht nennt. Ein fester Paketname ist zugleich die Kennung der App. Baut man mit kleinerem
+  Versionscode oder anderem Schlüssel als zuletzt, fragt der Dialog nach.
+- **Vorhandener Schlüssel:** PKCS#12 (`.p12`, `.pfx`, `.keystore` von keytool) mit Passwort, RSA 2048 … 4096 und EC P-256. Unterschrieben wird
+  mit dem **Original-Zertifikat** aus der Datei, byte-gleich, v2 und v3 (ECDSA bzw. RSA PKCS#1 v1.5, je SHA-256). JKS, JCEKS und PEM: Meldung mit dem
+  Umwandlungsbefehl. Je Projekt wählbar; der Dialog zeigt den SHA-256-Fingerabdruck des Zertifikats wie keytool.
+- **Lesen** in `js/p12.js` ohne Abhängigkeiten, geladen erst beim Öffnen einer solchen Datei: PBES2 (PBKDF2; AES-128/256, 3DES) über WebCrypto; die
+  Ableitung aus RFC 7292, SHA-1/SHA-256, 3DES und RC2 selbst geschrieben. RC2 braucht es, weil keytool bis Java 15 und OpenSSL 1 die Zertifikate
+  mit RC2-40 verschlüsseln. AES-192 fehlt (Chrome kann es nicht), ebenso HMAC-SHA-384/512 und PBMAC1 als Prüfsumme.
+- **Geheimnisse:** Das Passwort lebt nur im Feld und im Aufruf; das Feld ist danach leer. Der private Schlüssel liegt als **nicht auslesbarer
+  CryptoKey** in der IndexedDB, eine Sicherung davon gibt es deshalb nicht (die Datei hat der Nutzer). Fehlertexte nennen nie Inhalte. Am Projekt steht
+  nur der Fingerabdruck, und der reist nicht mit ZIP oder Link. Fehlt der gewählte Schlüssel, wird nicht still mit einem anderen unterschrieben.
+- **Fremde Dateien:** höchstens 1 MiB, 200 Einträge, begrenzte Verschachtelung; Rechenschritte werden gebucht, bevor sie beginnen (4 Mio. in
+  JavaScript, 10 Mio. PBKDF2 je Datei), und lange Ableitungen geben zwischendurch die Seite frei.
+- **Bisherige Unterschrift der installierten App:** War sie nur mit v1 (JAR) signiert, geht das Update trotzdem: Android vergleicht die
+  Zertifikate, nicht das Verfahren. **Schlüsselwechsel** (v3 mit Herkunftsnachweis) schreibt der Packer nicht. Bei so einer App gilt je nach
+  Android-Version der alte oder der neue Schlüssel als ihrer (Android 8 kennt nur den alten); ein Update klappt nur, wo der geladene der dort
+  geltende ist. Apps mit mehreren Unterzeichnern gehen nicht. Aus dem Play Store installierte Apps sind meist mit Googles Schlüssel signiert
+  (Play App Signing); der eigene Upload-Schlüssel passt dann nicht.
+- `uebernahme` wird hier nur geprüft und mitgegeben: Der Packer legt **`assets/uebernahme.json`** neben das Programm, nur wenn das Objekt gesetzt ist
+  (UTF-8, ungepackt, genau die bekannten Felder in der Reihenfolge `kammer`, `namensraum`, `einstellungen`, `webspeicher`, fehlende weggelassen). Die
+  Übernahme der Daten in der Hülle kommt mit K-190.
+
+**Belege:** `ui/test/p12.mjs`, `ui/test/apk.mjs`, `ui/test/android.mjs`, API-Test „Projekte (K-189)“, `pruefstand/faelle/a19-projekte.js`,
+`e2e/tests/24-android-dialog.test.mjs`, mit den echten Werkzeugen `host/test-apk-js.js`. Nicht geprüft: das Update auf einem Gerät.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

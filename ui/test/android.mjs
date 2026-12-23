@@ -2,7 +2,7 @@
 // aktualisierenden App, Laden der Vorlage mit Fortschritt, Fehlertexte; dazu das Feld `app` am Projekt (projekte.js).
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { leseApps, merkeApps, ergaenzeSicherung, appsAusSicherung, appWahl, fetchMitFortschritt, androidFehlertext, APPS } from "../src/android-dialog.js";
+import { leseApps, merkeApps, ergaenzeSicherung, appsAusSicherung, appWahl, fetchMitFortschritt, androidFehlertext, androidAngaben, zeigeAbdruck, APPS } from "../src/android-dialog.js";
 import { erstelleProjekte } from "../src/projekte.js";
 import { speicherAblage } from "../src/ablage.js";
 
@@ -101,6 +101,27 @@ const app = (kennung, name, schluessel = "F1", gesichert = false) => ({ kennung,
   await assert.rejects(lade(10, offline), (e) => e.code === "VORLAGE_LADEN" && /Internetverbindung/.test(androidFehlertext(e)));
   const abriss = async () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(3)); }, pull(c) { c.error(new TypeError("network error")); } }));
   await assert.rejects(lade(10, abriss), (e) => e.code === "VORLAGE_LADEN");
+}
+
+// ---------- Fester Paketname, Version, android in pizza.json (K-189) ----------
+{
+  globalThis.PizzaLang = require("../../site/js/pizza.js");
+  const { leseProjektdateiLokal, pruefeProjektdatei, aendereProjektdatei } = await import("../src/projekt.js");
+  const leer = { paket: "", versionCode: "", versionName: "", name: "X" };
+  assert.deepEqual(androidAngaben(leer), { name: "X" });
+  assert.deepEqual(androidAngaben({ ...leer, paket: " dev.ein.x ", versionCode: " 5", versionName: "2.0" }), { paket: "dev.ein.x", versionCode: 5, versionName: "2.0", name: "X" });
+  assert.throws(() => androidAngaben({ ...leer, paket: "nur" }), /^Error: „nur“ ist kein gültiger Paketname/);
+  for (const v of ["0", "5.5", "abc", "-1", "2100000001", "99999999999"]) assert.throws(() => androidAngaben({ ...leer, versionCode: v }), /Der Versionscode muss eine Ganzzahl/, v);
+  const text = '{"pizza":1,"android":{"paket":"dev.ein.x","versionCode":5}}';
+  assert.deepEqual(leseProjektdateiLokal(text).android, { paket: "dev.ein.x", versionCode: 5 });
+  assert.equal(pruefeProjektdatei('{"pizza":1,"android":{"paket":"x"}}'), 'PizzaFehler P0015: pizza.json ist ungültig: "android.paket" ist kein gültiger Paketname (z. B. dev.beispiel.app).');
+  assert.equal(pruefeProjektdatei('{"pizza":1,"android":{"symbol":"fehlt.png"}}'), null, "ob die Datei da ist, prüft der Lader");
+  assert.deepEqual(JSON.parse(aendereProjektdatei(text, { name: "Neu" })).android, { paket: "dev.ein.x", versionCode: 5 }, "Umbenennen behält android");
+  const s = neuerSpeicher();
+  merkeApps(s, [app("dev.ein.x", "Fest"), app("p1", "Eins")]);
+  assert.deepEqual(leseApps(s).map((a) => a.kennung), ["dev.ein.x", "p1"]);
+  assert.equal(appWahl({ projektId: "p2", kennung: "dev.ein.x", name: "Y", apps: leseApps(s), fingerabdruck: "F1", belegt: new Set() }).vorwahl, "dev.ein.x");
+  assert.equal(zeigeAbdruck("0aff12"), "0A:FF:12");
 }
 
 // ---------- Fehlertexte ----------

@@ -177,7 +177,15 @@ Abhängigkeiten): Vorlage laden und prüfen → Platzhalter im Binär-Manifest e
   Zertifikat ohne persönliche Angaben. Android nimmt Updates nur mit demselben Zertifikat an; deshalb gibt es eine Sicherungsdatei
   (`PizzaApk.schluessel.sichern`/`laden`). Sie ist **nicht verschlüsselt** und geheim zu halten.
 
-Tests: `node ui/test/apk.mjs` (Format, ohne SDK), `node host/test-apk-js.js` (aapt2, apksigner, zipalign; mit `PIZZA_APK_GERAET=1`
+- **Vorhandene Schlüssel und fester Paketname (K-189):** `PizzaApk.schluessel.oeffne(bytes, passwort)` liest PKCS#12-Dateien (`site/js/p12.js`,
+  erst dann geladen; RSA 2048 … 4096, EC P-256) samt Original-Zertifikat, `merke`/`fremde`/`vergiss` verwalten sie als nicht auslesbare
+  CryptoKeys. Die Option `paket` ersetzt die Kennung aus der `projektId`. Der Dialog füllt `paket`, `versionCode`, `versionName`,
+  Name und Symbol aus `android` in `pizza.json` vor.
+- **`assets/uebernahme.json`** (nur mit `android.uebernahme`, für K-190): UTF-8-JSON ohne BOM, ungepackt, z. B.
+  `{"kammer":"altdaten","namensraum":"verzugsrechner","einstellungen":"fall","webspeicher":"https://appassets.androidplatform.net"}`.
+  `kammer` immer, `namensraum` optional, von den beiden Quellen mindestens eine; nur diese Felder, alles Texte.
+
+Tests: `node ui/test/apk.mjs` (Format, ohne SDK), `node ui/test/p12.mjs` (Schlüsseldateien), `node host/test-apk-js.js` (aapt2, apksigner, zipalign; mit `PIZZA_APK_GERAET=1`
 auch Installation und Update auf dem verbundenen Gerät).
 
 **Dialog** (`ui/src/exe-dialog.js`, `ui/src/android-dialog.js`): Android ist auf Android-Handys vorgewählt. Name und Symbol (jedes Bild,

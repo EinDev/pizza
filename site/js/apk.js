@@ -4,8 +4,10 @@
  *
  *   PizzaApk.baue(vorlage, pkarton, optionen)   → Promise<Uint8Array>  (optionen.alsTeile: Uint8Array[] für `new Blob(teile)`,
  *                                                 spart auf Handys die Kopie der ganzen Datei)
- *     optionen: { name, projektId, schluessel, versionCode?, versionName?, symbol? (PNG-Bytes) }
+ *     optionen: { name, projektId, schluessel, paket? (fester Paketname statt projektId), versionCode?, versionName?, symbol? (PNG-Bytes),
+ *                 uebernahme? (`android.uebernahme` aus pizza.json, wird zu assets/uebernahme.json; K-190) }
  *   PizzaApk.anwendungsId(projektId)            → Promise<"pizza.app.p<hash>"> (gleiches Projekt = gleiche App)
+ *   PizzaApk.paketname({ paket?, projektId? })  → Promise<string>: der feste Paketname (geprüft) oder die Kennung aus der Projekt-ID
  *   PizzaApk.anzeigename(name)                  → Name unter dem App-Symbol (bereinigt, ≤ 80 Zeichen, nie leer)
  *   PizzaApk.versionCode(letzter?)              → Nummer für den nächsten Bau: Minuten seit 2020, aber immer höher als `letzter`
  *   PizzaApk.pruefeUmgebung()                   → wirft (code KEIN_WEBCRYPTO, BROWSER_ZU_ALT), wenn hier keine APK gebaut werden kann
@@ -14,15 +16,22 @@
  *   PizzaApk.schluessel.sichern()               → Promise<Blob> (Sicherungsdatei, Name: PizzaApk.schluessel.DATEINAME)
  *   PizzaApk.schluessel.laden(datei, { ersetzen }?) → Promise<Schluessel>; datei = Blob/File, Bytes oder Text. Liegt schon ein
  *                                                 anderer Schlüssel hier, Fehler SCHLUESSEL_VORHANDEN, außer bei ersetzen: true
+ *   Vorhandene Schlüssel (K-189), zusätzlich zum eigenen des Browsers; Schluessel hat dann auch { fremd: true, alias, art }:
+ *   PizzaApk.schluessel.erkenne(bytes)          → 'sicherung' | 'p12'; wirft bei anderen Formaten (JKS, PEM) mit dem Umwandlungsbefehl
+ *   PizzaApk.schluessel.oeffne(bytes, passwort) → Promise<Schluessel[]> aus einer PKCS#12-Datei (js/p12.js), noch nicht gemerkt
+ *   PizzaApk.schluessel.merke(schluessel)       → Promise<Schluessel> (dauerhaft: false, wenn IndexedDB gesperrt ist)
+ *   PizzaApk.schluessel.fremde()                → Promise<Schluessel[]>; vergiss(fingerabdruck) → Promise
  *
- * Fehler tragen `.code`: KEIN_WEBCRYPTO, BROWSER_ZU_ALT, VORLAGE_UNGUELTIG, SCHLUESSEL_UNGUELTIG, SCHLUESSEL_VORHANDEN, SYMBOL_UNGUELTIG.
+ * Fehler tragen `.code`: KEIN_WEBCRYPTO, BROWSER_ZU_ALT, VORLAGE_UNGUELTIG, SCHLUESSEL_UNGUELTIG, SCHLUESSEL_VORHANDEN, PASSWORT_FALSCH,
+ * SYMBOL_UNGUELTIG, PAKET_UNGUELTIG.
  *
  * Ablauf: ZIP lesen → AndroidManifest.xml (Binär-XML) umschreiben → ZIP neu schreiben (feste Zeiten, Ausrichtung 4 Byte,
- * gespeicherte .so 16 KiB) → APK Signature Scheme v2 und v3 (ECDSA P-256, SHA-256, WebCrypto) → Datei.
+ * gespeicherte .so 16 KiB) → APK Signature Scheme v2 und v3 (ECDSA P-256 oder RSA, SHA-256, WebCrypto) → Datei.
  * Bis auf die Signatur (ECDSA würfelt) sind gleiche Eingaben byte-gleich.
  *
  * Der Schlüssel entsteht im Browser und liegt nur in dessen IndexedDB (Datenbank „pizza-android“). Android ersetzt eine
- * installierte App nur durch eine mit DEMSELBEN Zertifikat – deshalb wird es mitgesichert und nie neu ausgestellt.
+ * installierte App nur durch eine mit DEMSELBEN Zertifikat – deshalb wird es mitgesichert und nie neu ausgestellt. Vorhandene
+ * Schlüssel liegen daneben als nicht auslesbare CryptoKeys mit ihrem Original-Zertifikat; das Passwort wird nirgends behalten.
  */
 (function (wurzel, fabrik) {
   if (typeof module === 'object' && module.exports) module.exports = fabrik();
@@ -31,7 +40,7 @@
   'use strict';
 
   const PAKET = 'pizza.vorlage', NAME = 'PIZZA_NAME', VERSION = 'PIZZA_VERSION'; // Platzhalter im Manifest der Vorlage
-  const PROGRAMM = 'assets/programm.pkarton';
+  const PROGRAMM = 'assets/programm.pkarton', UEBERNAHME = 'assets/uebernahme.json';
   const utf8 = new TextEncoder();
 
   function fehler(code, text) { const e = new Error(text); e.code = code; return e; }
@@ -352,8 +361,10 @@
   const SPKI_KOPF = new Uint8Array([0x30, 0x59, 0x30, 0x13, 6, 7, 0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1, 6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7, 3, 0x42, 0, 4]);
   const ECDSA_SHA256 = new Uint8Array([0x30, 10, 6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 2]);
 
-  /** WebCrypto liefert r‖s, X.509 und APK wollen SEQUENCE { r, s }. */
+  const istRsa = (privat) => privat.algorithm.name === 'RSASSA-PKCS1-v1_5';
+  /** WebCrypto liefert bei ECDSA r‖s, X.509 und APK wollen SEQUENCE { r, s }; RSA (PKCS#1 v1.5) passt so. */
   async function signiere(privat, daten) {
+    if (istRsa(privat)) return new Uint8Array(await krypto().subtle.sign('RSASSA-PKCS1-v1_5', privat, daten));
     const s = new Uint8Array(await krypto().subtle.sign(SIGNATUR, privat, daten));
     return der(0x30, derZahl(s.subarray(0, 32)), derZahl(s.subarray(32)));
   }
@@ -511,10 +522,85 @@
     return s;
   }
 
+  // ---------------------------------------------------------------- Vorhandene Schlüssel (PKCS#12 von keytool, Android Studio, OpenSSL)
+  const FREMD = 'fremd:', fremdHier = new Map(); // Fingerabdruck → Eintrag, wenn IndexedDB gesperrt ist
+  const p12Url = typeof document !== 'undefined' && document.currentScript && document.currentScript.src
+    ? document.currentScript.src.replace(/apk\.js(?=([?#].*)?$)/, 'p12.js') : 'js/p12.js';
+  let p12Laden = null;
+  function ladeP12() {
+    if (typeof module === 'object' && module.exports) return Promise.resolve(require('./p12.js'));
+    p12Laden = p12Laden || new Promise((ok, nein) => {
+      const s = document.createElement('script');
+      s.src = p12Url;
+      s.onload = () => (self.PizzaP12 ? ok(self.PizzaP12) : s.onerror());
+      s.onerror = () => { p12Laden = null; s.remove(); nein(new Error('Der Leser für Schlüsseldateien (js/p12.js) ließ sich nicht laden. Prüf die Internetverbindung und versuch es noch einmal.')); };
+      document.head.appendChild(s);
+    });
+    return p12Laden;
+  }
+
+  function erkenne(datei) {
+    const b = alsBytes(datei, 'Schlüsseldatei'), magie = hex(b.subarray(0, 4)), text = new TextDecoder().decode(b.subarray(0, 64));
+    const nein = (grund) => fehler('SCHLUESSEL_UNGUELTIG', grund);
+    if (magie === 'feedfeed' || magie === 'cececece') {
+      throw nein('Diese Datei hat das alte Format ' + (magie[0] === 'f' ? 'JKS' : 'JCEKS') + '. Wandle sie einmal um und lade dann neu.p12: ' +
+        'keytool -importkeystore -srckeystore <deine Datei> -destkeystore neu.p12 -deststoretype PKCS12');
+    }
+    if (/^\s*-----BEGIN/.test(text)) throw nein('Diese Datei ist im PEM-Format. Schlüssel und Zertifikat zusammen ergeben eine .p12: openssl pkcs12 -export -inkey schluessel.pem -in zertifikat.pem -out neu.p12');
+    if (/^(\ufeff)?\s*\{/.test(text)) return 'sicherung';
+    if (b[0] === 0x30) return 'p12';
+    throw nein('Diese Datei ist keine Schlüsseldatei. Möglich sind .p12, .pfx und .keystore (PKCS#12) oder die Sicherung aus dem Playground (.json).');
+  }
+
+  const alsSchluessel = ({ privat, zertifikat, oeffentlich, alias, fingerabdruck, erstellt }, dauerhaft) =>
+    ({ privat, oeffentlich, zertifikat, fingerabdruck, erstellt, alias, art: istRsa(privat) ? 'RSA' : 'EC', fremd: true, dauerhaft, neu: false });
+
+  async function oeffneFremd(datei, passwort) {
+    krypto();
+    const bytes = alsBytes(datei, 'Schlüsseldatei');
+    if (erkenne(bytes) !== 'p12') throw fehler('SCHLUESSEL_UNGUELTIG', 'Diese Datei ist keine PKCS#12-Datei.');
+    const aus = [], liste = await (await ladeP12()).lies(bytes, passwort);
+    for (const { privat, zertifikat, spki, alias } of liste) {
+      aus.push(alsSchluessel({ privat, zertifikat, oeffentlich: spki, alias, fingerabdruck: hex(await sha256(zertifikat)), erstellt: new Date().toISOString() }, false));
+    }
+    return aus;
+  }
+
+  /** Eine Anfrage an den Schlüsselspeicher → ihr Ergebnis, sobald die Transaktion abgeschlossen ist. */
+  async function imLaden(modus, anfrage) {
+    const db = await oeffneDb();
+    try {
+      return await new Promise((ok, nein) => {
+        const tx = db.transaction(LADEN, modus), r = anfrage(tx.objectStore(LADEN));
+        tx.oncomplete = () => ok(r.result);
+        tx.onerror = tx.onabort = () => nein(tx.error || new Error('IndexedDB'));
+      });
+    } finally { db.close(); }
+  }
+  async function merkeFremd(s) {
+    const { privat, zertifikat, oeffentlich, alias, fingerabdruck, erstellt } = s;
+    const eintrag = { id: FREMD + fingerabdruck, privat, zertifikat, oeffentlich, alias, fingerabdruck, erstellt };
+    try {
+      await imLaden('readwrite', (l) => l.put(eintrag));
+      fremdHier.delete(fingerabdruck);
+      bitteBehalten();
+      return alsSchluessel(eintrag, true);
+    } catch (e) { fremdHier.set(fingerabdruck, eintrag); return alsSchluessel(eintrag, false); }
+  }
+  async function fremde() {
+    let da = [];
+    try { da = (await imLaden('readonly', (l) => l.getAll(IDBKeyRange.bound(FREMD, FREMD + '\uffff')))) || []; } catch (e) { /* nur die dieser Sitzung */ }
+    return [...da.map((e) => alsSchluessel(e, true)), ...[...fremdHier.values()].map((e) => alsSchluessel(e, false))];
+  }
+  async function vergiss(fingerabdruck) {
+    if (!fremdHier.delete(fingerabdruck)) await imLaden('readwrite', (l) => l.delete(FREMD + fingerabdruck));
+  }
+
   // ---------------------------------------------------------------- APK Signature Scheme v2 und v3
   /** Wert mit u32-Länge davor. */
   const lp = (...teile) => { const d = verbinde(teile); return verbinde([u32(d.length), d]); };
-  const ALG = 0x0201; // ECDSA mit SHA-256, Inhalt in 1-MiB-Stücken gehasht
+  // ECDSA bzw. RSA (PKCS#1 v1.5) mit SHA-256, Inhalt in 1-MiB-Stücken gehasht. Android nimmt 0x0103 für jede RSA-Länge.
+  const ALG_EC = 0x0201, ALG_RSA = 0x0103;
   const V2 = 0x7109871a, V3 = 0xf05368c0;
 
   /** Inhalts-Hash über die Abschnitte (je Liste von Teilen) – ohne die Datei je ganz zusammenzusetzen. */
@@ -543,8 +629,9 @@
   }
 
   async function signaturBlock(hash, s) {
-    const digests = lp(lp(u32(ALG), lp(hash))), zertifikate = lp(lp(s.zertifikat));
-    const unterschrift = async (daten) => lp(lp(u32(ALG), lp(await signiere(s.privat, daten))));
+    const alg = u32(istRsa(s.privat) ? ALG_RSA : ALG_EC);
+    const digests = lp(lp(alg, lp(hash))), zertifikate = lp(lp(s.zertifikat));
+    const unterschrift = async (daten) => lp(lp(alg, lp(await signiere(s.privat, daten))));
     // v2 trägt den Hinweis 0xbeeff00d = 3: „auch mit v3 signiert“ – entfernt jemand v3, merkt Android es.
     const d2 = verbinde([digests, zertifikate, lp(lp(u32(0xbeeff00d), u32(3)))]);
     const v2 = lp(lp(lp(d2), await unterschrift(d2), lp(s.oeffentlich)));
@@ -581,6 +668,27 @@
   }
   const istVersion = (v) => Number.isInteger(v) && v >= 1 && v <= HOECHSTE_VERSION;
 
+  /** Paketname wie Android ihn verlangt (dieselbe Regel wie `android.paket` in pizza.json, SPEC §2.1). */
+  async function paketname({ paket, projektId }) {
+    if (paket == null) return anwendungsId(projektId);
+    if (typeof paket !== 'string' || paket.length > 100 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(paket)) {
+      throw fehler('PAKET_UNGUELTIG', '„' + String(paket).slice(0, 100) + '“ ist kein gültiger Paketname (z. B. dev.beispiel.app).');
+    }
+    return paket;
+  }
+
+  /** `android.uebernahme` als Datei für die Hülle: nur die bekannten Felder, feste Reihenfolge (geprüft hat sie der Lader). */
+  function uebernahmeDatei(u) {
+    const aus = {};
+    for (const feld of ['kammer', 'namensraum', 'einstellungen', 'webspeicher']) {
+      if (u[feld] === undefined) continue;
+      if (typeof u[feld] !== 'string') throw new TypeError('PizzaApk: uebernahme.' + feld + ' muss ein Text sein.');
+      aus[feld] = u[feld];
+    }
+    if (!aus.kammer || !(aus.einstellungen || aus.webspeicher)) throw new TypeError('PizzaApk: uebernahme braucht kammer und eine Quelle.');
+    return utf8.encode(JSON.stringify(aus));
+  }
+
   async function baue(vorlage, pkarton, optionen) {
     const o = optionen || {};
     krypto();
@@ -593,13 +701,14 @@
     const versionName = o.versionName ? anzeigename(o.versionName) : jetzt.toISOString().slice(0, 16).replace('T', '.').replace(/-/g, '.').replace(':', '');
     const symbol = o.symbol == null ? null : alsBytes(o.symbol, 'Symbol');
     if (symbol) pruefeSymbol(symbol);
+    const uebernahme = o.uebernahme == null ? null : uebernahmeDatei(o.uebernahme);
 
     // Fremde Signaturen (v1) gelten nach dem Umbau nicht mehr.
-    const liste = lies('das ZIP-Archiv', () => leseZip(vorlage)).filter((e) => e.name !== PROGRAMM && !/^META-INF\/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))$/i.test(e.name));
+    const liste = lies('das ZIP-Archiv', () => leseZip(vorlage)).filter((e) => e.name !== PROGRAMM && e.name !== UEBERNAHME && !/^META-INF\/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))$/i.test(e.name));
     const suche = (name) => liste.findIndex((e) => e.name === name);
     const manifest = suche('AndroidManifest.xml');
     if (manifest < 0 || suche('classes.dex') < 0) throw vorlageFehler('es ist keine Android-App');
-    const roh = await entpacke(liste[manifest]), werte = { paket: await anwendungsId(o.projektId), name: anzeigename(o.name), versionCode: nummer, versionName };
+    const roh = await entpacke(liste[manifest]), werte = { paket: await paketname(o), name: anzeigename(o.name), versionCode: nummer, versionName };
     const { bytes, symbole } = lies('AndroidManifest.xml', () => setzeManifest(roh, werte));
     liste[manifest] = gespeichert('AndroidManifest.xml', bytes);
     if (symbol) {
@@ -618,6 +727,7 @@
       if (!pngs.size) throw vorlageFehler('sie hat kein App-Symbol');
       for (const i of pngs) liste[i] = gespeichert(liste[i].name, symbol);
     }
+    if (uebernahme) liste.push(gespeichert(UEBERNAHME, uebernahme));
     liste.push(gespeichert(PROGRAMM, pkarton));
 
     const zip = schreibeZip(liste);
@@ -629,7 +739,7 @@
   }
 
   return {
-    version: '1.0.0', baue, anwendungsId, anzeigename, versionCode, pruefeUmgebung: () => { krypto(); entpacker(); },
-    schluessel: { DATEINAME, holeOderErzeuge, sichern, laden },
+    version: '1.0.0', baue, anwendungsId, paketname, versionCode, anzeigename, pruefeUmgebung: () => { krypto(); entpacker(); },
+    schluessel: { DATEINAME, holeOderErzeuge, sichern, laden, erkenne, oeffne: oeffneFremd, merke: merkeFremd, fremde, vergiss },
   };
 });

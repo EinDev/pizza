@@ -404,7 +404,7 @@ async function start() {
     },
     anzeigeName: () => projekte.aktiv.name,
     frage,
-    projekt: { aktiv: () => projekte.aktiv, setzeApp: projekte.setzeApp, belegteKennungen: projekte.belegteKennungen },
+    projekt: { aktiv: () => projekte.aktiv, inhalt: projekte.inhalt, setzeApp: projekte.setzeApp, belegteKennungen: projekte.belegteKennungen },
   });
 
   // ---------- Lauf-Einstellungen (Popover in der Konsolenleiste): Argumente je Projekt, feste Saat ----------

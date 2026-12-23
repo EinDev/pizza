@@ -356,7 +356,7 @@
         </div>
         <div class="android-angaben">
           <label for="android-name">Name der App</label>
-          <input type="text" id="android-name" data-testid="android-name" maxlength="50" autocomplete="off" enterkeyhint="done">
+          <input type="text" id="android-name" data-testid="android-name" maxlength="80" autocomplete="off" enterkeyhint="done">
           <div class="android-symbol-knoepfe">
             <button type="button" class="knopf knopf-link" id="android-symbol-waehlen" data-testid="android-symbol-waehlen">Symbol wählen …</button>
             <button type="button" class="knopf knopf-link" id="android-symbol-standard" data-testid="android-symbol-standard" hidden>Standardsymbol</button>
@@ -369,15 +369,42 @@
         <label for="android-kennung">Installierte App</label>
         <select id="android-kennung" data-testid="android-kennung"></select>
       </div>
+      <details class="exe-hinweise android-paket" id="android-paket-bereich" data-testid="android-paket-bereich">
+        <summary>Paket und Version <span id="android-paket-kurz" data-testid="android-paket-kurz"></span></summary>
+        <label for="android-paket">Paketname</label>
+        <input type="text" id="android-paket" data-testid="android-paket" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+        <div class="android-version">
+          <div><label for="android-versioncode">Versionscode</label>
+            <input type="text" id="android-versioncode" data-testid="android-versioncode" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="automatisch" enterkeyhint="done"></div>
+          <div><label for="android-versionname">Versionsname</label>
+            <input type="text" id="android-versionname" data-testid="android-versionname" maxlength="50" autocomplete="off" placeholder="automatisch" enterkeyhint="done"></div>
+        </div>
+        <p>Leere Felder füllt der Playground: ein fester Paketname je Projekt, ein Versionscode, der mit der Zeit steigt. Soll die Datei eine App von woanders aktualisieren, trag deren Paketnamen ein und einen höheren Versionscode. Dauerhaft stehen die Angaben unter <code>"android"</code> in der <code>pizza.json</code>.</p>
+      </details>
       <details class="exe-hinweise android-schluessel" id="android-schluessel" data-testid="android-schluessel">
         <summary>Signaturschlüssel <span id="android-schluessel-kurz" data-testid="android-schluessel-kurz"></span></summary>
-        <p>Jede Android-App ist mit einem geheimen Schlüssel unterschrieben. Android spielt Updates nur ein, wenn sie mit demselben Schlüssel unterschrieben sind. Dein Schlüssel entsteht hier im Browser und wird nirgendwohin gesendet.</p>
+        <p>Jede Android-App ist mit einem geheimen Schlüssel unterschrieben. Android spielt Updates nur ein, wenn sie mit demselben Schlüssel unterschrieben sind. Dein Schlüssel entsteht hier im Browser und wird nirgendwohin gesendet. Für eine App, die du schon anderswo gebaut hast, kannst du ihren Schlüssel laden (<code>.p12</code>, <code>.pfx</code>, <code>.keystore</code>); auch er und sein Passwort bleiben hier.</p>
         <p>Löschst du die Browserdaten oder wechselst das Gerät, brauchst du die Sicherungsdatei. Ohne sie musst du installierte Apps vor einem Update deinstallieren, und ihre Spielstände sind weg.</p>
+        <div class="android-kennung" id="android-schluessel-zeile" hidden>
+          <label for="android-schluessel-wahl">Dieses Projekt unterschreiben mit</label>
+          <select id="android-schluessel-wahl" data-testid="android-schluessel-wahl"></select>
+        </div>
         <p id="android-schluessel-stand" data-testid="android-schluessel-stand"></p>
+        <p id="android-abdruck-zeile" hidden>SHA-256-Fingerabdruck des Zertifikats: <code id="android-abdruck" data-testid="android-abdruck"></code></p>
         <div class="android-schluessel-knoepfe">
           <button type="button" class="knopf knopf-geist" id="android-schluessel-sichern" data-testid="android-schluessel-sichern">Schlüssel sichern</button>
           <button type="button" class="knopf knopf-geist" id="android-schluessel-laden" data-testid="android-schluessel-laden">Sicherung laden …</button>
-          <input type="file" id="android-schluessel-datei" data-testid="android-schluessel-datei" accept=".json,application/json" aria-label="Sicherungsdatei des Schlüssels" hidden>
+          <button type="button" class="knopf knopf-geist" id="android-schluessel-eigener" data-testid="android-schluessel-eigener">Vorhandenen Schlüssel laden …</button>
+          <button type="button" class="knopf knopf-geist" id="android-schluessel-vergessen" data-testid="android-schluessel-vergessen" hidden>Aus dem Browser entfernen</button>
+          <input type="file" id="android-schluessel-datei" data-testid="android-schluessel-datei" aria-label="Schlüsseldatei oder Sicherung" hidden>
+        </div>
+        <div class="android-p12" id="android-p12" data-testid="android-p12" hidden>
+          <label for="android-p12-passwort">Passwort von <span id="android-p12-datei"></span></label>
+          <input type="password" id="android-p12-passwort" data-testid="android-p12-passwort" autocomplete="off" enterkeyhint="done" maxlength="1024">
+          <div class="android-schluessel-knoepfe">
+            <button type="button" class="knopf knopf-geist" id="android-p12-oeffnen" data-testid="android-p12-oeffnen">Schlüssel öffnen</button>
+            <button type="button" class="knopf knopf-link" id="android-p12-abbrechen">Abbrechen</button>
+          </div>
         </div>
         <p class="android-meldung" id="android-schluessel-meldung" data-testid="android-schluessel-meldung" role="status" hidden></p>
       </details>

@@ -241,6 +241,16 @@ salami doppelt(salami x) { serviere (x * 2); }
     "hauptgang.pizza": 'Bote.sage(("nie"));\n',
   }), { exit: 2, fehler: { code: "P0015", text: 'PizzaFehler P0015: pizza.json ist ungültig: "pizza" fehlt.' } }),
 
+  F(T, "K-189 §1.2: android mit ungültigem Paketnamen → P0015 mit Grund", projekt({
+    "pizza.json": '{ "pizza": 1, "android": { "paket": "rechner" } }',
+    "hauptgang.pizza": 'Bote.sage(("nie"));\n',
+  }), { exit: 2, fehler: { code: "P0015", text: 'PizzaFehler P0015: pizza.json ist ungültig: "android.paket" ist kein gültiger Paketname (z. B. dev.beispiel.app).' } }),
+
+  F(T, "K-189 §1.2: gültiges android ändert am Lauf nichts", projekt({
+    "pizza.json": '{ "pizza": 1, "android": { "paket": "dev.beispiel.rechner", "versionCode": 5, "versionName": "2.0", "name": "Rechner" } }',
+    "hauptgang.pizza": 'Bote.sage(("läuft"));\n',
+  }), { exit: 0, out: ["läuft"] }),
+
   F(T, "K-138 §1.2: höhere Formatversion → Ladefehler HOST", projekt({
     "pizza.json": '{ "pizza": 2 }',
     "hauptgang.pizza": 'Bote.sage(("nie"));\n',

@@ -946,6 +946,7 @@ Basilikum
   "args": []
 }
 ` },
+          { art: "text", md: "Für eine Android-App kann dort auch `\"android\"` stehen: Paketname, Version, Symbol und Name (siehe *Als Android-App*)." },
           { art: "text", md: "Jedes Beispiel unter **Beispiele** ist so ein Projektordner (`site/beispiele/<kategorie>/<projekt>/`); Öffnen legt eine eigene Kopie an. Auf der Kommandozeile startest du ein Projekt mit seinem Ordner: `node bin/pizza.js pizzeria/`. Als ZIP, Link, EXE oder Android-App wandert immer das ganze Projekt mit." }
         ] }
       ]

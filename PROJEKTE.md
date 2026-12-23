@@ -92,12 +92,13 @@ teigball/                         ← Projektwurzel (Ordnername = Standard-Proje
 | `hauptdatei` | nein | Pfad der Hauptdatei; Standard `hauptgang.pizza`, sonst – falls es genau **eine** `.pizza`-Datei gibt – diese |
 | `beschreibung` | nein | ≤ 500 Zeichen, nur Anzeige (Galerie, Teilen-Vorschau) |
 | `args` | nein | Standard-Argumente für `hauptgang` (Blech aus Texten, ≤ 32 Einträge à ≤ 200 Zeichen): gelten überall, wo **keine** Argumente übergeben werden – CLI, App-Link, EXE (die Laufzeit nimmt die im Modul eingebetteten Standard-Argumente, wenn der Host 0 Argumente liefert) und Startwert des Playground-Felds „Argumente“ |
+| `android` | nein | Angaben für die Android-App (K-189, Regeln SPEC §2.1): `paket`, `versionCode`, `versionName`, `symbol` (PNG des Projekts), `name`, `uebernahme`. Der Download-Dialog füllt damit seine Felder vor; Änderungen dort gelten nur für den einen Bau. Ohne Angabe: Paketname aus dem Projekt, Version aus der Zeit, Projektname, Pizza-Symbol. Wirkt nicht zur Laufzeit; CLI und Compiler prüfen nur, ob es gültig ist. Schlüssel und Passwörter gehören nie hierher |
 
 Ungültige `pizza.json` (kein JSON, `pizza` fehlt, Feld mit falschem Typ) → Ladefehler `PizzaFehler P0015: pizza.json ist ungültig: <Grund>.`
 (Grund z. B. `"hauptdatei" muss ein Text sein`). Das Playground-Feld „Argumente“ ist **lokal** (IndexedDB `args`, Startwert aus
 `pizza.json`); geteilt und exportiert wird nur `pizza.json` – es gibt keine zweite Quelle.
 
-Unbekannte Felder werden ignoriert (erweiterbar: z. B. später `koeche`, `symbol`). **Bewusst nicht** in `pizza.json`: Fenstergröße,
+Unbekannte Felder werden ignoriert (erweiterbar: z. B. später `koeche`). **Bewusst nicht** in `pizza.json`: Fenstergröße,
 Titel von Theke/Herd – die stehen im Code (`neu Herd("…", breite: …)`), sonst gäbe es zwei Quellen.
 
 ### 1.3 Pfadregeln (E3)

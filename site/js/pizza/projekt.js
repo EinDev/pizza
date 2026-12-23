@@ -87,6 +87,52 @@ function ladeFehler(code, text, datei, zeile, spalte, art) {
 }
 function istBytes(v) { return v instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(v) && !(v instanceof DataView)); }
 
+// `android` in pizza.json (K-189, nur für den APK-Bau): null = in Ordnung, sonst { feld, grund } mit Punktpfad und Satzende.
+// Ohne Dateien (Editor, Download-Dialog) entfällt die Prüfung, ob das Symbol da ist.
+function pruefeAndroid(a, dateien) {
+  const objekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const nein = (feld, grund) => ({ feld: feld === '' ? 'android' : 'android.' + feld, grund });
+  const text = (o, feld, max, pfad) => {
+    const t = o[feld];
+    if (t === undefined) return null;
+    if (typeof t !== 'string') return nein(pfad, 'muss ein Text sein');
+    if (t.trim() === '') return nein(pfad, 'darf nicht leer sein');
+    if (t.length > max) return nein(pfad, 'ist zu lang');
+    return /[\u0000-\u001f\u007f-\u009f]/.test(t) ? nein(pfad, 'enthält Steuerzeichen') : null;
+  };
+  if (!objekt(a)) return nein('', 'muss ein Objekt sein');
+  if (a.paket !== undefined) {
+    if (typeof a.paket !== 'string') return nein('paket', 'muss ein Text sein');
+    if (a.paket.length > 100 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(a.paket)) return nein('paket', 'ist kein gültiger Paketname (z. B. dev.beispiel.app)');
+  }
+  const v = a.versionCode;
+  if (v !== undefined && !(Number.isInteger(v) && v >= 1 && v <= 2100000000)) return nein('versionCode', 'muss eine Ganzzahl von 1 bis 2100000000 sein');
+  const t = text(a, 'versionName', 50, 'versionName') || text(a, 'name', 80, 'name') || text(a, 'symbol', 120, 'symbol');
+  if (t) return t;
+  if (a.symbol !== undefined) {
+    if (pruefePfad(a.symbol) !== null || a.symbol.slice(-4) !== '.png') return nein('symbol', 'muss der Pfad einer PNG-Datei des Projekts sein');
+    if (dateien && !Object.prototype.hasOwnProperty.call(dateien, a.symbol)) return nein('symbol', 'nennt eine Datei, die es im Projekt nicht gibt');
+    if (dateien && [0x89, 0x50, 0x4e, 0x47].some((x, i) => dateien[a.symbol][i] !== x)) return nein('symbol', 'nennt eine Datei, die kein PNG-Bild ist');
+  }
+  const u = a.uebernahme; // K-190: Daten einer älteren App übernehmen; hier nur das Format
+  if (u !== undefined) {
+    if (!objekt(u)) return nein('uebernahme', 'muss ein Objekt sein');
+    // dieselben Regeln wie neu Vorratskammer(name, namensraum), std/vorrat.js
+    for (const feld of ['kammer', 'namensraum']) {
+      if (feld === 'namensraum' && u[feld] === undefined) continue;
+      if (typeof u[feld] !== 'string' || !/^[a-z0-9-]{1,40}$/.test(u[feld])) return nein('uebernahme.' + feld, 'muss aus 1 bis 40 Zeichen a–z, 0–9 und - bestehen');
+    }
+    if (u.einstellungen === undefined && u.webspeicher === undefined) return nein('uebernahme', 'braucht "einstellungen" oder "webspeicher"');
+    const e = text(u, 'einstellungen', 100, 'uebernahme.einstellungen');
+    if (e) return e;
+    if (u.einstellungen !== undefined && /[/\\]|^\.\.?$/.test(u.einstellungen)) return nein('uebernahme.einstellungen', 'muss ein Dateiname ohne Pfad sein');
+    if (u.webspeicher !== undefined && !(typeof u.webspeicher === 'string' && u.webspeicher.length <= 200 && /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/.test(u.webspeicher))) {
+      return nein('uebernahme.webspeicher', 'muss eine Adresse wie https://appassets.androidplatform.net sein');
+    }
+  }
+  return null;
+}
+
 // pizza.json auswerten (SPEC §2.1) – liefert { name, hauptdatei, args, dateien } bzw. { fehler } (P0015/HOST, Ort pizza.json).
 // dateien: normalisierte Sammlung ohne pruefung/ (Texte als String mit \n, Bytes als Uint8Array).
 // vorschlag: Begleitfelder der Hülle { name?, hauptdatei? } – ein ausdrücklich übergebenes hauptdatei hat Vorrang (CLI §1.5).
@@ -129,6 +175,8 @@ function ausDateien(dateien, vorschlag) {
       if (!Array.isArray(pj.args) || pj.args.some(a => typeof a !== 'string')) return ungueltig('"args" muss ein Blech aus Texten sein');
       if (pj.args.length > 32 || pj.args.some(a => a.length > 200)) return ungueltig('"args" ist zu lang');
     }
+    const a = pj.android === undefined ? null : pruefeAndroid(pj.android, sammlung);
+    if (a) return ungueltig('"' + a.feld + '" ' + a.grund);
   }
   // 2. Pfade der Sammlung (Bytefolge), 3. Hauptdatei
   for (const pfad of Object.keys(sammlung)) if (pruefePfad(pfad) !== null) return { fehler: f('P0015', pfadFehlerText(pfad), null) };

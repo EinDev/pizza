@@ -217,7 +217,9 @@ export function erstelleExeDialog({ toast, speicher, motor, holeMotoren, auftrag
   }
   async function bauen() {
     if (exeBeschaeftigt) return;
-    const ziel = gewaehltesZiel(), apk = istApk(ziel), plan = apk ? android.plan() : null;
+    const ziel = gewaehltesZiel(), apk = istApk(ziel);
+    let plan = null;
+    try { if (apk) plan = android.plan(); } catch (e) { exeStatus(null); exeFehler(e.message); return; }
     speicher.setze("pizza.exeZiel", zielId(ziel));
     const PEvorab = window.PizzaExe, dateiName = (apk ? plan.name : anzeigeName()) || "programm";
     const dateiname = PEvorab && typeof PEvorab.dateiname === "function" ? PEvorab.dateiname(dateiName, ziel) : dateibasis() + zielEndung(ziel);

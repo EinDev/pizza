@@ -130,12 +130,14 @@ export function pruefeSignatur(b) {
     const n = Number(b.readBigUInt64LE(p)), id = b.readUInt32LE(p + 8), art = { 0x7109871a: "v2", 0xf05368c0: "v3" }[id];
     const s = nimm(nimm({ b: b.subarray(p + 12, p + 8 + n) })), d = nimm(s), unterschrieben = d.b;
     const digest = nimm(nimm(d)), zert = new crypto.X509Certificate(nimm(nimm(d)).b);
-    if (digest.b.readUInt32LE(0) !== 0x0201 || !digest.b.subarray(8).equals(inhalt)) throw new Error(art + ": Inhalt passt nicht");
+    const alg = zert.publicKey.asymmetricKeyType === "rsa" ? 0x0103 : 0x0201; // RSA PKCS#1 v1.5 bzw. ECDSA, je SHA-256
+    if (digest.b.readUInt32LE(0) !== alg || !digest.b.subarray(8).equals(inhalt)) throw new Error(art + ": Inhalt passt nicht");
     if (art === "v3") { if (!d.b.subarray(0, 8).equals(s.b.subarray(0, 8))) throw new Error("v3: SDK-Bereich"); s.b = s.b.subarray(8); } else {
       const a = nimm(nimm(d)).b;
       if (a.readUInt32LE(0) !== 0xbeeff00d || a.readUInt32LE(4) !== 3) throw new Error("v2: Hinweis auf v3 fehlt");
     }
     const sig = nimm(nimm(s)), spki = nimm(s).b;
+    if (sig.b.readUInt32LE(0) !== alg) throw new Error(art + ": Verfahren");
     if (!zert.publicKey.export({ type: "spki", format: "der" }).equals(spki)) throw new Error(art + ": Schlüssel ≠ Zertifikat");
     if (!crypto.verify("sha256", unterschrieben, zert.publicKey, sig.b.subarray(8))) throw new Error(art + ": Unterschrift");
     aus[art] = zert;

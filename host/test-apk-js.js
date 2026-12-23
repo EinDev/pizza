@@ -3,6 +3,7 @@
  * Test für site/js/apk.js mit den echten Android-Werkzeugen:  node host/test-apk-js.js
  *  - baut aus dem Vertrag eine winzige Vorlage (aapt2, javac, d8, zipalign) und daraus mit PizzaExe/PizzaApk fertige APKs
  *  - prüft sie mit apksigner (v2 + v3, ab Android 8), zipalign (4 Byte, .so 16 KiB), aapt2 (Paket, Name, Version, Symbol)
+ *  - unterschreibt mit vorhandenen Schlüsseln aus frischen keytool-Dateien (K-189) und vergleicht das Zertifikat mit keytool
  *  - optional auf einem laufenden Gerät/Emulator (PIZZA_APK_GERAET=1): installieren, Programm lesen, Update behält Daten
  * Braucht ANDROID_HOME (build-tools, platforms) und Java; fehlt eines, wird der Test übersprungen (Exit 0). Das Format selbst
  * prüft ui/test/apk.mjs immer, ohne SDK.
@@ -111,9 +112,9 @@ function baueVorlage(adaptiv) {
     fs.writeFileSync(p, Buffer.from(await blob.arrayBuffer()));
     return p;
   };
-  const pruefe = (p, was) => {
+  const pruefe = (p, was, abdruck = schluessel.fingerabdruck) => {
     const s = lauf(werkzeug('apksigner'), ['verify', '--verbose', '--print-certs', '--min-sdk-version', '26', p]);
-    ok(s.status === 0 && /Scheme v2\): true/.test(s.aus) && /Scheme v3\): true/.test(s.aus) && !/WARNING/.test(s.aus) && s.aus.includes(schluessel.fingerabdruck), was + ': apksigner v2 + v3, Zertifikat des Schlüssels' + (s.status ? '\n' + s.aus : ''));
+    ok(s.status === 0 && /Scheme v2\): true/.test(s.aus) && /Scheme v3\): true/.test(s.aus) && !/WARNING/.test(s.aus) && s.aus.includes('SHA-256 digest: ' + abdruck), was + ': apksigner v2 + v3, Zertifikat des Schlüssels' + (s.status ? '\n' + s.aus : ''));
     const z = lauf(werkzeug('zipalign'), ['-c', '-P', '16', '4', p]);
     ok(z.status === 0, was + ': zipalign 4 Byte / 16 KiB' + (z.status ? '\n' + z.aus : ''));
     const b = lauf(werkzeug('aapt2'), ['dump', 'badging', p]);
@@ -165,6 +166,22 @@ function baueVorlage(adaptiv) {
   const zweite = await baue('zweite', { name: 'Teigball', versionCode: 1001, schluessel: wieder, symbol });
   const z = pruefe(zweite, 'erneuter Export');
   ok(z.paket === e.paket && z.versionCode === 1001, 'Update derselben App');
+
+  // Vorhandene Schlüssel: neue und alte keytool-Verschlüsselung, RSA und EC; ein mit apksigner gebautes „altes“ APK hat dasselbe Zertifikat
+  const geheim = 'geheim fuer 3 APKs';
+  for (const [name, alt, ...art] of [['ec', false, '-keyalg', 'EC', '-groupname', 'secp256r1'], ['rsa2048', true, '-keyalg', 'RSA', '-keysize', '2048'],
+    ['rsa3072', false, '-keyalg', 'RSA', '-keysize', '3072'], ['rsa4096', false, '-keyalg', 'RSA', '-keysize', '4096'], ['ec-alt', true, '-keyalg', 'EC', '-groupname', 'secp256r1']]) {
+    const ks = path.join(tmp, name + '.keystore'), zugang = ['-keystore', ks, '-storepass', geheim, '-alias', 'verzug'];
+    muss('keytool', [...(alt ? ['-J-Dkeystore.pkcs12.legacy'] : []), '-genkeypair', '-storetype', 'PKCS12', ...zugang, ...art, '-dname', 'CN=Alte App, O=Test', '-validity', '9999']);
+    const [s] = await PizzaApk.schluessel.oeffne(fs.readFileSync(ks), geheim);
+    const soll = /SHA256: ([0-9A-F:]+)/.exec(muss('keytool', ['-list', '-v', ...zugang]))[1].replace(/:/g, '').toLowerCase();
+    ok(s.fingerabdruck === soll, name + ': Fingerabdruck wie keytool');
+    const alteApp = path.join(tmp, name + '-alt.apk');
+    muss(werkzeug('apksigner'), ['sign', '--ks', ks, '--ks-pass', 'pass:' + geheim, '--out', alteApp, path.join(tmp, 'vorlage', 'vorlage.apk')]);
+    ok(lauf(werkzeug('apksigner'), ['verify', '--print-certs', alteApp]).aus.includes('SHA-256 digest: ' + soll), name + ': die „installierte“ App hat dieses Zertifikat');
+    const r = pruefe(await baue(name, { schluessel: s, paket: 'dev.ein.verzugsrechner', versionCode: 5, versionName: '2.0', name: 'Verzugsrechner' }), name, soll);
+    ok(r.paket === 'dev.ein.verzugsrechner' && r.versionCode === 5 && r.versionName === '2.0' && r.label === 'Verzugsrechner', name + ': Paket, Version, Name');
+  }
 
   if (process.env.PIZZA_APK_GERAET === '1') {
     const adb = path.join(sdk, 'platform-tools', 'adb' + (win ? '.exe' : ''));
