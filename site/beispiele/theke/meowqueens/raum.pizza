@@ -1,0 +1,256 @@
+// Der Raum: gemeinsam spielen oder zuschauen, mit fremden Zeigern und Chat (Stammtisch).
+//
+// Am Stammtisch liegt unter „brett“ das Brett mit einer Nummer und je belegtem Feld ein Zettel „<Nummer>-<Feld>“. So ordnet der
+// Dienst Züge feldweise, und ein Nachzügler zum alten Brett landet nie auf dem neuen. Zeiger und Chat sind flüchtige Nachrichten.
+
+bestellt "brett.pizza";
+bestellt "partie.pizza";
+
+Blech<margherita> SPIELERFARBEN = ["#ff6b9d", "#ffa94d", "#ffd43b", "#69db7c", "#4dabf7", "#9775fa", "#f783ac", "#3bc9db"];
+Blech<margherita> SPIELERKATZEN = ["🐱", "😺", "😸", "😻", "🙀", "😼", "😽", "🐈", "🐈‍⬛", "🦁", "🐯", "🐅"];
+salami PFOTE_VON_SELBST = 3;               // Feldwert am Stammtisch: Pfote vom Auto-Block
+Dauer ZEIGER_BLEIBT = 3s;
+
+klasse Mitspieler {
+    margherita kennung;
+    margherita name;
+    margherita katze;
+    margherita farbe;
+    diavolo schautZu;
+    diavolo ichSelbst;
+
+    Mitspieler(Speisekarte gast, margherita ich) {
+        kennung = gast.hole("id");
+        salami platz = gast.hole("platz");
+        katze = SPIELERKATZEN.stück((platz - 1) % SPIELERKATZEN.länge() + 1);
+        farbe = SPIELERFARBEN.stück((platz - 1) % SPIELERFARBEN.länge() + 1);
+        schautZu = gast.hole("zuschauen");
+        ichSelbst = kennung == ich;
+        name = "";
+        probier { name = kuerze(gast.hole("profil").hole("name").alsText(), 24); } verbrannt (a) { }     // fremdes Profil
+        falls (name == "") { name = "Katze " + platz; }
+    }
+}
+
+klasse Zeiger {
+    salami feld;
+    Dauer seit;
+    Zeiger(salami feld) { dies.feld = feld; seit = Uhr.echt(); }
+}
+
+klasse Plauderei {
+    margherita wer;
+    margherita text;
+    Plauderei(margherita wer, margherita text) { dies.wer = wer; dies.text = text; }
+}
+
+margherita kuerze(margherita t, salami hoechstens) {
+    margherita s = t.trimme();
+    falls (s.länge() <= hoechstens) { serviere (s); }
+    serviere ([1 .. hoechstens].belege(i -> s.zeichen(i)).verbinde(""));
+}
+
+klasse Raum {
+    Stammtisch tisch = neu Stammtisch("meowqueens");
+    Zettel drin = neu Zettel(nein);
+    Zettel bereit = neu Zettel(nein);      // liegt ein Brett auf dem Tisch?
+    Zettel schautZu = neu Zettel(nein);
+    Zettel leute = neu Zettel([]);         // Blech<Mitspieler>
+    Zettel chat = neu Zettel([]);          // Blech<Plauderei>, die letzten 100
+    Zettel absage = neu Zettel("");        // warum es nicht geklappt hat
+    Speisekarte<margherita, Zeiger> zeiger = neu Speisekarte();
+    salami nummer = 0;                     // Nummer des Bretts auf dem Tisch
+    Dauer gezeigt = 0s;
+    salami gezeigtAuf = 0;
+
+    // Was das Spiel wissen will
+    belag beiBrett = karton;               // fn(brett, felder, erstes) – felder: Feld → Wert am Stammtisch
+    belag beiFeld = karton;                // fn(feld, wert, vonSelbst, vonMir)
+    belag beiLeerung = karton;             // fn()
+    belag beiZeiger = karton;              // fn()
+    belag beiKlang = karton;               // fn(name)
+    belag beiLeuten = karton;              // fn(): die Gästeliste ist neu
+    belag beiChat = karton;                // fn(): der Chat ist neu
+    belag beiEnde = karton;                // fn(): der Raum ist zu, es geht allein weiter
+    belag brauchtBrett = karton;           // fn(): der Tisch ist leer, bitte legeBrett(…, ja)
+
+    Raum() {
+        tisch.beiStatus(s -> {
+            falls (s == "offen") {
+                liesBrett(tisch.hole("brett"), nummer == 0);
+                sorgeFuerBrett();
+            } sonst falls (s == "zu" && drin.wert()) {
+                absage.setze("Das hat nicht geklappt: Der Raum ist " + tisch.grund() + ".");
+                raeumeAuf();
+                beiEnde();
+            }
+        });
+        tisch.beiGaesten(() -> { begruesse(); sorgeFuerBrett(); });
+        tisch.beiNachricht((wert, von) -> { probier { hoere(wert, von); } verbrannt (a) { } });      // Unsinn von außen überhören
+        tisch.beiAenderung((schlüssel, wert, von) -> { uebernimm(schlüssel, wert, von); });
+    }
+
+    // ------------------------------------------------------------------------------------------- kommen und gehen
+
+    leer betrete(margherita code, margherita name, diavolo zuschauen) {
+        raeumeAuf();
+        absage.setze("");
+        probier {
+            drin.setze(ja);
+            schautZu.setze(zuschauen);
+            tisch.betrete(code, neu Speisekarte<margherita, margherita>().lege("name", name), zuschauen: zuschauen);
+        } verbrannt (a) {
+            absage.setze(a.nachricht());   // z. B. ein Code mit falschen Zeichen
+            raeumeAuf();
+        }
+    }
+    leer verlasse() {
+        raeumeAuf();
+        tisch.verlasse();
+    }
+    leer raeumeAuf() {
+        drin.setze(nein);
+        bereit.setze(nein);
+        schautZu.setze(nein);
+        leute.setze([]);
+        chat.setze([]);
+        beiLeuten();
+        beiChat();
+        zeiger = neu Speisekarte();
+        nummer = 0;
+        beiZeiger();
+    }
+    leer wechsleRolle() {
+        schautZu.setze(!schautZu.wert());
+        tisch.setzeZuschauen(schautZu.wert());
+    }
+
+    leer begruesse() {
+        falls (!drin.wert()) { serviere; }
+        Blech<Mitspieler> vorher = leute.wert();
+        Blech<Mitspieler> jetzt = tisch.gaeste().belege(g -> neu Mitspieler(g, tisch.ich()));
+        für (Mitspieler m : jetzt) {
+            falls (!vorher.istLeer() && vorher.filtere(v -> v.kennung == m.kennung).istLeer()) { beiKlang("gast"); }
+        }
+        für (margherita k : zeiger.schlüssel()) {
+            falls (jetzt.filtere(m -> m.kennung == k).istLeer()) { zeiger.entferne(k); }
+        }
+        leute.setze(jetzt);
+        beiLeuten();
+        beiZeiger();
+    }
+    Mitspieler wer(margherita kennung) {
+        Blech<Mitspieler> m = leute.wert().filtere(x -> x.kennung == kennung);
+        serviere (m.istLeer() ? karton : m.stück(1));
+    }
+
+    // ------------------------------------------------------------------------------------------- Brett und Felder
+
+    // Ein leerer Tisch bekommt sein Brett vom ersten Gast, der mitspielt; schauen alle zu, vom ersten überhaupt.
+    leer sorgeFuerBrett() {
+        falls (tisch.status() != "offen" || tisch.hole("brett") != karton) { serviere; }
+        Blech<Mitspieler> alle = leute.wert().istLeer() ? tisch.gaeste().belege(g -> neu Mitspieler(g, tisch.ich())) : leute.wert();
+        Blech<Mitspieler> aktive = alle.filtere(m -> !m.schautZu);
+        falls (!alle.istLeer() && (aktive.istLeer() ? alle : aktive).stück(1).ichSelbst) { brauchtBrett(); }
+    }
+    leer legeBrett(Brett brett, diavolo nurWennFrei) {
+        Speisekarte karte = brett.alsKarte();
+        karte.lege("nummer", Zufall.zahl(1, 999999999));
+        falls (schautZu.wert()) { tisch.setzeZuschauen(nein); }      // nur um den leeren Tisch zu decken
+        falls (nurWennFrei) { tisch.legeWennFrei("brett", karte); }
+        sonst { tisch.legeAlle(neu Speisekarte().lege("brett", karte), ersetze: ja); }
+        falls (schautZu.wert()) { tisch.setzeZuschauen(ja); }
+    }
+
+    leer liesBrett(Speisekarte karte, diavolo erstes) {
+        falls (karte == karton) { serviere; }
+        Brett b = brettAus(karte);
+        falls (b == karton || karte.hole("nummer") == nummer) { serviere; }
+        nummer = karte.hole("nummer");
+        zeiger = neu Speisekarte();
+        Blech<salami> felder = voll(b.felder, LEER);
+        für (salami i = 1; i <= b.felder; i++) { felder.setze(i, feldwert(tisch.hole(nummer + "-" + i))); }
+        bereit.setze(ja);
+        beiBrett(b, felder, erstes);
+    }
+    salami feldwert(belag w) {
+        serviere (w == PFOTE || w == KATZE || w == PFOTE_VON_SELBST ? w : LEER);
+    }
+
+    // Eigene Änderungen auf den Tisch legen – ein Zug ist ein Schritt.
+    leer schicke(Blech<Aenderung> zug, Partie partie) {
+        falls (!drin.wert() || nummer == 0) { serviere; }
+        Speisekarte karte = neu Speisekarte();
+        für (Aenderung a : zug) {
+            salami w = partie.zellen.stück(a.feld);
+            falls (w == PFOTE && partie.vonSelbst.stück(a.feld)) { w = PFOTE_VON_SELBST; }
+            karte.lege(nummer + "-" + a.feld, w == LEER ? karton : w);
+        }
+        tisch.legeAlle(karte);
+    }
+    leer schickeLeerung(salami felder) {
+        falls (!drin.wert() || nummer == 0) { serviere; }
+        Speisekarte karte = neu Speisekarte();
+        für (salami i = 1; i <= felder; i++) { karte.lege(nummer + "-" + i, karton); }
+        karte.lege("leerung", Zufall.zahl(1, 999999999));
+        tisch.legeAlle(karte);
+    }
+
+    leer uebernimm(margherita schluessel, belag wert, margherita von) {
+        diavolo vonMir = von == tisch.ich();
+        falls (schluessel == "brett") { liesBrett(wert, nein); serviere; }
+        falls (schluessel == "leerung") {
+            falls (!vonMir && wert != karton) { beiLeerung(); }
+            serviere;
+        }
+        margherita vorn = nummer + "-";
+        falls (!schluessel.beginntMit(vorn)) { serviere; }
+        salami feld = schluessel.zerlege("-").stück(2).alsZahl();
+        salami w = feldwert(wert);
+        falls (!vonMir && von != karton && w != PFOTE_VON_SELBST) { zeiger.lege(von, neu Zeiger(feld)); beiZeiger(); }
+        beiFeld(feld, w == PFOTE_VON_SELBST ? PFOTE : w, w == PFOTE_VON_SELBST, vonMir);
+    }
+
+    // ------------------------------------------------------------------------------------------- Zeiger und Chat
+
+    leer zeigeAuf(salami feld) {
+        falls (!drin.wert() || feld == gezeigtAuf) { serviere; }
+        Dauer jetzt = Uhr.echt();
+        falls (jetzt - gezeigt < 60ms) { serviere; }
+        gezeigt = jetzt;
+        gezeigtAuf = feld;
+        tisch.sende(neu Speisekarte().lege("zeiger", feld));
+    }
+    leer verblasse() {
+        falls (zeiger.länge() == 0) { serviere; }
+        Dauer jetzt = Uhr.echt();
+        diavolo weg = nein;
+        für (margherita k : zeiger.schlüssel()) {
+            falls (jetzt - zeiger.hole(k).seit >= ZEIGER_BLEIBT) { zeiger.entferne(k); weg = ja; }
+        }
+        falls (weg) { beiZeiger(); }
+    }
+
+    leer sage(margherita text) {
+        margherita t = kuerze(text, 280);
+        falls (t == "" || !drin.wert()) { serviere; }
+        tisch.sende(neu Speisekarte().lege("chat", t));
+        schreibe(wer(tisch.ich()), t);
+    }
+    leer hoere(Speisekarte wert, margherita von) {
+        falls (wert.hat("chat")) {
+            margherita t = kuerze(wert.hole("chat").alsText(), 280);
+            falls (t != "" && wer(von) != karton) { schreibe(wer(von), t); beiKlang("nachricht"); }
+        } sonst {
+            salami feld = wert.hole("zeiger");
+            falls (feld >= 1 && feld <= 144) { zeiger.lege(von, neu Zeiger(feld)); beiZeiger(); }
+        }
+    }
+    leer schreibe(Mitspieler m, margherita text) {
+        Blech<Plauderei> neuer = chat.wert().kopie();
+        falls (neuer.länge() >= 100) { neuer.entferne(1); }
+        neuer.hinzu(neu Plauderei(m == karton ? "Du" : m.katze + " " + (m.ichSelbst ? "Du" : m.name), text));
+        chat.setze(neuer);
+        beiChat();
+    }
+}

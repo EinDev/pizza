@@ -25,6 +25,12 @@ Blech<salami> voll(salami anzahl, salami wert) {
     serviere (b);
 }
 
+Blech<salami> vereint(Blech<Blech<salami>> teile) {
+    Blech<salami> b = [];
+    für (Blech<salami> t : teile) { für (salami x : t) { b.hinzu(x); } }
+    serviere (b);
+}
+
 klasse Brett {
     salami n;
     salami felder;

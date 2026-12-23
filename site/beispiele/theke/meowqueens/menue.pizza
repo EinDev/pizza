@@ -1,0 +1,53 @@
+// Das Spielmenü: allein spielen, Raum eröffnen oder mit einem Code beitreten.
+
+bestellt "brett.pizza";
+bestellt "raum.pizza";
+bestellt "spiel.pizza";
+bestellt "tafeln.pizza";
+
+klasse Spielmenue {
+    Dialog dialog;
+    Eingabe code = neu Eingabe("", "ABCD", maxlaenge: 4, id: "code");
+    Zettel groesse = neu Zettel(8);
+
+    Spielmenue(Spiel spiel) {
+        Eingabe name = neu Eingabe(spiel.name.wert(), "Schnurrbart", maxlaenge: 24, id: "name");
+        Auswahl groessen = groessenwahl(groesse, "menue-groesse");
+        groessen.beiAenderung(i -> { groesse.setze(GROESSEN.stück(i)); });
+        Auswahl stufen = stufenwahl(spiel, "menue-stufe");
+        stufen.beiAenderung(i -> { spiel.setzeStufe(i); });
+        Auswahl rolle = neu Auswahl(["🐾 Mitspielen", "👀 Zuschauen"], id: "beitrittsrolle");
+        belag beitreten = () -> {
+            falls (code.wert().trimme() == "") { serviere; }
+            spiel.setzeName(kuerze(name.wert(), 24));
+            spiel.betreteRaum(code.wert().trimme().groß(), rolle.gewaehlt() == 2, groesse.wert());
+            dialog.schliesse();
+        };
+        code.beiEnter(t -> { beitreten(); });
+
+        Abschnitt allein = neu Abschnitt("Allein oder als Gastgeber", [
+            neu Schild("Größe").stil("schrift", "klein"), groessen,
+            neu Schild("Schwierigkeit").stil("schrift", "klein"), stufen,
+            neu Knopf("Allein spielen", () -> { spiel.spieleAllein(groesse.wert()); dialog.schliesse(); }, id: "allein").stil("farbe", "tomate"),
+            neu Knopf("🏠 Raum eröffnen", () -> {
+                spiel.setzeName(kuerze(name.wert(), 24));
+                spiel.betreteRaum("", nein, groesse.wert());
+                dialog.schliesse();
+            }, id: "eroeffnen").stil("farbe", "mozzarella"),
+        ]).stil("anteil", 1).stil("senkrecht", "strecken");
+        Knopf hinein = neu Knopf("Beitreten", beitreten, id: "beitreten").stil("farbe", "tomate");
+        hinein.binde("aktiv", () -> code.wert().trimme() != "");
+        Abschnitt dazu = neu Abschnitt("Einem Raum beitreten", [
+            neu Schild("Raumcode").stil("schrift", "klein"), code, rolle, hinein,
+        ]).stil("anteil", 1).stil("senkrecht", "strecken");
+
+        dialog = neu Dialog("🐈 MeowQueens", neu Stapel([
+            neu Schild("Eine Katze je Zeile, Spalte und Gebiet – und keine darf eine andere berühren."),
+            neu Schild("Dein Name").stil("schrift", "klein"), name,
+            neu Reihe([allein, dazu], umbruch: ja),
+        ]), id: "menue").stil("breite", 620);
+    }
+
+    leer oeffne() { dialog.oeffne(); }
+    leer oeffneMit(margherita raumcode) { code.setzeWert(raumcode); dialog.oeffne(); }
+}

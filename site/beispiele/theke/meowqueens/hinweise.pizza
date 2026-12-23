@@ -27,6 +27,9 @@ klasse Hinweis {
         dies.belege = belege.filtere(i -> !ziele.enthält(i));
         dies.katzen = katzen;
     }
+
+    // Alle Felder, die er auf dem Brett hervorhebt
+    Blech<salami> felder() { serviere (vereint([ziele, belege, katzen])); }
 }
 
 klasse Gruebler {

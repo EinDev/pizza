@@ -1,0 +1,101 @@
+// Das Bretterregal: hält fertige Bretter bereit, damit „Neu“ nicht warten muss.
+//
+// Für die gewählte Größe und Stufe liegen zwei Bretter im Regal, für die Nachbarstufen je eins. Ab 11×11 dauert das Backen,
+// dort ist es nur eines der gewählten Stufe. Wer wartet, geht vor.
+
+bestellt "brett.pizza";
+bestellt "baecker.pizza";
+
+salami GROSS = 11;
+Dauer HAEPPCHEN = 30ms;                    // so lange darf ein Häppchen höchstens rechnen (echte Zeit)
+
+klasse Bretterregal {
+    Vorratskammer kammer;                  // das Regal übersteht auch das Schließen des Fensters
+    Speisekarte<margherita, Blech<Brett>> fertige = neu Speisekarte();
+    Speisekarte<salami, Brettbaecker> baecker = neu Speisekarte();   // je Größe einer
+    salami n = 8;                          // gewählte Größe und Stufe
+    salami stufe = 2;
+    belag abnehmer = karton;               // fn(brett), solange jemand wartet
+    salami backtN = 0;                     // was gerade im Ofen ist (0 = nichts)
+    salami backtStufe = 0;
+    funghi portion = 1000000;              // Programmschritte je Häppchen, passt sich dem Rechner an
+
+    Bretterregal(Vorratskammer kammer) {
+        dies.kammer = kammer;
+        für (Speisekarte<margherita, salami> k : kammer.hole("regal", [])) {
+            Brett b = brettAus(k);
+            falls (b != karton) { fach(b.n, b.stufe).hinzu(b); }
+        }
+    }
+
+    Blech<Brett> fach(salami n, salami stufe) {
+        margherita k = n + ":" + stufe;
+        falls (!fertige.hat(k)) { fertige.lege(k, []); }
+        serviere (fertige.hole(k));
+    }
+    leer merke(salami n, salami stufe) { dies.n = n; dies.stufe = stufe; }
+
+    // Reicht dem Abnehmer ein Brett – sofort, wenn eines im Regal liegt.
+    leer nimm(salami n, salami stufe, belag abnehmer) {
+        merke(n, stufe);
+        dies.abnehmer = karton;
+        Blech<Brett> f = fach(n, stufe);
+        falls (f.istLeer()) { dies.abnehmer = abnehmer; serviere; }
+        Brett b = f.entferne(1);
+        sichere();
+        abnehmer(b);
+    }
+    leer vergissAbnehmer() { abnehmer = karton; }
+    diavolo wartetJemand() { serviere (abnehmer != karton); }
+
+    // Fehlt etwas im Regal? Setzt backtN und backtStufe auf das Nächste.
+    diavolo waehleArbeit() {
+        falls (abnehmer != karton) { serviere (nimmVor(stufe)); }
+        falls (fach(n, stufe).länge() < (n >= GROSS ? 1 : 2)) { serviere (nimmVor(stufe)); }
+        falls (n < GROSS) {
+            für (salami s = 1; s <= 4; s++) { falls (s != stufe && fach(n, s).istLeer()) { serviere (nimmVor(s)); } }
+        }
+        backtN = 0;
+        serviere (nein);
+    }
+    diavolo nimmVor(salami s) {
+        falls (backtN != n || backtStufe != s) {
+            backtN = n;
+            backtStufe = s;
+            falls (!baecker.hat(n)) { baecker.lege(n, neu Brettbaecker(n)); }
+            baecker.hole(n).bestelle(s);
+        }
+        serviere (ja);
+    }
+
+    // Ein Häppchen Arbeit. Liefert nein, wenn das Regal voll ist.
+    diavolo backe() {
+        falls (!waehleArbeit()) { serviere (nein); }
+        Brettbaecker b = baecker.hole(backtN);
+        Dauer start = Uhr.echt();
+        b.backe(portion * 1ms);
+        Dauer gedauert = Uhr.echt() - start;
+        falls (gedauert > HAEPPCHEN) { portion = Mathe.max(20000, portion * (HAEPPCHEN / gedauert)); }
+        sonst falls (gedauert * 2 < HAEPPCHEN) { portion = Mathe.min(3500000, portion * 1.5); }
+        falls (b.fertig != karton) {
+            Brett brett = b.fertig;
+            backtN = 0;
+            falls (abnehmer != karton) {
+                belag fn = abnehmer;
+                abnehmer = karton;
+                fn(brett);
+            } sonst {
+                // Es liegt unter der bestellten Stufe, auch wenn nur die nächstbeste gelang – sonst backte das Regal ewig weiter.
+                fach(brett.n, b.stufe).hinzu(brett);
+                sichere();
+            }
+        }
+        serviere (ja);
+    }
+
+    leer sichere() {
+        Blech<Speisekarte<margherita, salami>> alle = [];
+        für (salami s = 1; s <= 4; s++) { für (Brett b : fach(n, s)) { alle.hinzu(b.alsKarte()); } }
+        kammer.lege("regal", alle);
+    }
+}

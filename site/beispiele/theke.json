@@ -60,6 +60,22 @@
       "tier": 1,
       "schlagworte": ["Theke", "Haken", "Klasse", "Speisekarte"],
       "theke": true
+    },
+    {
+      "id": "meowqueens",
+      "titel": "MeowQueens",
+      "beschreibung": "Katzenrätsel für dich allein oder ein ganzes Rudel: Eine Katze je Zeile, Spalte und Gebiet, keine berührt eine andere. Bretter von 6×6 bis 12×12 frisch aus dem eigenen Brettbäcker, Hinweise mit Begründung, Klänge – und Räume zum Mitspielen, Zuschauen und Plaudern.",
+      "ordner": "theke/meowqueens",
+      "dateien": [
+        "pizza.json", "hauptgang.pizza", "spiel.pizza", "brett.pizza", "lage.pizza", "hinweise.pizza", "baecker.pizza",
+        "regal.pizza", "partie.pizza", "raum.pizza", "klaenge.pizza", "brettfeld.pizza", "tafeln.pizza", "menue.pizza",
+        "klaenge/fauchen-1.ogg", "klaenge/fauchen-2.ogg", "klaenge/fegen.ogg", "klaenge/gloeckchen.ogg", "klaenge/huschen.ogg", "klaenge/klappern.ogg", "klaenge/melodie.ogg",
+        "klaenge/miau-1.ogg", "klaenge/miau-2.ogg", "klaenge/miau-3.ogg", "klaenge/plopp.ogg", "klaenge/quellen.md", "klaenge/schnurren-1.ogg", "klaenge/schnurren-2.ogg",
+        "klaenge/schnurren-3.ogg", "klaenge/tapser-1.ogg", "klaenge/tapser-2.ogg", "klaenge/tapser-3.ogg", "klaenge/trillern.ogg", "klaenge/wischen.ogg"
+      ],
+      "tier": 1,
+      "schlagworte": ["Theke", "Raster", "Dialog", "Stammtisch", "Link", "Klang", "Spiel", "Mehrspieler", "Vorratskammer"],
+      "theke": true
     }
   ]
 }

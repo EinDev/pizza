@@ -43,6 +43,7 @@ klasse Brettbaecker {
     geheimrezept Blech<salami> stapel;
     geheimrezept salami marke = 0;
     geheimrezept Blech<salami> verboten;           // (Gebiet, Feld) → Versuch, in dem dieses Paar eine zweite Lösung ergab
+    geheimrezept salami aeste = 0;                 // so weit darf die laufende Suche noch verzweigen (0 = abgebrochen)
     geheimrezept salami offen = 0;                 // Felder ohne Gebiet
     geheimrezept Blech<salami> bisher;             // Zeile → Spalte der Lösung, die gerade entsteht
     geheimrezept Blech<salami> andere;             // gefundene andere Lösungen, hintereinander
@@ -201,6 +202,7 @@ klasse Brettbaecker {
         falls (runde > 6) { phase = "neu"; serviere; }        // meist klappt es sofort oder gar nicht
         sucheAndere(3);
         falls (andereZahl == 0) {
+            falls (aeste == 0) { phase = "neu"; serviere; }   // nicht zu Ende gesucht, also nichts bewiesen
             gruebler.beginne(probe, leeresBrett);
             schwere = 1;
             gedankenspiele = 0;
@@ -215,20 +217,24 @@ klasse Brettbaecker {
     // Sammelt bis zu „grenze“ Lösungen, die nicht die unsere sind.
     leer sucheAndere(salami grenze) {
         andereZahl = 0;
+        aeste = SUCHGRENZE;
         lage.lies(gebiet);
         verfolge(1, grenze);
     }
-    // Gibt es eine Lösung mit einer Katze auf i? (Nur für Felder, auf denen in unserer Lösung keine sitzt.)
+    // Gibt es eine Lösung mit einer Katze auf i? Im Zweifel (Suche abgebrochen): ja. (Nur für Felder, auf denen in unserer Lösung keine sitzt.)
     diavolo gibtZweiteMit(salami i) {
         andereZahl = 0;
+        aeste = SUCHGRENZE;
         lage.lies(gebiet);
         lage.setzeKatze(i);
         bisher.setze(lage.zeileVon.stück(i), lage.spalteVon.stück(i));
         verfolge(2, 1);
-        serviere (andereZahl > 0);
+        serviere (andereZahl > 0 || aeste == 0);
     }
     // Setzt die nächste Katze dort, wo am wenigsten Auswahl ist – so zeigt sich eine Sackgasse am frühesten.
     leer verfolge(salami tiefe, salami grenze) {
+        falls (aeste == 0) { serviere; }
+        aeste--;
         falls (tiefe > n) {
             diavolo gleich = ja;
             für (salami z = 1; z <= n; z++) { falls (bisher.stück(z) != loesung.stück(z)) { gleich = nein; } }
@@ -253,7 +259,7 @@ klasse Brettbaecker {
                 bisher.setze(lage.zeileVon.stück(i), lage.spalteVon.stück(i));
                 verfolge(tiefe + 1, grenze);
                 lage.nimmKatze(i, stand);
-                falls (andereZahl >= grenze) { serviere; }
+                falls (andereZahl >= grenze || aeste == 0) { serviere; }
             }
         }
     }
@@ -349,5 +355,6 @@ klasse Brettbaecker {
     diavolo geduldAmEnde() { serviere (verbraucht > (n >= 11 ? GEDULD_GROSS : GEDULD)); }
 }
 
-funghi GEDULD = 300000000;
+salami SUCHGRENZE = 120;                   // hält jedes Häppchen klein; große Bretter verzweigen sich sonst millionenfach
+funghi GEDULD = 300000000;                 // Programmschritte
 funghi GEDULD_GROSS = 1500000000;

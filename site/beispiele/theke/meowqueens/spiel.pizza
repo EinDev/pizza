@@ -1,0 +1,254 @@
+// Das Spiel: verbindet Partie, Regal, Hinweise, Klänge und Raum. Die Oberfläche liest nur Zettel und ruft Methoden.
+
+bestellt "brett.pizza";
+bestellt "partie.pizza";
+bestellt "regal.pizza";
+bestellt "hinweise.pizza";
+bestellt "klaenge.pizza";
+bestellt "raum.pizza";
+
+// Das allererste Brett liegt fertig bei – der Bäcker fängt ja gerade erst an (8×8, mittel).
+Brett ERSTES = neu Brett(8, [
+    4, 4, 1, 1, 2, 2, 2, 2,
+    4, 4, 3, 3, 2, 2, 2, 2,
+    4, 4, 3, 2, 2, 2, 6, 6,
+    4, 4, 4, 4, 2, 6, 6, 6,
+    4, 4, 4, 4, 5, 6, 6, 6,
+    4, 4, 4, 6, 6, 6, 6, 6,
+    4, 7, 4, 6, 6, 6, 6, 6,
+    4, 4, 4, 6, 6, 6, 8, 6,
+], [4, 6, 3, 1, 5, 8, 2, 7], 2);
+
+klasse Spiel {
+    Vorratskammer kammer = neu Vorratskammer("einstellungen", "meowqueens");
+    Zettel autoBlock = neu Zettel(kammer.hole("auto-block", nein));
+    Zettel ton = neu Zettel(kammer.hole("ton", ja));
+    Zettel name = neu Zettel(kammer.hole("name", ""));
+    Zettel stufe = neu Zettel(kammer.hole("stufe", 2));
+
+    Bretterregal regal = neu Bretterregal(neu Vorratskammer("regal", "meowqueens"));
+    Klangkiste klaenge = neu Klangkiste(ton);
+    Raum raum = neu Raum();
+    Partie partie = neu Partie(ERSTES);
+
+    Zettel zug = neu Zettel(0);            // zählt jede Änderung am Brett; wer Zellen liest, liest auch ihn
+    Zettel groesse = neu Zettel(8);        // gewählte Größe
+    Zettel gelegt = neu Zettel(8);         // Größe des Bretts auf dem Tisch
+    Zettel katzen = neu Zettel(0);
+    Zettel geloest = neu Zettel(nein);
+    Zettel zeit = neu Zettel(0);           // Sekunden
+    Zettel bruetet = neu Zettel(nein);     // jemand wartet auf ein neues Brett
+    Zettel hinweis = neu Zettel(karton);
+    Zettel gruebelt = neu Zettel(nein);
+    Zettel arbeitet = neu Zettel(ja);      // fehlt noch etwas im Regal?
+    Zettel darf = neu Zettel(ja);          // Zuschauer dürfen nichts ändern
+    Blech<salami> streit = [];
+
+    Speisekarte<salami, Gruebler> gruebler = neu Speisekarte();
+
+    // Was die Brettzeichnung wissen will
+    belag beiNeuemBrett = karton;          // fn()
+    belag beiFeldern = karton;             // fn(felder): diese Felder sehen jetzt anders aus
+
+    Spiel() {
+        raum.beiKlang = art -> { klaenge.spiele(art); };
+        raum.brauchtBrett = () -> {
+            falls (!regal.wartetJemand()) { hole(groesse.wert(), b -> { raum.legeBrett(b, ja); }); }
+        };
+        raum.beiBrett = (b, felder, erstes) -> {
+            hoerAufZuWarten();             // ein anderer war schneller
+            legeAuf(b, felder);
+            falls (!erstes) { klaenge.spiele("neu"); }
+        };
+        raum.beiFeld = (feld, wert, vonSelbst, vonMir) -> { fremderZug(feld, wert, vonSelbst, vonMir); };
+        raum.beiLeerung = () -> { partie.vergiss(); };
+        raum.beiZeiger = () -> { falls (beiFeldern != karton) { beiFeldern([]); } };
+        raum.beiEnde = () -> { hoerAufZuWarten(); pruefeRechte(); };
+    }
+
+    leer pruefeRechte() { darf.setze(!raum.drin.wert() || (raum.bereit.wert() && !raum.schautZu.wert())); }
+
+    // ----------------------------------------------------------------------------------------------- Einstellungen
+
+    leer setzeAutoBlock(diavolo d) { autoBlock.setze(d); kammer.lege("auto-block", d); }
+    leer setzeTon(diavolo d) { ton.setze(d); kammer.lege("ton", d); }
+    leer setzeName(margherita t) { name.setze(t); kammer.lege("name", t); }
+    leer setzeStufe(salami s) {
+        stufe.setze(s);
+        kammer.lege("stufe", s);
+        regal.merke(gelegt.wert(), s);
+        arbeitet.setze(ja);
+    }
+
+    // ----------------------------------------------------------------------------------------------- neues Brett
+
+    leer beginne() {
+        legeAuf(ERSTES, karton);
+        regal.merke(8, stufe.wert());
+        falls (stufe.wert() != 2 || !regal.fach(8, 2).istLeer()) { neuesBrett(8); }
+    }
+    // Allein kommt das Brett auf den Tisch, im Raum bekommen es alle.
+    leer neuesBrett(salami n) {
+        falls (!darf.wert()) { serviere; }
+        hole(n, b -> {
+            falls (raum.drin.wert()) { raum.legeBrett(b, nein); } sonst { legeAuf(b, karton); klaenge.spiele("neu"); }
+        });
+    }
+    leer hole(salami n, belag dann) {
+        groesse.setze(n);
+        bruetet.setze(ja);
+        arbeitet.setze(ja);
+        regal.nimm(n, stufe.wert(), b -> { bruetet.setze(nein); dann(b); });
+    }
+    leer hoerAufZuWarten() {
+        regal.vergissAbnehmer();
+        bruetet.setze(nein);
+    }
+    leer legeAuf(Brett b, Blech<salami> felder) {
+        partie = neu Partie(b);
+        falls (felder != karton) {
+            für (salami i = 1; i <= b.felder; i++) {
+                salami w = felder.stück(i);
+                partie.lege(i, w == PFOTE_VON_SELBST ? PFOTE : w, w == PFOTE_VON_SELBST);
+            }
+        }
+        groesse.setze(b.n);
+        gelegt.setze(b.n);
+        regal.merke(b.n, stufe.wert());
+        arbeitet.setze(ja);
+        streit = b.streit(partie.zellen);
+        geloest.setze(nein);
+        pruefeRechte();
+        beiNeuemBrett();
+        rechneNach([], nein);
+    }
+
+    // Ein Häppchen Arbeit im Hintergrund: erst der Hinweis, auf den jemand wartet, dann das Regal.
+    leer arbeite() {
+        falls (gruebelt.wert()) { grueble(); } sonst { falls (!regal.backe()) { arbeitet.setze(nein); } }
+    }
+    leer sekunde() {
+        zeit.setze((partie.zeit() / 1s).ganz());
+        raum.verblasse();
+    }
+
+    // ----------------------------------------------------------------------------------------------- Räume
+
+    leer spieleAllein(salami n) {
+        raum.verlasse();
+        hoerAufZuWarten();
+        pruefeRechte();
+        neuesBrett(n);
+    }
+    leer betreteRaum(margherita code, diavolo zuschauen, salami n) {
+        hoerAufZuWarten();
+        groesse.setze(n);
+        raum.betrete(code, name.wert(), zuschauen);
+        pruefeRechte();
+        nimmHinweisWeg();
+    }
+    leer wechsleRolle() {
+        raum.wechsleRolle();
+        pruefeRechte();
+        nimmHinweisWeg();
+    }
+
+    // ----------------------------------------------------------------------------------------------- Züge
+
+    leer wechsle(salami feld) { setze(feld, (partie.zellen.stück(feld) + 1) % 3); }
+
+    leer setze(salami feld, salami wert) {
+        falls (!darf.wert() || partie.zellen.stück(feld) == wert) { serviere; }
+        fuehreAus(partie.zugAuf(feld, wert, autoBlock.wert()), wähle (wert) { fall 0 -> "leer"; fall 1 -> "pfote"; standard -> "katze"; });
+    }
+    leer fuehreAus(Blech<Aenderung> plan, margherita klang) {
+        Blech<Aenderung> echte = partie.setze(plan);
+        raum.schicke(echte, partie);
+        diavolo ruhig = rechneNach(echte.belege(a -> a.feld), ja);
+        falls (klang != "katze" || ruhig) { klaenge.spiele(klang); }      // sonst faucht oder schnurrt es schon
+    }
+    leer zurueck() { nachVerlauf(darf.wert() ? partie.zurueck() : karton, "zurueck"); }
+    leer vor() { nachVerlauf(darf.wert() ? partie.vor() : karton, "vor"); }
+    leer nachVerlauf(Blech<Aenderung> z, margherita klang) {
+        falls (z == karton) { serviere; }
+        klaenge.spiele(klang);
+        raum.schicke(z, partie);
+        rechneNach(z.belege(a -> a.feld), ja);
+    }
+    leer leere() {
+        falls (!darf.wert()) { serviere; }
+        falls (!partie.leeresBrett()) { klaenge.spiele("leeren"); }
+        partie.leere();
+        raum.schickeLeerung(partie.brett.felder);
+        rechneNach([1 .. partie.brett.felder], ja);
+    }
+    leer fremderZug(salami feld, salami wert, diavolo vonSelbst, diavolo vonMir) {
+        falls (feld > partie.brett.felder || partie.zellen.stück(feld) == wert) { serviere; }
+        partie.lege(feld, wert, vonSelbst);
+        falls (!vonMir && !vonSelbst) { klaenge.spiele("mitspieler"); }
+        rechneNach([feld], ja);
+    }
+
+    // Nach jeder Änderung: Streit, Katzen, gelöst? Liefert ja, wenn es weder Streit noch etwas zu feiern gab.
+    diavolo rechneNach(Blech<salami> felder, diavolo mitKlang) {
+        diavolo ruhig = ja;
+        Blech<salami> vorher = streit;
+        streit = partie.brett.streit(partie.zellen);
+        katzen.setze(partie.brett.katzen(partie.zellen).länge());
+        falls (streit.länge() > vorher.länge()) { ruhig = nein; falls (mitKlang) { klaenge.spiele("streit"); } }
+        diavolo jetztGeloest = katzen.wert() == partie.brett.n && streit.istLeer();
+        falls (jetztGeloest && partie.ende == karton) {
+            partie.ende = Uhr.echt();
+            ruhig = nein;
+            falls (mitKlang) { klaenge.feiere(); }
+        } sonst falls (!jetztGeloest) { partie.ende = karton; }
+        geloest.setze(jetztGeloest);
+        zug.setze(zug.wert() + 1);
+        nimmHinweisWeg();
+        sekunde();
+        beiFeldern(vereint([felder, vorher, streit]));
+        serviere (ruhig);
+    }
+
+    // ----------------------------------------------------------------------------------------------- Hinweise
+
+    leer bitteHinweis() {
+        falls (!darf.wert() || geloest.wert() || gruebelt.wert()) { serviere; }
+        Hinweis fehler = findeFehler(partie.brett, partie.zellen);
+        falls (fehler != karton) { zeigeHinweis(fehler); serviere; }
+        salami n = partie.brett.n;
+        falls (!gruebler.hat(n)) { gruebler.lege(n, neu Gruebler(n)); }
+        gruebler.hole(n).beginne(partie.brett, partie.zellen);
+        gruebelt.setze(ja);
+        grueble();
+    }
+    leer grueble() {
+        Gruebler g = gruebler.hole(partie.brett.n);
+        falls (g.suche(Uhr.jetzt() + 2500s)) {      // 2,5 Mio Schritte, der Rest im nächsten Takt
+            gruebelt.setze(nein);
+            zeigeHinweis(g.erklaere());
+        }
+    }
+    leer zeigeHinweis(Hinweis h) {
+        klaenge.spiele("hinweis");
+        hinweis.setze(h);
+        beiFeldern(h.felder());
+    }
+    leer nimmHinweisWeg() {
+        gruebelt.setze(nein);
+        Hinweis h = hinweis.wert();
+        falls (h == karton) { serviere; }
+        hinweis.setze(karton);
+        beiFeldern(h.felder());
+    }
+    leer uebernimmHinweis() {
+        Hinweis h = hinweis.wert();
+        falls (h == karton || h.ziele.istLeer()) { serviere; }
+        nimmHinweisWeg();
+        falls (h.art == "katze") { setze(h.ziele.stück(1), KATZE); }
+        sonst falls (h.art == "entferne") { setze(h.ziele.stück(1), LEER); }
+        sonst falls (h.art == "sperre") {
+            fuehreAus(h.ziele.filtere(i -> partie.zellen.stück(i) == LEER).belege(i -> neu Aenderung(i, PFOTE, nein)), "pfote");
+        }
+    }
+}
