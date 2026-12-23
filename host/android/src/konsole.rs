@@ -3,6 +3,9 @@
 //! Die Mitschrift liegt hier und nicht in der Ansicht: eine neu erzeugte Activity zeigt sie von vorn, und auch Herd- und
 //! Theke-Programme schreiben mit (bricht eines mit einem Fehler ab, wird sie gezeigt). Texte wie im Terminal der EXE
 //! (`ereignis::meldung_text`); jedes Stück ist fertig umbrochen, die Ansicht hängt nur an.
+//!
+//! **Flut:** Ist die Ansicht weit zurück, springt sie ans Ende ([`Konsole::vorspulen`]) und holt das Übersprungene blockweise
+//! von hinten nach vorn nach, sobald nichts Neues mehr kommt ([`Konsole::hole_aelter`]) – man sieht immer das Neueste.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,19 +31,42 @@ pub mod stueck {
     pub const HINWEIS: i32 = 7;
     /// `Bote.leeren` bzw. alte Zeilen entfallen: alles bisher Gezeigte weg (ohne Text)
     pub const LEEREN: i32 = 8;
+    /// ungefangene Ananas und Schrittlimit: im Playground andere Farben als ein PizzaFehler
+    pub const ANANAS: i32 = 9;
+    pub const LIMIT: i32 = 10;
+    /// Ende der Eingabe, steht wie [`ECHO`] hinter der Aufforderung
+    pub const ECHO_ENDE: i32 = 11;
+    /// vor allem Gezeigten sind Ausgaben entfallen (ohne Text; nur aus `hole_aelter`)
+    pub const GEKUERZT: i32 = 12;
 }
 
 /// So viele Bytes Text hebt die Mitschrift höchstens auf, danach entfallen die ältesten Stücke.
 const HOECHSTENS: usize = 256 * 1024;
-/// Größe, bis zu der sich Ausgaben desselben Typs zu einem Stück sammeln (die Ansicht setzt je Bild nur wenige).
-const STUECK: usize = 1024;
+/// So viele Zeilen höchstens (wie die Konsole des Playgrounds, `MAX_EINTRAEGE` in `ui/src/konsole.js`; dort bleiben die ersten
+/// stehen, hier wie im Terminal die letzten – sonst sähe man Fehler und Ende nicht).
+const HOECHSTENS_ZEILEN: usize = 5000;
+/// Größe, bis zu der sich Ausgaben desselben Typs zu einem Stück sammeln (die Ansicht setzt je Bild nur wenige); längere Texte
+/// werden so geteilt.
+const STUECK: usize = 512;
+/// Ab so vielen Bytes Rückstand lohnt sich das Vorspulen.
+const RUECKSTAND: usize = 32 * 1024;
+/// Höchster Aufwand ([`aufwand`]) eines Sprungs ans Ende und eines Blocks, in dem Übersprungenes nachkommt.
+const HOECHSTENS_AUFWAND: usize = 8 * 1024;
 
 #[derive(Default)]
 struct Innen {
     stuecke: VecDeque<(i32, String)>,
     bytes: usize,
-    /// so viele Stücke (von vorn) hat die Ansicht schon
+    /// Zeilenumbrüche in `stuecke`
+    zeilen: usize,
+    /// so viele Stücke (von vorn) hat die Ansicht schon oder hat sie übersprungen
     geholt: usize,
+    /// davon übersprungen und noch nicht nachgeholt
+    aelter: usize,
+    /// Block, den [`Konsole::hole_aelter`] gerade ausgibt
+    block: Option<VecDeque<(i32, String)>>,
+    /// alte Stücke sind entfallen
+    gekuerzt: bool,
     /// die Ansicht weiß, dass es Neues gibt, und hat noch nicht alles geholt
     gemeldet: bool,
     /// die Ausgabe steht mitten in einer Zeile (`Bote.schreibe`)
@@ -60,6 +86,56 @@ pub struct Konsole {
     ui_wartet: AtomicBool,
     geantwortet: Condvar,
     post: Arc<Post>,
+}
+
+fn umbrueche(s: &str) -> usize {
+    s.bytes().filter(|b| *b == b'\n').count()
+}
+
+/// Was ein Stück die Ansicht kostet: Jede Zeile ist ein Absatz und beim Umbruch weit teurer als ihre Zeichen (auch in
+/// `Konsole.java`).
+fn aufwand(s: &str) -> usize {
+    s.len() + 15 * umbrueche(s)
+}
+
+impl Innen {
+    /// Hängt ein Stück an (oder ans letzte dran) und lässt die ältesten entfallen.
+    fn stueck(&mut self, typ: i32, text: &str) {
+        self.bytes += text.len();
+        self.zeilen += umbrueche(text);
+        // schon Abgeholtes nicht mehr ändern
+        let offen = self.geholt < self.stuecke.len();
+        match self.stuecke.back_mut() {
+            Some((t, s)) if offen && *t == typ && s.len() < STUECK => s.push_str(text),
+            _ => self.stuecke.push_back((typ, text.to_string())),
+        }
+        let mut luecke = false;
+        while (self.bytes > HOECHSTENS || self.zeilen > HOECHSTENS_ZEILEN) && self.stuecke.len() > 1 {
+            if let Some((_, s)) = self.stuecke.pop_front() {
+                self.bytes -= s.len();
+                self.zeilen -= umbrueche(&s);
+                self.gekuerzt = true;
+                luecke |= self.geholt == 0;
+                self.geholt = self.geholt.saturating_sub(1);
+                self.aelter = self.aelter.saturating_sub(1);
+            }
+        }
+        // Die Ansicht kam nicht nach: von vorn, statt Zeilen über der Lücke zusammenzukleben
+        if luecke {
+            self.stuecke.push_front((stueck::LEEREN, String::new()));
+        }
+    }
+
+    /// Erstes Stück eines Endes vor `bis`, das etwa `menge` Aufwand macht, möglichst an einem Zeilenanfang.
+    fn anfang(&self, von: usize, bis: usize, menge: usize) -> usize {
+        let menge = menge.min(HOECHSTENS_AUFWAND);
+        let (mut ab, mut n) = (bis, 0);
+        while ab > von && (n < menge || (n < 2 * menge && !self.stuecke[ab - 1].1.ends_with('\n'))) {
+            ab -= 1;
+            n += aufwand(&self.stuecke[ab].1);
+        }
+        ab
+    }
 }
 
 impl Konsole {
@@ -86,35 +162,37 @@ impl Konsole {
 
     fn dazu(&self, i: &mut Innen, typ: i32, text: &str) {
         i.offene_zeile = !text.ends_with('\n');
-        i.bytes += text.len();
-        // schon Abgeholtes nicht mehr ändern
-        let offen = i.geholt < i.stuecke.len();
-        match i.stuecke.back_mut() {
-            Some((t, s)) if offen && *t == typ && s.len() < STUECK => s.push_str(text),
-            _ => i.stuecke.push_back((typ, text.to_string())),
-        }
-        let mut luecke = false;
-        while i.bytes > HOECHSTENS && i.stuecke.len() > 1 {
-            if let Some((_, s)) = i.stuecke.pop_front() {
-                i.bytes -= s.len();
-                luecke |= i.geholt == 0;
-                i.geholt = i.geholt.saturating_sub(1);
+        // ein einziger riesiger Text hielte die Ansicht sonst lange auf
+        let mut rest = text;
+        while rest.len() > STUECK {
+            let mut bis = STUECK;
+            while !rest.is_char_boundary(bis) {
+                bis -= 1;
             }
+            let (teil, danach) = rest.split_at(bis);
+            i.stueck(typ, teil);
+            rest = danach;
         }
-        // Die Ansicht kam nicht nach: von vorn, statt Zeilen über der Lücke zusammenzukleben
-        if luecke {
-            i.stuecke.push_front((stueck::LEEREN, String::new()));
-        }
+        i.stueck(typ, rest);
         if !std::mem::replace(&mut i.gemeldet, true) {
             self.post.sende_stand(art::KONSOLE, 0, "");
         }
+    }
+
+    fn leere_innen(&self, i: &mut Innen) {
+        i.stuecke.clear();
+        (i.bytes, i.zeilen, i.geholt, i.aelter) = (0, 0, 0, 0);
+        i.block = None;
+        i.gekuerzt = false;
+        self.dazu(i, stueck::LEEREN, "");
+        i.offene_zeile = false;
     }
 
     /// Eigene Zeile(n), auch wenn die Ausgabe gerade mitten in einer Zeile steht.
     fn zeile(&self, typ: i32, text: &str) {
         let mut i = self.innen();
         let vorn = if i.offene_zeile { "\n" } else { "" };
-        i.fehler |= matches!(typ, stueck::FEHLER | stueck::PANIK);
+        i.fehler |= matches!(typ, stueck::FEHLER | stueck::ANANAS | stueck::LIMIT | stueck::PANIK);
         self.dazu(&mut i, typ, &format!("{}{}\n", vorn, text));
     }
 
@@ -133,25 +211,29 @@ impl Konsole {
                 }
             }
             Ereignis::Eingabe { text: Some(t) } => self.dazu(&mut self.innen(), stueck::ECHO, &format!("{}\n", t)),
+            // Text wie im Playground; in einem Terminal steht dort das `^D`
+            Ereignis::Eingabe { text: None } => self.dazu(&mut self.innen(), stueck::ECHO_ENDE, "⏎ Eingabe beendet (EOF)\n"),
             Ereignis::Leeren => {
                 let mut i = self.innen();
-                i.stuecke.clear();
-                (i.bytes, i.geholt) = (0, 0);
-                self.dazu(&mut i, stueck::LEEREN, "");
-                i.offene_zeile = false;
+                self.leere_innen(&mut i);
             }
             Ereignis::Fehlerausgabe { text } => self.zeile(stueck::FEHLERAUSGABE, text),
             Ereignis::Warnung { text, datei, zeile, spalte, .. } => self.zeile(stueck::WARNUNG, &meldung_text(text, datei.as_deref(), *zeile, *spalte)),
-            Ereignis::Fehler { text, datei, zeile, spalte, detail, .. } => {
+            Ereignis::Fehler { art, text, datei, zeile, spalte, detail, .. } => {
                 if let Some(d) = detail {
                     // wie `--debug` der EXE, aber nur ins Protokoll (logcat): in der App gibt es keine Optionen
                     eprintln!("detail: {}", d);
                 }
-                self.zeile(stueck::FEHLER, &meldung_text(text, datei.as_deref(), *zeile, *spalte));
+                let typ = match art.as_str() {
+                    "ananas" => stueck::ANANAS,
+                    "limit" => stueck::LIMIT,
+                    _ => stueck::FEHLER,
+                };
+                self.zeile(typ, &meldung_text(text, datei.as_deref(), *zeile, *spalte));
             }
             Ereignis::Panik { text } => self.zeile(stueck::PANIK, text),
             // `ende` meldet der Lauf ([`Konsole::ende`]); alles andere geht an Fenster, Klang und Vorratskammer
-            Ereignis::Eingabe { text: None } | Ereignis::Ende { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } => {}
+            Ereignis::Ende { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } => {}
         }
     }
 
@@ -184,10 +266,58 @@ impl Konsole {
         s
     }
 
+    /// Springt ans Ende (die letzten rund `menge` [`aufwand`]), wenn die Ansicht weit zurück ist. `true`: Sie muss sich leeren und
+    /// mit [`Konsole::hole`] neu beginnen; das Übersprungene liefert danach [`Konsole::hole_aelter`].
+    pub fn vorspulen(&self, menge: usize) -> bool {
+        let mut i = self.innen_ui();
+        let offen: usize = i.stuecke.range(i.geholt..).map(|s| s.1.len()).sum();
+        if offen <= RUECKSTAND {
+            return false;
+        }
+        let ab = i.anfang(i.geholt, i.stuecke.len(), menge);
+        if ab == i.geholt {
+            return false;
+        }
+        (i.geholt, i.aelter, i.block) = (ab, ab, None);
+        true
+    }
+
+    /// Übersprungenes, von hinten nach vorn: Stücke **eines** Blocks in Lesereihenfolge, dann `None`; der nächste Aufruf beginnt
+    /// den Block davor (etwa `menge` [`aufwand`]). `None` gleich beim ersten Aufruf: Es gibt nichts Älteres mehr.
+    pub fn hole_aelter(&self, menge: usize) -> Option<(i32, String)> {
+        let mut i = self.innen_ui();
+        if i.block.is_none() {
+            let bis = i.aelter;
+            let ab = i.anfang(0, bis, menge);
+            let mut b: VecDeque<_> = i.stuecke.range(ab..bis).filter(|s| s.0 != stueck::LEEREN).cloned().collect();
+            i.aelter = ab;
+            if b.is_empty() && i.gekuerzt {
+                b.push_back((stueck::GEKUERZT, String::new()));
+            }
+            i.block = Some(b);
+        }
+        let s = i.block.as_mut().and_then(|b| b.pop_front());
+        if s.is_none() {
+            i.block = None;
+        }
+        s
+    }
+
+    /// Alles, was die Mitschrift noch hat (zum Kopieren).
+    pub fn text(&self) -> String {
+        self.innen_ui().stuecke.iter().map(|s| s.1.as_str()).collect()
+    }
+
+    /// „Leeren“ im Menü: wie `Bote.leeren()`, eine offene Anfrage bleibt.
+    pub fn leere(&self) {
+        let mut i = self.innen_ui();
+        self.leere_innen(&mut i);
+    }
+
     /// Eine neue Ansicht ist da: alles von vorn, dazu offene Anfrage und Ende.
     pub fn verbinde(&self) {
         let mut i = self.innen_ui();
-        i.geholt = 0;
+        (i.geholt, i.aelter, i.block) = (0, 0, None);
         i.gemeldet = true;
         self.post.verwerfe(100..200);
         self.post.sende(art::KONSOLE, 0, "");
@@ -261,7 +391,7 @@ impl Zeilenquelle for KonsolenQuelle {
 #[cfg(target_os = "android")]
 mod eingang {
     //! JNI-Eingänge von `Konsole.java` (UI-Faden).
-    use jni_sys::{jclass, jint, jstring, JNIEnv};
+    use jni_sys::{jboolean, jclass, jint, jstring, JNIEnv};
 
     use crate::jni::{grenze, merke_text, rust_text};
     use crate::lauf::lauf;
@@ -285,6 +415,40 @@ mod eingang {
                 art
             }
             None => 0,
+        })
+    }
+
+    /// `static native boolean vorspulen(int menge)`: `true` = Ansicht leeren, es geht kurz vor dem Ende weiter.
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Konsole_vorspulen(_env: *mut JNIEnv, _k: jclass, menge: jint) -> jboolean {
+        grenze(|| lauf().is_some_and(|l| l.konsole.vorspulen(menge.max(1) as usize)))
+    }
+
+    /// `static native int holeAelter(int menge)`: wie `holeStueck`, aber Übersprungenes; 0 = Block zu Ende.
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Konsole_holeAelter(_env: *mut JNIEnv, _k: jclass, menge: jint) -> jint {
+        grenze(|| match lauf().and_then(|l| l.konsole.hole_aelter(menge.max(1) as usize)) {
+            Some((art, text)) => {
+                merke_text(text);
+                art
+            }
+            None => 0,
+        })
+    }
+
+    /// `static native void merkeAlles()`: die ganze Mitschrift; der Text folgt mit `Kern.text()`.
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Konsole_merkeAlles(_env: *mut JNIEnv, _k: jclass) {
+        grenze(|| merke_text(lauf().map(|l| l.konsole.text()).unwrap_or_default()))
+    }
+
+    /// `static native void leereAlles()`
+    #[no_mangle]
+    pub extern "system" fn Java_pizza_huelle_Konsole_leereAlles(_env: *mut JNIEnv, _k: jclass) {
+        grenze(|| {
+            if let Some(l) = lauf() {
+                l.konsole.leere();
+            }
         })
     }
 
@@ -420,5 +584,119 @@ mod tests {
         assert_eq!(f.join().unwrap(), (Some("7".into()), None, None));
         k.antworte(Some("zu spät".into()));
         assert!(sperre(&k.innen).antwort.is_none());
+    }
+
+    /// Was eine Ansicht zeigt, die nach jedem Vorspulen das Übersprungene davorsetzt.
+    fn gezeigt(k: &Konsole, menge: usize) -> (String, String, bool) {
+        assert!(k.vorspulen(menge));
+        let hinten: String = alles(k).into_iter().map(|s| s.1).collect();
+        let (mut vorn, mut gekuerzt) = (String::new(), false);
+        loop {
+            let b: Vec<_> = std::iter::from_fn(|| k.hole_aelter(4000)).collect();
+            if b.is_empty() || std::mem::replace(&mut gekuerzt, b[0].0 == stueck::GEKUERZT) {
+                return (vorn, hinten, gekuerzt);
+            }
+            vorn.insert_str(0, &b.into_iter().map(|s| s.1).collect::<String>());
+        }
+    }
+
+    #[test]
+    fn vorspulen_zeigt_das_ende_und_holt_den_rest_nach() {
+        let k = konsole();
+        let zeilen: Vec<String> = (0..4000).map(|n| format!("Zeile {:04} äöü", n)).collect();
+        zeilen.iter().for_each(|z| k.ereignis(&aus(z, true)));
+        let (vorn, hinten, gekuerzt) = gezeigt(&k, 2000);
+        assert!(hinten.starts_with("Zeile ") && hinten.ends_with("Zeile 3999 äöü\n") && hinten.len() < 4096, "{}", hinten.len());
+        assert!(!gekuerzt);
+        assert_eq!(format!("{}{}", vorn, hinten), zeilen.join("\n") + "\n");
+        // nichts Neues: kein Sprung, und Neues wird einfach angehängt
+        assert!(!k.vorspulen(2000));
+        k.ereignis(&aus("noch eine", true));
+        assert!(!k.vorspulen(2000));
+        assert_eq!(alles(&k), vec![(stueck::AUSGABE, "noch eine\n".into())]);
+    }
+
+    #[test]
+    fn nachholen_waehrend_neues_kommt_und_altes_entfaellt() {
+        let k = konsole();
+        let schreibe = |von: usize, bis: usize| (von..bis).for_each(|n| k.ereignis(&aus(&format!("{:0>50}", n), true)));
+        schreibe(0, 4000);
+        assert!(k.vorspulen(1000));
+        let erstes = alles(&k)[0].1[..50].parse::<usize>().unwrap();
+        // ein angefangener Block bleibt ganz, danach geht es lückenlos davor weiter
+        let mut block = vec![k.hole_aelter(4000).unwrap()];
+        schreibe(4000, 6000);
+        block.extend(std::iter::from_fn(|| k.hole_aelter(4000)));
+        let mut vorn = String::new();
+        while !block.is_empty() && block[0].0 != stueck::GEKUERZT {
+            vorn.insert_str(0, &block.iter().map(|s| s.1.as_str()).collect::<String>());
+            block = std::iter::from_fn(|| k.hole_aelter(4000)).collect();
+        }
+        let nummern: Vec<usize> = vorn.lines().map(|z| z.parse().unwrap()).collect();
+        assert_eq!(nummern, (nummern[0]..erstes).collect::<Vec<_>>());
+        // die ersten 1000 der höchstens 5000 Zeilen sind inzwischen entfallen
+        assert!((1000..1100).contains(&nummern[0]), "{}", nummern[0]);
+        assert_eq!(block, [(stueck::GEKUERZT, String::new())]);
+    }
+
+    #[test]
+    fn hoechstens_5000_zeilen() {
+        let k = konsole();
+        (0..12_345).for_each(|n| k.ereignis(&aus(&n.to_string(), true)));
+        let t = k.text();
+        let n = t.lines().count();
+        assert!(n <= HOECHSTENS_ZEILEN && n > HOECHSTENS_ZEILEN - 600, "{}", n);
+        assert!(t.ends_with("\n12344\n"));
+        // auch ohne Sprung erfährt die Ansicht, dass vorn etwas fehlt
+        assert!(!k.vorspulen(1000));
+        alles(&k);
+        assert_eq!(k.hole_aelter(4000).map(|s| s.0), Some(stueck::GEKUERZT));
+        assert_eq!(k.hole_aelter(4000), None);
+        k.leere();
+        assert_eq!((k.hole_aelter(4000), k.text().as_str()), (None, ""));
+    }
+
+    #[test]
+    fn ein_riesiger_text_kommt_in_kleinen_stuecken() {
+        let k = konsole();
+        let text = "ä🍕b".repeat(20_000);
+        k.ereignis(&aus(&text, true));
+        assert_eq!(k.text(), text.clone() + "\n");
+        let s = alles(&k);
+        assert!(s.iter().all(|s| s.1.len() <= 2 * STUECK));
+        // auch ganz ohne Zeilenumbruch springt die Ansicht ans Ende
+        k.verbinde();
+        let (vorn, hinten, _) = gezeigt(&k, 4000);
+        assert!(hinten.len() <= 10_000);
+        assert_eq!(vorn + &hinten, text + "\n");
+    }
+
+    #[test]
+    fn fehlerarten_wie_im_playground() {
+        let k = konsole();
+        for (art, soll) in [("pizzafehler", stueck::FEHLER), ("ananas", stueck::ANANAS), ("limit", stueck::LIMIT), ("intern", stueck::FEHLER)] {
+            k.ereignis(&Ereignis::Fehler { code: "X".into(), art: art.into(), text: "x".into(), datei: None, zeile: None, spalte: None, detail: None });
+            assert_eq!(alles(&k), vec![(soll, "x\n".into())]);
+        }
+        assert!(k.fehler_gemeldet());
+    }
+
+    #[test]
+    fn leeren_im_menue_laesst_die_anfrage_offen() {
+        let k = Arc::new(konsole());
+        let k2 = k.clone();
+        let f = std::thread::spawn(move || {
+            k2.ereignis(&aus("Name? ", false));
+            let a = k2.frage(false, "Name? ");
+            k2.ereignis(&Ereignis::Eingabe { text: a.clone() });
+            a
+        });
+        while sperre(&k.innen).anfrage.is_none() {
+            std::thread::yield_now();
+        }
+        k.leere();
+        k.antworte(None);
+        assert_eq!(f.join().unwrap(), None);
+        assert_eq!(k.text(), "⏎ Eingabe beendet (EOF)\n");
     }
 }

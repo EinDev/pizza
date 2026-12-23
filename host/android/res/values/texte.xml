@@ -6,4 +6,29 @@
     <string name="senden">Senden</string>
     <string name="eingabe_ende">Ende</string>
     <string name="eingabe_ende_lang">Eingabe beenden (keine weiteren Zeilen)</string>
+
+    <!-- Konsole; Zustände wie in der Konsole des Playgrounds (EXIT in ui/src/konsole.js) -->
+    <string name="ausgabe">Ausgabe des Programms</string>
+    <string name="gekuerzt">… ältere Ausgaben sind entfallen</string>
+    <string name="mehr">Weitere Aktionen</string>
+    <string name="kopieren">Alles kopieren</string>
+    <string name="kopiert">Kopiert</string>
+    <string name="zu_lang">Zu lang zum Kopieren</string>
+    <string name="leeren">Leeren</string>
+    <string name="nochmal">Nochmal</string>
+    <string name="laeuft">im Ofen …</string>
+    <string name="laeuft_lang">Programm läuft</string>
+    <string name="wartet">wartet auf Eingabe</string>
+    <string name="exit_0">gegessen · 0</string>
+    <string name="exit_0_lang">Exit-Code 0 – alles gut</string>
+    <string name="exit_1">Ananas · 1</string>
+    <string name="exit_1_lang">Exit-Code 1 – ungefangene Ananas</string>
+    <string name="exit_2">Fehler · 2</string>
+    <string name="exit_2_lang">Exit-Code 2 – PizzaFehler</string>
+    <string name="exit_3">noch im Ofen · 3</string>
+    <string name="exit_3_lang">Exit-Code 3 – Schrittlimit erreicht</string>
+    <string name="exit_39">Exit · 39</string>
+    <string name="exit_39_lang">Exit-Code 39 – Hawaii (Ananas auf der Pizza)</string>
+    <string name="exit_sonst">Exit · %1$d</string>
+    <string name="exit_sonst_lang">Exit-Code %1$d</string>
 </resources>

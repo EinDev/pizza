@@ -24,7 +24,7 @@ use crate::konsole::{Konsole, KonsolenAnzeige, KonsolenQuelle};
 use crate::post::{art, Post};
 use crate::theke::Theke;
 use crate::zeichner::{AnHerd, Grafik, Zeichner};
-use crate::{klang, sperre};
+use crate::{klang, sperre, vorrat as kammern};
 
 /// Ansichten der App; gleiche Zahlen in `Huelle.java`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +100,11 @@ impl Lauf {
     }
 
     fn programm<G: Grafik + 'static>(self: &Arc<Self>, pkarton: &[u8], vorrat: Option<PathBuf>, grafik: fn() -> G) {
+        #[cfg(target_os = "android")]
+        crate::system::gewoehnlicher_vorrang();
+        if let Some(o) = &vorrat {
+            kammern::raeume_auf(o);
+        }
         // ungültiges Karton-Modul: `fuehre_aus` meldet es selbst (Konsole)
         let gruppen = laufen::gruppen(pkarton).unwrap_or(Gruppen::default());
         let mut opt = Optionen {

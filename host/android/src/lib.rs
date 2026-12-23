@@ -12,6 +12,7 @@
 //! | `fenster.rs` | Herd: `ANativeWindow`, Glut, Eingaben aus Java |
 //! | `theke.rs` | Theke: Brücke zur WebView |
 //! | `klang.rs` | Wiedergabe anlegen und anhalten |
+//! | `vorrat.rs` | Vorratskammern: Reste eines abgebrochenen Schreibens entfernen |
 //! | `kern.rs`, `jni.rs`, `system.rs` | allgemeine JNI-Eingänge, JNI-Hilfen, NDK-Funktionen |
 //!
 //! Fäden und Regeln: `README.md` in diesem Ordner.
@@ -21,6 +22,7 @@ pub mod konsole;
 pub mod lauf;
 pub mod post;
 pub mod theke;
+pub mod vorrat;
 pub mod zeichner;
 
 #[cfg(target_os = "android")]

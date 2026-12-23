@@ -38,5 +38,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- „Nochmal“ in der Konsole: neuer Lauf = neuer Prozess; ohne eigene Anzeige, nur für die App selbst -->
+        <activity
+            android:name="pizza.huelle.Neustart"
+            android:exported="false"
+            android:process=":neustart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>
