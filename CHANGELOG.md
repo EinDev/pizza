@@ -45,6 +45,11 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Handys:** Ruckelt es, sinkt die Auflösung der 3D-Szene jetzt auch ohne `Stimmung`; Text und 2D bleiben scharf. Solche Szenen beginnen in voller Auflösung. Szenen ohne
   Schatten tasten keine Schattenkarte mehr ab, und ohne Punktlichter nehmen matte Flächen (`glanz: 0`) den schnellen Weg von selbst.
 
+### Geändert – Android: verständliche Fehlermeldung (K-216)
+
+- Bricht eine Android-App ab, steht zuerst „Es ist ein unerwarteter Fehler aufgetreten“ da, die Meldung der Sprache folgt als technische Angabe. Auch der Dialog nach
+  einem Absturz sagt das, und die Marke über der Konsole heißt „Fehler · 1“ statt „Ananas · 1“.
+
 ### Behoben – Spiele laufen länger (K-215)
 
 - `für (x : liste)` und `Mathe.max`/`min` belegen im Wasm-Motor und in heruntergeladenen Programmen keinen bleibenden Speicher mehr. Ein Spiel mit 60 Takten je Sekunde

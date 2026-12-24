@@ -128,12 +128,16 @@ const mitschrift = (knoten) => knoten.filter((k) => k.klasse === 'android.widget
 const eingabefeld = (knoten) => knoten.find((k) => k.klasse === 'android.widget.EditText');
 const BEENDET = /— Programm beendet \(Exit-Code \d+\)$/;
 
+/** Für Leute, die pizza nicht kennen (K-216): vor der ersten Fehlermeldung und im Dialog nach einem Absturz. */
+const UNERWARTET = 'Es ist ein unerwarteter Fehler aufgetreten';
+
 /** Dieselbe Mitschrift aus den Ereignissen des Interpreters (Regeln wie src/konsole.rs). */
 function erwartet(quelle, optionen) {
   const r = PizzaLang.run(quelle, optionen);
-  let t = '';
+  let t = '', gemeldet = false;
   const zeile = (s) => { t += (t && !t.endsWith('\n') ? '\n' : '') + s + '\n'; };
   for (const e of r.ereignisse) {
+    if (!gemeldet && (e.typ === 'fehler' || e.typ === 'panik')) { gemeldet = true; zeile(UNERWARTET + '. Technische Angaben:'); }
     if (e.typ === 'ausgabe') t += e.text + (e.umbruch === false ? '' : '\n');
     else if (e.typ === 'eingabe') t += (e.text === null ? '⏎ Eingabe beendet (EOF)' : e.text) + '\n';
     else if (['fehlerausgabe', 'warnung', 'panik'].includes(e.typ)) zeile(e.text);
@@ -188,6 +192,7 @@ async function konsole() {
   const p2 = await installiere('ananas', falsch);
   starte(p2);
   vergleiche(await warteAufEnde(p2), erwartet(falsch, {}), 'ungefangene Ananas, Exit-Code 1');
+  ok(schirm(p2).some((k) => k.text === 'Fehler · 1'), 'Marke „Fehler · 1“');
   foto('konsole-ananas');
 
   // Ausgabeflut hinter dem Startbildschirm bis zum Schrittlimit: Verdeckt setzt die Konsole nichts, denn Android misst
@@ -484,6 +489,7 @@ async function bericht() {
   starte(paket);
   const dialog = await bis(() => schirm(paket).find((k) => /^Fehler melden$/i.test(k.text)));
   if (!ok(!!dialog, 'nach dem Absturz bietet die App den Bericht an')) { foto('bericht-dialog'); return; }
+  ok(schirm(paket).some((k) => k.text === UNERWARTET), 'der Dialog nennt einen unerwarteten Fehler');
   foto('bericht-dialog');
   tippe(dialog);
   const eins = await holeBericht(paket, 'bericht');

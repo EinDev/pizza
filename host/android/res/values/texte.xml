@@ -7,7 +7,7 @@
     <string name="eingabe_ende">Ende</string>
     <string name="eingabe_ende_lang">Eingabe beenden (keine weiteren Zeilen)</string>
 
-    <!-- Konsole; Zustände wie in der Konsole des Playgrounds (EXIT in ui/src/konsole.js) -->
+    <!-- Konsole; Zustände wie in der Konsole des Playgrounds (EXIT in ui/src/konsole.js), aber ohne Ananas: Wer die App benutzt, kennt die Sprache nicht (K-216) -->
     <string name="ausgabe">Ausgabe des Programms</string>
     <string name="gekuerzt">… ältere Ausgaben sind entfallen</string>
     <string name="mehr">Weitere Aktionen</string>
@@ -21,14 +21,14 @@
     <string name="wartet">wartet auf Eingabe</string>
     <string name="exit_0">gegessen · 0</string>
     <string name="exit_0_lang">Exit-Code 0 – alles gut</string>
-    <string name="exit_1">Ananas · 1</string>
-    <string name="exit_1_lang">Exit-Code 1 – ungefangene Ananas</string>
+    <string name="exit_1">Fehler · 1</string>
+    <string name="exit_1_lang">Exit-Code 1 – unerwarteter Fehler</string>
     <string name="exit_2">Fehler · 2</string>
-    <string name="exit_2_lang">Exit-Code 2 – PizzaFehler</string>
+    <string name="exit_2_lang">Exit-Code 2 – unerwarteter Fehler</string>
     <string name="exit_3">noch im Ofen · 3</string>
     <string name="exit_3_lang">Exit-Code 3 – Schrittlimit erreicht</string>
     <string name="exit_39">Exit · 39</string>
-    <string name="exit_39_lang">Exit-Code 39 – Hawaii (Ananas auf der Pizza)</string>
+    <string name="exit_39_lang">Exit-Code 39 – unerwarteter Fehler</string>
     <string name="exit_sonst">Exit · %1$d</string>
     <string name="exit_sonst_lang">Exit-Code %1$d</string>
 
@@ -43,8 +43,8 @@
     <string name="melden_fertig">Gespeichert in „Downloads“: %1$s</string>
     <string name="melden_fehler">Das hat nicht geklappt: %1$s</string>
     <string name="melden_leer">Noch nichts aufgezeichnet.</string>
-    <string name="absturz">Beim letzten Mal ist etwas schiefgegangen</string>
-    <string name="absturz_frage">Die App hat festgehalten, was passiert ist. Möchtest du den Fehler melden?</string>
+    <string name="absturz">Es ist ein unerwarteter Fehler aufgetreten</string>
+    <string name="absturz_frage">Das war beim letzten Mal. Die App hat festgehalten, was passiert ist. Möchtest du den Fehler melden?</string>
     <string name="spaeter">Nicht jetzt</string>
 
     <!-- Herd-Fenster -->

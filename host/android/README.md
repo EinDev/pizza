@@ -80,7 +80,8 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 - **Zurück**: Herd und Theke bekommen `geschlossen` wie beim Schließen des Fensters; mit `theke.beiZurueck` (K-186) bekommt das Programm die Taste und entscheidet selbst, solange es innerhalb von 2 s reagiert. Reagiert es nicht, verlässt ein zweites Zurück
   die App. In der Konsole verlässt Zurück die App.
 - **Ende**: Konsolenprogramme bleiben mit Exit-Code lesbar. Programme mit Fenster schließen die App, außer sie enden mit Fehler, mit
-  Exit-Code ≠ 0 oder hatten nie ein Fenster – dann steht dort die Mitschrift.
+  Exit-Code ≠ 0 oder hatten nie ein Fenster – dann steht dort die Mitschrift. Vor der ersten Fehlermeldung des Programms steht
+  „Es ist ein unerwarteter Fehler aufgetreten. Technische Angaben:“ (K-216).
 - **Nochmal** (Konsole nach dem Ende, `Neustart.starte`): neuer Lauf = neuer Prozess. Die Activity `Neustart` läuft im Prozess `:neustart`,
   beendet den alten und öffnet `Huelle` neu.
 - **Activity beendet** (`isFinishing`): Der Prozess endet. Der nächste Start beginnt von vorn. Android meldet das Ende verzögert: Öffnet der

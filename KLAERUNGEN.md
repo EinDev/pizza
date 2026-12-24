@@ -3254,6 +3254,14 @@ WebView. Wie kommen sie ins Programm?
 - Zeichen aus `für (c : text)` und Schlüssel aus `schlüssel()` sind Programmwerte und bleiben liegen. Der GC (Phase 2) bleibt offen.
 - **Betroffen:** WASM.md §2, `laufzeit/src/programm.rs`, `std_m.rs`, `site/js/pizzaiolo/backend-wasm.js`, `laufzeit.wasm`. **Status:** umgesetzt.
 
+### K-216 Android: Fehlermeldungen für Leute, die pizza nicht kennen
+- **Frage:** Bricht eine App mit einer ungefangenen Ananas ab, las der Nutzer nur „Ungefangene Ananas – …“ und „Ananas · 1“. Wer die App benutzt, weiß nicht, was das ist.
+- **Entscheidung (Nutzerentscheidung):** Vor der ersten Fehlermeldung des Programms (auch Schrittlimit und Panik) steht in der Android-App
+  „Es ist ein unerwarteter Fehler aufgetreten. Technische Angaben:“, darunter unverändert die Meldung der Sprache. Die Marke heißt „Fehler · 1“; der Dialog nach
+  einem Absturz trägt denselben Satz als Titel. Meldungen der Hülle (keine Grafik, keine WebView) bleiben, wie sie sind.
+- Playground, Terminal, EXE, Ereignisse und Fehlerbericht ändern sich nicht: Dort lesen Leute, die pizza schreiben.
+- **Betroffen:** `host/android/src/konsole.rs`, `host/android/res/values/texte.xml`, `host/android/test-geraet.js`. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

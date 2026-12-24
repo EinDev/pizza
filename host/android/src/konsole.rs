@@ -40,6 +40,9 @@ pub mod stueck {
     pub const GEKUERZT: i32 = 12;
 }
 
+/// Steht vor der ersten Fehlermeldung des Programms: Wer die App nur benutzt, kennt weder Ananas noch PizzaFehler (K-216).
+const UNERWARTET: &str = "Es ist ein unerwarteter Fehler aufgetreten. Technische Angaben:";
+
 /// So viele Bytes Text hebt die Mitschrift höchstens auf, danach entfallen die ältesten Stücke.
 const HOECHSTENS: usize = 256 * 1024;
 /// So viele Zeilen höchstens (wie die Konsole des Playgrounds, `MAX_EINTRAEGE` in `ui/src/konsole.js`; dort bleiben die ersten
@@ -196,6 +199,15 @@ impl Konsole {
         self.dazu(&mut i, typ, &format!("{}{}\n", vorn, text));
     }
 
+    /// Fehler, mit dem das Programm endet: erst ein Satz für jeden ([`UNERWARTET`], einmal je Lauf), dann die Meldung der Sprache.
+    fn programmfehler(&self, typ: i32, text: &str) {
+        if self.fehler_gemeldet() {
+            self.zeile(typ, text);
+        } else {
+            self.zeile(typ, &format!("{}\n{}", UNERWARTET, text));
+        }
+    }
+
     pub fn ereignis(&self, e: &Ereignis) {
         // nach einem Abbruch der Hülle läuft das Programm vielleicht noch aus – unter „beendet“ steht nichts mehr
         if self.innen().ende.is_some() {
@@ -229,9 +241,9 @@ impl Konsole {
                     "limit" => stueck::LIMIT,
                     _ => stueck::FEHLER,
                 };
-                self.zeile(typ, &meldung_text(text, datei.as_deref(), *zeile, *spalte));
+                self.programmfehler(typ, &meldung_text(text, datei.as_deref(), *zeile, *spalte));
             }
-            Ereignis::Panik { text } => self.zeile(stueck::PANIK, text),
+            Ereignis::Panik { text } => self.programmfehler(stueck::PANIK, text),
             // `ende` meldet der Lauf ([`Konsole::ende`]); alles andere geht an Fenster, Klang, Vorratskammer und Zwischenablage
             Ereignis::Ende { .. } | Ereignis::Ui { .. } | Ereignis::Vorrat { .. } | Ereignis::Herd { .. } | Ereignis::Klang { .. } | Ereignis::Zwischenablage { .. } | Ereignis::Stammtisch { .. } | Ereignis::Link { .. } => {}
         }
@@ -703,9 +715,28 @@ mod tests {
         let k = konsole();
         for (art, soll) in [("pizzafehler", stueck::FEHLER), ("ananas", stueck::ANANAS), ("limit", stueck::LIMIT), ("intern", stueck::FEHLER)] {
             k.ereignis(&Ereignis::Fehler { code: "X".into(), art: art.into(), text: "x".into(), datei: None, zeile: None, spalte: None, detail: None });
-            assert_eq!(alles(&k), vec![(soll, "x\n".into())]);
+            let s = alles(&k);
+            assert_eq!((s.len(), s[0].0), (1, soll));
+            assert!(s[0].1.ends_with("x\n"));
         }
         assert!(k.fehler_gemeldet());
+    }
+
+    #[test]
+    fn vor_dem_ersten_fehler_steht_ein_satz_fuer_jeden() {
+        let fehler = |t: &str| Ereignis::Fehler { code: "X".into(), art: "ananas".into(), text: t.into(), datei: None, zeile: Some(1), spalte: Some(2), detail: None };
+        let k = konsole();
+        k.ereignis(&aus("offen", false));
+        k.ereignis(&fehler("Ungefangene Ananas – A: b."));
+        k.ereignis(&fehler("noch einer"));
+        assert_eq!(k.text(), format!("offen\n{}\nUngefangene Ananas – A: b. (Zeile 1, Spalte 2)\nnoch einer (Zeile 1, Spalte 2)\n", UNERWARTET));
+        let k = konsole();
+        k.ereignis(&Ereignis::Panik { text: "PIZZA-PANIK".into() });
+        assert_eq!(alles(&k), vec![(stueck::PANIK, format!("{}\nPIZZA-PANIK\n", UNERWARTET))]);
+        // Meldungen der Hülle sind schon für jeden verständlich
+        let k = konsole();
+        k.fehlermeldung("keine Grafik");
+        assert_eq!(k.text(), "keine Grafik\n");
     }
 
     #[test]
