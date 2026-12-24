@@ -4,6 +4,9 @@
 //!
 //! Hier steht nur das Verhalten; gezeichnet wird in `Steuerung.java`. Alle Längen in logischen Pixeln (dp ≙ CSS-Pixel).
 
+pub use pizzahost::herd_fenster::Finger;
+use pizzahost::herd_fenster::{Fingerpaar, Fingertat};
+
 use crate::lage::Lage;
 use crate::zeichner::Tun;
 
@@ -33,16 +36,6 @@ pub fn knueppel_tasten(x: f64, y: f64) -> Vec<&'static str> {
         .into_iter()
         .filter_map(|(an, t)| an.then_some(t))
         .collect()
-}
-
-/// Was ein Finger tut; gleiche Zahlen in `Fenster.java`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Finger {
-    Unten,
-    Bewegt,
-    Hoch,
-    /// vom System abgebrochen (Handballen, Geste)
-    Abbruch,
 }
 
 struct Blick {
@@ -194,12 +187,12 @@ impl Steuerung {
     }
 }
 
-/// Finger ohne Handy-Steuerung: Jeder ist die linke Maustaste, auch ein zweiter, wie im Playground (`pointerdown` … in `ui/src/herd.js`)
-/// und im Fenster der EXE. Dazu die Rohbewegung, denn der Playground meldet sie auch ohne Mausfang.
+/// Finger ohne Handy-Steuerung: Der erste ist die linke Maustaste, zwei zusammen das Mausrad ([`Fingerpaar`], wie im Playground und
+/// im Fenster der EXE). Dazu die Rohbewegung, denn der Playground meldet sie auch ohne Mausfang.
 #[derive(Default)]
 pub struct Fingermaus {
-    /// Finger auf dem Schirm mit letzter Lage (logische Pixel)
-    finger: Vec<(i32, f64, f64)>,
+    /// Finger auf dem Schirm (logische Pixel)
+    finger: Fingerpaar,
     /// Lage des Spielfelds und Gerätepixel je logischem Pixel
     lage: Option<(Lage, f64)>,
 }
@@ -221,41 +214,27 @@ impl Fingermaus {
     /// Ein Finger (logische Pixel) → Eingaben für das Programm.
     pub fn finger(&mut self, was: Finger, id: i32, x: f64, y: f64) -> Vec<Tun> {
         let d = self.lage.map_or(1.0, |l| l.1);
-        let zeiger = self.zeiger(x * d, y * d);
-        let stelle = self.finger.iter().position(|f| f.0 == id);
-        match (was, stelle) {
-            (Finger::Unten, _) => {
-                self.finger.retain(|f| f.0 != id);
-                self.finger.push((id, x, y));
-                zeiger.into_iter().chain([Tun::Knopf(1, true)]).collect()
-            }
-            // Finger der eben entfernten Handy-Steuerung zählen nicht
-            (_, None) => Vec::new(),
-            (Finger::Bewegt, Some(i)) => {
-                let (_, x0, y0) = std::mem::replace(&mut self.finger[i], (id, x, y));
-                if (x, y) == (x0, y0) {
-                    return Vec::new();
-                }
-                [Tun::Bewegung(x - x0, y - y0)].into_iter().chain(zeiger).collect()
-            }
-            (Finger::Hoch, Some(i)) => {
-                self.finger.remove(i);
-                zeiger.into_iter().chain([Tun::Knopf(1, false)]).collect()
-            }
-            (Finger::Abbruch, Some(i)) => {
-                self.finger.remove(i);
-                vec![Tun::Loslassen]
-            }
+        let tat = self.finger.finger(was, id as u64, x, y);
+        let mit_zeiger = |(x, y): (f64, f64), t: Tun| self.zeiger(x * d, y * d).into_iter().chain([t]).collect();
+        match tat {
+            // auch Finger der eben entfernten Handy-Steuerung
+            Fingertat::Nichts => Vec::new(),
+            Fingertat::Unten => mit_zeiger((x, y), Tun::Knopf(1, true)),
+            Fingertat::Bewegt(dx, dy) => [Tun::Bewegung(dx, dy)].into_iter().chain(self.zeiger(x * d, y * d)).collect(),
+            Fingertat::Hoch => mit_zeiger((x, y), Tun::Knopf(1, false)),
+            Fingertat::Abbruch => vec![Tun::Loslassen],
+            Fingertat::Paar(mitte) => mit_zeiger(mitte, Tun::KnopfZurueck(1)),
+            Fingertat::Rad(mitte, r) => mit_zeiger(mitte, Tun::Rad(r)),
         }
     }
 
     /// Alle Finger vergessen (Fokus weg, die Handy-Steuerung übernimmt).
     pub fn los(&mut self) -> Vec<Tun> {
-        if self.finger.is_empty() {
-            return Vec::new();
+        if self.finger.los() {
+            vec![Tun::Knopf(1, false)]
+        } else {
+            Vec::new()
         }
-        self.finger.clear();
-        vec![Tun::Knopf(1, false)]
     }
 }
 
@@ -391,13 +370,16 @@ mod tests {
     }
 
     #[test]
-    fn ein_zweiter_finger_zaehlt_wie_im_playground() {
+    fn zwei_finger_sind_das_mausrad() {
         let mut f = fingermaus();
         f.finger(Finger::Unten, 0, 50.0, 25.0);
-        assert_eq!(f.finger(Finger::Unten, 3, 150.0, 25.0), [Tun::Zeiger(100.0, 0.0), Tun::Knopf(1, true)]);
-        assert_eq!(f.finger(Finger::Hoch, 3, 150.0, 25.0), [Tun::Zeiger(100.0, 0.0), Tun::Knopf(1, false)]);
-        // der erste liegt noch
-        assert_eq!(f.finger(Finger::Bewegt, 0, 51.0, 25.0), [Tun::Bewegung(1.0, 0.0), Tun::Zeiger(1.0, 0.0)]);
+        assert_eq!(f.finger(Finger::Unten, 3, 150.0, 25.0), [Tun::Zeiger(50.0, 0.0), Tun::KnopfZurueck(1)]);
+        let t = f.finger(Finger::Bewegt, 3, 171.0, 25.0);
+        assert!(matches!(t[..], [Tun::Zeiger(60.5, 0.0), Tun::Rad(r)] if (r + 2.0).abs() < 1e-9), "{:?}", t);
+        assert_eq!(f.finger(Finger::Hoch, 3, 171.0, 25.0), []);
+        assert_eq!(f.finger(Finger::Bewegt, 0, 51.0, 25.0), [], "der erste zieht nicht weiter");
+        assert_eq!(f.los(), [], "losgelassen ist schon");
+        f.finger(Finger::Unten, 0, 50.0, 25.0);
         assert_eq!(f.finger(Finger::Abbruch, 0, 51.0, 25.0), [Tun::Loslassen]);
         f.finger(Finger::Unten, 1, 50.0, 25.0);
         assert_eq!(f.los(), [Tun::Knopf(1, false)]);

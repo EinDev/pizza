@@ -110,9 +110,18 @@ pub fn ergebnis(w: &mut Welt, a: usize, z: usize) -> Ergebnis {
     e
 }
 
-/// Ursprung und Richtung (Länge 1) durch die Maus von der aktiven Kamera (wie `paket.rs`: kleinste wache aktive ID, sonst
-/// (0, 3, 8) mit Blick auf den Ursprung, Sicht 60°).
-fn maus_strahl(w: &mut Welt) -> Option<(V, V)> {
+/// Sicht der aktiven Kamera im Lesezeitpunkt: Ort, Achsen (Länge 1) und halbe Bildbreite/-höhe im Abstand 1.
+pub struct Ansicht {
+    pub auge: V,
+    pub vorn: V,
+    pub rechts: V,
+    pub hoch: V,
+    pub weite_x: f64,
+    pub weite_y: f64,
+}
+
+/// Ansicht wie in `paket.rs`: kleinste wache aktive ID, sonst (0, 3, 8) mit Blick auf den Ursprung, Sicht 60°.
+pub fn ansicht(w: &mut Welt) -> Option<Ansicht> {
     let mut kam: Option<(u32, usize, f64)> = None;
     if let Some(k) = w.art_index("Kamera") {
         let s = &w.speicher[k];
@@ -148,10 +157,17 @@ fn maus_strahl(w: &mut Welt) -> Option<(V, V)> {
         return None;
     }
     let f = libm::tan(sicht * GRAD * 0.5);
+    Some(Ansicht { auge, vorn, rechts, hoch, weite_x: f * (b / h), weite_y: f })
+}
+
+/// Ursprung und Richtung (Länge 1) durch die Maus von der aktiven Kamera.
+fn maus_strahl(w: &mut Welt) -> Option<(V, V)> {
+    let Ansicht { auge, vorn, rechts, hoch, weite_x: _, weite_y: f } = ansicht(w)?;
+    let (b, h) = (w.breite as f64, w.hoehe as f64);
     let nx = (2.0 * w.eingabe.maus[0] / b - 1.0) * f * (b / h);
     let ny = (1.0 - 2.0 * w.eingabe.maus[1] / h) * f;
     let d = kollision3d::plus(kollision3d::plus(vorn, kollision3d::mal(rechts, nx)), kollision3d::mal(hoch, ny));
-    Some((auge, norm(d, vorn)))
+    Some((auge, kollision3d::norm_oder(d, vorn)))
 }
 
 fn rechne(w: &mut Welt, a: usize, z: usize) -> Ergebnis {

@@ -161,6 +161,7 @@ größer als `kap`, wird **nichts** geschrieben; erneut aufrufen mit größerem 
 | `fehler_neu` | `() → i32` | 1, wenn der **letzte** Aufruf mit Fehlerprotokoll fehlschlug, sonst 0; setzt zurück. Jeder solche Aufruf setzt die Markierung neu (seit H1b-Nachtrag) – ein früherer, nicht abgefragter i32-Fehler macht ein späteres echtes NaN also nicht zum Fehler |
 | `melde_typfehler` | `(typ, feld, ptr, len) → −1` | setzt `TypAnanas: <Name>.<feld> braucht <erwartet>, nicht <darstellung>.` – für Werte, deren Typ nur die Anbindung kennt (z. B. Text statt Zahl) |
 | `welt_neu` | `(breite f64, hoehe f64, titel_ptr, titel_len) → 0` | einmal je Programm; Teil 1 = Kamera (0, 3, 8) → (0, 0, 0), Teil 2 = Sonne (0.5, 1, 0.3) mit `Licht(art: sonne)`. Prüft Ganzzahl und 64 … 4096 |
+| `welt_groesse` | `(breite f64, hoehe f64) → 0` | neue Spielfeldgröße (`fuellen: ja`, K-212); Prüfung wie `welt_neu` |
 | `welt_titel` | `(ptr, len) → 0` | Titel ändern (gehört zum Szenenzustand) |
 | `welt_hintergrund` | `(ptr, len) → 0` | Farbe (Standard `mozzarella`) |
 | `welt_himmel` | `(oben_ptr, oben_len, unten_ptr, unten_len) → 0` | Verlauf; `unten_len = 0` → wie oben |

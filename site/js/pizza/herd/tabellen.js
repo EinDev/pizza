@@ -174,7 +174,7 @@ const HERD_M = herdTab({
     const k = this.hk;
     this.herdI(k.e.welt_titel(k.text(titel), k.len));
     h.titel = titel;
-    if (h.offen) this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
+    if (h.offen) this.herdFenster(h);
     return h;
   },
   'breite': function (h) { return h.breite; },

@@ -169,6 +169,8 @@ pub struct Eingabe {
     gehalten: Vec<String>,
     kurz: Vec<String>,
     pub maus: (f64, f64),
+    /// Neue Spielfeldgröße für den nächsten Takt (`fuellen: ja`).
+    pub feld: Option<(f64, f64)>,
     knoepfe: u32,
     knoepfe_kurz: u32,
     bewegung: (f64, f64),
@@ -205,6 +207,12 @@ impl Eingabe {
         } else {
             self.knoepfe &= !bit;
         }
+    }
+
+    /// Knopf loslassen; ein Druck, den noch kein Takt gemeldet hat, gilt nicht (K-210).
+    pub fn knopf_zurueck(&mut self, bit: u32) {
+        self.knoepfe &= !bit;
+        self.knoepfe_kurz &= !bit;
     }
 
     /// Rohbewegung (Pixel) seit dem letzten Takt aufsummieren.
@@ -265,7 +273,7 @@ impl Eingabe {
         self.knoepfe = 0;
     }
 
-    /// `{"typ":"takt","anzahl":n,"tasten":[…],"maus":[x,y],"knoepfe":k}`, dazu nur bei Bedarf `"bewegung":[dx,dy]`,
+    /// `{"typ":"takt","anzahl":n,"tasten":[…],"maus":[x,y],"knoepfe":k}`, dazu nur bei Bedarf `"bewegung":[dx,dy]`, `"feld":[b,h]` (neue Größe bei `fuellen`),
     /// `"rad":r` (≠ 0) und `"gefangen":…` (bei Wechsel, frühestens im Takt nach dem fangenden Klick) – wie `zeichner.js`; setzt die „kurz“-Mengen und Summen zurück.
     pub fn takt_json(&mut self, anzahl: u32) -> String {
         let mut tasten: Vec<&String> = self.gehalten.iter().collect();
@@ -289,12 +297,106 @@ impl Eingabe {
             s.push_str(if self.gefangen { ",\"gefangen\":true" } else { ",\"gefangen\":false" });
             self.gefangen_gemeldet = self.gefangen;
         }
+        if let Some((b, h)) = self.feld.take() {
+            s.push_str(&format!(",\"feld\":[{},{}]", json_zahl(b), json_zahl(h)));
+        }
         s.push('}');
         self.kurz.clear();
         self.knoepfe_kurz = 0;
         self.bewegung = (0.0, 0.0);
         self.rad = 0.0;
         s
+    }
+}
+
+/// Was ein Finger tut; gleiche Zahlen in `Fenster.java`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finger {
+    Unten,
+    Bewegt,
+    Hoch,
+    /// vom System abgebrochen (Handballen, Geste)
+    Abbruch,
+}
+
+/// Was daraus für das Programm folgt ([`Fingerpaar`]); Längen und Punkte in der Einheit der Aufrufe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fingertat {
+    Nichts,
+    /// Der Finger ist die linke Maustaste: gedrückt, um so viel bewegt, losgelassen, abgebrochen
+    Unten,
+    Bewegt(f64, f64),
+    Hoch,
+    Abbruch,
+    /// Ein zweiter Finger: Der erste lässt los, der Zeiger steht in der Mitte
+    Paar((f64, f64)),
+    /// Mitte der beiden und Rasten am Mausrad
+    Rad((f64, f64), f64),
+}
+
+/// Finger auf dem Bild ohne Handy-Steuerung (K-210). Der erste ist die linke Maustaste. Kommt ein zweiter dazu, lässt der erste
+/// los, und beide zusammen sind das Mausrad mit dem Zeiger in ihrer Mitte: 10 % weiter auseinander = eine Raste vom Nutzer weg.
+/// Erst wenn alle Finger weg sind, zählt der nächste wieder als Maustaste. Gleiche Regeln und Fälle wie `erstelleFingerpaar` in
+/// `ui/src/herd-touch.js`.
+#[derive(Debug, Default)]
+pub struct Fingerpaar {
+    /// Kennung und Lage in der Reihenfolge des Aufsetzens; es zählen die ersten beiden
+    finger: Vec<(u64, f64, f64)>,
+    paar: bool,
+}
+
+/// Enger liegen zwei Finger nicht: ein Ausreißer springt sonst um viele Rasten.
+const FINGERABSTAND_MIN: f64 = 20.0;
+
+impl Fingerpaar {
+    pub fn finger(&mut self, was: Finger, id: u64, x: f64, y: f64) -> Fingertat {
+        if was == Finger::Unten {
+            self.finger.retain(|f| f.0 != id);
+            if self.finger.is_empty() {
+                self.paar = false;
+            }
+            self.finger.push((id, x, y));
+            return match self.lage() {
+                _ if self.paar => Fingertat::Nichts,
+                None => Fingertat::Unten,
+                Some((mitte, _)) => {
+                    self.paar = true;
+                    Fingertat::Paar(mitte)
+                }
+            };
+        }
+        let Some(i) = self.finger.iter().position(|f| f.0 == id) else { return Fingertat::Nichts };
+        if was != Finger::Bewegt {
+            self.finger.remove(i);
+            return match was {
+                _ if self.paar => Fingertat::Nichts,
+                Finger::Hoch => Fingertat::Hoch,
+                _ => Fingertat::Abbruch,
+            };
+        }
+        let vorher = self.lage();
+        let (_, x0, y0) = std::mem::replace(&mut self.finger[i], (id, x, y));
+        if (x, y) == (x0, y0) {
+            return Fingertat::Nichts;
+        }
+        match (vorher, self.lage()) {
+            _ if !self.paar => Fingertat::Bewegt(x - x0, y - y0),
+            (Some((_, alt)), Some((mitte, neu))) => Fingertat::Rad(mitte, (alt / neu).ln() / 1.1f64.ln()),
+            _ => Fingertat::Nichts,
+        }
+    }
+
+    /// Alle Finger vergessen (Fokus weg); lag einer als Maustaste auf?
+    pub fn los(&mut self) -> bool {
+        let maus = !self.finger.is_empty() && !self.paar;
+        *self = Fingerpaar::default();
+        maus
+    }
+
+    /// Mitte und Abstand der ersten beiden Finger
+    fn lage(&self) -> Option<((f64, f64), f64)> {
+        let [(_, ax, ay), (_, bx, by), ..] = self.finger[..] else { return None };
+        Some((((ax + bx) / 2.0, (ay + by) / 2.0), (ax - bx).hypot(ay - by).max(FINGERABSTAND_MIN)))
     }
 }
 
@@ -306,6 +408,14 @@ pub fn spielfeld_punkt(px: f64, py: f64, ziel: (u32, u32), feld: (f64, f64)) -> 
     let ox = (b - feld.0 * s) / 2.0;
     let oy = (h - feld.1 * s) / 2.0;
     ((px - ox) / s, (py - oy) / s)
+}
+
+/// `neu Herd(fuellen: ja)`: Das angegebene Spielfeld bleibt ganz sichtbar, eine Seite wächst, bis es das Ziel (Gerätepixel)
+/// füllt – höchstens 4096, dann bleiben Ränder (gleich in ui/src/herd-touch.js).
+pub fn fuellendes_feld(basis: (f64, f64), ziel: (u32, u32)) -> (f64, f64) {
+    let (b, h) = (ziel.0.max(1) as f64, ziel.1.max(1) as f64);
+    let s = (b / basis.0).min(h / basis.1);
+    ((b / s).round().clamp(basis.0, 4096.0), (h / s).round().clamp(basis.1, 4096.0))
 }
 
 /// Anfangsgröße des Fensters (logische Pixel): das Spielfeld, bei Bedarf seitentreu auf 90 % des Bildschirms verkleinert.
@@ -434,7 +544,8 @@ pub fn offscreen_takte(bis: u64) -> std::collections::VecDeque<String> {
 /// Vom Programm-Thread an den Hauptthread.
 #[derive(Debug)]
 pub enum AnFenster {
-    Fenster { titel: String, breite: f64, hoehe: f64 },
+    /// `fuellen`: das Spielfeld wächst mit dem Fenster (`fuellendes_feld`, SPEC §18.1).
+    Fenster { titel: String, breite: f64, hoehe: f64, fuellen: bool },
     /// `setzeTitel` am offenen Fenster.
     Titel(String),
     Bild(Vec<u8>),
@@ -452,6 +563,7 @@ pub fn anbindung(sende: impl Fn(AnFenster) + Send + 'static) -> HerdAnbindung {
                 titel: json_feld_text(json, "titel").unwrap_or_default(),
                 breite: json_feld_zahl(json, "breite").unwrap_or(640.0),
                 hoehe: json_feld_zahl(json, "hoehe").unwrap_or(360.0),
+                fuellen: json.contains("\"fuellen\":true"),
             },
             "titel" => AnFenster::Titel(json_feld_text(json, "titel").unwrap_or_default()),
             "bild" => match paket {
@@ -572,6 +684,7 @@ where
         fenster: None,
         glut: None,
         feld: (640.0, 360.0),
+        basis: None,
         takt: Taktgeber::default(),
         eingabe: Eingabe::default(),
         tasten: HashMap::new(),
@@ -580,6 +693,7 @@ where
         zu: false,
         gezeigt: false,
         fang_wunsch: false,
+        finger: Fingerpaar::default(),
         zeiger: None,
     };
     if let Err(e) = el.run_app(&mut app) {
@@ -598,6 +712,8 @@ struct App {
     fenster: Option<Arc<Window>>,
     glut: Option<Glut>,
     feld: (f64, f64),
+    /// Angegebenes Spielfeld bei `fuellen: ja`.
+    basis: Option<(f64, f64)>,
     takt: Taktgeber,
     eingabe: Eingabe,
     /// Gedrückte Tasten nach physischer Taste → Name beim Drücken (Loslassen trifft dieselbe Taste, auch wenn sich
@@ -613,6 +729,7 @@ struct App {
     gezeigt: bool,
     /// Das Programm will die Maus fangen (`herd.mausFangen`).
     fang_wunsch: bool,
+    finger: Fingerpaar,
     /// Letzte Zeigerlage (Gerätepixel) für die Bewegung ohne Mausfang.
     zeiger: Option<PhysicalPosition<f64>>,
 }
@@ -629,9 +746,10 @@ fn abbruch_sofort(meldung: &str, detail: &str, debug: bool) -> ! {
 
 #[cfg(feature = "herd")]
 impl App {
-    fn oeffne(&mut self, el: &ActiveEventLoop, titel: &str, breite: f64, hoehe: f64) {
+    fn oeffne(&mut self, el: &ActiveEventLoop, titel: &str, breite: f64, hoehe: f64, fuellen: bool) {
         self.schliesse();
         self.feld = (breite.max(1.0), hoehe.max(1.0));
+        self.basis = fuellen.then_some(self.feld);
         let bildschirm = el.primary_monitor().map(|m| {
             let s = m.scale_factor().max(0.1);
             (m.size().width as f64 / s, m.size().height as f64 / s)
@@ -672,6 +790,8 @@ impl App {
         self.fenster = Some(fenster);
         self.takt.zuruecksetzen();
         self.eingabe = Eingabe::default();
+        self.fuelle(groesse);
+        self.finger.los();
         self.zeiger = None;
         self.tasten.clear();
         self.paket = None;
@@ -771,6 +891,14 @@ impl App {
         }
     }
 
+    /// `fuellen: ja`: Spielfeld an die Fenstergröße anpassen und dem Programm mit dem nächsten Takt melden.
+    fn fuelle(&mut self, g: PhysicalSize<u32>) {
+        if let (Some(basis), true) = (self.basis, g.width > 0 && g.height > 0) {
+            self.feld = fuellendes_feld(basis, (g.width, g.height));
+            self.eingabe.feld = Some(self.feld);
+        }
+    }
+
     fn punkt(&self, p: PhysicalPosition<f64>) -> (f64, f64) {
         let groesse = self.fenster.as_ref().map(|f| f.inner_size()).unwrap_or(PhysicalSize::new(1, 1));
         spielfeld_punkt(p.x, p.y, (groesse.width, groesse.height), self.feld)
@@ -783,7 +911,7 @@ impl ApplicationHandler<AnFenster> for App {
 
     fn user_event(&mut self, el: &ActiveEventLoop, e: AnFenster) {
         match e {
-            AnFenster::Fenster { titel, breite, hoehe } => self.oeffne(el, &titel, breite, hoehe),
+            AnFenster::Fenster { titel, breite, hoehe, fuellen } => self.oeffne(el, &titel, breite, hoehe, fuellen),
             AnFenster::Titel(t) => {
                 // Hat der Nutzer das Fenster eben geschlossen (`geschlossen` ist unterwegs), bleibt es zu.
                 if let Some(f) = self.fenster.as_ref() {
@@ -828,6 +956,7 @@ impl ApplicationHandler<AnFenster> for App {
                 if let Some(glut) = self.glut.as_mut() {
                     glut.groesse(g.width.max(1), g.height.max(1));
                 }
+                self.fuelle(g);
             }
             WindowEvent::CloseRequested => {
                 self.schliesse();
@@ -835,6 +964,7 @@ impl ApplicationHandler<AnFenster> for App {
             }
             WindowEvent::Focused(false) => {
                 self.gib_maus_frei();
+                self.finger.los();
                 self.eingabe.loslassen();
             }
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
@@ -897,12 +1027,26 @@ impl ApplicationHandler<AnFenster> for App {
                 self.eingabe.knopf(bit, state == ElementState::Pressed);
             }
             WindowEvent::Touch(t) => {
-                self.eingabe.maus = self.punkt(t.location);
-                match t.phase {
-                    TouchPhase::Started => self.eingabe.knopf(1, true),
-                    TouchPhase::Moved => {}
-                    TouchPhase::Ended => self.eingabe.knopf(1, false),
-                    TouchPhase::Cancelled => self.eingabe.loslassen(),
+                let was = match t.phase {
+                    TouchPhase::Started => Finger::Unten,
+                    TouchPhase::Moved => Finger::Bewegt,
+                    TouchPhase::Ended => Finger::Hoch,
+                    TouchPhase::Cancelled => Finger::Abbruch,
+                };
+                let tat = self.finger.finger(was, t.id, t.location.x, t.location.y);
+                let stelle = match tat {
+                    Fingertat::Nichts => return,
+                    Fingertat::Paar((x, y)) | Fingertat::Rad((x, y), _) => PhysicalPosition::new(x, y),
+                    _ => t.location,
+                };
+                self.eingabe.maus = self.punkt(stelle);
+                match tat {
+                    Fingertat::Unten => self.eingabe.knopf(1, true),
+                    Fingertat::Hoch => self.eingabe.knopf(1, false),
+                    Fingertat::Abbruch => self.eingabe.loslassen(),
+                    Fingertat::Paar(_) => self.eingabe.knopf_zurueck(1),
+                    Fingertat::Rad(_, r) => self.eingabe.rad(r),
+                    Fingertat::Nichts | Fingertat::Bewegt(..) => {}
                 }
             }
             _ => {}
@@ -1098,6 +1242,66 @@ mod tests {
         e.raste(1.0);
         e.raste(1.0);
         assert!(e.takt_json(1).contains("\"rad\":2"));
+    }
+
+    #[test]
+    fn fuellendes_feld_laesst_die_angabe_ganz_und_waechst() {
+        let f = |ziel| fuellendes_feld((360.0, 640.0), ziel);
+        assert_eq!(f((1080, 1920)), (360.0, 640.0));
+        assert_eq!(f((1080, 2340)), (360.0, 780.0));
+        assert_eq!(f((2340, 1080)), (1387.0, 640.0));
+        assert_eq!(f((4000, 100)), (4096.0, 640.0));
+        let mut e = Eingabe { feld: Some(f((1080, 2340))), ..Default::default() };
+        assert!(e.takt_json(1).contains(",\"feld\":[360,780]"));
+        assert!(!e.takt_json(1).contains("feld"));
+    }
+
+    #[test]
+    fn zwei_finger_sind_das_mausrad() {
+        use Finger::*;
+        // dieselben Fälle wie in ui/test/herd-zeichner.mjs
+        let mut p = Fingerpaar::default();
+        assert_eq!(p.finger(Unten, 7, 100.0, 100.0), Fingertat::Unten);
+        assert_eq!(p.finger(Bewegt, 7, 110.0, 95.0), Fingertat::Bewegt(10.0, -5.0));
+        assert_eq!(p.finger(Unten, 9, 210.0, 95.0), Fingertat::Paar((160.0, 95.0)));
+        // auseinander = vom Nutzer weg: 100 → 121 sind zwei Rasten
+        let Fingertat::Rad(mitte, r) = p.finger(Bewegt, 9, 231.0, 95.0) else { panic!() };
+        assert!(mitte == (170.5, 95.0) && (r + 2.0).abs() < 1e-9, "{:?} {}", mitte, r);
+        assert_eq!(p.finger(Bewegt, 9, 231.0, 95.0), Fingertat::Nichts, "steht still");
+        // beide wandern: nur der Zeiger; ein dritter zählt nicht
+        let (a, b) = (p.finger(Bewegt, 7, 110.0, 195.0), p.finger(Bewegt, 9, 231.0, 195.0));
+        let (Fingertat::Rad(_, r1), Fingertat::Rad(m, r2)) = (a, b) else { panic!() };
+        assert!((r1 + r2).abs() < 1e-9 && m == (170.5, 195.0));
+        assert_eq!(p.finger(Unten, 3, 0.0, 0.0), Fingertat::Nichts);
+        // Fingerwechsel: der neue Abstand ist keine Bewegung
+        assert_eq!(p.finger(Hoch, 9, 231.0, 195.0), Fingertat::Nichts);
+        let Fingertat::Rad(_, r) = p.finger(Bewegt, 3, 0.0, 0.5) else { panic!() };
+        assert!(r.abs() < 0.1, "{}", r);
+        // der letzte zieht und klickt nicht mehr
+        assert_eq!(p.finger(Abbruch, 3, 0.0, 0.0), Fingertat::Nichts);
+        assert_eq!(p.finger(Bewegt, 7, 0.0, 0.0), Fingertat::Nichts);
+        assert_eq!(p.finger(Hoch, 7, 0.0, 0.0), Fingertat::Nichts);
+        assert_eq!(p.finger(Unten, 7, 5.0, 5.0), Fingertat::Unten);
+        assert!(p.los() && !p.los());
+        assert_eq!(p.finger(Hoch, 7, 5.0, 5.0), Fingertat::Nichts);
+        // fast übereinander: kein Sprung
+        p.finger(Unten, 1, 0.0, 0.0);
+        p.finger(Unten, 2, 1.0, 0.0);
+        assert_eq!(p.finger(Bewegt, 2, 15.0, 0.0), Fingertat::Rad((7.5, 0.0), 0.0));
+        assert!(!p.los());
+    }
+
+    #[test]
+    fn zurueckgenommener_knopf_ist_kein_klick() {
+        let mut e = Eingabe::default();
+        e.knopf(1, true);
+        e.knopf(2, true);
+        e.knopf_zurueck(1);
+        assert!(e.takt_json(1).contains("\"knoepfe\":2"));
+        e.knopf(1, true);
+        assert!(e.takt_json(1).contains("\"knoepfe\":3"));
+        e.knopf_zurueck(1);
+        assert!(e.takt_json(1).contains("\"knoepfe\":2"));
     }
 
     #[test]

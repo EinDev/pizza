@@ -104,7 +104,7 @@ Jede Ansicht hat ihre eigene Rust- und Java-Datei; `Huelle` kennt sie nur über 
 - **Takt ohne Bild:** Holt das Programm schon das nächste Ereignis, ohne gezeichnet zu haben (etwa weil es eine Ananas aus einem Kniff
   gefangen und wieder `backe` gerufen hat), meldet der Host `warte` (`pizzahost::herd::WARTE`), und der `Zeichner` gibt den nächsten
   Takt frei. Windows und Linux kennen die Art nicht und übergehen sie.
-- **Finger:** ohne Mausfang ist jeder Finger die linke Maustaste, dazu kommt seine Rohbewegung (`mausDX`), wie im Playground (`Fingermaus`). Will das Programm die Maus fangen und gibt es einen Touchscreen, erscheint
+- **Finger:** ohne Mausfang ist der erste Finger die linke Maustaste, zwei zusammen sind das Mausrad (K-210); dazu kommt seine Rohbewegung (`mausDX`), wie im Playground (`Fingermaus`). Will das Programm die Maus fangen und gibt es einen Touchscreen, erscheint
   die Handy-Steuerung des Playgrounds; der Sprungknopf, wenn `"Leertaste"` als ganzer Text in den Daten des Programms steht (der Playground
   sieht im Quelltext nach). Solange sie da ist, gehört auch der Bildschirmrand dem Spiel: „Zurück“ erst wischen, wenn die Systemleisten zu sehen sind.
 - **Maus:** Der Klick ins Bild fängt sie (`requestPointerCapture`, Rohbewegung), Esc oder Fokusverlust gibt sie frei; dabei verschwindet die

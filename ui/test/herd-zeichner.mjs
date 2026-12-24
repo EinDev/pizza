@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { knueppelTasten } from "../src/herd-touch.js";
+import { erstelleFingerpaar, fuellendesFeld, knueppelTasten } from "../src/herd-touch.js";
 
 const JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "site", "js");
 const QUELLE = fs.readFileSync(path.join(JS, "herd", "zeichner.js"), "utf8");
@@ -103,6 +103,14 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   return { haeufigkeit: h, ueberFach, uebertragen, belegtBeimZeichnen, maxUnfertig, bildAufrufe, nummern };
 }
 
+// fuellen: ja (K-212) – die Angabe bleibt ganz, eine Seite wächst; gleiche Fälle in host/src/herd_fenster.rs
+{
+  const f = (b, h) => { const r = fuellendesFeld({ breite: 360, hoehe: 640 }, b, h); return [r.breite, r.hoehe]; };
+  assert.deepEqual(f(1080, 1920), [360, 640]);
+  assert.deepEqual(f(1080, 2340), [360, 780]);
+  assert.deepEqual(f(2340, 1080), [1387, 640]);
+  assert.deepEqual(f(4000, 100), [4096, 640]);
+}
 // 60,000 Hz mit Zittern: immer genau ein Takt je Bild
 {
   const r = await lauf({ hz: 60, zittern: 1 });
@@ -159,6 +167,34 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   assert.equal(t(0, 1), "s", "rückwärts kein Sprint");
   assert.equal(t(0.6, -0.6), "d+w");
   assert.equal(t(-0.7, 0), "a");
+}
+// Zwei Finger ohne Handy-Steuerung = Mausrad (K-210); dieselben Fälle wie in host/src/herd_fenster.rs
+{
+  const p = erstelleFingerpaar(), nichts = { art: "nichts" };
+  const nah = (t, soll) => { assert.equal(t.art, "rad"); assert.ok(Math.abs(t.rad - soll) < 1e-9, t.rad + " statt " + soll); return [t.x, t.y]; };
+  assert.deepEqual(p.finger("unten", 7, 100, 100), { art: "unten" });
+  assert.ok(p.istMaus(7));
+  assert.deepEqual(p.finger("bewegt", 7, 110, 95), { art: "bewegt", dx: 10, dy: -5 });
+  assert.deepEqual(p.finger("unten", 9, 210, 95), { art: "paar", x: 160, y: 95 });
+  assert.ok(!p.istMaus(7) && !p.istMaus(9));
+  assert.deepEqual(nah(p.finger("bewegt", 9, 231, 95), -2), [170.5, 95], "auseinander = vom Nutzer weg: 100 → 121 sind zwei Rasten");
+  assert.deepEqual(p.finger("bewegt", 9, 231, 95), nichts, "steht still");
+  const a = p.finger("bewegt", 7, 110, 195), b = p.finger("bewegt", 9, 231, 195);
+  assert.ok(Math.abs(a.rad + b.rad) < 1e-9 && b.x === 170.5 && b.y === 195, "beide wandern: nur der Zeiger");
+  assert.deepEqual(p.finger("unten", 3, 0, 0), nichts, "ein dritter zählt nicht");
+  assert.deepEqual(p.finger("hoch", 9, 231, 195), nichts);
+  assert.ok(Math.abs(p.finger("bewegt", 3, 0, 0.5).rad) < 0.1, "Fingerwechsel: der neue Abstand ist keine Bewegung");
+  assert.deepEqual(p.finger("abbruch", 3, 0, 0), nichts);
+  assert.deepEqual(p.finger("bewegt", 7, 0, 0), nichts, "der letzte zieht und klickt nicht mehr");
+  assert.deepEqual(p.finger("hoch", 7, 0, 0), nichts);
+  assert.deepEqual(p.finger("unten", 7, 5, 5), { art: "unten" });
+  assert.deepEqual(p.finger("abbruch", 7, 5, 5), { art: "abbruch" });
+  p.finger("unten", 7, 5, 5);
+  p.los();
+  assert.deepEqual(p.finger("hoch", 7, 5, 5), nichts);
+  p.finger("unten", 1, 0, 0);
+  p.finger("unten", 2, 1, 0);
+  assert.equal(Math.abs(p.finger("bewegt", 2, 15, 0).rad), 0, "fast übereinander: kein Sprung");
 }
 // Sparstufe (Handys): Regler der 3D-Auflösung – fps(pixel) beschreibt das Gerät
 {

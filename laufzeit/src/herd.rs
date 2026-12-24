@@ -46,6 +46,7 @@ extern "C" {
     #[link_name = "fehler_neu"] fn k_fehler_neu() -> i32;
     #[link_name = "melde_typfehler"] fn k_melde_typfehler(typ: i32, feld: i32, p: i32, n: i32) -> i32;
     #[link_name = "welt_neu"] fn k_welt_neu(b: f64, h: f64, p: i32, n: i32) -> i32;
+    #[link_name = "welt_groesse"] fn k_welt_groesse(b: f64, h: f64) -> i32;
     #[link_name = "welt_titel"] fn k_welt_titel(p: i32, n: i32) -> i32;
     #[link_name = "welt_hintergrund"] fn k_welt_hintergrund(p: i32, n: i32) -> i32;
     #[link_name = "welt_himmel"] fn k_welt_himmel(op: i32, on: i32, up: i32, un: i32) -> i32;
@@ -152,7 +153,7 @@ static mut NOETIG: i32 = 0;
 
 /// Welt-Zustand der Sprache (eine Welt je Programm)
 struct Welt {
-    w: W, titel: W, breite: f64, hoehe: f64, offen: bool, bildnummer: f64, uhr_basis: f64, schliessen: bool, im_rueckruf: bool,
+    w: W, titel: W, breite: f64, hoehe: f64, basis: (f64, f64), fuellen: bool, offen: bool, bildnummer: f64, uhr_basis: f64, schliessen: bool, im_rueckruf: bool,
     // Klangzeit ohne Fenster (K-181): Summe bisheriger Pausen, Uhrstand beim Zugehen (Sekunden)
     pause: f64, zu_seit: Option<f64>,
     tasten: Vec<Vec<u8>>, vor_tasten: Vec<Vec<u8>>, maus_x: f64, maus_y: f64, knoepfe: u32, vor_knoepfe: u32, erster: bool,
@@ -536,11 +537,13 @@ fn neuer_herd(pos: &[W], ben: &Ben) -> W {
     let b = if leer(b) { 640.0 } else if ist_zahl(b) { f(b) } else { match ganz_pruefen(b, "Herd(breite: …)") { Some(x) => x, None => return KARTON } };
     let h = argn(pos, ben, 2, "hoehe");
     let h = if leer(h) { 360.0 } else if ist_zahl(h) { f(h) } else { match ganz_pruefen(h, "Herd(hoehe: …)") { Some(x) => x, None => return KARTON } };
+    let fu = argn(pos, ben, 3, "fuellen");
+    let fuellen = if leer(fu) { false } else { let x = bool_pruefen(fu); if sig() { return KARTON; } x };
     let (p, n) = kt(bytes(titel));
     if hi(unsafe { k_welt_neu(b, h, p, n) }).is_none() { return KARTON; }
     let w = neu_w(HWelt { art: A_HERD, _r: 0 });
     unsafe {
-        WELT = Some(Welt { w, titel, breite: b, hoehe: h, offen: false, bildnummer: 0.0, uhr_basis: crate::klang::uhr(), schliessen: false, im_rueckruf: false,
+        WELT = Some(Welt { w, titel, breite: b, hoehe: h, basis: (b, h), fuellen, offen: false, bildnummer: 0.0, uhr_basis: crate::klang::uhr(), schliessen: false, im_rueckruf: false,
             pause: 0.0, zu_seit: None,
             tasten: Vec::new(), vor_tasten: Vec::new(), maus_x: 0.0, maus_y: 0.0, knoepfe: 0, vor_knoepfe: 0, erster: false,
             fang_wunsch: false, gefangen: false, bewegung_x: 0.0, bewegung_y: 0.0, rad: 0.0 });
@@ -1213,9 +1216,10 @@ fn sende_fenster() {
     crate::theke::json_text(bytes(h.titel), &mut s);
     let mut b = s.into_bytes();
     b.extend_from_slice(b",\"breite\":");
-    json_zahl(h.breite, &mut b);
+    json_zahl(h.basis.0, &mut b);
     b.extend_from_slice(b",\"hoehe\":");
-    json_zahl(h.hoehe, &mut b);
+    json_zahl(h.basis.1, &mut b);
+    if h.fuellen { b.extend_from_slice(b",\"fuellen\":true"); }
     b.push(b'}');
     sende(&b, -1);
 }
@@ -1291,6 +1295,13 @@ fn eingabe(ev: &Json) {
     };
     h.rad = match ev.feld("rad") { Some(Json::N(r)) if r.is_finite() => *r, _ => 0.0 };
     if let Some(Json::B(g)) = ev.feld("gefangen") { h.gefangen = *g; }
+    // neue Spielfeldgröße (nur mit fuellen: ja; fehlt/ungültig → unverändert)
+    if let (true, Some(Json::A(g))) = (h.fuellen, ev.feld("feld")) {
+        let gut = |x: f64| zl::ist_ganz(x) && x >= 64.0 && x <= 4096.0;
+        if let [Json::N(b), Json::N(ho)] = g.as_slice() {
+            if gut(*b) && gut(*ho) && (*b != h.breite || *ho != h.hoehe) && hi(unsafe { k_welt_groesse(*b, *ho) }).is_some() { h.breite = *b; h.hoehe = *ho; }
+        }
+    }
 }
 /// nach einem Rückruf aus der Spielschleife (fn oder Kniff-Phase): Panik beendet sofort (kein schliesse, §18.2), ein
 /// schliesse() wirkt jetzt. false = backe kehrt zurück (Signal oder Fenster zu; `erster` ist dann schon nein).

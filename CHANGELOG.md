@@ -24,6 +24,20 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
   eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
 
+### Neu – Herd: Zoomen mit zwei Fingern (K-210)
+
+- Zwei Finger auf- und zuziehen kommt im Playground, in der Android-App und im Fenster unter Windows und Linux als `herd.mausrad()` an, mit der Maus in der Mitte der Finger.
+  Dabei klickt und zieht kein Finger. Bisher zählte jeder weitere Finger als Maustaste.
+
+### Neu – Herd: Spielfeld ohne Ränder (K-212)
+
+- **`neu Herd(…, fuellen: ja)`**: Das Spielfeld wächst mit dem Fenster, die angegebene Fläche bleibt ganz sichtbar. `breite()`/`hoehe()` liefern die aktuelle Größe.
+
+### Neu – Herd: Schilder über 3D-Teilen (K-211)
+
+- **`Peilung`** an einem 3D-Teil sagt, wo es im Spielfeld liegt (`bildX`, `bildY`), wie weit weg (`tiefe`) und ob es im Bild ist (`imBild`). Damit folgen Schilder,
+  Sprechblasen und Lebensbalken einem 3D-Teil.
+
 ### Neu – Theke v9: Stimmung und Feinschliff (K-208, K-209)
 
 - **`stil("stimmung", "nacht")`** gibt dem ganzen Fenster eine eigene Farbwelt (auch `"hell"` und `"dunkel"`), egal wie das Gerät eingestellt ist.

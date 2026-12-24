@@ -28,12 +28,12 @@ const PUFFER_BASIS: usize = 8;
 pub const PAKET_BASIS: usize = 0x4000_0000;
 
 /// Namen aller Kern-Exporte (`kern.wasm`, herd/README.md §3) = bekannte Importe des Moduls `herd`.
-/// Die Laufzeit importiert davon 55 (HOST-ABI §2, inkl. `bildchen_teigling` für `Bildchen.laden`, `eingabe` (H-K12) und die
+/// Die Laufzeit importiert davon 56 (HOST-ABI §2, inkl. `bildchen_teigling` für `Bildchen.laden`, `eingabe` (H-K12) und die
 /// Modell-Exporte `modell_teig`, `modell_teil`, `modell_info`, `modell_text`, `teil_finde` (H-K16)); die übrigen (`abi_version`,
 /// `fehler_code`, `welt_hole`, `bildchen_rgba`, `bild_zeiger`) stellt der Host ebenfalls bereit – ein Programm darf jeden Export binden.
-pub const IMPORTE_HERD: [&str; 61] = [
+pub const IMPORTE_HERD: [&str; 62] = [
     "abi_version", "puffer", "fehler_art", "fehler_code", "fehler_text", "fehler_neu", "melde_typfehler",
-    "welt_neu", "welt_titel", "welt_hintergrund", "welt_himmel", "welt_umgebung", "welt_nebel", "welt_hole",
+    "welt_neu", "welt_groesse", "welt_titel", "welt_hintergrund", "welt_himmel", "welt_umgebung", "welt_nebel", "welt_hole",
     "teil_neu", "teil_entferne", "teil_kopie", "teil_haenge", "teil_kinder", "teil_setze", "teil_hole", "teil_lage",
     "teil_verschiebe", "teil_groesse", "teil_schaue", "teil_trifft",
     "komp_neu", "komp_haenge", "komp_loese", "komp_von", "komp_info", "typ_nummer", "feld_nummer",
@@ -415,6 +415,9 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
         let h = hz(&mut c)?;
         let t = h.bytes(p, n)?;
         Ok(h.kern().welt_neu(b, ho, &t))
+    })?;
+    l.func_wrap("herd", "welt_groesse", |mut c: C, b: f64, ho: f64| -> Result<i32, wasmi::Error> {
+        Ok(hz(&mut c)?.kern().welt_groesse(b, ho))
     })?;
     l.func_wrap("herd", "welt_titel", |mut c: C, p: i32, n: i32| -> Result<i32, wasmi::Error> {
         let h = hz(&mut c)?;

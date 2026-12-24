@@ -29,6 +29,7 @@ pub mod licht;
 pub mod leiste;
 pub mod linie;
 pub mod partikel;
+pub mod peilung;
 pub mod rahmen;
 pub mod rechteck;
 pub mod regler;
@@ -198,6 +199,7 @@ pub static ARTEN: &[&Art] = &[
     &wind::ART,
     &streu::ART,
     &wasser::ART,
+    &peilung::ART,
     #[cfg(any(test, feature = "probe"))]
     &probe::ART,
 ];

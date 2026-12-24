@@ -52,7 +52,7 @@
           art: "details",
           titel: "Für Fortgeschrittene: Fenster, Tests und Gleichheit",
           inhalt: [
-            { art: "text", md: "- **Ein Herd pro Programm.** `neu Herd(titel, breite: 640, hoehe: 360)` – das Spielfeld ist immer so groß, das Fenster darf größer sein (es wird seitentreu eingepasst). `herd.bildnummer()` zählt die Takte, `herd.zeit()` = Takte / 60 in Sekunden – nie die Wanduhr.\n- **Gleiche Eingaben, gleiches Spiel.** Der Zufall von pizza ist deterministisch, die Engine auch: Im Interpreter, als Wasm, in der EXE und in der Android-App entsteht bitgleich dieselbe Szene. Tests spielen aufgenommene Takte ab (`.ereignisse`) und vergleichen Prüfsummen jedes Bildes (`.herd-erwartet`).\n- **Ohne Fenster** (z. B. in der Kommandozeile ohne Grafik) öffnet und schließt `backe` das Fenster sofort und warnt `W0104: Kein Herd verfügbar – Fenster wird nicht angezeigt.`\n- **Theke und Herd** gibt es nicht im selben Programm (`P0013`). Ton macht der Herd selbst: mit `Klang` und `Schall`." },
+            { art: "text", md: "- **Ein Herd pro Programm.** `neu Herd(titel, breite: 640, hoehe: 360)` – das Spielfeld ist immer so groß, das Fenster darf größer sein (es wird seitentreu eingepasst). Mit `fuellen: ja` gibt es keine Ränder: Die angegebene Fläche bleibt ganz sichtbar, eine Seite wächst mit dem Fenster, und `herd.breite()`/`herd.hoehe()` liefern in jedem Takt die aktuelle Größe – gut für Handys in jeder Form; Anzeigen am Rand setzt du dann in `backe` danach. `herd.bildnummer()` zählt die Takte, `herd.zeit()` = Takte / 60 in Sekunden – nie die Wanduhr.\n- **Gleiche Eingaben, gleiches Spiel.** Der Zufall von pizza ist deterministisch, die Engine auch: Im Interpreter, als Wasm, in der EXE und in der Android-App entsteht bitgleich dieselbe Szene. Tests spielen aufgenommene Takte ab (`.ereignisse`) und vergleichen Prüfsummen jedes Bildes (`.herd-erwartet`).\n- **Ohne Fenster** (z. B. in der Kommandozeile ohne Grafik) öffnet und schließt `backe` das Fenster sofort und warnt `W0104: Kein Herd verfügbar – Fenster wird nicht angezeigt.`\n- **Theke und Herd** gibt es nicht im selben Programm (`P0013`). Ton macht der Herd selbst: mit `Klang` und `Schall`." },
             { art: "bild", src: "img/doku/he-schichten.svg", alt: "Drei Schichten: oben dein pizza-Programm, darunter der Herd-Kern mit Teilen und Komponenten, unten die Glut, die auf der Grafikkarte zeichnet.", unterschrift: "Programm → Herd-Kern (Szene, Komponenten, Systeme) → Glut (zeichnet auf der Grafikkarte)." }
           ]
         }
@@ -231,7 +231,7 @@
                 ["`herd.mausFangen(an = ja)`", "Maus fangen wollen (`nein`: freigeben) – gefangen wird sie mit dem nächsten Klick ins Bild"],
                 ["`herd.mausGefangen()`", "`ja`, solange die Maus gefangen ist (Esc, Fensterwechsel oder das Schließen des Fensters geben sie frei)"],
                 ["`herd.mausDX()`, `herd.mausDY()`", "Rohbewegung der Maus in diesem Takt in Pixeln (rechts/unten positiv) – auch ohne Fang"],
-                ["`herd.mausrad()`", "Mausrad in diesem Takt in Rasten (positiv = zu dir hin gedreht)"]
+                ["`herd.mausrad()`", "Mausrad in diesem Takt in Rasten (positiv = zu dir hin gedreht); auf dem Handy zwei Finger: 10 % weiter auseinander = −1, die Maus steht in ihrer Mitte"]
               ]
             },
             { art: "text", md: "**Tastennamen** wie bei der `Tastatur` der Theke: `Links`, `Rechts`, `Hoch`, `Runter`, `Leertaste`, `Enter`, `Escape`, Buchstaben wie getippt (`a`, `w` …; mit Umschalt `A`, `W`). Dazu kennt der Herd die **Modifikatoren** `Umschalt`, `Strg` und `Alt` als eigene Tasten – `herd.taste(\"Umschalt\")` ist also „rennen“. Der Eingabezustand kommt mit jedem Takt vom Fenster – deshalb laufen aufgenommene Spiele in Tests immer gleich ab." }
@@ -353,6 +353,7 @@
                 ["`Wind`","3D","`staerke` 0, `richtungX` 1, `richtungZ` 0, `boeen` 0.3, `tempo` 1","Wind für alles, dessen `Belag` ein `wiegen` > 0 hat: Halme, Blumen, Laub schwingen im Vertex-Shader, mit Böen; rein sichtbar (der wache mit der kleinsten ID gilt)"],
                 ["`Streu`","3D","`form`, `belag`, `anzahl` 1000, `breite`/`tiefe` 20, `gelaende`, `hang` 40, `groesse` 1, `groesseStreuung` 0.3, `drehen` ja, `dichte`, `sichtweite` 60, `schatten` nein, `saat` 0","Streut viele gleiche Kleinteile (Gras, Blumen, Steine) über ein Rechteck bzw. ein Gelände – einmal zur Grafikkarte, je Bild nur die sichtbaren Zellen; ohne Kollision"],
                 ["`Wasser`","3D","`breite`/`tiefe` 50, `farbe` wasser, `tiefenFarbe` #0b2a3a, `klarheit` 2, `wellen` 0.2, `wellenLaenge` 6, `wellenTempo` 1, `schaum` 0.3, `brechung` 0.03, `messX`/`messZ`; Lesefeld `messHoehe`","Wasserfläche mit Wellen, Brechung, Tiefenfarbe, Schaum und Spiegelung; Körper mit `Schwung.auftrieb` schwimmen darauf"],
+                ["`Peilung`","3D","nur lesen: `bildX`, `bildY`, `tiefe`, `imBild`","Wo liegt das Teil im Spielfeld? Für Schilder und Sprechblasen über 3D-Teilen; beim Lesen gerechnet, Gegenrichtung zu `Strahl.ausMaus`"],
               ]
             },
             { art: "text", md: "Die Liste kommt direkt aus der Engine (`site/js/herd/schema.json`) – kommt eine Komponente dazu, steht sie sofort in pizza zur Verfügung." }
@@ -1656,7 +1657,7 @@
         },
         {
           art: "details",
-          titel: "Figur und Strahl: laufen, springen, zielen",
+          titel: "Figur, Strahl und Peilung: laufen, springen, zielen, beschriften",
           inhalt: [
             { art: "text", md: "Eine **`Figur`** ist die Spielfigur aus Unitys CharacterController: eine **aufrechte Kapsel** (Form vom `Fuehler` am selben Teil, am besten `form: \"kapsel\"` mit `radius` und `hoehe`), der das Programm nur sagt, **wie schnell sie laufen möchte** – `laufX`/`laufZ` in Einheiten/s, Weltachsen. Den Rest macht der Herd jeden Takt: Schwerkraft (**9.81** schon eingestellt), Stufen bis `stufe` (0.3) nimmt sie einfach, Hänge bis `hang` Grad (45) läuft sie hinauf, steilere halten sie auf; an Wänden gleitet sie entlang, und steht sie auf etwas, das sich bewegt (eine kinematische Plattform, ein Aufzug mit `Ablauf`), fährt sie mit (`mitfahren`). `sprung` ist ein Einmal-Sprung (Tempo nach oben, nur am Boden, danach 0). Lesen kann man `amBoden`, `boden` (worauf sie steht), `bodenHoehe`, die Normale des Bodens, `anWand`, `anDecke` und das **tatsächliche** Tempo `tempoX`/`Y`/`Z`." },
             { art: "text", md: "Anfahren, Bremsen und Sprinten bleiben im Programm – so fühlt sich die Steuerung an, wie du willst. Hindernisse sind alle Fühler mit `ausloeser: nein` (feste, kinematische, dynamische, Netze, Gelände, andere Figuren); dynamische `Schwung`-Körper schiebt die Figur nur mit **`schieben`** an (Stoß je Sekunde Berührung). `haut` hält einen kleinen Abstand zu allem." },
@@ -1730,6 +1731,32 @@
               )
             },
             { art: "ausgabe", text: z("Figur(8) nach 160 Bildern: Fuß auf 0.82, amBoden ja", "Strahl trifft eine Stufe: ja in Höhe 0.4") },
+            { art: "text", md: "Die Gegenrichtung zu `ausMaus` ist die **`Peilung`**: Sie sagt, wo ihr 3D-Teil im Spielfeld liegt – für Namensschilder, Sprechblasen und Lebensbalken aus 2D-Teilen. `bildX`/`bildY` sind Spielfeld-Koordinaten, `tiefe` ist der Abstand entlang der Blickrichtung, `imBild` ist `ja`, wenn das Teil vor der Kamera und im Spielfeld liegt (auch verdeckt). Soll das Schild über dem Teil schweben, hängst du ein leeres Kind-Teil mit der `Peilung` daran." },
+            {
+              art: "code",
+              ausfuehrbar: true,
+              tier: 1,
+              uiEreignisse: [{"typ":"takt","anzahl":1}],
+              herdErwartet: [
+                {"art":"fenster","titel":"Schild","breite":320,"hoehe":180},
+                {"art":"bild","bildnummer":1,"szene":"fee60f5cb5504cb4","paket":"f3f3177360edbaec"}
+              ],
+              code: z(
+                "Herd herd = neu Herd(\"Schild\", breite: 320, hoehe: 180);",
+                "herd.kamera().setzeLage(0, 4, 6).schaueAuf(0, 0.5, 0);",
+                "Teil kiste = herd.koerper(Form.wuerfel(), 1, 0.5, 0, farbe: \"tomate\");",
+                "Teil darueber = herd.raum(0, 1, 0);",
+                "darueber.haenge(kiste);",
+                "Peilung p = darueber.mit(neu Peilung());",
+                "Teil schild = herd.text(\"Tomaten\", 0, 0, groesse: 14);",
+                "herd.backe(() -> {",
+                "  schild.sichtbar(p.imBild());",
+                "  falls (p.imBild()) { schild.setzeLage(p.bildX(), p.bildY()); }",
+                "});",
+                "Bote.sage((\"Schild bei \" + schild.x().runden(1) + \", \" + schild.y().runden(1)));"
+              )
+            },
+            { art: "ausgabe", text: z("Schild bei 184.2, 69.1") },
             { art: "text", md: "Ein ganzes Beispiel ist **Parkour** unter *Beispiele → Herd*: ein Pizzabote in der Schulterperspektive mit Mausfang – Treppen, Rampen, fahrende Plattformen, ein Aufzug, und ein Strahl durchs Fadenkreuz trifft Teigscheiben; ein zweiter Strahl holt die Kamera vor Wände." }
           ]
         }

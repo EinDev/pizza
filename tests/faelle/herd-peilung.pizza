@@ -1,0 +1,23 @@
+// Herd §18.6 / HERD.md §13.3 H-K29: Peilung – Weltlage eines 3D-Teils im Spielfeld als berechnete Lesefelder: ein Schild aus
+// 2D-Teilen folgt einem Körper, neben und hinter der Kamera, Umkehrung über Strahl.ausMaus, Kind-Teil, Fehler
+Herd herd = neu Herd("Peilung", breite: 320, hoehe: 180);
+Peilung lose = neu Peilung();
+Bote.sage((lose + " " + lose.bildX() + " " + lose.bildY() + " " + lose.tiefe() + " " + lose.imBild()));
+herd.kamera().setzeLage(0, 6, 8).schaueAuf(0, 0, 0);
+Teil kiste = herd.koerper(Form.wuerfel(), 0, 0, 0, farbe: "tomate");
+kiste.mit(neu Fuehler(ausloeser: nein));
+Teil kopf = herd.raum(0, 1, 0);
+kopf.haenge(kiste);
+Peilung p = kopf.mit(neu Peilung());
+Teil schild = herd.text("Ofen", 0, 0, groesse: 14);
+herd.backe(() -> {
+  falls (herd.bildnummer() == 2) { kiste.setzeLage(2, 0, -1); }
+  falls (herd.bildnummer() == 3) { kiste.setzeLage(40, 0, 0); }
+  falls (herd.bildnummer() == 4) { kiste.setzeLage(0, 12, 16); }
+  falls (herd.bildnummer() == 5) { kiste.setzeLage(-1, 0, 1); herd.kamera().setzeLage(5, 4, 5).schaueAuf(0, 0, 0); }
+  schild.sichtbar(p.imBild());
+  falls (p.imBild()) { schild.setzeLage(p.bildX(), p.bildY()); }
+  Bote.sage((herd.bildnummer() + ": " + p.bildX().runden(3) + " " + p.bildY().runden(3) + " Tiefe " + p.tiefe().runden(3) + " im Bild " + p.imBild()));
+});
+probier { p.setzeBildX(3); } verbrannt (Ananas a) { Bote.sage((a.typ() + ": " + a.nachricht())); }
+probier { herd.kreis(0, 0, 3).mit(neu Peilung()); } verbrannt (Ananas a) { Bote.sage((a.typ() + ": " + a.nachricht())); }

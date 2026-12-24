@@ -9,7 +9,7 @@
 
 const SIGNATUREN = {
   abi_version: ['', 'I'], fehler_art: ['', 'I'], fehler_code: ['', 'I'], fehler_neu: ['', 'I'], fehler_text: ['', 'T'],
-  melde_typfehler: ['iit', 'I'], welt_neu: ['fft', 'I'], welt_titel: ['t', 'I'], welt_hintergrund: ['t', 'I'],
+  melde_typfehler: ['iit', 'I'], welt_neu: ['fft', 'I'], welt_groesse: ['ff', 'I'], welt_titel: ['t', 'I'], welt_hintergrund: ['t', 'I'],
   welt_himmel: ['tt', 'I'], welt_umgebung: ['tf', 'I'], welt_nebel: ['tff', 'I'], welt_hole: ['i', 'F'],
   teil_neu: ['i', 'I'], teil_entferne: ['i', 'I'], teil_kopie: ['i', 'I'], teil_haenge: ['ii', 'I'], teil_kinder: ['i', 'U'],
   teil_setze: ['iif', 'I'], teil_hole: ['ii', 'F'], teil_lage: ['ifff', 'I'], teil_verschiebe: ['ifff', 'I'],
@@ -508,6 +508,7 @@ class Spieler {
       case 'fehler_text': return this.aus((q, kap) => k.fehler_text(q, kap), 1, 'T');
       case 'melde_typfehler': { const a = ii(0), b = ii(1); p = this.puffer([txt(2)]); return I(k.melde_typfehler(a, b, ...p[0])); }
       case 'welt_neu': { const a = zahl(0), b = zahl(1); p = this.puffer([txt(2)]); return I(k.welt_neu(a, b, ...p[0])); }
+      case 'welt_groesse': return I(k.welt_groesse(zahl(0), zahl(1)));
       case 'welt_titel': p = this.puffer([txt(0)]); return I(k.welt_titel(...p[0]));
       case 'welt_hintergrund': p = this.puffer([txt(0)]); return I(k.welt_hintergrund(...p[0]));
       case 'welt_himmel': p = this.puffer([txt(0), txt(1)]); return I(k.welt_himmel(...p[0], ...p[1]));

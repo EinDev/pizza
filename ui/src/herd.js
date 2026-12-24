@@ -7,7 +7,7 @@
 // herd/fenster, überträgt das Canvas und reicht Eingaben weiter. Rückfall ohne OffscreenCanvas/rAF im Worker: dieselbe Glut
 // (js/herd/zeichner.js) im Hauptthread. Kein WebGPU und kein WebGL2 → Meldung, das Programm bekommt „geschlossen“.
 
-import { erstelleTouchSteuerung } from "./herd-touch.js";
+import { erstelleFingerpaar, erstelleTouchSteuerung, fuellendesFeld } from "./herd-touch.js";
 
 const KEIN_KONTEXT = "Dieser Browser kann weder WebGPU noch WebGL2 – der Herd braucht eines davon.";
 const PUFFER_BYTES = 16 + 8192;
@@ -157,6 +157,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
   let r = null;                // aktueller Renderer
   let portDa = null;           // Promise<MessagePort>: Port ist (wieder) bei der Seite
   let feld = { breite: 640, hoehe: 360 };
+  let basis = null;          // angegebenes Spielfeld bei fuellen: ja, sonst null
   let nr = 0;
   let fangWunsch = false;      // Programm will die Maus fangen (herd.mausFangen) – der nächste Klick ins Bild fängt sie
 
@@ -285,7 +286,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     canvas.setAttribute("aria-label", "Herd-Spielfeld");
     // Handy: das Canvas ist nur so groß wie das eingepasste Spielfeld (leere Ränder kosten sonst Speicher und Rechenzeit)
     const sparsam = istTouchGeraet() && !kontext.manuell;
-    inhalt.classList.toggle("herd-spar", sparsam);
+    inhalt.classList.toggle("herd-spar", sparsam && !basis);
     canvas.style.setProperty("--herd-seiten", String(feld.breite / feld.hoehe));
     inhalt.appendChild(canvas);
     let statusEl = null;
@@ -305,6 +306,12 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     };
     rr.sende = sende;
     zeigeTouch();
+    // fuellen: ja – das Spielfeld wächst mit dem Canvas; das Programm erfährt es im nächsten Takt
+    const fuelle = (pb, ph) => {
+      if (!basis || !(pb > 0 && ph > 0)) return;
+      feld = fuellendesFeld(basis, pb, ph);
+      sende({ typ: "feld", breite: feld.breite, hoehe: feld.hoehe });
+    };
     const hoere = (el, typ, fn, opt) => { el.addEventListener(typ, fn, opt); rr.hoerer.push([el, typ, fn]); };
 
     // Eingabe nur bei Fokus (Canvas fokussierbar); ohne Wiederholungen; Fokusverlust = alles losgelassen. Losgelassen wird
@@ -326,12 +333,29 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       if (e.code) gedrueckt.delete(e.code);
       if (n !== null && n !== undefined) sende({ typ: "taste", name: n, unten: false });
     });
-    hoere(canvas, "blur", () => { gedrueckt.clear(); gibMausFrei(canvas); sende({ typ: "loslassen" }); });
+    hoere(canvas, "blur", () => { gedrueckt.clear(); finger.los(); gibMausFrei(canvas); sende({ typ: "loslassen" }); });
+    // Finger: der erste ist die linke Maustaste, zwei zusammen das Mausrad (K-210)
+    const finger = erstelleFingerpaar();
+    const beruehrt = (was, e) => {
+      const t = finger.finger(was, e.pointerId, e.clientX, e.clientY);
+      if (t.art === "nichts") return;
+      if (t.art === "abbruch") { sende({ typ: "loslassen" }); return; }
+      const [x, y] = gefangen() ? [] : spielfeld(canvas, t.x === undefined ? e : { clientX: t.x, clientY: t.y });   // gefangen: Mauslage bleibt stehen
+      if (t.art === "unten" || t.art === "hoch") sende({ typ: "knopf", bit: 1, unten: t.art === "unten", x, y });
+      else if (t.art === "paar") sende({ typ: "knopf", bit: 1, unten: false, zurueck: true, x, y });
+      else if (x !== undefined) sende({ typ: "maus", x, y });
+      if (t.rad) sende({ typ: "rad", wert: t.rad });
+    };
     const BIT = [1, 4, 2];   // PointerEvent.button 0 links, 1 Mitte, 2 rechts → 1, 4, 2 (SPEC §18.3)
     hoere(canvas, "pointerdown", (e) => {
       canvas.focus({ preventScroll: true });
-      const bit = e.pointerType === "touch" ? 1 : BIT[e.button] || 0;
+      const bit = BIT[e.button] || 0;
       e.preventDefault();
+      if (e.pointerType === "touch") {
+        try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* egal */ }
+        beruehrt("unten", e);
+        return;
+      }
       if (gefangen()) { sende({ typ: "knopf", bit, unten: true }); return; }   // gefangen: Mauslage bleibt stehen
       // Mausfang (herd.mausFangen): nur aus einer Nutzergeste möglich – der Klick ins Bild fängt die Maus. Er kommt wie jeder
       // Klick an (mausGefangen() ist in diesem Takt noch nein); scheitert der Fang, bleibt Ziehen mit der Maus möglich.
@@ -341,12 +365,13 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       sende({ typ: "knopf", bit, unten: true, x, y });
     });
     hoere(canvas, "pointerup", (e) => {
-      const bit = e.pointerType === "touch" ? 1 : BIT[e.button] || 0;
+      if (e.pointerType === "touch") { beruehrt("hoch", e); return; }
+      const bit = BIT[e.button] || 0;
       if (gefangen()) { sende({ typ: "knopf", bit, unten: false }); return; }
       const [x, y] = spielfeld(canvas, e);
       sende({ typ: "knopf", bit, unten: false, x, y });
     });
-    hoere(canvas, "pointercancel", () => sende({ typ: "loslassen" }));
+    hoere(canvas, "pointercancel", (e) => { if (e.pointerType === "touch") beruehrt("abbruch", e); else sende({ typ: "loslassen" }); });
     // Rohbewegung (movementX/Y, CSS-Pixel) immer – aus pointerrawupdate, wo es das gibt (Chrome, Edge): pointermove kommt
     // im Browser nur einmal je Bild (an requestAnimationFrame ausgerichtet, die Bewegung des ganzen Bildes in einem Ereignis)
     // und landet damit genau dann im Zeichner-Worker, wenn der dort zum selben Bildschirmtakt den nächsten Takt anfordert –
@@ -354,10 +379,11 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     // („wackelt hin und her“). pointerrawupdate kommt sofort mit jeder Bewegung der Maus (wie nativ DeviceEvent::MouseMotion),
     // die Summe je Takt ist gleichmäßig. Ohne pointerrawupdate bleibt pointermove; gezählt wird immer nur eine der beiden.
     const roh = "onpointerrawupdate" in canvas;
-    const bewegt = (e) => { if (e.movementX || e.movementY) sende({ typ: "bewegung", dx: e.movementX || 0, dy: e.movementY || 0 }); };
+    const bewegt = (e) => { if (e.pointerType === "touch" && !finger.istMaus(e.pointerId)) return; if (e.movementX || e.movementY) sende({ typ: "bewegung", dx: e.movementX || 0, dy: e.movementY || 0 }); };
     if (roh) hoere(canvas, "pointerrawupdate", bewegt);
     hoere(canvas, "pointermove", (e) => {
       if (!roh) bewegt(e);
+      if (e.pointerType === "touch") { beruehrt("bewegt", e); return; }
       if (gefangen()) return;   // die Mauslage nur ohne Fang (gefangen steht der Zeiger still)
       const [x, y] = spielfeld(canvas, e);
       sende({ typ: "maus", x, y });
@@ -389,6 +415,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
         const [nb, nh] = geraetePixel(canvas, eintraege[0], sparsam);
         if (rr.worker) rr.worker.postMessage({ typ: "groesse", breite: nb, hoehe: nh });
         else if (rr.zeichner) rr.zeichner.groesse(nb, nh);
+        fuelle(nb, nh);
       });
       try { rr.beobachter.observe(canvas, { box: "device-pixel-content-box" }); } catch (e) { rr.beobachter.observe(canvas); }
     }
@@ -404,6 +431,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
         const off = canvas.transferControlToOffscreen();
         portDa = null;
         w.postMessage({ typ: "start", canvas: off, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam }, [off, port]);
+        fuelle(b, h);
         if (document.visibilityState === "hidden") pausiere();   // schon beim Öffnen verdeckt
         return;
       }
@@ -414,8 +442,9 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       canvas, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), wasmUrl: "js/herd/glut_bg.wasm", manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam,
       melde: (n) => melde(rr, n),
     });
-    if (rr.aus) rr.zeichner.stopp();
-    else if (document.visibilityState === "hidden") pausiere();
+    if (rr.aus) { rr.zeichner.stopp(); return; }
+    fuelle(b, h);
+    if (document.visibilityState === "hidden") pausiere();
   }
 
   /** Programme mit Mausfang (Ich-Perspektive) bekommen auf Touch-Geräten Laufknüppel und Umsehen per Wischen. */
@@ -426,8 +455,10 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
 
   function oeffne(info) {
     const titel = info.titel ? String(info.titel) : "Herd";
-    feld = { breite: Number(info.breite) || 640, hoehe: Number(info.hoehe) || 360 };
     const warOffen = vorschau.offen && r;
+    const angabe = { breite: Number(info.breite) || 640, hoehe: Number(info.hoehe) || 360 };
+    basis = info.fuellen === true ? angabe : null;
+    if (!basis || !warOffen) feld = angabe;
     const inhalt = vorschau.herd({ titel, breite: feld.breite, hoehe: feld.hoehe });
     if (warOffen) return;
     nr++;

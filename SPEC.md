@@ -1965,7 +1965,7 @@ Die Szene lebt in der Engine (Herd-Kern, Rust); Interpreter und Wasm-Laufzeit si
 
 | Klasse | Konstruktor | Methoden |
 |---|---|---|
-| `Herd` | `(titel = "", breite: 640, hoehe: 360)` | Schleife §18.2, Eingabe §18.3, Welt und Fabriken §18.5: `backe(fn = karton)`, `schliesse()`, `titel()`, `setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
+| `Herd` | `(titel = "", breite: 640, hoehe: 360, fuellen: nein)` | Schleife §18.2, Eingabe §18.3, Welt und Fabriken §18.5: `backe(fn = karton)`, `schliesse()`, `titel()`, `setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
 | `Teil` | – (nur über Fabriken, `kopie()`) | §18.4 |
 | `Form` | `(punkte, dreiecke, glatt: nein)` | `id()`; statisch `Form.wuerfel()`, `Form.kugel(teile: 24)`, `Form.zylinder(teile: 32)`, `Form.kegel(teile: 32)`, `Form.ebene()`, `Form.ring(dicke: 0.3, teile: 32)` |
 | `Bildchen` | `(zeilen, farben: karton)` | `breite()`, `hoehe()`, `id()` |
@@ -1986,6 +1986,12 @@ Die Szene lebt in der Engine (Herd-Kern, Rust); Interpreter und Wasm-Laufzeit si
 - **Größe:** `breite`/`hoehe` ganzzahlig (`TypAnanas: Herd(breite: …) braucht eine Ganzzahl, nicht 2.5.`), 64 … 4096
   (`LaufzeitAnanas: Herd(breite: …) muss zwischen 64 und 4096 liegen, nicht 10.`); fehlend oder `karton` → Standard. `titel` nimmt die
   Textform (K-102).
+- **Fenster füllen (K-212):** Ohne `fuellen` bleibt das Spielfeld so groß wie angegeben und wird seitentreu eingepasst. Mit `fuellen: ja`
+  bleibt die angegebene Fläche ganz sichtbar, und **eine** Seite wächst, bis das Fenster gefüllt ist (höchstens 4096, danach Ränder). Ursprung
+  bleibt links oben. `breite()`/`hoehe()` liefern die aktuelle Größe, vor dem ersten Takt die angegebene. Der Renderer meldet jede neue
+  Größe im `takt`-Ereignis als `"feld":[breite,hoehe]` (ganzzahlig, 64 … 4096; sonst und ohne `fuellen` ignoriert). Sie gilt ab diesem Takt,
+  also vor `fn()`, und gehört zum Szenen-Hash. Das Ereignis `fenster` nennt immer die angegebene Größe und trägt nur dann als letztes Feld
+  `"fuellen":true`.
 - **Kern:** Herd-Programme brauchen den Herd-Kern (`site/js/herd/kern.wasm` bzw. nativ eingebaut). Fehlt er, endet der Lauf vor dem Start
   mit `{ typ: "fehler", code: "HOST", art: "intern", text: "PizzaFehler HOST: Der Herd-Kern fehlt (kern.wasm)." }`, Exit 2 (K-128).
 - **Zahlen-Parameter** verlangen salami/funghi (`TypAnanas: <methode>() braucht eine Zahl für '<parameter>', nicht <Darstellung>.`);
@@ -2041,6 +2047,8 @@ dort. Er gehört nicht zum Szenen-Hash, wirkt nur über Lesefelder.
   `mausGefangen()` ist in seinem Takt noch `nein` –, blendet den Zeiger aus und meldet `gefangen`; Esc (geht dann nicht ans Programm), Fokusverlust, `mausFangen(nein)` und
   Fensterende geben frei (nach dem Fensterende ist `mausGefangen()` ohne weiteres Ereignis `nein`). Gefangen bleibt `maus` stehen. `bewegung` liefern die Renderer auch ohne Fang (Zeigerbewegung über dem
   Fenster). Nichts davon geht an den Kern (`eingabe` unverändert).
+- **Zwei Finger (K-210):** Ohne Handy-Steuerung ist der erste Finger die linke Maustaste; ein zweiter lässt ihn los, und beide zusammen
+  sind das Mausrad (`mausrad()`, 10 % weiter auseinander = −1 Raste) mit der Maus in ihrer Mitte, bis alle Finger weg sind.
 
 ### 18.4 Teile und Komponenten (K-132)
 
@@ -2237,6 +2245,7 @@ Schema und ist eine eingebaute Klasse:
 | `Wind` (3D) | `staerke` 0 (0 … 5), `richtungX` 1, `richtungZ` 0 (Richtung in der Ebene, wird normiert; 0/0 = +x), `boeen` 0.3 (0 … 1), `tempo` 1 (0 … 10) | Wind wie Unitys WindZone (H-K27): es gilt der **wache** mit der kleinsten Teil-ID; kein System, keine Hülle. Bewegt nur, was ein `Belag` mit `wiegen` > 0 trägt (Körper und `Streu`), im Vertex-Shader: Welle (½ Hz · `tempo`, wandert in Windrichtung) mal Böen (Wertrauschen, das mit `tempo` über die Fläche zieht; `boeen` 0 = gleichmäßig). Zeit aus der Bildnummer – gleiche Bilder bei gleicher Bildnummer. Rein sichtbar: keine Kraft auf `Schwung`, `Wucht` oder `Funken`. Ohne `Wind` bleibt das Bild wie vorher. |
 | `Streu` (3D) | `form` karton, `belag` karton (Teil mit `Belag`; ohne: weiß, Glanz 0.3), `anzahl` 1000 (Ganzzahl 0 … 200 000), `breite` 20, `tiefe` 20 (0 … 2048, Rechteck um die Lage), `gelaende` karton (Teil mit `Gelaende`), `hang` 40 (Grad, 0 … 90), `groesse` 1, `groesseStreuung` 0.3 (0 … 1), `drehen` ja, `dichte` karton (Bildchen), `sichtweite` 60 (0 = unbegrenzt), `schatten` nein, `saat` 0 (Ganzzahl; 0 = Teil-ID) | viele gleiche Kleinteile (H-K27, Unity Terrain-Details): Takt-System zieht bei geänderten Eingaben (Felder, Lage des Teils, Material des Belags, Gelände) `anzahl` Punkte aus dem Kern-Zufall im Rechteck um die Lage, je Punkt eine aufrechte Instanz der `form` mit dem Material des `belag`, um y zufällig gedreht (`drehen`), Größe `groesse` · (1 ± `groesseStreuung`). Mit `gelaende` stehen die Punkte auf dessen Oberfläche, Punkte daneben und an Hängen steiler als `hang` entfallen; `dichte`: Helligkeit · Deckkraft des Bildchens über die Fläche (Zeile 0 hinten bei −z) = Wahrscheinlichkeit, dass ein Punkt bleibt. Die Instanzen gehen einmal zur Glut, je Bild nur die sichtbaren Zellen (8 × 8 Einheiten); ab der halben `sichtweite` ausgedünnt, darüber weg. Immer deckend (Ausschnitt über `Belag.schwelle`), `schatten` ja = wirft Sonnenschatten; schwingt mit `Belag.wiegen` im `Wind`. **Rein sichtbar:** keine Hülle, keine Kollision, kein `trifft`, kein Fühler. Ein Neubau überträgt alle Instanzen neu – nicht je Takt umstellen; eine Kopie teilt die Punkte, bis sich ihre Eingaben ändern. |
 | `Wasser` (3D) | `breite` 50, `tiefe` 50 (≥ 0, waagerechtes Rechteck um die Lage), `farbe` wasser, `tiefenFarbe` #0b2a3a, `klarheit` 2 (Sichttiefe in Einheiten, ≥ 0.01), `wellen` 0.2 (Höhe der Wellenkämme, 0 … 10), `wellenLaenge` 6 (≥ 0.1), `wellenTempo` 1 (0 … 10), `schaum` 0.3, `brechung` 0.03 (je 0 … 1), `messX`, `messZ` 0; Lesefeld `messHoehe` | Wasserfläche (H-K28, Unity/HDRP Water): Drehung und Maßstab des Teils zählen nicht; kein System, keine Hülle – `Figur` und `Strahl` sehen Wasser nicht als Boden. Vier Gerstner-Wellen (Richtung aus dem geltenden `Wind`, sonst +x; Längen und Höhen als feste Anteile von `wellenLaenge` und `wellen`, Tiefwasser-Tempo × `wellenTempo`), Zeit aus den Takten. Gezeichnet nach allen deckenden Körpern: mit `Stimmung` Brechung (`brechung`) und Tiefenfärbung (`farbe` → `tiefenFarbe` nach dem Weg durchs Wasser, `klarheit`) aus der Szene darunter, Schaum an der Uferlinie und auf Wellenkämmen (`schaum`), Spiegelung des Himmels bzw. – mit `Stimmung.spiegelung` und `spiegelHoehe` auf Höhe des Wassers – der Szene (planar), Sonnenglanz; ohne Stimmung deckend (Farbe, Himmel, Glanz, Kamm-Schaum). `messHoehe` = Wasserspiegel samt Wellen an der Weltstelle (`messX`, `messZ`), beim Lesen gerechnet (auch außerhalb des Rechtecks). Auftrieb für `Schwung` über `auftrieb`. Ohne `Wasser` bleibt das Bild wie vorher. |
+| `Peilung` (3D) | nur **Lesefelder** `bildX`, `bildY`, `tiefe` 0, `imBild` nein | Weltpunkt → Spielfeld (H-K29, K-211) wie Unity `Camera.WorldToScreenPoint`, für Schilder und Sprechblasen aus 2D-Teilen über 3D-Teilen; Umkehrung von `Strahl.ausMaus`. Kein System: **beim Lesen** gerechnet (nicht im Szenen-Hash) aus der Weltlage des Teils und der aktiven Kamera (kleinste wache ID, sonst die Standardsicht) im Lesezeitpunkt. `bildX`/`bildY` in Spielfeld-Koordinaten, auch außerhalb des Bildes (ohne `Blick`; unter einem aktiven `Blick` das Schild mit `ebene` ≥ `festAb` zeichnen); `tiefe` = Abstand entlang der Blickrichtung; `imBild` = vor der Kamera und im Spielfeld, Verdeckung sowie `nah`/`fern` zählen nicht. Hinter der Kamera (`tiefe` ≤ 0) sind `bildX`/`bildY` 0; lose oder ruhend: alles 0 bzw. `nein`. |
 
 **Maus und UI-Bausteine (H-K12, K-151):** Treffer hat nur das **oberste** Ziel unter der Maus – höchste `ebene`, dann höchste
 Teil-ID (wie gezeichnet); Ziele sind sichtbare `Taster` (aktiv), `Regler` und `Tafel`. Teile mit `ebene ≥ festAb` des aktiven `Blick`
@@ -2246,7 +2255,7 @@ zählt. Mehrere Takte eines Ereignisses: Drücken/Loslassen nur im ersten.
 
 ### 18.7 Schnittstellen und Tests (K-134)
 
-- **Ereignisse:** `{ typ: "herd", art: "fenster", titel, breite, hoehe }`, `{ typ: "herd", art: "bild", bildnummer, szene, paket }`
+- **Ereignisse:** `{ typ: "herd", art: "fenster", titel, breite, hoehe }` (mit `fuellen: ja` dazu `fuellen: true`, K-212), `{ typ: "herd", art: "bild", bildnummer, szene, paket }`
   (`szene`/`paket` = FNV-1a-64 als 16 Hex-Ziffern über Szenenzustand und Bildpaket, vom Kern berechnet), `{ typ: "herd", art: "schliesse" }`.
   Die Bytes des Bildpakets gehen nur an `optionen.onHerd(art, daten)` (Renderer), nie in die Ereignisliste – als eigene Kopie, mit
   `optionen.herdAnsicht: true` als Ansicht in den Kern-Speicher, die nur während des Aufrufs gilt (Browser-Worker: Bildfach). `herd`-Ereignisse stehen nicht

@@ -9259,3 +9259,129 @@ mod hk28 {
         }
     }
 }
+
+/// H-K29: `Peilung` – Weltlage → Spielfeld als berechnete Lesefelder, Umkehrung von `Strahl.ausMaus`.
+#[cfg(test)]
+mod hk29 {
+    use super::*;
+
+    fn peilung(k: &mut Kern, p: [f64; 3]) -> (i32, i32) {
+        let (t, n) = (k.teil_neu(3), typ(k, "Peilung"));
+        k.teil_lage(t, p[0], p[1], p[2]);
+        let c = k.komp_neu(n);
+        assert_eq!(k.komp_haenge(c, t), 0);
+        (t, c)
+    }
+    /// bildX, bildY, tiefe, imBild
+    fn lies(k: &mut Kern, c: i32) -> [f64; 4] {
+        let n = typ(k, "Peilung");
+        ["bildX", "bildY", "tiefe", "imBild"].map(|f| {
+            let f = feld(k, n, f);
+            k.hole_zahl(c, f)
+        })
+    }
+    fn nah(a: [f64; 4], b: [f64; 4]) -> bool {
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9)
+    }
+
+    #[test]
+    fn schema_typnummer() {
+        let mut k = welt();
+        assert_eq!(typ(&mut k, "Peilung"), 41);
+        let (_, c) = peilung(&mut k, [0.0; 3]);
+        let n = typ(&mut k, "Peilung");
+        let x = feld(&mut k, n, "bildX");
+        assert!(k.setze_zahl(c, x, 1.0) < 0);
+        assert_eq!(k.fehler_text(), "Peilung.bildX kann man nur lesen.");
+        let (t2, c2) = (k.teil_neu(2), k.komp_neu(n));
+        assert_eq!(lies(&mut k, c2), [0.0; 4], "lose");
+        assert!(k.komp_haenge(c2, t2) < 0, "nur 3D");
+    }
+
+    #[test]
+    fn mitte_rand_und_hinter_der_kamera() {
+        let mut k = welt();
+        k.teil_lage(1, 0.0, 2.0, 10.0);
+        k.teil_schaue(1, 0.0, 2.0, 0.0);
+        let (t, c) = peilung(&mut k, [0.0, 2.0, 0.0]);
+        assert!(nah(lies(&mut k, c), [320.0, 180.0, 10.0, 1.0]));
+        // Sicht 60°: im Abstand 10 liegt der obere Rand 10 · tan 30° höher
+        let f = libm::tan(30.0 * crate::welt::GRAD);
+        k.teil_lage(t, 0.0, 2.0 + 10.0 * f, 0.0);
+        assert!((lies(&mut k, c)[1]).abs() < 1e-9);
+        k.teil_lage(t, -5.0 * f * 640.0 / 360.0, 2.0, 5.0);
+        assert!((lies(&mut k, c)[0]).abs() < 1e-9 && (lies(&mut k, c)[2] - 5.0).abs() < 1e-9);
+        // daneben: Punkt außerhalb, nicht im Bild
+        k.teil_lage(t, 100.0, 2.0, 0.0);
+        let l = lies(&mut k, c);
+        assert!(l[0] > 640.0 && l[3] == 0.0, "{:?}", l);
+        // hinter der Kamera und genau auf ihr
+        k.teil_lage(t, 1.0, 2.0, 13.0);
+        assert!(nah(lies(&mut k, c), [0.0, 0.0, -3.0, 0.0]));
+        k.teil_lage(t, 0.0, 2.0, 10.0);
+        assert_eq!(lies(&mut k, c), [0.0; 4]);
+    }
+
+    /// Maus auf den gepeilten Punkt: Der Strahl daraus geht durch das Teil – auch bei schräger Kamera und als Kind.
+    #[test]
+    fn umkehrung_von_strahl_aus_maus() {
+        let mut k = welt();
+        k.teil_lage(1, 7.0, 9.0, 11.0);
+        k.teil_schaue(1, -1.0, 0.5, 0.25);
+        let (st, wuerfel) = (typ(&mut k, "Strahl"), k.form_grund(1, 0.0, 0.0));
+        let (fu, ko) = (typ(&mut k, "Fuehler"), typ(&mut k, "Koerper"));
+        let aus_maus = feld(&mut k, st, "ausMaus");
+        let punkt = ["punktX", "punktY", "punktZ"].map(|n| feld(&mut k, st, n));
+        let (traeger, s) = (k.teil_neu(3), k.komp_neu(st));
+        k.komp_haenge(s, traeger);
+        k.setze_zahl(s, aus_maus, 1.0);
+        for p in [[0.0, 0.0, 0.0], [-3.0, 1.0, 2.0], [2.5, -1.5, -4.0]] {
+            // winziger Würfel an der Stelle, die Peilung hängt als Kind daran
+            let t = k.teil_neu(3);
+            k.teil_lage(t, p[0], p[1], p[2]);
+            k.teil_groesse(t, 0.001, 0.001, 0.001);
+            let (kk, f) = (k.komp_neu(ko), k.komp_neu(fu));
+            let form = feld(&mut k, ko, "form");
+            k.setze_zahl(kk, form, wuerfel as f64);
+            k.komp_haenge(kk, t);
+            k.komp_haenge(f, t);
+            let aus = feld(&mut k, fu, "ausloeser");
+            k.setze_zahl(f, aus, 0.0);
+            let (kind, c) = peilung(&mut k, [0.0; 3]);
+            assert_eq!(k.teil_haenge(kind, t), 0);
+            let l = lies(&mut k, c);
+            assert_eq!(l[3], 1.0, "{:?}", l);
+            k.eingabe(l[0], l[1], 0);
+            let q = punkt.map(|f| k.hole_zahl(s, f));
+            assert!((0..3).all(|i| (q[i] - p[i]).abs() < 0.002), "{:?} statt {:?}", q, p);
+        }
+    }
+
+    #[test]
+    fn nicht_im_hash_und_ruhend_null() {
+        let mut k = welt();
+        let (t, c) = peilung(&mut k, [0.0, 1.0, 0.0]);
+        let h = k.hash_szene();
+        assert_eq!(lies(&mut k, c)[3], 1.0, "Standardkamera sieht den Ursprung");
+        assert_eq!(k.hash_szene(), h);
+        let v = typ(&mut k, "Vorlage");
+        let v = k.komp_neu(v);
+        assert_eq!(k.komp_haenge(v, t), 0);
+        assert_eq!(lies(&mut k, c), [0.0; 4]);
+    }
+}
+
+/// K-212: `welt_groesse` – wie `welt_neu` geprüft; gleiche Größe = gleicher Hash.
+#[test]
+fn welt_groesse_aendert_das_spielfeld() {
+    let mut k = Kern::default();
+    assert!(k.welt_groesse(100.0, 100.0) < 0, "erst braucht es einen Herd");
+    assert_eq!(k.welt_neu(360.0, 640.0, b"T"), 0);
+    let vorher = k.hash_szene();
+    assert_eq!(k.welt_groesse(360.0, 780.0), 0);
+    assert_eq!((k.welt_hole(1), k.welt_hole(2)), (360.0, 780.0));
+    assert_ne!(k.hash_szene(), vorher);
+    assert!(k.welt_groesse(360.5, 640.0) < 0 && k.welt_groesse(360.0, 5000.0) < 0);
+    assert_eq!(k.welt_groesse(360.0, 640.0), 0);
+    assert_eq!(k.hash_szene(), vorher);
+}

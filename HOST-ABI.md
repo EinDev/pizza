@@ -220,6 +220,7 @@ Kopierweg unten. **Modul `pizza`**: fünf Hostfunktionen `herd_*`. Das Modul imp
 | `fehler_text` | `(ptr i32, kap i32) -> i32` | Text des letzten Fehlers (Retry K-013) |
 | `melde_typfehler` | `(typ i32, feld i32, ptr i32, len i32) -> i32` | TypAnanas mit Darstellung des Werts |
 | `welt_neu` | `(breite f64, hoehe f64, ptr i32, len i32) -> i32` | `neu Herd` |
+| `welt_groesse` | `(breite f64, hoehe f64) -> i32` | neue Spielfeldgröße bei `fuellen: ja` (K-212) |
 | `welt_titel`, `welt_hintergrund` | `(ptr i32, len i32) -> i32` | |
 | `welt_himmel` | `(op i32, on i32, up i32, un i32) -> i32` | |
 | `welt_umgebung` | `(ptr i32, len i32, staerke f64) -> i32` | |
@@ -264,10 +265,10 @@ Kopierweg unten. **Modul `pizza`**: fünf Hostfunktionen `herd_*`. Das Modul imp
 | `herd_schreibe` | `(kern_ptr i32, ptr i32, len i32) -> ()` | Kopierweg Programm → Kern: `len` Bytes ab `ptr` (Programm-Speicher) nach `kern_ptr` (Kern-Speicher) |
 | `herd_lies` | `(ptr i32, kern_ptr i32, len i32) -> ()` | Kopierweg Kern → Programm |
 | `herd_warte` | `(puffer_ptr i32, puffer_kap i32) -> i32` | nächstes Fenster-Ereignis (UTF-8-JSON, z. B. `{"typ":"takt","anzahl":2,"tasten":[…],"maus":[x,y],"knoepfe":1}`, ab K-155 optional `"bewegung":[dx,dy]`, `"rad":r`, `"gefangen":true`; `{"typ":"geschlossen"}`); genau wie `ui_warte`: `-1` = kein Renderer/geschlossen, Länge `> kap` → nichts geschrieben, Retry (K-013), **`kap = -1`** = Abfrage „Renderer da?“ (`1`/`0`; `0` → `backe` öffnet und schließt das Fenster und warnt W0104). JS-Host: dieselbe Quelle wie `ui_warte` (`onUiWarte` bzw. `uiEreignisse`) |
-| `herd_senden` | `(ptr i32, len i32, paket_len i32) -> ()` | Fenster-Ereignis als JSON **ohne** `typ`: `{"art":"fenster","titel","breite","hoehe"}`, `{"art":"bild","bildnummer","szene","paket"}`, `{"art":"schliesse"}`, `{"art":"mausfang","an":true|false}` (K-155). Der Host meldet `{ typ: "herd", … }` (Schlüsselreihenfolge wie im JSON) und gibt es an den Renderer. `paket_len ≥ 0` (nur `bild`): das Bildpaket liegt im Kern ab `bild_zeiger()` (`paket_len` Bytes, gültig bis zum nächsten `bild`) – der Host liest es dort für den Renderer (JS: `optionen.onHerd(art, daten)` mit `daten.bytes`); die Bytes stehen **nie** im Ereignis |
+| `herd_senden` | `(ptr i32, len i32, paket_len i32) -> ()` | Fenster-Ereignis als JSON **ohne** `typ`: `{"art":"fenster","titel","breite","hoehe"}` (bei `fuellen: ja` dazu `"fuellen":true`; der Host meldet dann Größen als `"feld":[b,h]` im `takt`, K-212), `{"art":"bild","bildnummer","szene","paket"}`, `{"art":"schliesse"}`, `{"art":"mausfang","an":true|false}` (K-155). Der Host meldet `{ typ: "herd", … }` (Schlüsselreihenfolge wie im JSON) und gibt es an den Renderer. `paket_len ≥ 0` (nur `bild`): das Bildpaket liegt im Kern ab `bild_zeiger()` (`paket_len` Bytes, gültig bis zum nächsten `bild`) – der Host liest es dort für den Renderer (JS: `optionen.onHerd(art, daten)` mit `daten.bytes`); die Bytes stehen **nie** im Ereignis |
 
 - **Ablauf je Bild** (Vertrag für bitgleiche Hashes, wie der Interpreter): Fenster öffnen = `paket_voll` + `herd_senden(fenster)`; je
-  `takt`-Ereignis Eingabe übernehmen, `n` × (`eingabe(maus_x, maus_y, knoepfe)`, Rückruf, `takt`), dann `bild(n)` → `hash_szene` → `hash_paket` → `herd_senden(bild)`.
+  `takt`-Ereignis Eingabe übernehmen (bei neuem `feld` und `fuellen: ja` `welt_groesse`), `n` × (`eingabe(maus_x, maus_y, knoepfe)`, Rückruf, `takt`), dann `bild(n)` → `hash_szene` → `hash_paket` → `herd_senden(bild)`.
   Spielschleife, Eingabezustand, Schrittbudget je Takt (K-087), Fehlertexte und W0104 erledigt das Modul; der Host kennt keine
   Komponente, kein Feld und keinen Feldtyp – eine neue Komponente im Kern ändert dieses ABI nicht.
 - **Ohne Fenster/Renderer**: `herd_warte(…, -1)` → `0`; der Host stellt alle Importe trotzdem bereit (Programm läuft mit W0104).
