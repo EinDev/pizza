@@ -218,16 +218,16 @@ pub fn global_name(id: u32) -> W {
 
 fn mathe_extrem(pos: &[W], max: bool, wo: &str) -> W {
     if pos.is_empty() { wirf_ananas(K_RECHEN, if max { "max() ohne Zahlen?" } else { "min() ohne Zahlen?" }); return KARTON; }
-    let mut xs = Vec::with_capacity(pos.len());
-    for &p in pos { match zahl_pruefen(p, wo) { Some(x) => xs.push(x), None => return KARTON } }
     let mut r = if max { f64::NEG_INFINITY } else { f64::INFINITY };
-    for &x in xs.iter() {
-        if x != x { return zahl(x); }
+    let mut keine = false;   // NaN dabei; die übrigen Werte werden trotzdem geprüft
+    for &p in pos {
+        let x = match zahl_pruefen(p, wo) { Some(x) => x, None => return KARTON };
+        keine |= x != x;
         if max {
             if x > r || (x == 0.0 && r == 0.0 && r.is_sign_negative() && !x.is_sign_negative()) { r = x; }
         } else if x < r || (x == 0.0 && r == 0.0 && !r.is_sign_negative() && x.is_sign_negative()) { r = x; }
     }
-    zahl(r)
+    if keine { NAN } else { zahl(r) }
 }
 
 fn bote_text(pos: &[W]) -> Option<Vec<u8>> {

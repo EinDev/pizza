@@ -6,6 +6,7 @@ use crate::ops::*;
 use crate::text::*;
 use crate::wert::*;
 use crate::{args_pop, args_von, sig, z};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 #[no_mangle] pub extern "C" fn rt_bool_fehler(w: W) { bool_pruefen(w); }
@@ -296,8 +297,10 @@ pub extern "C" fn rt_nicht_definiert(name: u32) {
 pub extern "C" fn rt_schieb_fehler() { wirf_ananas(K_LAUFZEIT, "schieb braucht genau einen Variablennamen: schieb(p)."); }
 
 /// Liste für `für (x : quelle)`
+/// Kopie der Werte, über die eine Schleife läuft. Nur die Schleife kennt sie: `rt_fuer_ende` gibt sie wieder frei.
 #[no_mangle]
 pub extern "C" fn rt_fuer_liste(q: W) -> W {
+    fn blech(v: Vec<W>) -> W { ptr_w(Box::into_raw(Box::new(Blech { art: A_BLECH, _r: 0, v })) as u32) }
     let r = match art(q) {
         A_BLECH => blech(crate::std_m::kopie_v(q)),
         A_TEXT => blech(s(q).chars().map(|c| { let mut b = [0u8; 4]; neu_str(c.encode_utf8(&mut b)) }).collect()),
@@ -315,6 +318,12 @@ pub extern "C" fn rt_fuer_liste(q: W) -> W {
     };
     crate::speicher_pruefen();
     r
+}
+/// Ende der Schleife (auch über `abbrechen` und `serviere`): die Kopie aus `rt_fuer_liste` wandert in die Freiliste.
+#[no_mangle]
+pub extern "C" fn rt_fuer_ende(b: W) {
+    let _frei = crate::freigeben();
+    unsafe { drop(Box::from_raw(p(b) as *mut Blech)); }
 }
 #[no_mangle] pub extern "C" fn rt_blech_len(b: W) -> i32 { blech_v(b).len() as i32 }
 #[no_mangle] pub extern "C" fn rt_blech_get(b: W, i: i32) -> W { blech_v(b)[i as usize] }

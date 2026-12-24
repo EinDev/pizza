@@ -1,0 +1,30 @@
+// K-215: Die Schleife läuft über eine Kopie, die danach wieder frei ist – verschachtelt, mit abbrechen, weiter, serviere, rand und Ananas
+Blech<salami> zahlen = [1, 2, 3, 4];
+salami ersteUeber(Blech<salami> b, salami grenze) {
+    für (x : b) { für (y : b) { falls (x + y > grenze) { serviere (x * 10 + y); } } }
+    serviere (0);
+}
+salami mitRand(Blech<salami> b) {
+    für (x : b) { probier { falls (x == 3) { serviere (x); } } rand { für (y : b) { Bote.schreibe(y); } Bote.sage(""); } }
+    serviere (0);
+}
+salami summe = 0;
+für (salami i = 0; i < 20000; i++) {
+    für (x : zahlen) { falls (x == 2) { weiter; } falls (x == 4) { abbrechen; } summe += x; }
+    summe += ersteUeber(zahlen, 6) + Mathe.max(1, summe % 7, 3) + Mathe.min(4, summe % 5);
+}
+Bote.sage(summe);
+Bote.sage(mitRand(zahlen));
+// Während der Schleife wachsende Liste: gelaufen wird über den alten Stand
+für (x : zahlen) { zahlen.hinzu(x * 10); }
+Bote.sage(zahlen);
+für (salami i = 0; i < 3; i++) {
+    probier { für (x : zahlen) { falls (x == 3) { wirf neu VerbranntAnanas("bei " + x); } } } verbrannt (VerbranntAnanas e) { Bote.sage(e.nachricht()); }
+}
+Blech<Blech<salami>> reihen = [[1, 2], [3], []];
+für (r : reihen) { für (x : r) { r.hinzu(x + 5); } Bote.sage(r); }
+für (z : "Öl!") { Bote.schreibe(z + "-"); }
+Bote.sage("");
+für (k : neu Speisekarte<margherita, salami>().lege("a", 1).lege("b", 2)) { Bote.sage(k); }
+Bote.sage(Mathe.max(3, Mathe.log(-1), 5) + " " + Mathe.min(-0.0, 0));
+probier { Mathe.max(1, "x"); } verbrannt (Ananas e) { Bote.sage(e.nachricht()); }

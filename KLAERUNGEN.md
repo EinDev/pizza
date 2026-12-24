@@ -3246,6 +3246,14 @@ WebView. Wie kommen sie ins Programm?
 - Ist kein Schatten an, tastet der Licht-Shader keine Schattenkarte mehr ab (vorher neunmal je Pixel, das Ergebnis fiel weg). Das Bild bleibt gleich.
 - **Betroffen:** herd/README.md §9, `herd/glut`, `herd/glut-web` (`hat_stimmung`), `site/js/herd/zeichner.js`, `host/android` (`regler.rs`, `zeichner.rs`). **Status:** umgesetzt.
 
+### K-215 Laufzeit: Schleifen und `Mathe.max`/`min` belegen keinen bleibenden Speicher
+- **Frage:** Programmwerte gibt die Wasm-Laufzeit nicht frei (WASM.md §2). `für (x : blech)` legte je Durchlauf eine Kopie an, `Mathe.max`/`min` eine Liste der Argumente –
+  bei 60 Takten je Sekunde über 100 MiB je Stunde, bis der Kühlschrank voll ist (1 GiB).
+- **Entscheidung:** Die Kopie der Schleife kennt kein Programmcode; `rt_fuer_ende` gibt sie nach der Schleife in die Freilisten zurück, auch nach `abbrechen` und `serviere`.
+  Verlässt eine Ananas die Schleife, bleibt sie liegen. `max`/`min` rechnen ohne Liste, mit denselben Prüfungen in derselben Reihenfolge. Kein beobachtbarer Unterschied.
+- Zeichen aus `für (c : text)` und Schlüssel aus `schlüssel()` sind Programmwerte und bleiben liegen. Der GC (Phase 2) bleibt offen.
+- **Betroffen:** WASM.md §2, `laufzeit/src/programm.rs`, `std_m.rs`, `site/js/pizzaiolo/backend-wasm.js`, `laufzeit.wasm`. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |
