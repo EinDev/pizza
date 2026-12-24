@@ -77,6 +77,12 @@
     var pixel = SPAR_START, deckel = SPAR_MAX, vorher = 0, vorherFps = 0, gut = 0, ruhe = 1, fest = false, hoch = false;
     return {
       get pixel() { return pixel; },
+      /** Neu beginnen, in voller Auflösung (Pixel des Canvas): Szenen ohne Stimmung zeichnen so ohne Zwischenbild, und auf harten
+       *  Kanten sieht man jede Vergrößerung. Kleiner wird es erst, wenn es ruckelt. */
+      beginneVoll: function (voll) {
+        pixel = deckel = Math.max(SPAR_MIN, voll);
+        vorher = 0; vorherFps = 0; gut = 0; ruhe = 1; fest = false; hoch = false;
+      },
       /** fps der letzten Sekunde → true, wenn sich die Pixelzahl geändert hat */
       sekunde: function (fps) {
         if (ruhe > 0) { ruhe--; return false; }          // Anlauf bzw. eine Sekunde nach jedem Wechsel nicht werten
@@ -229,7 +235,13 @@
         fachFrei();
         if (mess) msBild = jetzt() - tb;
         statBilder++;
-        if (!angesetzt && t0 !== 0) ersterGezeichnet = true;
+        if (!angesetzt && t0 !== 0) {
+          if (regler && !ersterGezeichnet && typeof g.hat_stimmung === "function" && !g.hat_stimmung()) {
+            regler.beginneVoll(o.canvas.width * o.canvas.height);
+            setzeSkala();
+          }
+          ersterGezeichnet = true;
+        }
         if (anlauf && anlauf.bilder.length < ANLAUF_BILDER) {
           var te = jetzt();
           anlauf.bilder.push({ t: te - tStart, abstand: te - (tVorher || tStart), bild: letzteBildnr, ms: te - tb });

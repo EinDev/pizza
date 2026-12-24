@@ -230,8 +230,7 @@ struct Wind {
 }
 @group(0) @binding(24) var<uniform> wind: Wind;
 
-@vertex
-fn vs_licht(e: EinNetz) -> AusNetz {
+fn ecke_netz(e: EinNetz) -> AusNetz {
     let p = vec4<f32>(e.pos, 1.0);
     var w = vec3<f32>(dot(e.z0, p), dot(e.z1, p), dot(e.z2, p));
     if (wind.a.w > 0.0 && (e.merkmale & 252u) != 0u) {
@@ -298,8 +297,7 @@ fn haut_mischen(basis: u32, h: EinHaut) -> HautMatrix {
     return m;
 }
 
-@vertex
-fn vs_haut(e: EinNetz, h: EinHaut) -> AusNetz {
+fn ecke_haut(e: EinNetz, h: EinHaut) -> AusNetz {
     // erst verformen (relativ zum Körper-Teil), dann wie vs_licht
     let s = haut_mischen(e.merkmale >> 16u, h);
     let p0 = vec4<f32>(e.pos, 1.0);
@@ -332,6 +330,16 @@ fn vs_haut(e: EinNetz, h: EinHaut) -> AusNetz {
     a.karten = e.karten & vec4<u32>(65535u);
     a.karten_h = e.karten >> vec4<u32>(16u);
     return a;
+}
+
+@vertex
+fn vs_licht(e: EinNetz) -> AusNetz {
+    return ecke_netz(e);
+}
+
+@vertex
+fn vs_haut(e: EinNetz, h: EinHaut) -> AusNetz {
+    return ecke_haut(e, h);
 }
 
 // Weicher PCF-Zeltfilter über 5 × 5 Texel aus 9 bilinearen Vergleichen (Castaño, „Shadow Mapping Summary“, 2013):
@@ -481,6 +489,10 @@ fn zellschatten(wort: u32, welt: vec3<f32>, n: vec3<f32>, lpos: vec3<f32>) -> f3
 
 // Anteil Sonnenlicht (1 = voll beleuchtet).
 fn sonnenlicht(welt: vec3<f32>, n: vec3<f32>, ndl: f32) -> f32 {
+    // ohne Schatten nichts abtasten (Handys: neun Abtastungen je Pixel für nichts)
+    if (szene.sonne_richtung.w < 0.5) {
+        return 1.0;
+    }
     // H-K18: Kaskaden oder andere Weichheit über den Abschnitt SCHATTENLICHTER (sonne_neu); sonst unverändert v1
     if (schatten2.kopf.x > 0.5 && (schatten2.kopf.y > 0.5 || schatten2.kopf.z != 1.0)) {
         return sonne_neu(welt, n, ndl);
@@ -1025,4 +1037,111 @@ fn fs_licht(a: AusNetz, @builtin(front_facing) vorne: bool) -> @location(0) vec4
         return vec4<f32>(hdr_grenze(mix(farbe, stimmung.farbe.rgb, hoehennebel(szene.kamera.xyz, a.welt))), deck);
     }
     return vec4<f32>(zu_srgb(weich(farbe)) + vec3<f32>(rauschen(a.pos.xy) / 255.0), deck);
+}
+
+// ---- Modell flach (Belag.modell, Zug-Merkmal FLACH): Farbe (mal Bild) × (Umgebung + Sonne ohne Schatten) ----
+// Eigener schlanker Weg für große, einfache Flächen auf Handys: kein Schatten, kein Glanz, keine Punktlichter, keine Karten, keine
+// Nässe, keine Verdeckung. `leuchten` 1 = nur die Farbe. Nebel, Kachelung, Ausschnitt (`schwelle`), `wiegen` und Haut wie sonst.
+struct AusFlach {
+    @builtin(position) @invariant pos: vec4<f32>,
+    @location(0) welt: vec3<f32>,
+    @location(1) normale: vec3<f32>,
+    @location(2) uv: vec4<f32>,                         // xy Atlas-Pixel relativ zu (u0, v0), zw Netz-UV 0 … 1
+    @location(3) @interpolate(flat) farbe: vec4<f32>,   // linear rgb, a
+    @location(4) @interpolate(flat) uvbox: vec4<f32>,
+    @location(5) @interpolate(flat) wort: vec4<u32>,    // textur (haelften), merkmale, schwelle · 255
+    @location(6) @interpolate(flat) zahl: vec2<f32>,    // leuchten, kachel
+}
+
+fn schlank(a: AusNetz) -> AusFlach {
+    var f: AusFlach;
+    f.pos = a.pos;
+    f.welt = a.welt;
+    f.normale = a.normale;
+    f.uv = vec4<f32>(a.uv, a.roh);
+    f.farbe = a.farbe;
+    f.uvbox = a.uvbox;
+    f.wort = vec4<u32>(a.textur, a.zus.z, a.karten.w & 255u);
+    f.zahl = vec2<f32>(a.material.y, a.km.x);
+    return f;
+}
+
+@vertex
+fn vs_flach(e: EinNetz) -> AusFlach {
+    return schlank(ecke_netz(e));
+}
+
+@vertex
+fn vs_flach_haut(e: EinNetz, h: EinHaut) -> AusFlach {
+    return schlank(ecke_haut(e, h));
+}
+
+// Bild wie in `oberflaeche` (eigene Textur einfach oder gekachelt, sonst Atlas pixelscharf)
+fn flach_bild(a: AusFlach, ng: vec3<f32>) -> vec4<f32> {
+    let eigen = (a.wort.y & 2u) != 0u;
+    let klasse = (a.wort.x >> 13u) & 7u;
+    let schicht = i32(a.wort.x & 8191u);
+    let kachel = a.zahl.y;
+    let lambda = eigen_lambda(a.uv.xy);
+    let uvs = select(a.uv.zw * kachel, welt_uv(a.welt, ng) / max(kachel, 1e-4), (a.wort.z & 2u) != 0u);
+    let gx = dpdx(uvs);
+    let gy = dpdy(uvs);
+    if (eigen) {
+        if (kachel > 0.0) {
+            return eigen_kachel(klasse, schicht, a.wort.y, uvs, gx, gy);
+        }
+        return eigen_abtasten(klasse, schicht, a.uvbox.xy + a.uv.xy, a.uvbox, lambda);
+    }
+    let groesse = a.uvbox.zw - a.uvbox.xy;
+    let innen = select(a.uv.xy, fract(uvs) * groesse, kachel > 0.0);
+    let texel = a.uvbox.xy + clamp(innen, vec2<f32>(0.5), max(groesse - vec2<f32>(0.5), vec2<f32>(0.5)));
+    return textureLoad(atlas, vec2<i32>(floor(texel)), i32(a.wort.x), 0);
+}
+
+fn flach_farbe(a: AusFlach, ng: vec3<f32>, albedo: vec3<f32>, deck: f32) -> vec4<f32> {
+    let leuchten = a.zahl.x;
+    let licht = mix(szene.umgebung_unten.rgb, szene.umgebung_oben.rgb, ng.y * 0.5 + 0.5)
+              + szene.sonne_farbe.rgb * max(dot(ng, szene.sonne_richtung.xyz), 0.0);
+    var farbe = albedo * (mix(licht, vec3<f32>(1.0), min(leuchten, 1.0)) + vec3<f32>(max(leuchten - 1.0, 0.0)));
+    if (szene.nebel_farbe.w > 0.5) {
+        let abstand = length(szene.kamera.xyz - a.welt);
+        farbe = mix(farbe, szene.nebel_farbe.rgb, clamp((abstand - szene.nebel.x) * szene.nebel.z, 0.0, 1.0));
+    }
+    if (hdr_an()) {
+        return vec4<f32>(hdr_grenze(mix(farbe, stimmung.farbe.rgb, hoehennebel(szene.kamera.xyz, a.welt))), deck);
+    }
+    return vec4<f32>(zu_srgb(weich(farbe)) + vec3<f32>(rauschen(a.pos.xy) / 255.0), deck);
+}
+
+fn flach_normale(a: AusFlach, vorne: bool) -> vec3<f32> {
+    let n = normalize(a.normale);
+    // Spiegeldurchgang wie in `oberflaeche`
+    return select(-n, n, vorne != (im_spiegel() && stimmung.spiegel.w > 0.5));
+}
+
+@fragment
+fn fs_flach(a: AusFlach, @builtin(front_facing) vorne: bool) -> @location(0) vec4<f32> {
+    let ng = flach_normale(a, vorne);
+    let tex = flach_bild(a, ng);
+    let klasse = (a.wort.x >> 13u) & 7u;
+    let hat_textur = (a.wort.y & 1u) != 0u && ((a.wort.y & 2u) == 0u || klasse <= 4u);
+    if (im_spiegel()) {
+        if (a.welt.y < szene.zahlen.z + 0.03 || (stimmung.spiegel.w > 0.5 && dot(ng, a.normale) < 0.0 && normalize(a.normale).y > 0.5 && a.welt.y < szene.zahlen.z + 0.5)) {
+            discard;
+        }
+    }
+    let schwelle = f32(a.wort.w) / 255.0;
+    if (hat_textur && tex.a < select(0.5, schwelle, schwelle > 0.0)) {
+        discard;
+    }
+    if (hat_textur) {
+        return flach_farbe(a, ng, a.farbe.rgb * zu_linear(tex.rgb), a.farbe.a * tex.a);
+    }
+    return flach_farbe(a, ng, a.farbe.rgb, a.farbe.a);
+}
+
+// Ohne Bild und Ausschnitt (nicht im Spiegel): ohne `discard`, damit Handy-GPUs Verdecktes vorab aussortieren
+@fragment
+fn fs_flach_farbe(a: AusFlach, @builtin(front_facing) vorne: bool) -> @location(0) vec4<f32> {
+    return flach_farbe(a, flach_normale(a, vorne), a.farbe.rgb, a.farbe.a);
 }

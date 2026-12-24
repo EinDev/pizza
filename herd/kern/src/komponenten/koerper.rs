@@ -47,7 +47,7 @@ fn bild(w: &Welt, s: &Speicher, b: &mut Bildbau) {
         let Some(tz) = sichtbar(w, s.teil[z]) else { continue };
         let Some(netz) = w.ressourcen.netz(fo[z] as u32) else { continue };
         // Material: das des Belags (Sichtbarkeit des Belag-Teils spielt keine Rolle) oder das eigene
-        let (farbe, glanz, leuchten, bild, zusatz, karten) = match belag_art.and_then(|a| Some((a, belag_zeile(w, be[z], a)?))) {
+        let (farbe, glanz, leuchten, bild, zusatz, karten, flach) = match belag_art.and_then(|a| Some((a, belag_zeile(w, be[z], a)?))) {
             Some((a, bz)) => {
                 let bs = &w.speicher[a];
                 let mut farbe = bs.farbe(super::belag::FARBE)[bz];
@@ -59,9 +59,10 @@ fn bild(w: &Welt, s: &Speicher, b: &mut Bildbau) {
                     bs.zahl(super::belag::BILD)[bz],
                     super::belag::zusatz(w, bs, bz),
                     karten,
+                    super::belag::flach(bs, bz),
                 )
             }
-            None => (fa[z], gl[z], le[z] * st[z], bi[z], [0; 4], [0; 4]),
+            None => (fa[z], gl[z], le[z] * st[z], bi[z], [0; 4], [0; 4], false),
         };
         if netz.index_anzahl == 0 || farbe & 0xFF == 0 {
             continue;
@@ -98,6 +99,7 @@ fn bild(w: &Welt, s: &Speicher, b: &mut Bildbau) {
             zusatz,
             karten,
             haut,
+            flach,
         });
     }
 }

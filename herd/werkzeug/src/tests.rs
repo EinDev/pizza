@@ -297,6 +297,68 @@ fn kleine_bilder_kacheln_ohne_loecher() {
     }
 }
 
+/// Modell flach (K-213) gegen klassisch ohne Glanz: dasselbe Bild, solange weder Schatten noch Punktlichter mitspielen.
+#[test]
+fn flach_wie_klassisch_ohne_glanz_und_schatten() {
+    let ohne_schatten = "feld_nummer T_L \"schatten\" -> F\nsetze_zahl SONNE F 0\n";
+    let bild = "teigling_muster 11 128 128 -> T\nfeld_nummer T_B \"bild\" -> F\nsetze_zahl m F T\n";
+    let kacheln = "feld_nummer T_B \"kachel\" -> F\nsetze_zahl m F 3\n";
+    let welt = "feld_nummer T_B \"abbildung\" -> F\nsetze_zahl m F 1\n";
+    let schwelle = "feld_nummer T_B \"schwelle\" -> F\nsetze_zahl m F 0.5\n";
+    let leuchten = "feld_nummer T_B \"leuchten\" -> F\nsetze_zahl m F 1\n";
+    let durch = "feld_nummer T_B \"farbe\" -> F\nsetze_text m F \"#ff804080\"\n";
+    let stimmung = "teil_neu 3 -> s\nkomp_neu T_S -> st\nkomp_haenge st s\n";
+    let nebel = "welt_nebel \"#8090a0\" 2 12\n";
+    let koerper = format!("{BLICK_BODEN}{}{}", belag_wuerfel("0 -0.5 0", "60 1 60"), belag_wuerfel("1 1 1", "1.5 1.5 1.5"));
+    for (name, belag, rest) in [
+        ("Farbe", String::new(), String::new()),
+        ("Bild", bild.to_string(), String::new()),
+        ("gekachelt", format!("{bild}{kacheln}"), String::new()),
+        ("in Weltmaß, Nebel", format!("{bild}{kacheln}{welt}"), nebel.to_string()),
+        ("Ausschnitt", format!("{bild}{kacheln}{schwelle}"), String::new()),
+        ("leuchtet", format!("{bild}{leuchten}"), String::new()),
+        ("durchsichtig", durch.to_string(), String::new()),
+        ("mit Stimmung", bild.to_string(), stimmung.to_string()),
+    ] {
+        let mal = |modell: u32, sparsam: bool| {
+            let b = format!("feld_nummer T_B \"glanz\" -> F\nsetze_zahl m F 0\nfeld_nummer T_B \"modell\" -> F\nsetze_zahl m F {modell}\n{belag}");
+            zeichne(Optionen { msaa: 1, sparsam, ..software() }, &belag_szene(0.8, &b, &format!("{ohne_schatten}{rest}{koerper}")))
+        };
+        // immer gegen das volle Licht: In der Sparstufe nimmt auch `klassisch` hier den schlanken Weg
+        let Some(a) = mal(0, false) else { return };
+        for (modell, sparsam) in [(2, false), (2, true), (0, true)] {
+            let Some(b) = mal(modell, sparsam) else { return };
+            let anders = a.iter().zip(&b).filter(|(x, y)| x.abs_diff(**y) > 2).count();
+            assert!(anders < a.len() / 5000, "{name}, Modell {modell}, sparsam {sparsam}: {anders} Werte weichen ab");
+            let farben: std::collections::HashSet<&[u8]> = b.chunks_exact(4).collect();
+            assert!(farben.len() > 1, "{name}: leeres Bild");
+        }
+    }
+}
+
+/// Sparstufe ohne Stimmung (K-214): `setze_skala3d` verkleinert auch hier die 3D-Szene, 2D bleibt scharf.
+#[test]
+fn kleinere_3d_aufloesung_ohne_stimmung() {
+    let text = belag_szene(0.8, "", &format!("{BLICK_BODEN}{}", belag_wuerfel("0 1 0", "2 2 2")));
+    let auf = Aufruf { bilder: None, groesse: (640, 360), glut: Optionen { msaa: 1, sparsam: true, ..software() }, vorgaben: Vec::new() };
+    let Ok(mut g) = neue_glut(&auf) else {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    };
+    let voll = rendere(&mut g, &text, &auf).unwrap().pop().unwrap().1;
+    assert!(!g.hat_stimmung());
+    g.setze_skala3d(0.5);
+    let klein = rendere(&mut g, &text, &auf).unwrap().pop().unwrap().1;
+    let (mittel, _) = vergleiche(&voll, &klein);
+    assert!(mittel > 0.0 && mittel < 3.0, "mittlere Abweichung {mittel:.3} %");
+    // Zwischentöne an der Kante: es wurde wirklich vergrößert
+    let farben = |px: &[u8]| px.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect::<std::collections::HashSet<_>>().len();
+    assert!(farben(&klein) > farben(&voll), "{} statt {}", farben(&klein), farben(&voll));
+    // zurück: bitgleich wie zuvor
+    g.setze_skala3d(1.0);
+    assert!(rendere(&mut g, &text, &auf).unwrap().pop().unwrap().1 == voll);
+}
+
 #[test]
 fn glanzpunkte_ohne_schwarze_loecher() {
     // Fast spiegelnder Boden: der GGX-Glanzpunkt liegt über dem Bereich von Rgba16Float – im Bild steht dort Weiß, kein ∞/∞

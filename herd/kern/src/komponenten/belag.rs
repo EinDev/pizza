@@ -54,7 +54,7 @@ pub static ART: Art = Art {
             Feld::bildchen("relief").nachtrag(),
             Feld::zahl("kachel", 0.0).bereich(0.0, 10000.0).nachtrag(),
             Feld::wahl("abbildung", &["uv", "welt"], 0).nachtrag(),
-            Feld::wahl("modell", &["klassisch", "pbr"], 0).nachtrag(),
+            Feld::wahl("modell", &["klassisch", "pbr", "flach"], 0).nachtrag(),
             Feld::zahl("metall", 0.0).bereich(0.0, 1.0).nachtrag(),
             Feld::zahl("nass", 0.0).bereich(0.0, 1.0).nachtrag(),
             Feld::bildchen("normalKarte").nachtrag(),
@@ -109,6 +109,12 @@ pub fn karten(w: &Welt, s: &Speicher, z: usize, farbe: &mut u32) -> [u32; 4] {
     [n | st8 << 24, so | (bs as u32) << 24, le, (lf & 0xFFFF_FF00) | sw8]
 }
 
+/// Modell `flach`: schlanker Zeichenweg der Glut (`zug::FLACH`)
+#[inline]
+pub fn flach(s: &Speicher, z: usize) -> bool {
+    s.zahl(MODELL)[z] == 2.0
+}
+
 pub fn zusatz(w: &Welt, s: &Speicher, z: usize) -> [u32; 4] {
     let relief = match w.ressourcen.bildchen(s.zahl(RELIEF)[z] as u32) {
         Some(t) if t.seite & crate::ressourcen::TEXTUR_MARKE != 0 => (t.seite & 0xFFFF) | 1 << 16 | 1 << 17,
@@ -118,13 +124,13 @@ pub fn zusatz(w: &Welt, s: &Speicher, z: usize) -> [u32; 4] {
     // H-K27: wiegen · 63 in Bits 2–7 (0 = starr wie vorher)
     let wg = s.zahl(WIEGEN)[z];
     let wiegen = if wg > 0.0 { ((wg * 63.0 + 0.5) as u32).clamp(1, 63) } else { 0 };
-    let merkmale = (s.zahl(MODELL)[z] as u32 & 1) | (s.zahl(ABBILDUNG)[z] as u32 & 1) << 1 | wiegen << 2 | (nass & 255) << 8;
+    let merkmale = (s.zahl(MODELL)[z] == 1.0) as u32 | (s.zahl(ABBILDUNG)[z] as u32 & 1) << 1 | wiegen << 2 | (nass & 255) << 8;
     [relief, crate::paket::f32w(s.zahl(KACHEL)[z]).to_bits(), crate::paket::f32w(s.zahl(METALL)[z]).to_bits(), merkmale]
 }
 
 /// Material eines `Belag` am Teil `teil` (H-K27, für `Streu`): Farbe (Ausschnitt eingerechnet), Glanz, Leuchten · strahlen, Bild,
-/// Zusatz- und Karten-Wörter – wie `Koerper.bild` mit Belag. `None`, wenn das Teil nicht lebt oder keinen Belag hat.
-pub fn material(w: &Welt, teil: f64) -> Option<(u32, f64, f64, f64, [u32; 4], [u32; 4])> {
+/// Zusatz- und Karten-Wörter, Modell `flach` – wie `Koerper.bild` mit Belag. `None`, wenn das Teil nicht lebt oder keinen Belag hat.
+pub fn material(w: &Welt, teil: f64) -> Option<(u32, f64, f64, f64, [u32; 4], [u32; 4], bool)> {
     if teil == 0.0 {
         return None;
     }
@@ -133,5 +139,5 @@ pub fn material(w: &Welt, teil: f64) -> Option<(u32, f64, f64, f64, [u32; 4], [u
     let s = &w.speicher[a];
     let mut farbe = s.farbe(FARBE)[z];
     let karten = karten(w, s, z, &mut farbe);
-    Some((farbe, s.zahl(GLANZ)[z], s.zahl(LEUCHTEN)[z] * s.zahl(STRAHLEN)[z], s.zahl(BILD)[z], zusatz(w, s, z), karten))
+    Some((farbe, s.zahl(GLANZ)[z], s.zahl(LEUCHTEN)[z] * s.zahl(STRAHLEN)[z], s.zahl(BILD)[z], zusatz(w, s, z), karten, flach(s, z)))
 }

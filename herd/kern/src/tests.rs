@@ -4860,7 +4860,7 @@ mod material {
         k.bild(2);
         assert_eq!((k.hash_szene(), k.paket()), (h, &p[..]));
         assert!(k.setze_text(b, modell, b"phong") < 0);
-        assert_eq!(k.fehler_text(), "Belag.modell kennt 'phong' nicht. Erlaubt: klassisch, pbr.");
+        assert_eq!(k.fehler_text(), "Belag.modell kennt 'phong' nicht. Erlaubt: klassisch, pbr, flach.");
         assert!(k.setze_zahl(b, nass, 1.5) < 0);
         // pbr, Welt-Abbildung, Kachel 2.5, Metall 0.25, nass 1 → Zusatz nur beim Körper mit Belag, Reihenfolge wie INST3D
         assert_eq!(k.setze_text(b, modell, b"pbr"), 0);
@@ -8065,6 +8065,45 @@ mod hk26 {
         let l = Leser::neu(k.paket()).unwrap();
         let (_, d) = l.abschnitte().find(|(a, _)| *a == abschnitt::ZUEGE3D).unwrap();
         d.chunks_exact(16).map(|c| [0, 4, 8, 12].map(|o| u32::from_le_bytes([c[o], c[o + 1], c[o + 2], c[o + 3]]))).collect()
+    }
+
+    /// K-213: `modell` flach kommt als Zug-Merkmal an, trennt gleiche Netze in eigene Züge und setzt kein pbr-Bit.
+    #[test]
+    fn flach_ist_ein_eigener_zug() {
+        let mut k = welt();
+        let (kt, bt) = (typ(&mut k, "Koerper"), typ(&mut k, "Belag"));
+        let (form, belag, modell) = (feld(&mut k, kt, "form"), feld(&mut k, kt, "belag"), feld(&mut k, bt, "modell"));
+        let w = k.form_grund(1, 0.0, 0.0);
+        let belaege: Vec<(i32, i32)> = (0..2)
+            .map(|_| {
+                let t = k.teil_neu(3);
+                let b = k.komp_neu(bt);
+                assert_eq!(k.komp_haenge(b, t), 0);
+                (b, t)
+            })
+            .collect();
+        for i in 0..4 {
+            let t = k.teil_neu(3);
+            k.teil_lage(t, i as f64 - 1.5, 0.5, 0.0);
+            let c = k.komp_neu(kt);
+            assert_eq!(k.setze_zahl(c, form, w as f64), 0);
+            assert_eq!(k.setze_zahl(c, belag, belaege[i % 2].1 as f64), 0);
+            assert_eq!(k.komp_haenge(c, t), 0);
+        }
+        let fest = |k: &Kern| zuege(k).iter().filter(|z| z[0] & zug::ART == zug::FEST).map(|z| (z[0] & !zug::ART, z[3])).collect::<Vec<_>>();
+        k.bild(1);
+        assert_eq!(fest(&k), [(0, 4)]);
+        assert_eq!(k.setze_zahl(belaege[1].0, modell, 2.0), 0);
+        assert!(k.setze_zahl(belaege[1].0, modell, 3.0) < 0);
+        k.bild(2);
+        assert_eq!(fest(&k), [(0, 2), (zug::FLACH, 2)]);
+        // geworfene Schatten bleiben: flach heißt nur, wie die Fläche selbst aussieht
+        assert_eq!(zuege(&k).iter().filter(|z| z[0] & zug::ART == zug::SCHATTEN).map(|z| z[3]).sum::<u32>(), 4);
+        // durchsichtig ebenso
+        let farbe = feld(&mut k, bt, "farbe");
+        assert_eq!(k.setze_text(belaege[1].0, farbe, b"#ffffff80"), 0);
+        k.bild(3);
+        assert!(zuege(&k).iter().any(|z| z[0] == zug::DURCH | zug::FLACH));
     }
 
     #[test]

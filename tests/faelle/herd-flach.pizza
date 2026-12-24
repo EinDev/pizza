@@ -1,0 +1,14 @@
+// Belag-Modell „flach“ (K-213): eigener Zug, sonst alles wie bei jedem Belag
+Herd herd = neu Herd("Flach", breite: 320, hoehe: 180);
+herd.kamera().setzeLage(0, 2, 6).schaueAuf(0, 0, 0);
+Teil papier = herd.raum();
+papier.mit(neu Belag(farbe: "teig", glanz: 0, modell: "flach"));
+Teil a = herd.koerper(Form.wuerfel(), -1, 0, 0);
+Teil b = herd.koerper(Form.wuerfel(), 1, 0, 0);
+a.koerper().setzeBelag(papier);
+b.koerper().setzeBelag(papier);
+Bote.sage(papier.belag().modell());
+probier { papier.belag().setzeModell("platt"); } verbrannt (LaufzeitAnanas e) { Bote.sage(e.nachricht()); }
+herd.backe(() -> {
+    falls (herd.bildnummer() == 2) { papier.belag().setzeModell("klassisch"); Bote.sage(papier.belag().modell()); }
+});

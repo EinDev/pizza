@@ -38,6 +38,13 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **`Peilung`** an einem 3D-Teil sagt, wo es im Spielfeld liegt (`bildX`, `bildY`), wie weit weg (`tiefe`) und ob es im Bild ist (`imBild`). Damit folgen Schilder,
   Sprechblasen und Lebensbalken einem 3D-Teil.
 
+### Neu – Herd: flache Flächen und flüssigere Handys (K-213, K-214)
+
+- **`Belag(modell: "flach")`** zeichnet Farbe oder Bild nur mit Umgebung und Sonne, ohne Schatten, Glanz und Punktlichter. Für Zeichenstile und große Flächen; auf Handys
+  viel schneller als volles Licht.
+- **Handys:** Ruckelt es, sinkt die Auflösung der 3D-Szene jetzt auch ohne `Stimmung`; Text und 2D bleiben scharf. Solche Szenen beginnen in voller Auflösung. Szenen ohne
+  Schatten tasten keine Schattenkarte mehr ab, und ohne Punktlichter nehmen matte Flächen (`glanz: 0`) den schnellen Weg von selbst.
+
 ### Neu – Theke v9: Stimmung und Feinschliff (K-208, K-209)
 
 - **`stil("stimmung", "nacht")`** gibt dem ganzen Fenster eine eigene Farbwelt (auch `"hell"` und `"dunkel"`), egal wie das Gerät eingestellt ist.
