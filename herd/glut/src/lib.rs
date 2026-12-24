@@ -306,30 +306,57 @@ fn faul(f: impl FnOnce() -> wgpu::RenderPipeline + wgpu::WasmNotSend + 'static) 
     Faul::new(Box::new(f))
 }
 
+/// Zeichenwege eines Körper-Zugs × [starr, Haut]: 0 volles Licht, 2 flach (`Belag.modell`, `zug::FLACH`), 4 flach ohne Bild
+const WEGE: usize = 6;
+/// Von der Glut gesetztes Zug-Merkmal zu `zug::FLACH`: keine Instanz hat ein Bild oder einen Ausschnitt → `fs_flach_farbe` ohne `discard`
+const OHNE_BILD: u32 = 1 << 31;
+
+/// Erster Index des Zeichenwegs in den Pipeline-Reihen (dazu 1 für Haut)
+fn weg(merkmale: u32) -> usize {
+    match (merkmale & zug::FLACH != 0, merkmale & OHNE_BILD != 0) {
+        (false, _) => 0,
+        (true, false) => 2,
+        (true, true) => 4,
+    }
+}
+
 struct Pipelines {
     format: wgpu::TextureFormat,
     /// Mehrfachabtastung dieser Pipelines (Ziel: `msaa`, HDR-Ziel der Stimmung: `hdr_msaa`)
     proben: u32,
     /// Abschluss der Stimmung (Tonkurve) in dieses Format
     abschluss: Faul,
+    /// Ohne Stimmung kleiner gezeichnetes 3D-Bild (`Kleinbild`) in dieses Format
+    vergroessern: Faul,
     flach: Faul,
     himmel: Faul,
-    /// je [starr, Haut (H-K23b, `vs_haut`)]
-    fest: [Faul; 2],
+    /// je `Weg` (volles Licht, flach mit Bild, flach ohne Bild) × [starr, Haut (H-K23b, `vs_haut`)], siehe [`weg`]
+    fest: [Faul; WEGE],
     /// einseitige FEST-Züge (H-K26): ohne Rückseiten bzw. – Umlaufsinn gedreht – ohne Vorderseiten
-    fest_ohne_hinten: [Faul; 2],
-    fest_ohne_vorn: [Faul; 2],
+    fest_ohne_hinten: [Faul; WEGE],
+    fest_ohne_vorn: [Faul; WEGE],
     /// Sparstufe: Tiefen-Vorlauf der starren FEST-Züge [beidseitig, ohne hinten, ohne vorn] – danach rechnet `fs_licht` jeden
     /// Pixel nur einmal (wegen `discard` sortieren Handy-GPUs Verdecktes sonst nicht vorher aus)
     vorab: Option<[Faul; 3]>,
-    durch_hinten: [Faul; 2],
-    durch_vorn: [Faul; 2],
+    durch_hinten: [Faul; WEGE],
+    durch_vorn: [Faul; WEGE],
     funken_leuchtend: Faul,
     funken_deckend: Faul,
     /// Himmelszelt (H-K11b): `vs_himmel` + `fs_zelt`
     zelt: Faul,
     /// Wasser (H-K28, Layout `wasser`): `vs_wasser` + `fs_wasser`, deckend, schreibt Tiefe
     wasser: Faul,
+}
+
+/// Sparstufe ohne `Stimmung`: 3D-Szene in kleinerer Auflösung (`setze_skala3d`), gleiches Format wie das Ziel, der Hauptdurchgang
+/// vergrößert sie und zeichnet 2D in voller Auflösung darüber
+struct Kleinbild {
+    breite: u32,
+    hoehe: u32,
+    format: wgpu::TextureFormat,
+    farbe: wgpu::TextureView,
+    tiefe: wgpu::TextureView,
+    bg: wgpu::BindGroup,
 }
 
 /// HDR-Ziele der Stimmung für die aktuelle Zielgröße (angelegt beim ersten Paket mit STIMMUNG).
@@ -453,6 +480,9 @@ pub struct Glut {
     pl_nach: wgpu::PipelineLayout,
     mod_nach: wgpu::ShaderModule,
     nach_pipes: Option<NachPipelines>,
+    klein: Option<Kleinbild>,
+    /// Hatte das letzte Bild eine `Stimmung`? (`hat_stimmung`)
+    stimmung_zuletzt: bool,
     nach: Option<Nachbild>,
     /// Spiegelung: gespiegelte Kopie von SZENE, Bindegruppe dafür (Bindung 19 = Platzhalter), Ziel, 1 × 1-Platzhalter
     szene_spiegel: wgpu::Buffer,
@@ -876,6 +906,9 @@ const ERSETZEN: wgpu::BlendState = wgpu::BlendState {
 fn u32_at(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
 }
+fn f32_at(b: &[u8], i: usize) -> f32 {
+    f32::from_bits(u32_at(b, i))
+}
 fn u16_at(b: &[u8], i: usize) -> u32 {
     u16::from_le_bytes([b[i], b[i + 1]]) as u32
 }
@@ -1204,6 +1237,8 @@ impl Glut {
             pl_nach,
             mod_nach,
             nach_pipes: None,
+            klein: None,
+            stimmung_zuletzt: false,
             nach: None,
             szene_spiegel,
             bg_spiegel: None,
@@ -1711,14 +1746,20 @@ impl Glut {
         self.opt.instancing = an;
     }
 
-    /// Auflösung der 3D-Szene mit Stimmung (HDR-Weg) im Verhältnis zum Ziel, 0.1 … 1: der Abschluss vergrößert sie, die
-    /// 2D-Ebene (Anzeigen, Text) bleibt in voller Auflösung. Ohne Stimmung ohne Wirkung.
+    /// Auflösung der 3D-Szene im Verhältnis zum Ziel, 0.1 … 1: der Abschluss der Stimmung bzw. – Sparstufe ohne Stimmung – der
+    /// Hauptdurchgang vergrößert sie, die 2D-Ebene (Anzeigen, Text) bleibt in voller Auflösung. Ohne beides ohne Wirkung.
     pub fn setze_skala3d(&mut self, skala: f32) {
         if skala.is_finite() {
             self.skala3d = skala.clamp(0.1, 1.0);
         }
     }
-    /// Größe der 3D-Ziele im HDR-Weg (Zielgröße × `skala3d`).
+    /// Hatte das zuletzt gezeichnete Bild eine `Stimmung`? Ohne sie beginnen die Sparstufen-Regler in voller Auflösung: Dort zeichnet die
+    /// Glut ohne Zwischenbild, und harte Kanten sieht man eher als mit Bloom und Tonkurve.
+    pub fn hat_stimmung(&self) -> bool {
+        self.stimmung_zuletzt
+    }
+
+    /// Größe der 3D-Ziele (Zielgröße × `skala3d`): mit Stimmung immer, ohne nur in der Sparstufe.
     pub fn groesse3d(&self) -> (u32, u32) {
         let f = |x: u32| if self.skala3d >= 1.0 { x.max(1) } else { ((x as f32 * self.skala3d).round() as u32).max(1) };
         (f(self.breite), f(self.hoehe))
@@ -1828,10 +1869,16 @@ impl Glut {
             faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(&name),
                 layout: Some(&pl_haupt),
-                vertex: if haut {
-                    wgpu::VertexState { module: &mod_licht, entry_point: Some("vs_haut"), compilation_options: Default::default(), buffers: &layouts_haut }
-                } else {
-                    wgpu::VertexState { module: &mod_licht, entry_point: Some("vs_licht"), compilation_options: Default::default(), buffers: &layouts }
+                vertex: wgpu::VertexState {
+                    module: &mod_licht,
+                    entry_point: Some(match (fs.starts_with("fs_flach"), haut) {
+                        (false, false) => "vs_licht",
+                        (false, true) => "vs_haut",
+                        (true, false) => "vs_flach",
+                        (true, true) => "vs_flach_haut",
+                    }),
+                    compilation_options: Default::default(),
+                    buffers: if haut { &layouts_haut } else { &layouts },
                 },
                 primitive: wgpu::PrimitiveState { cull_mode: cull, front_face: wgpu::FrontFace::Ccw, ..Default::default() },
                 depth_stencil: tiefe(schreiben, if schreiben { fest_vergleich } else { wgpu::CompareFunction::Less }),
@@ -1842,7 +1889,9 @@ impl Glut {
             }))
         };
         let licht = |name: &str, cull: Option<wgpu::Face>, schreiben: bool, ziele: &[Option<wgpu::ColorTargetState>]| {
-            [licht1(name, "fs_licht", cull, schreiben, ziele, false), licht1(&format!("{name} haut"), "fs_licht", cull, schreiben, ziele, true)]
+            // Reihenfolge wie `weg`
+            let je = |fs: &'static str, haut: bool| licht1(&format!("{name}{}{}", if fs == "fs_licht" { "" } else { " flach" }, if haut { " haut" } else { "" }), fs, cull, schreiben, ziele, haut);
+            [je("fs_licht", false), je("fs_licht", true), je("fs_flach", false), je("fs_flach", true), je("fs_flach_farbe", false), je("fs_flach_farbe", true)]
         };
         let fest = licht("herd fest", None, true, &z_ersetz);
         let fest_ohne_hinten = licht("herd fest einseitig", Some(wgpu::Face::Back), true, &z_ersetz);
@@ -1873,17 +1922,19 @@ impl Glut {
         let funken_leuchtend = funken("herd funken leuchtend", "fs_leuchtend", &z_addier);
         let funken_deckend = funken("herd funken deckend", "fs_deckend", &z_misch);
         let z_voll = [Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })];
-        let abschluss = { let dev = dev.clone(); let pl_nach = pl_nach.clone(); let mod_nach = mod_nach.clone(); let z_voll = z_voll.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("herd abschluss"),
+        let voll = |name: &'static str, fs: &'static str| { let dev = dev.clone(); let pl_nach = pl_nach.clone(); let mod_nach = mod_nach.clone(); let z_voll = z_voll.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(name),
             layout: Some(&pl_nach),
             vertex: wgpu::VertexState { module: &mod_nach, entry_point: Some("vs_voll"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: tiefe(false, wgpu::CompareFunction::Always),
             multisample: ms,
-            fragment: Some(wgpu::FragmentState { module: &mod_nach, entry_point: Some("fs_abschluss"), compilation_options: Default::default(), targets: &z_voll }),
+            fragment: Some(wgpu::FragmentState { module: &mod_nach, entry_point: Some(fs), compilation_options: Default::default(), targets: &z_voll }),
             multiview_mask: None,
             cache: None,
         })) };
+        let abschluss = voll("herd abschluss", "fs_abschluss");
+        let vergroessern = voll("herd vergrößern", "fs_vergroessern");
         let wasser = { let dev = dev.clone(); let pl_wasser = pl_wasser.clone(); let mod_wasser = mod_wasser.clone(); let z_ersetz = z_ersetz.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd wasser"),
             layout: Some(&pl_wasser),
@@ -1896,11 +1947,11 @@ impl Glut {
             cache: None,
         })) };
         if !self.opt.sparsam {
-            for p in [&flach, &himmel, &zelt, &funken_leuchtend, &funken_deckend, &abschluss, &wasser].into_iter().chain([&fest, &fest_ohne_hinten, &fest_ohne_vorn, &durch_hinten, &durch_vorn].into_iter().flatten()) {
+            for p in [&flach, &himmel, &zelt, &funken_leuchtend, &funken_deckend, &abschluss, &wasser].into_iter().chain([&fest, &fest_ohne_hinten, &fest_ohne_vorn, &durch_hinten, &durch_vorn].into_iter().flat_map(|w| &w[..2])) {
                 std::cell::LazyCell::force(p);
             }
         }
-        self.pipelines.push(Pipelines { format, proben, abschluss, flach, himmel, fest, fest_ohne_hinten, fest_ohne_vorn, vorab, durch_hinten, durch_vorn, funken_leuchtend, funken_deckend, zelt, wasser });
+        self.pipelines.push(Pipelines { format, proben, abschluss, vergroessern, flach, himmel, fest, fest_ohne_hinten, fest_ohne_vorn, vorab, durch_hinten, durch_vorn, funken_leuchtend, funken_deckend, zelt, wasser });
         self.pipelines.len() - 1
     }
 
@@ -1944,6 +1995,45 @@ impl Glut {
         }
     }
 
+    /// Ziele für die kleinere 3D-Szene ohne Stimmung (neu bei Größenwechsel).
+    fn kleinbild_bereit(&mut self, format: wgpu::TextureFormat) {
+        let (b, h) = self.groesse3d();
+        if matches!(&self.klein, Some(k) if (k.breite, k.hoehe, k.format) == (b, h, format)) {
+            return;
+        }
+        let dev = &self.device;
+        let farbe = dev
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("herd klein"),
+                size: wgpu::Extent3d { width: b, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default());
+        let tiefe = Glut::tiefen_textur(dev, "herd klein tiefe", b, h, 1);
+        let bg = self.nach_gruppe(&farbe, &farbe);
+        self.klein = Some(Kleinbild { breite: b, hoehe: h, format, farbe, tiefe, bg });
+    }
+
+    /// Bindegruppe eines Nachbild-Schritts: Quelle und zweite Textur (Bloom-Stufe 0 im Abschluss).
+    fn nach_gruppe(&self, quelle: &wgpu::TextureView, zweite: &wgpu::TextureView) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("herd nachbild"),
+            layout: &self.lay_nach,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(quelle) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.s_linear) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.stimmung.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(zweite) },
+            ],
+        })
+    }
+
     /// HDR-Ziele und Bloom-Stufen für die aktuelle Zielgröße.
     fn nachbild_ziele(&mut self) {
         let dev = &self.device;
@@ -1978,18 +2068,7 @@ impl Glut {
         let hdr = hdr_textur.create_view(&Default::default());
         let tiefe = (self.hdr_msaa != self.msaa || (b, h) != (self.breite, self.hoehe)).then(|| Glut::tiefen_textur(dev, "herd hdr tiefe", b, h, self.hdr_msaa));
         let stufen: Vec<wgpu::TextureView> = (0..BLOOM_STUFEN).map(|i| textur("herd bloom", (b >> (i + 1)).max(1), (h >> (i + 1)).max(1), 1)).collect();
-        let gruppe = |quelle: &wgpu::TextureView, zweite: &wgpu::TextureView| {
-            dev.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("herd nachbild"),
-                layout: &self.lay_nach,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(quelle) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.s_linear) },
-                    wgpu::BindGroupEntry { binding: 2, resource: self.stimmung.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(zweite) },
-                ],
-            })
-        };
+        let gruppe = |quelle: &wgpu::TextureView, zweite: &wgpu::TextureView| self.nach_gruppe(quelle, zweite);
         let mut bg = vec![gruppe(&hdr, &hdr)];
         for i in 1..BLOOM_STUFEN {
             bg.push(gruppe(&stufen[i - 1], &hdr));
@@ -2592,6 +2671,30 @@ impl Glut {
             .unwrap_or_default();
         let n2 = (inst2d.len() / INST2D_BYTES) as u32;
         let n3 = (inst3d.len() / INST3D_BYTES) as u32;
+        // Sparstufe: Ohne Schatten und Punktlichter sieht ein klassischer Belag ohne Glanz, Nässe und Karten genauso aus wie `flach` –
+        // solche Züge nehmen den schlanken Weg von selbst (K-213)
+        if self.opt.sparsam && f32_at(szene_d, 156) < 0.5 && f32_at(szene_d, 320) < 0.5 && lichter_d.is_none() {
+            let matt = |i: usize| {
+                let k = &inst3d[i * INST3D_BYTES..];
+                let zu = zusatz.and_then(|d| d.get(i * ZUSATZ3D_BYTES..(i + 1) * ZUSATZ3D_BYTES)).map_or([0; 4], |d| [0, 4, 8, 12].map(|o| u32_at(d, o)));
+                let ka = karten.and_then(|d| d.get(i * KARTEN3D_BYTES..(i + 1) * KARTEN3D_BYTES)).map_or([0; 4], |d| [0, 4, 8, 12].map(|o| u32_at(d, o)));
+                // Glanz 0 · kein Relief, pbr, Nässe · keine Normal-, Stoff-, Leucht-Karte
+                f32_at(k, 52) == 0.0 && zu[0] == 0 && zu[3] & 0xFF01 == 0 && (ka[0] | ka[1] | ka[2]) & 3 << 16 == 0
+            };
+            for z in self.zuege.iter_mut().filter(|z| matches!(z[0] & zug::ART, zug::FEST | zug::DURCH) && z[2] as u64 + z[3] as u64 <= n3 as u64) {
+                if z[0] & zug::FLACH == 0 && (z[2]..z[2] + z[3]).all(|i| matt(i as usize)) {
+                    z[0] |= zug::FLACH;
+                }
+            }
+        }
+        // Flache Züge ohne ein einziges Bild (INST3D Wort 17, Bit 16) und ohne Ausschnitt (KARTEN3D Wort 3, Bits 0–7)
+        for z in self.zuege.iter_mut().filter(|z| z[0] & zug::FLACH != 0) {
+            let i = z[2] as usize..z[2] as usize + z[3] as usize;
+            let bild = inst3d.chunks_exact(INST3D_BYTES).skip(i.start).take(i.len()).any(|k| u32_at(k, 68) & 1 << 16 != 0);
+            if !bild && !karten.is_some_and(|d| d.chunks_exact(KARTEN3D_BYTES).skip(i.start).take(i.len()).any(|k| k[12] != 0)) {
+                z[0] |= OHNE_BILD;
+            }
+        }
         let (neu2d, neu3d) = self.umschreiben(inst2d, inst3d);
         self.inst2d.schreibe(&self.device, &self.queue, neu2d.as_deref().unwrap_or(inst2d));
         self.inst3d.schreibe(&self.device, &self.queue, neu3d.as_deref().unwrap_or(inst3d));
@@ -2897,6 +3000,12 @@ impl Glut {
         } else {
             None
         };
+        // Sparstufe ohne Stimmung: die 3D-Szene kleiner zeichnen, wenn der Regler es will (mit Stimmung macht das der HDR-Weg)
+        let klein = !hdr && self.opt.sparsam && self.msaa == 1 && self.groesse3d() != (self.breite, self.hoehe) && !(n3 == 0 && self.streu_zuege.is_empty() && nt == 0 && wasser_n == 0);
+        if klein {
+            self.kleinbild_bereit(format);
+        }
+        self.stimmung_zuletzt = hdr;
         let pi = self.pipelines(format, self.msaa);
         let pi_hdr = if hdr { self.pipelines(self.hdr_format, self.hdr_msaa) } else { pi };
         let pi_spiegel = if spiegel_h.is_some() { self.pipelines(self.hdr_format, 1) } else { pi };
@@ -3029,7 +3138,7 @@ impl Glut {
                     stat.draw_calls += Glut::zeichne_netz(&mut p, &self.inst3d.puffer, &[(2, &self.zusatz3d.puffer), (3, &self.karten3d.puffer)], n.anzahl, z[2], z[3], instancing);
                     stat.dreiecke += (n.anzahl / 3) as u64 * z[3] as u64;
                 }
-                Glut::zeichne_streu(&mut p, [&bp.vorlauf[0], &bp.vorlauf_ohne_hinten[0], &bp.vorlauf_ohne_vorn[0]], (&self.streu_zuege, &self.streu), &self.netze, false, instancing, &mut stat);
+                Glut::zeichne_streu(&mut p, [[&bp.vorlauf[0], &bp.vorlauf_ohne_hinten[0], &bp.vorlauf_ohne_vorn[0]]; 2], (&self.streu_zuege, &self.streu), &self.netze, false, instancing, &mut stat);
             }
             if ssao {
                 // halbe Größe (abgerundet): Viewport darf nicht über das Ziel hinaus
@@ -3177,6 +3286,37 @@ impl Glut {
             }
         }
 
+        // ---- 3D-Szene ohne Stimmung: im Hauptdurchgang oder (Sparstufe) vorher in kleinerer Auflösung ----
+        let klein = self.klein.as_ref().filter(|_| klein);
+        let szene_direkt = |p: &mut wgpu::RenderPass<'_>, stat: &mut Statistik| {
+            let pl = &self.pipelines[pi];
+            match &bg_wasser {
+                // Wasser ohne Stimmung (H-K28): im selben Durchgang zwischen FEST und DURCH, ohne Kopien (deckend)
+                Some(g) => {
+                    Glut::zeichne_3d(p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, 0, 0, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, true, false, false, (&self.streu_zuege, &self.streu), stat);
+                    Glut::zeichne_wasser(p, pl, g, wasser_n, stat);
+                    p.set_bind_group(0, self.bg_haupt.as_ref(), &[]);
+                    Glut::zeichne_3d(p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, nt, n_leuchtend, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, false, true, false, (&self.streu_zuege, &self.streu), stat);
+                }
+                None => Glut::zeichne_3d(p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, nt, n_leuchtend, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, false, false, false, (&self.streu_zuege, &self.streu), stat),
+            }
+        };
+        if let Some(k) = klein {
+            let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("herd klein"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &k.farbe, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(klar), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &k.tiefe,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            p.set_viewport(vx3, vy3, vb3.max(1.0), vh3.max(1.0), 0.0, 1.0);
+            p.set_bind_group(0, self.bg_haupt.as_ref(), &[]);
+            szene_direkt(&mut p, &mut stat);
+        }
+
         // ---- Hauptdurchgang ----
         {
             let pl = &self.pipelines[pi];
@@ -3199,6 +3339,12 @@ impl Glut {
                 }),
                 ..Default::default()
             });
+            if let Some(k) = klein {
+                p.set_pipeline(&pl.vergroessern);
+                p.set_bind_group(0, &k.bg, &[]);
+                p.draw(0..3, 0..1);
+                stat.draw_calls += 1;
+            }
             p.set_viewport(vx, vy, vb.max(1.0), vh.max(1.0), 0.0, 1.0);
             if hdr {
                 // Abschluss: Belichtung, Bloom, Tonkurve → Ziel (dieselbe Einpassung), danach 2D wie immer
@@ -3209,17 +3355,8 @@ impl Glut {
                 stat.draw_calls += 1;
             }
             p.set_bind_group(0, self.bg_haupt.as_ref(), &[]);
-            if !hdr {
-                match &bg_wasser {
-                    // Wasser ohne Stimmung (H-K28): im selben Durchgang zwischen FEST und DURCH, ohne Kopien (deckend)
-                    Some(g) => {
-                        Glut::zeichne_3d(&mut p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, 0, 0, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, true, false, false, (&self.streu_zuege, &self.streu), &mut stat);
-                        Glut::zeichne_wasser(&mut p, pl, g, wasser_n, &mut stat);
-                        p.set_bind_group(0, self.bg_haupt.as_ref(), &[]);
-                        Glut::zeichne_3d(&mut p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, nt, n_leuchtend, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, false, true, false, (&self.streu_zuege, &self.streu), &mut stat);
-                    }
-                    None => Glut::zeichne_3d(&mut p, pl, &self.zuege, &self.netze, &self.inst3d.puffer, (&self.zusatz3d.puffer, &self.karten3d.puffer), &self.teilchen.puffer, &self.teilchen_zusatz.puffer, n3, nt, n_leuchtend, zelt.is_some(), flags & flag::HIMMEL != 0, instancing, false, false, false, (&self.streu_zuege, &self.streu), &mut stat),
-                }
+            if !hdr && klein.is_none() {
+                szene_direkt(&mut p, &mut stat);
             }
             if n2 > 0 {
                 p.set_pipeline(&pl.flach);
@@ -3292,9 +3429,10 @@ impl Glut {
                 p.draw(0..3, 0..1);
                 stat.draw_calls += 1;
             }
-            // Tiefen-Vorlauf (Sparstufe): nur starre FEST-Züge; Haut und Streu prüfen danach gegen diese Tiefe
+            // Tiefen-Vorlauf (Sparstufe): nur starre FEST-Züge mit vollem Licht; der Rest prüft danach gegen diese Tiefe (flache Pixel
+            // sind so billig wie der Vorlauf selbst)
             if let (Some(vorab), false, false) = (&pl.vorab, nur_durch, gespiegelt) {
-                for z in zuege.iter().filter(|z| z[0] & zug::ART == zug::FEST && z[0] & zug::HAUT == 0 && z[2] + z[3] <= n3) {
+                for z in zuege.iter().filter(|z| z[0] & zug::ART == zug::FEST && z[0] & (zug::HAUT | zug::FLACH) == 0 && z[2] + z[3] <= n3) {
                     let Some(Some(n)) = netze.get(z[1] as usize) else { continue };
                     p.set_vertex_buffer(0, n.ecken.slice(..));
                     p.set_index_buffer(n.indizes.slice(..), wgpu::IndexFormat::Uint32);
@@ -3307,7 +3445,7 @@ impl Glut {
             let mut streu_offen = !nur_durch;
             for z in zuege.iter().filter(|z| (z[0] & zug::ART == zug::FEST && !nur_durch) || (z[0] & zug::ART == zug::DURCH && !nur_fest)) {
                 if streu_offen && !streu.0.is_empty() && z[0] & zug::ART == zug::DURCH {
-                    Glut::zeichne_streu(p, [&pl.fest[0], &pl.fest_ohne_hinten[0], &pl.fest_ohne_vorn[0]], streu, netze, gespiegelt, instancing, stat);
+                    Glut::zeichne_streu(p, [0, 2].map(|w| [&*pl.fest[w], &*pl.fest_ohne_hinten[w], &*pl.fest_ohne_vorn[w]]), streu, netze, gespiegelt, instancing, stat);
                     streu_offen = false;
                 }
                 let Some(Some(n)) = netze.get(z[1] as usize) else { continue };
@@ -3316,7 +3454,11 @@ impl Glut {
                 }
                 p.set_vertex_buffer(0, n.ecken.slice(..));
                 p.set_index_buffer(n.indizes.slice(..), wgpu::IndexFormat::Uint32);
-                let h = Glut::haut_binden(p, n, z[0]);
+                let mut h = weg(z[0]) + Glut::haut_binden(p, n, z[0]);
+                // im Spiegeldurchgang verwirft der Shader, was unter der Ebene liegt
+                if gespiegelt && h >= 4 {
+                    h -= 2;
+                }
                 // einseitig (H-K26, Karten ohne beidseitig): nur Vorderseiten; gespiegelte Matrix (GEDREHT) oder Spiegeldurchgang
                 // drehen den Umlaufsinn, dann gelten die „hinteren“ Dreiecke als vorn
                 let einseitig = z[0] & zug::EINSEITIG != 0;
@@ -3348,7 +3490,7 @@ impl Glut {
                 }
             }
             if streu_offen && !streu.0.is_empty() {
-                Glut::zeichne_streu(p, [&pl.fest[0], &pl.fest_ohne_hinten[0], &pl.fest_ohne_vorn[0]], streu, netze, gespiegelt, instancing, stat);
+                Glut::zeichne_streu(p, [0, 2].map(|w| [&*pl.fest[w], &*pl.fest_ohne_hinten[w], &*pl.fest_ohne_vorn[w]]), streu, netze, gespiegelt, instancing, stat);
             }
             // 3D-Teilchen: erst leuchtende (additiv), dann deckende (von hinten nach vorn) – je ein instanzierter Draw-Call
             for (pipe, erste, anzahl) in [(&pl.funken_leuchtend, 0, n_leuchtend.min(nt)), (&pl.funken_deckend, n_leuchtend.min(nt), nt - n_leuchtend.min(nt))] {
@@ -3378,12 +3520,13 @@ impl Glut {
     }
 
     /// Streu (H-K27): je Lauf ein Draw-Call (Pufferversatz statt `base_instance`), Pipelines [beidseitig, einseitig, einseitig
-    /// mit gedrehtem Umlaufsinn (Spiegeldurchgang)] – Haupt-, Spiegel- und Vorlauf-Durchgang.
-    fn zeichne_streu(p: &mut wgpu::RenderPass<'_>, pipes: [&wgpu::RenderPipeline; 3], streu: (&[StreuZug], &[Option<StreuPuffer>]), netze: &[Option<Netz>], gespiegelt: bool, instancing: bool, stat: &mut Statistik) {
+    /// mit gedrehtem Umlaufsinn (Spiegeldurchgang)], je für volles Licht und flach – Haupt-, Spiegel- und Vorlauf-Durchgang.
+    fn zeichne_streu(p: &mut wgpu::RenderPass<'_>, pipes: [[&wgpu::RenderPipeline; 3]; 2], streu: (&[StreuZug], &[Option<StreuPuffer>]), netze: &[Option<Netz>], gespiegelt: bool, instancing: bool, stat: &mut Statistik) {
         for z in streu.0 {
             let (Some(Some(n)), Some(Some(sp))) = (netze.get(z.netz as usize), streu.1.get(z.streu)) else { continue };
             p.set_vertex_buffer(0, n.ecken.slice(..));
             p.set_index_buffer(n.indizes.slice(..), wgpu::IndexFormat::Uint32);
+            let pipes = pipes[(z.merkmale & zug::FLACH != 0) as usize];
             p.set_pipeline(if z.merkmale & zug::EINSEITIG == 0 {
                 pipes[0]
             } else if gespiegelt {

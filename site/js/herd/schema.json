@@ -144,7 +144,7 @@
       {"nummer": 6, "name": "relief", "typ": "bildchen", "standard": null, "min": null, "max": null, "nachtrag": true},
       {"nummer": 7, "name": "kachel", "typ": "zahl", "standard": 0, "min": 0, "max": 10000, "nachtrag": true},
       {"nummer": 8, "name": "abbildung", "typ": "wahl", "standard": "uv", "min": null, "max": null, "wahl": ["uv", "welt"], "nachtrag": true},
-      {"nummer": 9, "name": "modell", "typ": "wahl", "standard": "klassisch", "min": null, "max": null, "wahl": ["klassisch", "pbr"], "nachtrag": true},
+      {"nummer": 9, "name": "modell", "typ": "wahl", "standard": "klassisch", "min": null, "max": null, "wahl": ["klassisch", "pbr", "flach"], "nachtrag": true},
       {"nummer": 10, "name": "metall", "typ": "zahl", "standard": 0, "min": 0, "max": 1, "nachtrag": true},
       {"nummer": 11, "name": "nass", "typ": "zahl", "standard": 0, "min": 0, "max": 1, "nachtrag": true},
       {"nummer": 12, "name": "normalKarte", "typ": "bildchen", "standard": null, "min": null, "max": null, "nachtrag": true},

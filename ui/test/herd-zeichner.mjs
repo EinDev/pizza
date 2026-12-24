@@ -219,6 +219,12 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   const lahm = regle(() => 3, 4);
   assert.ok(lahm.verlauf[1] <= start / 2, "sehr langsames Handy: schon nach zwei Sekunden halbiert " + lahm.verlauf);
   const prozessor = regle(() => 30);
+  const voll = ctx.HerdZeichner.erstelleRegler();
+  voll.beginneVoll(1200000);
+  assert.equal(voll.pixel, 1200000, "ohne Stimmung: volle Auflösung");
+  for (let s = 0; s < 30; s++) assert.ok(!voll.sekunde(60), "flüssig: bleibt voll");
+  for (let s = 0; s < 60; s++) voll.sekunde(Math.round(Math.min(60, 60 * 400000 / voll.pixel)));
+  assert.ok(voll.pixel < 540000 && voll.pixel > 90000, "ohne Stimmung: kleiner, wenn es ruckelt " + voll.pixel);
   assert.equal(prozessor.pixel, start, "30 fps unabhängig von der Auflösung: zurück auf den Start " + prozessor.verlauf);
 }
 console.log("herd-zeichner: Takt je Bild, Bildfach und Sparstufe ok");

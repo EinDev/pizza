@@ -83,6 +83,8 @@ pub trait Grafik {
     fn gewartet(&self) -> Duration;
     /// Auflösung der 3D-Szene in Pixeln ([`Regler`]).
     fn pixel3d(&mut self, pixel: f64);
+    /// Pixel der ganzen Fläche, wenn das zuletzt gezeichnete Bild keine `Stimmung` hatte ([`Regler::beginne_voll`]).
+    fn ohne_stimmung(&self) -> Option<f64>;
     fn schliesse(&mut self);
 }
 
@@ -163,6 +165,13 @@ impl Grafik for GlutGrafik {
     fn gewartet(&self) -> Duration {
         self.glut.as_ref().map_or(Duration::ZERO, |g| g.gewartet())
     }
+    fn ohne_stimmung(&self) -> Option<f64> {
+        self.glut.as_ref().filter(|g| !g.hat_stimmung()).map(|g| {
+            let (b, h) = g.ziel_groesse();
+            b as f64 * h as f64
+        })
+    }
+
     fn pixel3d(&mut self, pixel: f64) {
         self.pixel3d = pixel;
         self.skaliere();
@@ -484,6 +493,10 @@ impl<G: Grafik> Zeichner<G> {
             }
             self.messung.1 += 1;
             if !std::mem::replace(&mut self.gezeigt, true) {
+                if let Some(voll) = self.grafik.ohne_stimmung() {
+                    self.regler.beginne_voll(voll);
+                    self.grafik.pixel3d(self.regler.pixel());
+                }
                 self.takt.erstes_bild(Instant::now());
             }
         }
@@ -543,6 +556,8 @@ pub mod pruef {
 
     #[derive(Default, Clone)]
     pub struct Attrappe {
+        /// Antwort auf `ohne_stimmung`
+        pub voll: Arc<Mutex<Option<f64>>>,
         pub tat: Arc<Mutex<Vec<String>>>,
         pub kaputt: bool,
         /// `flaeche`, `groesse` und `bild` scheitern
@@ -583,6 +598,9 @@ pub mod pruef {
         }
         fn pixel3d(&mut self, pixel: f64) {
             *self.pixel.lock().unwrap() = pixel;
+        }
+        fn ohne_stimmung(&self) -> Option<f64> {
+            *self.voll.lock().unwrap()
         }
         fn schliesse(&mut self) {
             let _ = self.t("schliesse".into());
@@ -832,6 +850,19 @@ mod tests {
         p.jetzt += Duration::from_millis(20);
         p.bild(0);
         assert_eq!(*p.a.pixel.lock().unwrap(), vorher);
+    }
+
+    #[test]
+    fn ohne_stimmung_beginnt_es_in_voller_aufloesung() {
+        let mut p = Probe::offen(false);
+        *p.a.voll.lock().unwrap() = Some(921_600.0);
+        p.bild(0);
+        assert_eq!(*p.a.pixel.lock().unwrap(), 921_600.0);
+        for i in 0..90 {
+            p.jetzt += Duration::from_millis(33);
+            p.bild(i);
+        }
+        assert!(*p.a.pixel.lock().unwrap() < 921_600.0, "und wird kleiner, wenn es ruckelt");
     }
 
     #[test]

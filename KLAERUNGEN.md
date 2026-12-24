@@ -3222,6 +3222,30 @@ WebView. Wie kommen sie ins Programm?
 - Android spart Kamera-Ausschnitt und Titelleiste weiter aus. `--bilder` (Offscreen) zeichnet in der angegebenen Größe.
 - **Betroffen:** SPEC §18.1/§18.7, HOST-ABI §2 (Import `welt_groesse`), Kern, Interpreter, Laufzeit, `zeichner.js`, `ui/src/herd.js`, `host/src/herd_fenster.rs`, `host/android`. **Status:** umgesetzt.
 
+### K-213 Herd: `Belag.modell` flach
+- **Frage:** `leuchten: 1` sieht unbeleuchtet aus, rechnet je Pixel aber das volle Licht samt neun Schattenabtastungen. Auf Handys kostet ein gezeichneter Stil damit so viel
+  wie eine Nachtszene.
+- **Entscheidung:** dritter Wert `flach` am vorhandenen Feld `modell`, kein neues Feld. Farbe (· Bild) × (Umgebung + Sonne · N·L), dazu `leuchten`, Nebel, Kachelung, Ausschnitt,
+  `wiegen`, Haut und `Streu`. Kein empfangener Schatten, kein Glanz, keine Punktlichter, keine Verdeckung, keine Karten, keine Nässe. Geworfene Schatten bleiben Sache des Körpers.
+  Ohne Schatten und Punktlichter gleich einem klassischen Belag mit `glanz: 0`.
+- Der Kern meldet es als Merkmal am Zug (`zug::FLACH`, Bit 19) und in `STREU3D`; der Shader muss also nicht je Pixel fragen. Gleiche Netze mit und ohne `flach` sind zwei Züge.
+  Die Glut hat dafür eigene Einstiege (`vs_flach`, `fs_flach`) mit 7 statt 12 Zwischenwerten; hat kein Körper des Zugs Bild oder Ausschnitt, einen ohne `discard`. Der
+  Tiefen-Vorlauf der Sparstufe entfällt für flache Züge. Alle flachen Pipelines entstehen erst beim ersten Gebrauch.
+- **Von selbst:** In der Sparstufe nimmt die Glut den schlanken Weg auch für klassische Züge, wenn das Bild dasselbe bleibt: kein Schatten an, keine Punktlichter, `glanz: 0`, kein
+  Relief, keine Nässe, keine Karten. Das gilt ebenso für Körper ohne Belag. Das Paket ändert sich dadurch nicht.
+- Programme ohne `flach` schicken byte-gleiche Pakete, ihre Hashes bleiben.
+- **Betroffen:** SPEC §18.6, herd/README.md §4/§6, `herd/kern` (`belag.rs`, `paket.rs`, `streu.rs`), `herd/glut`, `kern.wasm`, `schema.json`. **Status:** umgesetzt.
+
+### K-214 Herd: Sparstufe regelt die Auflösung auch ohne `Stimmung`
+- **Frage:** `setze_skala3d` wirkte nur im HDR-Weg. Szenen ohne `Stimmung` zeichneten Handys immer in voller Auflösung; der Regler probierte einmal, sah keine Wirkung und gab
+  auf. Gemessen auf einem Handy (App): 21 Bilder/s, mit einer leeren `Stimmung` 40.
+- **Entscheidung:** In der Sparstufe zeichnet die Glut die 3D-Szene bei `skala3d` < 1 auch ohne `Stimmung` in ein kleineres Bild (Format des Ziels, eigene Tiefe) und vergrößert
+  es bilinear; 2D kommt in voller Auflösung darüber. Bei voller Auflösung bleibt der direkte Weg ohne Zwischenbild.
+- Ohne `Stimmung` beginnt der Regler voll und wird erst kleiner, wenn es ruckelt (`beginneVoll`/`beginne_voll`, nach dem ersten Bild); harte Kanten vertragen das Vergrößern
+  schlechter als ein Bild mit Bloom. Mit `Stimmung` bleibt der Start bei 230 000 Pixeln.
+- Ist kein Schatten an, tastet der Licht-Shader keine Schattenkarte mehr ab (vorher neunmal je Pixel, das Ergebnis fiel weg). Das Bild bleibt gleich.
+- **Betroffen:** herd/README.md §9, `herd/glut`, `herd/glut-web` (`hat_stimmung`), `site/js/herd/zeichner.js`, `host/android` (`regler.rs`, `zeichner.rs`). **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

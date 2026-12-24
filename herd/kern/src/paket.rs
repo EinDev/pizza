@@ -131,6 +131,9 @@ pub mod zug {
     /// Merkmal an `FEST`/`DURCH`/`SCHATTEN`/`ANSICHT` (H-K23b): gehäutete Instanzen – Ecken nach der Gelenk-Palette (`GELENKE`)
     /// verformt, Gelenke und Gewichte aus `HAUT` des Netzes
     pub const HAUT: u32 = 1 << 18;
+    /// Merkmal an `FEST`/`DURCH` und Streu: Instanzen mit `Belag.modell` flach – die Glut zeichnet sie auf einem schlanken Weg (Farbe
+    /// mal Umgebung + Sonne, ohne Schatten, Glanz, Punktlichter und Karten)
+    pub const FLACH: u32 = 1 << 19;
     /// Art ohne Merkmale
     pub const ART: u32 = 0xFFFF;
 }
@@ -167,9 +170,16 @@ pub struct Koerper3 {
     pub karten: [u32; 4],
     /// Haut (H-K23b): erste Zeile der Gelenk-Palette + 1 (0 = starr wie vorher; die Zeile steht auch in `zusatz[3]` Bits 16–31)
     pub haut: u32,
+    /// `Belag.modell` flach (`zug::FLACH`)
+    pub flach: bool,
 }
 
 impl Koerper3 {
+    /// Alle Merkmale des Zugs: Seiten, Haut, flach
+    #[inline]
+    pub fn merkmale(&self) -> u32 {
+        self.seiten() | self.haut_merkmal() | if self.flach { zug::FLACH } else { 0 }
+    }
     /// `zug::HAUT`, wenn die Instanz gehäutet ist (H-K23b), sonst 0
     #[inline]
     pub fn haut_merkmal(&self) -> u32 {
@@ -997,8 +1007,8 @@ pub fn baue(w: &mut Welt, bau: &mut Bildbau, g: &mut Gesendet, aus: &mut Vec<u8>
         } else {
             continue;
         };
-        // Schlüssel: Netz, Haut (H-K23b), Seiten-Merkmale (H-K26; ohne Karten und Haut 0 → Reihenfolge wie vorher), Gruppe, Teil
-        bau.fest.push(((k.netz as u64) << 37 | ((k.haut != 0) as u64) << 36 | ((k.seiten() >> 16) as u64) << 34 | (gruppe as u64) << 32 | k.teil as u64, i as u32));
+        // Schlüssel: Netz, Merkmale (flach, Haut, Seiten; ohne 0 → Reihenfolge wie vorher), Gruppe, Teil
+        bau.fest.push(((k.netz as u64) << 38 | ((k.merkmale() >> 16) as u64) << 34 | (gruppe as u64) << 32 | k.teil as u64, i as u32));
     }
     bau.fest.sort_unstable_by_key(|x| x.0);
     bau.durch.sort_unstable_by_key(|x| (x.0, x.1));
@@ -1035,8 +1045,8 @@ pub fn baue(w: &mut Welt, bau: &mut Bildbau, g: &mut Gesendet, aus: &mut Vec<u8>
     let mut i = 0;
     while i < bau.fest.len() {
         let schluessel = bau.fest[i].0 >> 34;
-        let netz = (schluessel >> 3) as u32;
-        let seiten = ((schluessel & 7) as u32) << 16;
+        let netz = (schluessel >> 4) as u32;
+        let seiten = ((schluessel & 15) as u32) << 16;
         let start = i as u32;
         let mut werfer = 0u32;
         let mut unsichtbar = 0u32;
@@ -1068,11 +1078,11 @@ pub fn baue(w: &mut Welt, bau: &mut Bildbau, g: &mut Gesendet, aus: &mut Vec<u8>
     let mut j = 0;
     while j < bau.durch.len() {
         let netz = bau.koerper[bau.durch[j].2 as usize].netz;
-        let seiten = bau.koerper[bau.durch[j].2 as usize].seiten() | bau.koerper[bau.durch[j].2 as usize].haut_merkmal();
+        let seiten = bau.koerper[bau.durch[j].2 as usize].merkmale();
         let start = j as u32;
         while j < bau.durch.len()
             && bau.koerper[bau.durch[j].2 as usize].netz == netz
-            && bau.koerper[bau.durch[j].2 as usize].seiten() | bau.koerper[bau.durch[j].2 as usize].haut_merkmal() == seiten
+            && bau.koerper[bau.durch[j].2 as usize].merkmale() == seiten
         {
             schreib3(&mut inst3d, &mut zusatz3d, &mut karten3d, &bau.koerper[bau.durch[j].2 as usize]);
             j += 1;

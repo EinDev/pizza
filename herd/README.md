@@ -261,7 +261,7 @@ Komponente benutzt wird – Pakete ohne sie bleiben byte-gleich, `version` bleib
 | 5 | TEXTUR | eigene Textur aus einem Teigling (`bildchen_teigling`, PROJEKTE PD1): `u32 id` (Ressourcen-ID = Textur-ID), `u8 format` (0 = RGBA8, nicht vormultipliziert), `u8 stufen`, `u16 b, u16 h`, dann je Stufe `u32 länge` + Bytes (Stufe 0 = b × h, jede weitere halbiert, abgerundet, mindestens 1, bis 1 × 1; Zeilen von oben). Einmal je Bild (nicht je Verwendung), nur wenn Teiglinge geladen sind |
 | 10 | SZENE | 592 Bytes Uniform-Block (unten), immer vorhanden |
 | 11 | INST3D | n × 72 Bytes 3D-Instanzen |
-| 12 | ZUEGE3D | m × 16 Bytes: `u32 art, u32 netz, u32 erste_instanz, u32 anzahl` (art 1 FEST, 2 SCHATTEN, 3 DURCH, H-K28: 5 WASSER = `[5, 0, erste Fläche, anzahl]` nach FEST, vor DURCH; H-K18: Bits 0–7 = 4 ANSICHT, Bits 8 … = Nummer der Schatten-Ansicht; H-K26: an FEST/DURCH Bit 16 EINSEITIG = Rückseiten weglassen (Instanzen mit Karten ohne `beidseitig`), Bit 17 GEDREHT = dabei Welt-Matrix mit Determinante < 0, die Glut lässt dann die Vorderseiten im Bild weg; ohne Karten nie gesetzt; H-K23b: an FEST/DURCH/SCHATTEN/ANSICHT Bit 18 HAUT = gehäutete Instanzen, nur mit HAUT/GELENKE) |
+| 12 | ZUEGE3D | m × 16 Bytes: `u32 art, u32 netz, u32 erste_instanz, u32 anzahl` (art 1 FEST, 2 SCHATTEN, 3 DURCH, H-K28: 5 WASSER = `[5, 0, erste Fläche, anzahl]` nach FEST, vor DURCH; H-K18: Bits 0–7 = 4 ANSICHT, Bits 8 … = Nummer der Schatten-Ansicht; H-K26: an FEST/DURCH Bit 16 EINSEITIG = Rückseiten weglassen (Instanzen mit Karten ohne `beidseitig`), Bit 17 GEDREHT = dabei Welt-Matrix mit Determinante < 0, die Glut lässt dann die Vorderseiten im Bild weg; ohne Karten nie gesetzt; H-K23b: an FEST/DURCH/SCHATTEN/ANSICHT Bit 18 HAUT = gehäutete Instanzen, nur mit HAUT/GELENKE; K-213: an FEST/DURCH Bit 19 FLACH = `Belag.modell` flach) |
 | 13 | INST2D | k × 56 Bytes 2D-Instanzen, **bereits in Zeichenreihenfolge** |
 | 14 | TEILCHEN3D | `u32 leuchtend, u32 deckend`, dann (leuchtend + deckend) × 20 Bytes 3D-Teilchen (`Funken`, unten); nur wenn sichtbare Teilchen da sind |
 | 15 | HIMMELSZELT | 208 Bytes Uniform-Block des geltenden `Himmelszelt` (H-K11b, unten); nur wenn eines an einem wachen Teil hängt (dann ist auch Flag 4 gesetzt) |
@@ -277,7 +277,7 @@ Komponente benutzt wird – Pakete ohne sie bleiben byte-gleich, `version` bleib
 | 24 | HAUT | Haut eines Netzes (H-K23b, Ressource): `u32 netz, u32 ecken`, dann je Ecke 4 × `u16` Gelenk (Index in die Gelenke der Haut) + 4 × `u16` Gewicht (Summe 65 535) – einmal je Netz, im ersten Paket mit einem gehäuteten Zug dieses Netzes (nach `paket_voll` erneut), hinter den übrigen Ressourcen-Deltas |
 | 25 | GELENKE | Gelenk-Palette des Bildes (H-K23b): `u32 anzahl` (≤ 65 536), dann je Gelenk 3 × vec4 f32 = Zeilen der 3 × 4-Matrix `Welt(Körper-Teil)⁻¹ · Welt(Gelenk-Teil) · inverse Bindematrix` (f64 im Kern, f32 im Paket); die erste Zeile einer gehäuteten Instanz steht in `ZUSATZ3D.merkmale` Bits 16–31; nur wenn ein Zug das Merkmal HAUT trägt, hinter KARTEN3D |
 | 26 | STREU | Streu-Instanzen (H-K27, Ressource): `u32 id` (eigene IDs 1 …, getrennt von Formen und Bildchen), `u32 anzahl`, dann `anzahl` × INST3D (72 B, aufrechte Welt-Matrix, Material des Belags), `anzahl` × ZUSATZ3D, `anzahl` × KARTEN3D – nach Zellen von 8 × 8 Einheiten geordnet (zeilenweise in der Fläche), in jeder Zelle in Ziehreihenfolge; einmal je Stand im ersten Paket, das die Streu zeichnet (nach `paket_voll` erneut), ein Neubau sendet dieselbe ID mit neuen Daten, die Glut ersetzt sie |
-| 27 | STREU3D | sichtbare Streu-Zellen des Bildes (H-K27): `u32 eintraege`, dann je Streu (nach Teil-ID) `u32 streu, u32 netz, u32 merkmale` (Zug-Bit EINSEITIG), `u32 schatten` (Bit 0 = Sonne über `licht_proj`, Bit 1 + k = Kaskade k), `u32 laeufe`, dann `laeufe` × (`u32 erste, u32 anzahl`) Instanzen der Ressource – je Lauf ein Draw-Call; nur wenn eine Zelle sichtbar ist, hinter GELENKE |
+| 27 | STREU3D | sichtbare Streu-Zellen des Bildes (H-K27): `u32 eintraege`, dann je Streu (nach Teil-ID) `u32 streu, u32 netz, u32 merkmale` (Zug-Bits EINSEITIG, FLACH), `u32 schatten` (Bit 0 = Sonne über `licht_proj`, Bit 1 + k = Kaskade k), `u32 laeufe`, dann `laeufe` × (`u32 erste, u32 anzahl`) Instanzen der Ressource – je Lauf ein Draw-Call; nur wenn eine Zelle sichtbar ist, hinter GELENKE |
 | 28 | WIND | Wind (H-K27, 32 Bytes, f32): `a vec4` (Richtung x, z normiert, `staerke`, 1 = an) · `b vec4` (`boeen`, Phase der Welle in Bogenmaß 0 … 2π = Bild/60 · `tempo` · ½ Hz, Böen-Versatz in Rauschzellen 0 … 256 = Bild/60 · `tempo` · 0,35, `tempo`); nur wenn ein `Wind` gilt (wach, kleinste Teil-ID), am Ende |
 | 29 | WASSER | Wasserflächen des Bildes (H-K28): Kopf 16 B `u32 anzahl` (1 … 8), `f32 nah, fern` (wie BILDRAUM), `f32 zeit` (Takte/60 mod 1 024, Detail-Rauschen), dann je Fläche (sichtbar, nach Teil-ID) 64 B: `vec4` Mitte x, y, z (Weltlage des Teils), `wellen` · `vec4` halbe Breite, halbe Tiefe, `wellenLaenge`, `klarheit` · `vec4` Grundrichtung x, z (Wind, sonst +x), `schaum`, `brechung` · `u32` farbe, tiefenFarbe (0xRRGGBBAA, sRGB), Phasen der Wellen 0 \| 1 << 16 und 2 \| 3 << 16 (gerastet auf 1/65 536 Umdrehung); nur mit sichtbarem `Wasser`, am Ende |
 
@@ -568,12 +568,12 @@ glut.groesse(neue_breite, neue_hoehe);        // bei WindowEvent::Resized
   `HasWindowHandle + HasDisplayHandle + Debug + Send + Sync`, z. B. `winit::window::Window`). Größen in Gerätepixeln; das Spielfeld
   wird seitentreu eingepasst, Ränder in `hintergrund`.
 - **Sparstufe (Handys):** `Optionen::sparsam` lässt den Bildschirmraum (Verdeckung, Bildspiegel) weg und zeichnet das Spiegelbild
-  immer „einfach“; `setze_skala3d(0.1 … 1)` rechnet die 3D-Szene des HDR-Wegs (nur mit `Stimmung`) kleiner, der Abschluss vergrößert
-  sie, 2D und Text bleiben in voller Auflösung. Im Browser schaltet `ui/src/herd.js` sie auf Touch-Geräten ein (Canvas = Spielfeld,
+  immer „einfach“; `setze_skala3d(0.1 … 1)` rechnet die 3D-Szene kleiner, der Abschluss der `Stimmung` bzw. ohne sie der
+  Hauptdurchgang (`fs_vergroessern`, K-214) vergrößert sie, 2D und Text bleiben in voller Auflösung. Im Browser schaltet `ui/src/herd.js` sie auf Touch-Geräten ein (Canvas = Spielfeld,
   höchstens 2 Gerätepixel je CSS-Pixel, ohne MSAA); `zeichner.js` (`erstelleRegler`) regelt die Auflösung nach der Bildrate.
   Außerdem übersetzt sie Pipelines erst beim ersten Gebrauch statt alle vorab, zeichnet keine Lampenschatten (nur Sonne) und
-  rechnet im Shader (`const SPARSAM`) mit höchstens 24 wirksamen Lichtern je Fragment, einfacherem Glanz und ohne Regenringe; ein Tiefen-Vorlauf (`fs_vorab`) sorgt dafür, dass Verdecktes nicht beleuchtet wird. Der Regler
-  beginnt klein (230 000 Pixel, mindestens 90 000) und wächst, solange es flüssig ist. Die Android-App (`host/android`) macht es genauso
+  rechnet im Shader (`const SPARSAM`) mit höchstens 24 wirksamen Lichtern je Fragment, einfacherem Glanz und ohne Regenringe; ein Tiefen-Vorlauf (`fs_vorab`) sorgt dafür, dass Verdecktes nicht beleuchtet wird (nicht für `Belag.modell` flach: dort kostet er so viel wie das Zeichnen selbst). Der Regler
+  beginnt mit `Stimmung` klein (230 000 Pixel, mindestens 90 000) und wächst, solange es flüssig ist; ohne `Stimmung` beginnt er in voller Auflösung. Die Android-App (`host/android`) macht es genauso
   (`src/regler.rs`, `src/lage.rs`).
   Unter WebGL2 wartet `zeichner.js` (`grafikVoll`, auf allen Geräten), bis weniger als zwei Bilder bei der Grafik in Arbeit sind: Firefox bremst rAF
   im Worker nicht, wenn die Grafik nicht nachkommt – die Warteschlange wuchs dort um über 40 Bilder je Sekunde, bis Handys abstürzten.
@@ -785,6 +785,7 @@ Uniform-Puffer 7/12 (+ Bildraum an 22); `fs_licht` 11/16 Einheiten, 5 Blöcke. N
 | `vs_flach` | 0 | 2 | `fs_flach` | 7 | 1 |
 | `vs_himmel` | 0 | 1 | `fs_himmel` / `fs_zelt` | 0 / 6 | 2 / 3 |
 | `vs_licht` / `vs_haut` | 0 / 1 | 2 (H-K27: + WIND) | `fs_licht` / `fs_vorlauf` | **11/16** / 6 | 5 / 2 |
+| `vs_flach` / `vs_flach_haut` (K-213) | 0 / 1 | 2 | `fs_flach` / `fs_flach_farbe` | 6 / 0 | 2 |
 | `vs_schatten` / `vs_schatten_haut` | 0 / 1 | 2 (H-K27: + WIND) | `fs_schatten` | 6 | 0 |
 | `vs_funke` | 2 | 4 | `fs_leuchtend` / `fs_deckend` | 0 / 0 | 2 / 2 (H-K18: 1 / 2) |
 | `vs_voll` | 0 | 0 | `fs_vorfilter` / `fs_ab` / `fs_auf` / `fs_abschluss` | 1 / 1 / 1 / 2 | 1 / 0 / 1 / 1 |

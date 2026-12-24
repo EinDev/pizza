@@ -99,7 +99,7 @@ fn normale(m: &[f64; 12], n: [f64; 3]) -> [f64; 3] {
 /// Material-Vorlage: Bytes 48 … 71 einer INST3D (Farbe, Glanz, Leuchten, Atlas-Rechteck, Textur-Wort), ZUSATZ3D, KARTEN3D,
 /// Zug-Merkmale. Deckkraft der Farbe 0 → `None` (zeichnet nichts).
 fn vorlage(w: &Welt, belag: f64) -> Option<([u8; 24], [u32; 4], [u32; 4], u32)> {
-    let (farbe, glanz, leuchten, bild, zusatz, karten) = super::belag::material(w, belag).unwrap_or((crate::farbe::WEISS, 0.3, 0.0, 0.0, [0; 4], [0; 4]));
+    let (farbe, glanz, leuchten, bild, zusatz, karten, flach) = super::belag::material(w, belag).unwrap_or((crate::farbe::WEISS, 0.3, 0.0, 0.0, [0; 4], [0; 4], false));
     if farbe & 0xFF == 0 {
         return None;
     }
@@ -122,7 +122,7 @@ fn vorlage(w: &Welt, belag: f64) -> Option<([u8; 24], [u32; 4], [u32; 4], u32)> 
         (seite as u32 & 0xFFFF) | 1 << 16
     });
     // einseitig wie `Koerper3::seiten` (Instanzen sind nie gespiegelt)
-    let merkmale = if karten == [0; 4] || karten[1] & 1 << 24 != 0 { 0 } else { zug::EINSEITIG };
+    let merkmale = if karten == [0; 4] || karten[1] & 1 << 24 != 0 { 0 } else { zug::EINSEITIG } | if flach { zug::FLACH } else { 0 };
     let mut kopf = [0u8; 24];
     kopf.copy_from_slice(&k);
     Some((kopf, zusatz, karten, merkmale))

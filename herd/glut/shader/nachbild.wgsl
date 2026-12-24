@@ -163,3 +163,9 @@ fn fs_abschluss(a: AusVoll) -> @location(0) vec4<f32> {
     s = s + vec3<f32>(korn * st.b.y * 0.12 + (hash2(a.pos.xy) - 0.5) / 255.0);
     return vec4<f32>(s, 1.0);
 }
+
+// Kleiner gezeichnetes Bild ohne Stimmung (skala3d < 1) aufs ganze Ziel vergrößern: bilinear, sonst unverändert
+@fragment
+fn fs_vergroessern(a: AusVoll) -> @location(0) vec4<f32> {
+    return vec4<f32>(probe(a.uv), 1.0);
+}

@@ -33,6 +33,13 @@ impl Regler {
         self.pixel
     }
 
+    /// Neu beginnen, in voller Auflösung (`pixel` der Fläche): Szenen ohne `Stimmung` zeichnen so ohne Zwischenbild, und auf harten
+    /// Kanten sieht man jede Vergrößerung. Kleiner wird es erst, wenn es ruckelt.
+    pub fn beginne_voll(&mut self, pixel: f64) {
+        let pixel = pixel.max(MIN);
+        *self = Regler { pixel, deckel: pixel, ..Regler::default() };
+    }
+
     /// Bilder in der letzten Sekunde → `true`, wenn sich die Pixelzahl geändert hat.
     pub fn sekunde(&mut self, fps: f64) -> bool {
         if self.ruhe > 0 {
@@ -80,6 +87,21 @@ impl Regler {
 mod tests {
     //! Dieselben Fälle wie in `ui/test/herd-zeichner.mjs`.
     use super::*;
+
+    #[test]
+    fn ohne_stimmung_erst_voll_dann_kleiner() {
+        let mut r = Regler::default();
+        r.beginne_voll(1_200_000.0);
+        assert_eq!(r.pixel(), 1_200_000.0);
+        for _ in 0..30 {
+            assert!(!r.sekunde(60.0), "flüssig: bleibt voll");
+        }
+        for _ in 0..60 {
+            let fps = (60.0f64).min(60.0 * 400_000.0 / r.pixel()).round();
+            r.sekunde(fps);
+        }
+        assert!(r.pixel() < 540_000.0 && r.pixel() > 90_000.0, "{}", r.pixel());
+    }
 
     /// `fps(pixel)` beschreibt das Gerät → (Pixel am Ende, Verlauf, Wechsel nach der ersten Minute).
     fn regle(fps: impl Fn(f64) -> f64, sekunden: u32) -> (f64, Vec<f64>, u32) {

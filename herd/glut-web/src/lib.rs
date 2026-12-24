@@ -70,9 +70,14 @@ impl GlutWeb {
         self.glut.groesse(breite, hoehe);
     }
 
-    /// Auflösung der 3D-Szene (nur mit `Stimmung`) im Verhältnis zum Canvas, 0.1 … 1; Text und 2D bleiben scharf.
+    /// Auflösung der 3D-Szene (mit `Stimmung` oder in der Sparstufe) im Verhältnis zum Canvas, 0.1 … 1; Text und 2D bleiben scharf.
     pub fn skala3d(&mut self, skala: f32) {
         self.glut.setze_skala3d(skala);
+    }
+
+    /// Hatte das zuletzt gezeichnete Bild eine `Stimmung`? Ohne beginnt der Regler in voller Auflösung.
+    pub fn hat_stimmung(&self) -> bool {
+        self.glut.hat_stimmung()
     }
 
     /// "WebGPU" oder "WebGL2".
