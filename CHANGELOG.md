@@ -29,6 +29,11 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - Zwei Finger auf- und zuziehen kommt im Playground, in der Android-App und im Fenster unter Windows und Linux als `herd.mausrad()` an, mit der Maus in der Mitte der Finger.
   Dabei klickt und zieht kein Finger. Bisher zählte jeder weitere Finger als Maustaste.
 
+### Neu – Herd: Schilder über 3D-Teilen (K-211)
+
+- **`Peilung`** an einem 3D-Teil sagt, wo es im Spielfeld liegt (`bildX`, `bildY`), wie weit weg (`tiefe`) und ob es im Bild ist (`imBild`). Damit folgen Schilder,
+  Sprechblasen und Lebensbalken einem 3D-Teil.
+
 ### Neu – Theke v9: Stimmung und Feinschliff (K-208, K-209)
 
 - **`stil("stimmung", "nacht")`** gibt dem ganzen Fenster eine eigene Farbwelt (auch `"hell"` und `"dunkel"`), egal wie das Gerät eingestellt ist.

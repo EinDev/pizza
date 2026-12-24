@@ -3205,6 +3205,14 @@ WebView. Wie kommen sie ins Programm?
 - **Betroffen:** SPEC §18.3, `ui/src/herd-touch.js` (`erstelleFingerpaar`), `ui/src/herd.js`, `site/js/herd/zeichner.js` (`zurueck`), `host/src/herd_fenster.rs`
   (`Fingerpaar`, auch für `host/android`). **Status:** umgesetzt.
 
+### K-211 Herd: `Peilung` – Weltpunkt im Spielfeld (H-K29)
+- **Frage:** Schilder und Sprechblasen über 3D-Teilen sind 2D-Teile, aber von der Weltlage zum Spielfeld führte kein Weg; `Strahl.ausMaus` kann nur die Gegenrichtung.
+- **Entscheidung:** Komponente `Peilung` mit den Lesefeldern `bildX`, `bildY`, `tiefe`, `imBild` am gepeilten Teil, beim Lesen gerechnet (HERD.md §13.1 Regel 6): keine neue
+  Sprache, kein System, nicht im Hash. Für eine Stelle neben dem Teil hängt man ein Kind-Teil daran, deshalb kein Versatz. Dieselbe Kamera-Ansicht wie `Strahl.ausMaus`.
+- Hinter der Kamera sind `bildX`/`bildY` 0 statt gespiegelter Punkte. Verdeckung zählt nicht; wer sie braucht, nimmt einen `Strahl`.
+- In `backe` gelesen gilt die Lage vor den Systemen dieses Takts: Bewegt eine `Leine` die Kamera, hinkt das Schild einen Takt nach. In `Kniff.takt()` geschrieben, passt es genau.
+- **Betroffen:** SPEC §18.6, HERD.md §11.1/§13, `herd/kern/src/komponenten/peilung.rs`, `strahl.rs`, `kern.wasm`, `schema.json`. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

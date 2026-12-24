@@ -1,0 +1,8 @@
+Peilung() 0 0 0 nein
+1: 160 76.733 Tiefe 9.4 im Bild ja
+2: 190.566 68.604 Tiefe 10.2 im Bild ja
+3: 823.339 76.733 Tiefe 9.4 im Bild nein
+4: 0 0 Tiefe -10.6 im Bild nein
+5: 131.113 72.221 Tiefe 7.632 im Bild ja
+LaufzeitAnanas: Peilung.bildX kann man nur lesen.
+LaufzeitAnanas: Peilung gibt es nur für 3D-Teile.
