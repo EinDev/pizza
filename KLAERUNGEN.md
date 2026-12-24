@@ -3043,7 +3043,7 @@ WebView. Wie kommen sie ins Programm?
 
 **Herd**
 - Vulkan zuerst, dann OpenGL ES 3. Die Ausrichtung bleibt frei. Handy-Steuerung erscheint, wenn das Programm die Maus fangen will und das Gerät einen Touchscreen hat, der Sprungknopf, wenn das Programm genau den Text `"Leertaste"` enthält (wie im Playground).
-- Ohne Handy-Steuerung zählt jeder Finger als linke Maustaste und liefert rohe Bewegung (`mausDX`, `mausDY`), wie im Playground. Das Fenster unter Windows und Linux liefert beim Berühren weiterhin keine rohe Bewegung.
+- Ohne Handy-Steuerung zählt ein Finger als linke Maustaste (zwei als Mausrad, K-210) und liefert rohe Bewegung (`mausDX`, `mausDY`), wie im Playground. Das Fenster unter Windows und Linux liefert beim Berühren weiterhin keine rohe Bewegung.
 - `mausFangen(nein)` und `mausFangen(ja)` im selben Takt kommen beide an: Die Steuerung beginnt neu.
 - Nimmt Android die Zeichenfläche weg, läuft das Programm auf der nächsten weiter. Gamepads werden wie am Rechner nicht unterstützt.
 - Holt das Programm das nächste Ereignis, ohne gezeichnet zu haben (etwa nach einer gefangenen Ananas aus einem Kniff), meldet der Host `warte`, und der Zeichner gibt den nächsten Takt frei. Windows und Linux übergehen diese Meldung.
@@ -3193,6 +3193,17 @@ WebView. Wie kommen sie ins Programm?
 - **Entscheidung:** `rundung` in Pixeln ≥ 0, für Kästen, Knöpfe und das Brett eines Rasters. `zeichenart: "leise"` zeichnet nur das Zeichen kleiner und blasser, Rahmen
   und Tönung bleiben kräftig. Beide Namen stehen am Ende ihrer Listen, auch in den Fehlertexten; im Protokoll heißt `zeichenart` `l`.
 - **Betroffen:** wie K-197. **Status:** umgesetzt.
+
+### K-210 Herd: zwei Finger sind das Mausrad
+- **Frage:** Karten und Kameras zoomen Programme mit `mausrad()`; auf dem Handy gibt es kein Rad, und jeder weitere Finger zählte als linke Maustaste.
+- **Entscheidung:** Kein neues Sprachmittel, kein neues Feld im `takt`. Ohne Handy-Steuerung ist der erste Finger die linke Maustaste. Kommt ein zweiter dazu, lässt der
+  erste los, und beide zusammen sind das Rad mit dem Zeiger in ihrer Mitte: Rasten = −ln(Abstand neu / alt) / ln 1,1, also auseinander = vom Nutzer weg = näher heran.
+  Wer mit 1,1 hoch −`mausrad()` vergrößert, folgt den Fingern genau. Rohbewegung gibt es dabei keine. Bis alle Finger weg sind, klickt und zieht keiner.
+- **Kein Klick aus Versehen:** Hat noch kein Takt den Druck des ersten Fingers gemeldet, entfällt er ganz. Sonst kommt er als Loslassen an, mit dem Zeiger schon in der Mitte,
+  damit ein `Taster` unter dem ersten Finger nicht als geklickt gilt. `klick()` war dann schon `ja`; wer beim Loslassen handelt, ist besser dran.
+- Handy-Steuerung (Mausfang) unverändert. Ersetzt den Satz „jeder Finger“ in K-192.
+- **Betroffen:** SPEC §18.3, `ui/src/herd-touch.js` (`erstelleFingerpaar`), `ui/src/herd.js`, `site/js/herd/zeichner.js` (`zurueck`), `host/src/herd_fenster.rs`
+  (`Fingerpaar`, auch für `host/android`). **Status:** umgesetzt.
 
 ## Offene Umsetzungen (Aufträge für andere Agents)
 

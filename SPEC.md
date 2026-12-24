@@ -2041,6 +2041,8 @@ dort. Er gehört nicht zum Szenen-Hash, wirkt nur über Lesefelder.
   `mausGefangen()` ist in seinem Takt noch `nein` –, blendet den Zeiger aus und meldet `gefangen`; Esc (geht dann nicht ans Programm), Fokusverlust, `mausFangen(nein)` und
   Fensterende geben frei (nach dem Fensterende ist `mausGefangen()` ohne weiteres Ereignis `nein`). Gefangen bleibt `maus` stehen. `bewegung` liefern die Renderer auch ohne Fang (Zeigerbewegung über dem
   Fenster). Nichts davon geht an den Kern (`eingabe` unverändert).
+- **Zwei Finger (K-210):** Ohne Handy-Steuerung ist der erste Finger die linke Maustaste; ein zweiter lässt ihn los, und beide zusammen
+  sind das Mausrad (`mausrad()`, 10 % weiter auseinander = −1 Raste) mit der Maus in ihrer Mitte, bis alle Finger weg sind.
 
 ### 18.4 Teile und Komponenten (K-132)
 

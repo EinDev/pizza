@@ -305,7 +305,7 @@ Programme mit Importgruppe `herd` (Modul `herd` = Kern-Exporte, `pizza.herd_*`, 
   (logische Pixel, bei Bedarf seitentreu auf 90 % des Bildschirms verkleinert), frei veränderbar, HiDPI über Gerätepixel; die Glut
   passt das Spielfeld seitentreu ein (Ränder = Hintergrund). Eingabe: Tastennamen wie `Tastatur` (K-110: `Leertaste`, `Links`, …,
   Zeichen wie getippt, dazu `Umschalt`/`Strg`/`Alt`, keine weiteren Modifikatoren, keine Wiederholungen; Loslassen über die physische
-  Taste), kurz gedrückte Tasten/Knöpfe kommen einmal mit, Maus/Touch in Spielfeld-Koordinaten (links 1, rechts 2, Mitte 4, Touch 1),
+  Taste), kurz gedrückte Tasten/Knöpfe kommen einmal mit, Maus/Touch in Spielfeld-Koordinaten (links 1, rechts 2, Mitte 4, Touch 1, zwei Finger = Rad),
   Fokusverlust = alles losgelassen. **Mausfang (K-155):** `{"art":"mausfang","an":…}` vom Programm setzt den Wunsch; der nächste
   Klick ins Fenster (kommt wie jeder Klick an) fängt die Maus: `set_cursor_grab(Locked)`, sonst `Confined` (Windows), Zeiger aus; Bewegung dann aus
   `DeviceEvent::MouseMotion`, sonst aus dem Zeigerweg (logische Pixel). Esc (verschluckt), Fokusverlust, `an:false` und Fenster zu

@@ -23,6 +23,56 @@ export function knueppelTasten(x, y) {
   return tasten;
 }
 
+const ABSTAND_MIN = 20;     // enger liegen zwei Finger nicht: ein Ausreißer springt sonst um viele Rasten
+
+/**
+ * Finger auf dem Bild ohne Handy-Steuerung (K-210). Der erste ist die linke Maustaste. Kommt ein zweiter dazu, lässt der erste
+ * los, und beide zusammen sind das Mausrad mit dem Zeiger in ihrer Mitte: 10 % weiter auseinander = eine Raste vom Nutzer weg.
+ * Erst wenn alle Finger weg sind, zählt der nächste wieder als Maustaste. Gleiche Regeln und Fälle wie `Fingerpaar` in
+ * host/src/herd_fenster.rs. `was`: unten | bewegt | hoch | abbruch → { art, … }:
+ *   nichts · unten · bewegt { dx, dy } · hoch · abbruch · paar { x, y } (erster lässt los) · rad { x, y, rad }
+ */
+export function erstelleFingerpaar() {
+  const finger = new Map();   // Kennung → [x, y], in der Reihenfolge des Aufsetzens; es zählen die ersten beiden
+  let paar = false;
+  const NICHTS = { art: "nichts" };
+  const lage = () => {
+    const [[ax, ay], [bx, by]] = finger.values();
+    return { x: (ax + bx) / 2, y: (ay + by) / 2, abstand: Math.max(Math.hypot(ax - bx, ay - by), ABSTAND_MIN) };
+  };
+  return {
+    finger(was, id, x, y) {
+      if (was === "unten") {
+        finger.delete(id);
+        if (!finger.size) paar = false;
+        finger.set(id, [x, y]);
+        if (paar) return NICHTS;
+        if (finger.size < 2) return { art: "unten" };
+        paar = true;
+        const m = lage();
+        return { art: "paar", x: m.x, y: m.y };
+      }
+      const alt = finger.get(id);
+      if (!alt) return NICHTS;
+      if (was !== "bewegt") {
+        finger.delete(id);
+        return paar ? NICHTS : { art: was };
+      }
+      if (alt[0] === x && alt[1] === y) return NICHTS;
+      if (!paar) { finger.set(id, [x, y]); return { art: "bewegt", dx: x - alt[0], dy: y - alt[1] }; }
+      const vorher = finger.size > 1 ? lage() : null;
+      finger.set(id, [x, y]);
+      if (!vorher) return NICHTS;
+      const m = lage();
+      return { art: "rad", x: m.x, y: m.y, rad: Math.log(vorher.abstand / m.abstand) / Math.log(1.1) };
+    },
+    /** Liegt genau dieser Finger als Maustaste auf? */
+    istMaus(id) { return !paar && finger.has(id); },
+    /** Alle Finger vergessen (Fokus weg). */
+    los() { finger.clear(); paar = false; },
+  };
+}
+
 /** Legt die Bedienfläche über den Inhalt des Herd-Fensters. sende(ereignis) = Eingaben wie von Tastatur und Maus. */
 export function erstelleTouchSteuerung({ inhalt, sende, springen = false }) {
   const neu = (name, klasse, eltern) => {

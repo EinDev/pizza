@@ -40,6 +40,8 @@ pub enum Tun {
     Zeiger(f64, f64),
     /// Knopf 1 links, 2 rechts, 4 Mitte (Finger = 1)
     Knopf(u32, bool),
+    /// Knopf los, auch wenn ihn noch kein Takt gemeldet hat (zweiter Finger, K-210)
+    KnopfZurueck(u32),
     /// Rohbewegung (Umsehen)
     Bewegung(f64, f64),
     /// Rasten, positiv zum Nutzer hin
@@ -392,6 +394,7 @@ impl<G: Grafik> Zeichner<G> {
                 self.maus();
             }
             Tun::Knopf(bit, unten) => self.eingabe.knopf(bit, unten),
+            Tun::KnopfZurueck(bit) => self.eingabe.knopf_zurueck(bit),
             Tun::Bewegung(dx, dy) => self.eingabe.bewegung(dx, dy),
             Tun::Rad(r) => self.eingabe.rad(r),
             Tun::Gefangen(an) => self.eingabe.gefangen = an,

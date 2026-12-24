@@ -7,7 +7,7 @@
 // herd/fenster, überträgt das Canvas und reicht Eingaben weiter. Rückfall ohne OffscreenCanvas/rAF im Worker: dieselbe Glut
 // (js/herd/zeichner.js) im Hauptthread. Kein WebGPU und kein WebGL2 → Meldung, das Programm bekommt „geschlossen“.
 
-import { erstelleTouchSteuerung } from "./herd-touch.js";
+import { erstelleFingerpaar, erstelleTouchSteuerung } from "./herd-touch.js";
 
 const KEIN_KONTEXT = "Dieser Browser kann weder WebGPU noch WebGL2 – der Herd braucht eines davon.";
 const PUFFER_BYTES = 16 + 8192;
@@ -326,12 +326,29 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       if (e.code) gedrueckt.delete(e.code);
       if (n !== null && n !== undefined) sende({ typ: "taste", name: n, unten: false });
     });
-    hoere(canvas, "blur", () => { gedrueckt.clear(); gibMausFrei(canvas); sende({ typ: "loslassen" }); });
+    hoere(canvas, "blur", () => { gedrueckt.clear(); finger.los(); gibMausFrei(canvas); sende({ typ: "loslassen" }); });
+    // Finger: der erste ist die linke Maustaste, zwei zusammen das Mausrad (K-210)
+    const finger = erstelleFingerpaar();
+    const beruehrt = (was, e) => {
+      const t = finger.finger(was, e.pointerId, e.clientX, e.clientY);
+      if (t.art === "nichts") return;
+      if (t.art === "abbruch") { sende({ typ: "loslassen" }); return; }
+      const [x, y] = gefangen() ? [] : spielfeld(canvas, t.x === undefined ? e : { clientX: t.x, clientY: t.y });   // gefangen: Mauslage bleibt stehen
+      if (t.art === "unten" || t.art === "hoch") sende({ typ: "knopf", bit: 1, unten: t.art === "unten", x, y });
+      else if (t.art === "paar") sende({ typ: "knopf", bit: 1, unten: false, zurueck: true, x, y });
+      else if (x !== undefined) sende({ typ: "maus", x, y });
+      if (t.rad) sende({ typ: "rad", wert: t.rad });
+    };
     const BIT = [1, 4, 2];   // PointerEvent.button 0 links, 1 Mitte, 2 rechts → 1, 4, 2 (SPEC §18.3)
     hoere(canvas, "pointerdown", (e) => {
       canvas.focus({ preventScroll: true });
-      const bit = e.pointerType === "touch" ? 1 : BIT[e.button] || 0;
+      const bit = BIT[e.button] || 0;
       e.preventDefault();
+      if (e.pointerType === "touch") {
+        try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* egal */ }
+        beruehrt("unten", e);
+        return;
+      }
       if (gefangen()) { sende({ typ: "knopf", bit, unten: true }); return; }   // gefangen: Mauslage bleibt stehen
       // Mausfang (herd.mausFangen): nur aus einer Nutzergeste möglich – der Klick ins Bild fängt die Maus. Er kommt wie jeder
       // Klick an (mausGefangen() ist in diesem Takt noch nein); scheitert der Fang, bleibt Ziehen mit der Maus möglich.
@@ -341,12 +358,13 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       sende({ typ: "knopf", bit, unten: true, x, y });
     });
     hoere(canvas, "pointerup", (e) => {
-      const bit = e.pointerType === "touch" ? 1 : BIT[e.button] || 0;
+      if (e.pointerType === "touch") { beruehrt("hoch", e); return; }
+      const bit = BIT[e.button] || 0;
       if (gefangen()) { sende({ typ: "knopf", bit, unten: false }); return; }
       const [x, y] = spielfeld(canvas, e);
       sende({ typ: "knopf", bit, unten: false, x, y });
     });
-    hoere(canvas, "pointercancel", () => sende({ typ: "loslassen" }));
+    hoere(canvas, "pointercancel", (e) => { if (e.pointerType === "touch") beruehrt("abbruch", e); else sende({ typ: "loslassen" }); });
     // Rohbewegung (movementX/Y, CSS-Pixel) immer – aus pointerrawupdate, wo es das gibt (Chrome, Edge): pointermove kommt
     // im Browser nur einmal je Bild (an requestAnimationFrame ausgerichtet, die Bewegung des ganzen Bildes in einem Ereignis)
     // und landet damit genau dann im Zeichner-Worker, wenn der dort zum selben Bildschirmtakt den nächsten Takt anfordert –
@@ -354,10 +372,11 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     // („wackelt hin und her“). pointerrawupdate kommt sofort mit jeder Bewegung der Maus (wie nativ DeviceEvent::MouseMotion),
     // die Summe je Takt ist gleichmäßig. Ohne pointerrawupdate bleibt pointermove; gezählt wird immer nur eine der beiden.
     const roh = "onpointerrawupdate" in canvas;
-    const bewegt = (e) => { if (e.movementX || e.movementY) sende({ typ: "bewegung", dx: e.movementX || 0, dy: e.movementY || 0 }); };
+    const bewegt = (e) => { if (e.pointerType === "touch" && !finger.istMaus(e.pointerId)) return; if (e.movementX || e.movementY) sende({ typ: "bewegung", dx: e.movementX || 0, dy: e.movementY || 0 }); };
     if (roh) hoere(canvas, "pointerrawupdate", bewegt);
     hoere(canvas, "pointermove", (e) => {
       if (!roh) bewegt(e);
+      if (e.pointerType === "touch") { beruehrt("bewegt", e); return; }
       if (gefangen()) return;   // die Mauslage nur ohne Fang (gefangen steht der Zeiger still)
       const [x, y] = spielfeld(canvas, e);
       sende({ typ: "maus", x, y });

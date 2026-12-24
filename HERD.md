@@ -276,7 +276,7 @@ wenn B2 die Ziele verfehlt (dann als zusätzlicher Import `setze_zahlen(puffer)`
   - **Eingabe:** nur bei Fokus auf dem Canvas; Tastennamen wie `Tastatur` (K-110) plus `Umschalt`/`Strg`/`Alt`, Loslassen nach
     `e.code` (wie nativ nach physischer Taste), Wiederholungen ignoriert, kurz gedrückte
     Tasten zählen bis zum nächsten Takt, Fokusverlust = alles losgelassen; Maus/Touch in Spielfeld-Koordinaten (wie die Glut
-    seitentreu eingepasst). **Mausfang (K-155):** die Seite merkt sich den Wunsch (`herd`/`mausfang` vom Programm-Worker), ruft beim
+    seitentreu eingepasst); zwei Finger = Mausrad (K-210). **Mausfang (K-155):** die Seite merkt sich den Wunsch (`herd`/`mausfang` vom Programm-Worker), ruft beim
     nächsten Mausklick aufs Canvas `requestPointerLock({unadjustedMovement: true})` (Rückfall ohne Option; scheitert es, z. B. kurz
     nach Esc, fängt der nächste Klick), meldet `pointerlockchange` als `{typ:"gefangen"}` und `movementX/Y` als `{typ:"bewegung"}`,
     das Rad als `{typ:"rad"}` an den Zeichner; der summiert bis zum nächsten Takt. Blur, Fensterende und `mausFangen(nein)` lösen. Canvas in Gerätepixeln (`device-pixel-content-box`, scharf auf HiDPI). Statuszeile im Playground:

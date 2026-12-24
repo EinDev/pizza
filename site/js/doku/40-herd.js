@@ -231,7 +231,7 @@
                 ["`herd.mausFangen(an = ja)`", "Maus fangen wollen (`nein`: freigeben) – gefangen wird sie mit dem nächsten Klick ins Bild"],
                 ["`herd.mausGefangen()`", "`ja`, solange die Maus gefangen ist (Esc, Fensterwechsel oder das Schließen des Fensters geben sie frei)"],
                 ["`herd.mausDX()`, `herd.mausDY()`", "Rohbewegung der Maus in diesem Takt in Pixeln (rechts/unten positiv) – auch ohne Fang"],
-                ["`herd.mausrad()`", "Mausrad in diesem Takt in Rasten (positiv = zu dir hin gedreht)"]
+                ["`herd.mausrad()`", "Mausrad in diesem Takt in Rasten (positiv = zu dir hin gedreht); auf dem Handy zwei Finger: 10 % weiter auseinander = −1, die Maus steht in ihrer Mitte"]
               ]
             },
             { art: "text", md: "**Tastennamen** wie bei der `Tastatur` der Theke: `Links`, `Rechts`, `Hoch`, `Runter`, `Leertaste`, `Enter`, `Escape`, Buchstaben wie getippt (`a`, `w` …; mit Umschalt `A`, `W`). Dazu kennt der Herd die **Modifikatoren** `Umschalt`, `Strg` und `Alt` als eigene Tasten – `herd.taste(\"Umschalt\")` ist also „rennen“. Der Eingabezustand kommt mit jedem Takt vom Fenster – deshalb laufen aufgenommene Spiele in Tests immer gleich ab." }

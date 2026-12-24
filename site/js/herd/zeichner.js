@@ -20,9 +20,9 @@
  *   Zeichner: eingabe(ereignis) · groesse(b, h) · pause(an) · stopp()
  *     pause: Seite verdeckt (anderer Reiter, andere App) – keine Takte, kein Zeichnen. requestAnimationFrame im Worker allein genügt
  *     nicht: Chrome ruft es auch bei verdeckter Seite weiter auf, das Spiel liefe ungesehen weiter und leerte den Akku.
- *   Eingabe-Ereignisse (von der Seite): {typ:"taste", name, unten} · {typ:"maus", x, y} · {typ:"knopf", bit, unten, x?, y?} ·
+ *   Eingabe-Ereignisse (von der Seite): {typ:"taste", name, unten} · {typ:"maus", x, y} · {typ:"knopf", bit, unten, x?, y?, zurueck?} ·
  *     {typ:"bewegung", dx, dy} (Rohbewegung, summiert bis zum nächsten Takt) · {typ:"rad", wert} · {typ:"gefangen", an} ·
- *     {typ:"loslassen"} (Fokusverlust)
+ *     {typ:"loslassen"} (Fokusverlust). knopf mit zurueck: auch ein Druck, den noch kein Takt gemeldet hat, gilt nicht (K-210).
  *
  * Takt-Weg (SAB, Int32): [0] Folgenummer (vom Zeichner hochgezählt, Programm-Worker wartet per Atomics.wait darauf),
  *   [1] geschlossen (≠ 0: Fenster zu – setzen Seite oder Zeichner, zurückgesetzt vom Programm-Worker beim nächsten `fenster`),
@@ -293,6 +293,7 @@
         maus = [e.x, e.y];
       } else if (e.typ === "knopf" && (e.bit === 1 || e.bit === 2 || e.bit === 4)) {
         if (e.unten) { knoepfe |= e.bit; knoepfeKurz |= e.bit; } else knoepfe &= ~e.bit;
+        if (e.zurueck) knoepfeKurz &= ~e.bit;
         if (isFinite(e.x) && isFinite(e.y)) maus = [e.x, e.y];
       } else if (e.typ === "bewegung" && isFinite(e.dx) && isFinite(e.dy)) {
         bewegung[0] += e.dx; bewegung[1] += e.dy;

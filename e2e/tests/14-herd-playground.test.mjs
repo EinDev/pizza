@@ -380,6 +380,45 @@ e2e("Herd: Render-Worker scheitert beim Anlegen → Port zurück, dieselbe Glut 
   assert.match(await konsolenAusgabe(page), /Ende\n$/);
 });
 
+// Zwei Finger ohne Mausfang: Mausrad mit dem Zeiger in der Mitte, der erste Finger lässt los (K-210)
+const PAAR_PROG = [
+  'Herd herd = neu Herd("Paar", breite: 640, hoehe: 360);',
+  'Teil ball = herd.kreis(320, 180, 20, farbe: "tomate");',
+  'funghi rad = 0;',
+  'herd.backe(() -> {',
+  '    falls (herd.klick()) { Bote.sage("klick " + Mathe.runden(herd.mausX())); }',
+  '    falls (herd.maus() && herd.mausDX() != 0) { Bote.sage("zieht"); }',
+  '    rad += herd.mausrad();',
+  '    falls (herd.mausrad() != 0) { Bote.sage("rad " + Mathe.runden(rad * 10) + " maus " + Mathe.runden(herd.mausX()) + " " + herd.maus()); }',
+  '});',
+].join("\n");
+e2e("Herd: zwei Finger sind das Mausrad", { timeout: 90_000 }, async ({ page, oeffne }) => {
+  await page.setViewport({ width: 915, height: 412, isMobile: true, hasTouch: true, deviceScaleFactor: 2, isLandscape: true });
+  await oeffne();
+  await setzeCode(page, PAAR_PROG);
+  await strg(page, "Enter");
+  await page.waitForFunction((sel) => Number(document.querySelector(sel)?.dataset.bild || 0) > 5, { timeout: 20_000, polling: 100 }, CANVAS);
+  const m = await page.$eval(CANVAS, (c) => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, s: r.width / 640 }; });
+  const p = (x, y) => [m.x + x * m.s, m.y + y * m.s];
+  const a = await page.touchscreen.touchStart(...p(220, 180));
+  await warteAusgabe(page, /klick 220/);
+  const b = await page.touchscreen.touchStart(...p(320, 180));
+  await b.move(...p(441, 180));
+  await a.move(...p(199, 180));
+  await warteAusgabe(page, /rad -9\d maus 320 nein/);   // 100 → 242: ln 2,42 / ln 1,1 = 9,27 Rasten
+  await b.end();
+  await a.move(...p(100, 100));
+  await a.end();
+  const c = await page.touchscreen.touchStart(...p(50, 50));
+  await warteAusgabe(page, /klick 50/);
+  await c.end();
+  const text = await konsolenAusgabe(page);
+  assert.equal(text.match(/klick/g).length, 2, text);
+  assert.ok(!text.includes("zieht"), "während und nach der Geste zieht kein Finger: " + text);
+  await page.click(VORSCHAU_ZU);
+  await warteLaufEnde(page);
+});
+
 // Handy: Sparstufe, Canvas nur so groß wie das Spielfeld, Laufknüppel und Umsehen per Wischen (Programme mit Mausfang)
 const TOUCH_PROG = [
   'Herd herd = neu Herd("Touch", breite: 640, hoehe: 360);',
