@@ -24,6 +24,13 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
   eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
 
+### Neu – Theke v9: Stimmung und Feinschliff (K-208, K-209)
+
+- **`stil("stimmung", "nacht")`** gibt dem ganzen Fenster eine eigene Farbwelt (auch `"hell"` und `"dunkel"`), egal wie das Gerät eingestellt ist.
+- **`stil("rundung", px)`** rundet Kästen, Knöpfe und Spielbretter; **`zeichenart: "leise"`** zeichnet ein Zeichen im `Raster` kleiner und blasser.
+- **MeowQueens** trägt damit sein Nachtkleid: ruhigere Pfoten, rundes Brett, Plaketten für Zeit und Katzen, gleich breite Knöpfe am Telefon.
+- Beim Öffnen eines Fensters liegt kein Fokusring mehr auf dem ersten Knopf; er erscheint mit der ersten Taste.
+
 ### Neu – Theke v8: Bretter, Dialoge, Vollbild (K-193 … K-199)
 
 - **`Raster`:** Spielbretter bis 64 × 64 mit Zeichen, Farben, Gruppenlinien, Rahmen und Ecken je Zelle. Klick, Ziehen, Überfahren und Pfeiltasten kommen als

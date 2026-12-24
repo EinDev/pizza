@@ -7,7 +7,7 @@ bestellt "spiel.pizza";
 
 klasse Brettfeld {
     Spiel spiel;
-    Raster raster = neu Raster(8, 8, name: "MeowQueens-Brett", id: "brett");
+    Raster raster = neu Raster(8, 8, name: "MeowQueens-Brett", id: "brett").stil("rundung", 12).stil("ausrichtung", "links");
     salami malwert = PFOTE;                // was das Ziehen gerade malt
     Speisekarte<salami, Blech<Mitspieler>> zeigerAuf = neu Speisekarte();
 
@@ -57,10 +57,10 @@ klasse Brettfeld {
         margherita art = "einfach";
         margherita dazu = "";
         Hinweis h = spiel.hinweis.wert();
+        falls (faucht) { rahmen = "#e0245e"; }
         falls (h != karton) {
             falls (h.ziele.enthält(i)) {
-                rahmen = h.art == "katze" ? "#0b7a3b" : "#c1121f";
-                art = "doppelt";
+                rahmen = h.art == "katze" ? "#0b8a43" : "#e0245e";
                 dazu = ", Ziel des Hinweises";
             } sonst falls (h.katzen.enthält(i)) {
                 rahmen = "#7a4d00";
@@ -74,7 +74,7 @@ klasse Brettfeld {
         margherita was = wähle (w) { fall 0 -> "leer"; fall 1 -> "Pfote"; standard -> (faucht ? "Katze, faucht" : "Katze"); };
         raster.zelle(b.zeile(i), b.spalte(i),
             zeichen: wähle (w) { fall 0 -> ""; fall 1 -> "🐾"; standard -> (faucht ? "🙀" : "🐈"); },
-            toenung: faucht ? "#ff3b30" : karton, rahmen: rahmen, rahmenart: art,
+            zeichenart: w == PFOTE ? "leise" : "normal", toenung: faucht ? "#ff5c7c" : karton, rahmen: rahmen, rahmenart: art,
             hinweis: FARBNAMEN.stück(b.gebiet.stück(i)) + ", " + was + dazu);
     }
 

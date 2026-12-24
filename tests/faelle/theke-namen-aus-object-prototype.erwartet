@@ -1,4 +1,4 @@
 UnbekanntePizzaAnanas: Klasse 'constructor' steht nicht auf der Speisekarte.
-LaufzeitAnanas: Stil 'constructor' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.
-LaufzeitAnanas: Stil 'toString' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.
-LaufzeitAnanas: Stil '__proto__' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.
+LaufzeitAnanas: Stil 'constructor' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil, rundung, stimmung.
+LaufzeitAnanas: Stil 'toString' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil, rundung, stimmung.
+LaufzeitAnanas: Stil '__proto__' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil, rundung, stimmung.

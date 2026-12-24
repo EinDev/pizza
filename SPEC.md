@@ -1270,8 +1270,8 @@ jedem Aufruf (§14.1); **Warten** in `bediene()` kostet weder Schritte noch Zeit
   (feste Zeilenzahl mit „…“, wirkt auf den Text von Schild/Knopf/Haken; `TypAnanas: Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`),
   `mindestbreite` Zahl ≥ 0 in Pixeln (`min-width`, jede Zutat); **K-120:** `senkrecht` ∈ `oben|mitte|unten|strecken` (Lage quer zur Reihe,
   §16.9); **K-121:** `zeilen` wirkt auch auf den Abschnitt-Titel und jede Tabellenzelle; **K-126:** `spalten` = Spaltengewichte einer
-  Tabelle (nicht leeres Blech aus Zahlen > 0, §16.10); **K-197:** `hoechsthoehe`, `rollen`, `anteil` (§16.12). Unbekannter Schlüssel →
-  `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.`; ungültiger Wert →
+  Tabelle (nicht leeres Blech aus Zahlen > 0, §16.10); **K-197:** `hoechsthoehe`, `rollen`, `anteil`, **K-208/K-209:** `rundung`, `stimmung` (§16.12). Unbekannter Schlüssel →
+  `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil, rundung, stimmung.`; ungültiger Wert →
   `LaufzeitAnanas: Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`. Keine freien CSS-Strings, keine Einheiten.
   **K-075:** `stil(schlüssel, karton)` entfernt den Stil; die Nachricht trägt `null` für entfernte Schlüssel.
 - **Thema (K-083/4):** Das Programmfenster folgt im Playground dem Seiten-Thema (Standard OS-Thema; der Umschalter wirkt auch auf
@@ -1651,7 +1651,8 @@ neu Tastatur(taste -> { falls (taste == "Strg+z") { zurueck(); } }, kuerzel: ja)
   und 1 Spalte.` `name` ist der Vorlesename. Das Brett füllt die Breite und bleibt so niedrig, dass es ganz ins Fenster passt.
   - `zelle(z, s, …)` → Raster setzt die genannten Eigenschaften, die übrigen bleiben; `karton` = Standard:
     `zeichen` (""), `farbe`, `schriftfarbe`, `rahmen`, `toenung`, `eckfarbe` (Farbe wie im Stil oder `karton`; `normal` = `karton`), `gruppe` (0; ganze Zahl
-    ≥ 0), `rahmenart` (`einfach|doppelt|gestrichelt`), `ecke` (""), `hinweis` ("", Vorlesetext statt `zeichen`). Erst wird alles geprüft, dann geschrieben:
+    ≥ 0), `rahmenart` (`einfach|doppelt|gestrichelt`), `ecke` (""), `hinweis` ("", Vorlesetext statt `zeichen`),
+    `zeichenart` (`normal|leise`; leise = kleiner und blasser, K-209). Erst wird alles geprüft, dann geschrieben:
     Eine Ananas lässt die Zelle, wie sie ist. `liesZelle(z, s, eigenschaft)` liest; `leereZellen()` leert alle.
   - Zwischen Zellen verschiedener `gruppe` und am Brettrand einer Zelle mit `gruppe` ≠ 0 liegt eine dicke Linie.
   - `zeilen()`, `spalten()`, `setzeGroesse(z, s)` (leert alle Zellen, Fokus auf (1, 1)).
@@ -1678,13 +1679,16 @@ neu Tastatur(taste -> { falls (taste == "Strg+z") { zurueck(); } }, kuerzel: ja)
 - **Stile (K-197):** Farben auch als `#rrggbb` (bei `hintergrund` wählt der Renderer Schwarz oder Weiß als Schrift, außer `farbe` ist gesetzt); `hoechsthoehe` (px,
   Zahl ≥ 0, Längeres rollt), `rollen` = `ende` (bleibt beim Wachsen unten, solange der Gast nicht hochgerollt hat), `anteil` (Zahl > 0, Breitenanteil in einer
   Reihe, `TypAnanas: Stil 'anteil' braucht eine Zahl > 0, nicht 0.`). `Reihe(kinder, umbruch: ja)` stellt ihre Kinder unter 600 px Breite untereinander.
+- **Stimmung und Rundung (K-208, K-209):** `stimmung` ∈ `hell|dunkel|nacht` wirkt an der Zutat, die `theke.zeige` bekommt, und gilt dann für das ganze Fenster samt
+  Dialogen, unabhängig vom Thema des Geräts; an anderen Zutaten wirkungslos. `nacht` ist Violett mit Pink und Flieder. `rundung` (px, Zahl ≥ 0) rundet die Ecken
+  von Kästen, Knöpfen und dem Brett eines `Raster`s; ein `Schild` mit `hintergrund` und großer `rundung` wird zur Plakette.
 - **Fenster (K-198):** `theke.fensterBreite()`, `fensterHoehe()` (Platz für den Inhalt in px), `vollbild()`, `kannVollbild()`: Quellen für Bindungen, bis zur ersten Meldung
   des Renderers `breite`/`hoehe` des Konstruktors und `nein`. `beiGroesse(fn(b, h))` läuft bei jeder neuen Größe. `vollbild(d)` → Theke ist eine Bitte: `vollbild()`
   folgt, wenn das Fenster umgeschaltet hat. Der Browser erlaubt es nur kurz nach einem Klick oder Tastendruck; ohne Vollbild geschieht nichts.
 - **Bindungen (K-118):** Verboten sind auch `zelle`, `leereZellen`, `setzeGroesse`, `animiereZelle`, `setzeFokus`, `oeffne`, `schliesse` und `nurlesen`/`vollbild` mit Argument.
 - **Protokoll:** `raster`: `zeilen`, `spalten`, `zellen` immer; `name`, `fokus` (Nummer ab 0), `hoert` (Teilliste von `klick, ziehen, ueber, taste`),
-  `aktiv:false` bei Abweichung. `zellen` = `[[nummer, {…}], …]`, Nummern ab 0 zeilenweise, Schlüssel `z f s g r a t e k h` (in der Reihenfolge `zeichen, farbe,
-  schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis`), je Eintrag der ganze Zustand ohne Standardwerte; `aendere` nennt nur geänderte
+  `aktiv:false` bei Abweichung. `zellen` = `[[nummer, {…}], …]`, Nummern ab 0 zeilenweise, Schlüssel `z f s g r a t e k h l` (in der Reihenfolge `zeichen, farbe,
+  schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis, zeichenart`), je Eintrag der ganze Zustand ohne Standardwerte; `aendere` nennt nur geänderte
   Zellen, `{}` = leer. Stehen `zeilen`/`spalten` dabei, sind alle nicht genannten Zellen leer. `dialog`: `titel`, `kinder`, `dialogart`, `offen:true`;
   `ueberzug`: `kinder`; `auswahlart`, `maxlaenge`, `nurlesen`, `umbruch`, `kuerzel` bei Abweichung. Zell-Animation: `{"id","art","zelle","dauer"?,"verzoegerung"?}`.
   `{"v":1,"op":"vollbild","an":true}` nach den gepufferten Änderungen, nur wenn das Fenster offen ist, es kann und der Stand ein anderer ist. Ereignisse: `{"typ":"klick|ueber|fokus","id","z","s"}`, `ziehen` mit `erste`, `taste` mit `taste`, `{"typ":"ziehende","id"}`;

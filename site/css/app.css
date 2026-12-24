@@ -1335,6 +1335,9 @@ body.eingabe-ueber-fenster .konsole {
 }
 :root[data-app][data-theme="dark"] .vorschau-kopf.app-zu { background: #16171a; }
 :root[data-app] .vorschau-kopf.app-zu { align-items: center; }
+/* K-208: Der Streifen über der App nimmt die Nacht-Stimmung ihrer Theke an */
+:root[data-app] .vorschau:has(.theke[data-stimmung="nacht"]) { --text: #f3ecff; --text-2: #b9acd6; --text-3: #9a8cbd; --flaeche-3: #3a2d57; background: #1a1325; }
+:root[data-app] .vorschau:has(.theke[data-stimmung="nacht"]) .vorschau-kopf.app-zu { background: #1a1325; }
 :root[data-app] .vorschau-kopf.app-zu > :not(.vorschau-zu):not(.app-bearbeiten) { display: none; }
 
 :root[data-app] .vorschau-zu { width: 30px; height: 30px; border-radius: 50%; color: var(--text-3); opacity: .8; }

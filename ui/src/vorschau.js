@@ -144,7 +144,8 @@ export function erstelleVorschau({ beiEreignis, beiZu, unterwegs = null, beiVerd
   function fokussiere() {
     if (!theke || !offen) return;
     const ziel = [...inhalt.querySelectorAll("input, button, a[href], [tabindex]:not([tabindex='-1'])")].find((e) => !e.disabled && e.getClientRects().length);
-    (ziel || theke.element).focus({ preventScroll: true });
+    // ohne Fokusring: Der Gast hat nichts angetippt; ab der ersten Taste ist er da
+    (ziel || theke.element).focus({ preventScroll: true, focusVisible: false });
   }
 
   function schliesseFenster() {

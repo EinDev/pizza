@@ -63,6 +63,45 @@
   color-scheme: dark;
 }
 
+/* ------------------------------------------------------------------ Farbwelt: Nacht (K-208, Stil stimmung) – Pink und Flieder auf Violett.
+ * Steht zusammen mit data-theme="dark"; die Töne behalten ihre Namen (tomate = Hauptknopf, mozzarella = ruhiger Knopf). */
+.theke[data-stimmung="nacht"] {
+  color-scheme: dark;
+  --theke-grund: #1a1325;
+  --theke-flaeche: #2c2140;
+  --theke-flaeche-2: #241a33;
+  --theke-rand: #43365e;
+  --theke-rand-stark: #5b4b7d;
+  --theke-text: #f3ecff;
+  --theke-text-2: #b9acd6;
+  --theke-text-3: #9a8cbd;
+  --theke-linie-farbe: #15101f;
+  --theke-schatten: 0 1px 2px rgb(8 4 16 / .4);
+  --theke-schatten-knopf: 0 1px 2px rgb(8 4 16 / .4), inset 0 1px 0 rgb(255 255 255 / .1);
+
+  --theke-tomate: #ff7eb6;        --theke-tomate-hover: #ff97c5;   --theke-tomate-text: #1a1325;
+  --theke-tomate-schrift: #ff9cc7; --theke-tomate-flaeche: #3d213f; --theke-tomate-rand: #7a3a63;
+  --theke-basilikum: #69db7c;     --theke-basilikum-hover: #85e595; --theke-basilikum-text: #10240f;
+  --theke-basilikum-schrift: #8ce99a; --theke-basilikum-flaeche: #21382f; --theke-basilikum-rand: #3c6a4c;
+  --theke-kruste: #a99bff;        --theke-kruste-hover: #bbb0ff;   --theke-kruste-text: #1a1325;
+  --theke-kruste-schrift: #c3b8ff; --theke-kruste-flaeche: #2f2650; --theke-kruste-rand: #554a86;
+  --theke-mozzarella: #3a2d57;    --theke-mozzarella-hover: #48396b; --theke-mozzarella-text: #f3ecff;
+  --theke-mozzarella-schrift: #d9cdf5; --theke-mozzarella-auf-ton: #e6dcfb; --theke-mozzarella-flaeche: #2c2140; --theke-mozzarella-rand: #4c3d6b;
+
+  --theke-gold: #ffc940;          --theke-gold-glanz: #fff6d6;
+
+  --theke-fokus: #b3a6ff;
+  background: radial-gradient(1200px 800px at 80% -10%, #3a2a55 0%, rgb(58 42 85 / 0) 60%) var(--theke-grund);
+}
+.theke[data-stimmung="nacht"] .theke-knopf:not(:disabled):not([class*="theke-farbe-"]),
+.theke[data-stimmung="nacht"] .theke-knopf.theke-farbe-tomate:not(:disabled) { background-image: linear-gradient(135deg, #ff7eb6, #a99bff); }
+.theke[data-stimmung="nacht"] .theke-knopf:hover:not(:disabled):not([class*="theke-farbe-"]),
+.theke[data-stimmung="nacht"] .theke-knopf.theke-farbe-tomate:hover:not(:disabled) { background-image: linear-gradient(135deg, #ff97c5, #bbb0ff); }
+.theke[data-stimmung="nacht"] .theke-eingabe:focus { --theke-ring: rgb(255 126 182 / .28); }
+.theke[data-stimmung="nacht"] .theke-raster-brett { background: #8d82a6; border-color: var(--theke-linie-farbe); }
+.theke[data-stimmung="nacht"] .theke-dialog-huelle-mitte,
+.theke[data-stimmung="nacht"] .theke-dialog-huelle-unten { background: rgb(10 6 18 / .62); }
+
 @media (prefers-color-scheme: dark) {
   .theke:not([data-theme]) {
     --theke-grund: #16171a;
@@ -886,6 +925,13 @@
 .theke[data-schmal] .theke-reihe.theke-reihe-umbruch { flex-wrap: wrap; }
 .theke[data-schmal] .theke-reihe.theke-reihe-umbruch > .theke-zutat { flex: 1 1 100%; width: auto; min-width: 0; }
 
+/* ------------------------------------------------------------------ Stil rundung (K-209): runde Ecken in px
+ * Ein Schild mit Hintergrund wird damit zur Plakette, mit fester Breite und Höhe zur runden Marke; ein Raster rundet sein Brett. */
+.theke .theke-hat-rundung:not(.theke-raster, .theke-haken) { border-radius: var(--theke-rundung); }
+.theke .theke-schild.theke-hat-rundung[class*="theke-hintergrund-"] { padding: 4px 12px; font-variant-numeric: tabular-nums; }
+.theke .theke-schild.theke-hat-rundung.theke-hat-breite.theke-hat-hoehe[class*="theke-hintergrund-"] { display: grid; place-items: center; padding: 0; line-height: 1; }
+.theke .theke-raster.theke-hat-rundung > .theke-raster-brett { border-radius: var(--theke-rundung); overflow: hidden; box-shadow: 0 12px 32px rgb(0 0 0 / .22); }
+
 /* ------------------------------------------------------------------ Raster (K-193)
  * So breit wie der Platz, aber nie höher als das Fenster (--theke-sicht-hoehe, Engine); Schrift in Anteilen der Zellbreite (cqi). */
 .theke-raster {
@@ -935,7 +981,7 @@
   content: "";
   position: absolute;
   inset: -1px;
-  border: 0 solid var(--theke-text);
+  border: 0 solid var(--theke-linie-farbe, var(--theke-text));
   pointer-events: none;
 }
 .theke-zelle-oben::after { border-top-width: var(--theke-linie); }
@@ -956,6 +1002,7 @@
   white-space: pre;
   font-variant-numeric: tabular-nums;
 }
+.theke-zelle-leise { font-size: .62em; opacity: .5; }
 .theke-zelle[class*="theke-zelle-rahmen-"] > .theke-zelle-inhalt { inset: var(--theke-linie); border-width: max(2px, .11em); }
 .theke-zelle-rahmen-doppelt > .theke-zelle-inhalt { border-style: double; border-width: max(3px, .2em) !important; }
 .theke-zelle-rahmen-gestrichelt > .theke-zelle-inhalt { border-style: dashed; }

@@ -7,8 +7,8 @@ KeinStückAnanas: Zelle (9, 1) gibt es nicht – das Raster hat 8 Zeilen und 1 S
 KeinStückAnanas: Zelle (1, 2) gibt es nicht – das Raster hat 8 Zeilen und 1 Spalte.
 KeinStückAnanas: Zelle (a, 1) gibt es nicht – das Raster hat 8 Zeilen und 1 Spalte.
 KeinStückAnanas: Zelle (1, karton) gibt es nicht – das Raster hat 8 Zeilen und 1 Spalte.
-LaufzeitAnanas: Eine Zelle hat kein 'breite'. Erlaubt: zeichen, farbe, schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis.
-LaufzeitAnanas: Eine Zelle hat kein 'breite'. Erlaubt: zeichen, farbe, schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis.
+LaufzeitAnanas: Eine Zelle hat kein 'breite'. Erlaubt: zeichen, farbe, schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis, zeichenart.
+LaufzeitAnanas: Eine Zelle hat kein 'breite'. Erlaubt: zeichen, farbe, schriftfarbe, gruppe, rahmen, rahmenart, toenung, ecke, eckfarbe, hinweis, zeichenart.
 LaufzeitAnanas: Wert 'rot' ist für 'farbe' einer Zelle nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal oder #rrggbb.
 LaufzeitAnanas: Wert '#12345' ist für 'toenung' einer Zelle nicht erlaubt. Erlaubt: tomate, basilikum, mozzarella, kruste, normal oder #rrggbb.
 TypAnanas: 'gruppe' einer Zelle braucht eine ganze Zahl ≥ 0, nicht -1.

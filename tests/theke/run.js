@@ -1882,6 +1882,7 @@ const CSS = require("node:fs").readFileSync(path.join(path.dirname(THEKE), "thek
 const REGELN = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, wahl, inhalt]) => ({ wahl: wahl.trim(), werte: Object.fromEntries(
   inhalt.split(";").map((z) => z.trim()).filter(Boolean).map((z) => [z.slice(0, z.indexOf(":")).trim(), z.slice(z.indexOf(":") + 1).trim()])) }));
 const FARBWELTEN = REGELN.filter((r) => r.werte["--theke-grund"]);
+const NACHT = 2;   // K-208: steht hinter data-theme="dark"
 const helligkeit = (hex) => {
   assert.match(hex, /^#[0-9a-f]{6}$/i);
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
@@ -1890,8 +1891,9 @@ const helligkeit = (hex) => {
 const kontrast = (a, b) => { const [x, y] = [helligkeit(a), helligkeit(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 test("Kontrast: Knopfschrift mindestens 4,5:1 in beiden Farbwelten – normal, beim Zeigen und gedrückt", () => {
-  assert.deepEqual(FARBWELTEN.map((r) => r.werte["color-scheme"]), ["light", "dark", "dark"]);
-  assert.deepEqual(FARBWELTEN[2].werte, FARBWELTEN[1].werte, "beide dunklen Blöcke sind gleich");
+  assert.deepEqual(FARBWELTEN.map((r) => r.werte["color-scheme"]), ["light", "dark", "dark", "dark"]);
+  assert.match(FARBWELTEN[NACHT].wahl, /data-stimmung="nacht"/);
+  assert.deepEqual(FARBWELTEN[3].werte, FARBWELTEN[1].werte, "beide dunklen Blöcke sind gleich");
   // Die Rechnung gilt nur, solange der Knopf genau diese Farben nimmt (gedrückt: keine eigene, also normal oder hover)
   const grund = REGELN.filter((r) => /\.theke-knopf(?![\w-])/.test(r.wahl) && !/:disabled$/.test(r.wahl))
     .flatMap((r) => ["background", "background-color", "color", "opacity", "filter"].filter((k) => r.werte[k]).map((k) => r.wahl + " " + k + " " + r.werte[k]));
@@ -1903,6 +1905,39 @@ test("Kontrast: Knopfschrift mindestens 4,5:1 in beiden Farbwelten – normal, b
     assert.ok(k >= 4.5, `${werte["color-scheme"]}: ${ton}${zustand} nur ${k.toFixed(2)}:1`);
   }
 });
+
+test("v9 K-208 Kontrast: Verlauf der Nacht-Knöpfe trägt die Knopfschrift an beiden Enden", () => {
+  const schrift = FARBWELTEN[NACHT].werte["--theke-tomate-text"], verlauf = REGELN.filter((r) => /nacht/.test(r.wahl) && /knopf/.test(r.wahl) && r.werte["background-image"]);
+  assert.equal(verlauf.length, 2);
+  for (const r of verlauf) for (const f of r.werte["background-image"].match(/#[0-9a-f]{6}/g)) assert.ok(kontrast(schrift, f) >= 4.5, f);
+});
+
+test("v9 K-208 stimmung: gilt für die ganze Theke, geht dem Thema vor, endet mit karton und neuem Baum", mitUmgebung(({ t, $, warnungen }) => {
+  const stand = () => [t.element.getAttribute("data-theme"), t.element.getAttribute("data-stimmung")];
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", stil: { stimmung: "nacht" }, kinder: [{ id: "k", art: "stapel", stil: { stimmung: "hell" }, kinder: [] }] } });
+  assert.deepEqual(stand(), ["dark", "nacht"]);           // nur die gezeigte Zutat zählt
+  umbau(t, { id: "w", stil: { stimmung: "hell" } });
+  assert.deepEqual(stand(), ["light", "hell"]);
+  t.setzeThema("dunkel");
+  assert.deepEqual(stand(), ["light", "hell"]);
+  umbau(t, { id: "w", stil: { stimmung: null } });
+  assert.deepEqual(stand(), ["dark", null]);
+  umbau(t, { id: "w", stil: { stimmung: "nacht" } });
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "x", art: "stapel", kinder: [] } });
+  assert.deepEqual(stand(), ["dark", null]);
+}));
+
+test("v9 K-209 rundung und zeichenart", mitUmgebung(({ t, $ }) => {
+  t.empfange({ v: 1, op: "baum", wurzel: { id: "w", art: "stapel", kinder: [{ id: "s", art: "schild", text: "a", stil: { rundung: 99 } },
+    { id: "b", art: "raster", zeilen: 1, spalten: 2, zellen: [[0, { z: "x", l: "leise", r: "tomate" }], [1, { z: "y", l: "quatsch" }]] }] } });
+  assert.equal($("s").style.getPropertyValue("--theke-rundung"), "99px");
+  assert.ok($("s").classList.contains("theke-hat-rundung"));
+  umbau(t, { id: "s", stil: { rundung: null } });
+  assert.ok(!$("s").classList.contains("theke-hat-rundung"));
+  assert.equal($("b").querySelectorAll(".theke-zelle-leise").length, 1);
+  umbau(t, { id: "b", zellen: [[0, { z: "x" }]] });
+  assert.equal($("b").querySelectorAll(".theke-zelle-leise").length, 0);
+}));
 
 test("Kontrast: Balken, Haken und Reiterstrich heben sich ab (3:1), Schrift in Tonfarbe bleibt lesbar (4,5:1)", () => {
   for (const { werte } of FARBWELTEN) for (const ton of ["tomate", "basilikum"]) for (const flaeche of ["grund", "flaeche", "flaeche-2"]) {

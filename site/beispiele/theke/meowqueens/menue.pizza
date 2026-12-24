@@ -26,8 +26,8 @@ klasse Spielmenue {
         code.beiEnter(t -> { beitreten(); });
 
         Abschnitt allein = neu Abschnitt("Allein oder als Gastgeber", [
-            neu Schild("Größe").stil("schrift", "klein"), groessen,
-            neu Schild("Schwierigkeit").stil("schrift", "klein"), stufen,
+            neu Schild("Größe").stil("schrift", "klein"), gleichbreit([groessen]),
+            neu Schild("Schwierigkeit").stil("schrift", "klein"), gleichbreit([stufen]),
             neu Knopf("Allein spielen", () -> { spiel.spieleAllein(groesse.wert()); dialog.schliesse(); }, id: "allein").stil("farbe", "tomate"),
             neu Knopf("🏠 Raum eröffnen", () -> {
                 spiel.setzeName(kuerze(name.wert(), 24));

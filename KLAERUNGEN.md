@@ -3183,6 +3183,17 @@ WebView. Wie kommen sie ins Programm?
   Projekt selbst geteilt, gilt der geteilte Link. Ist der Tab geändert, zeigt der Link trotzdem das Original (die Oberfläche sagt es).
 - **Status:** umgesetzt.
 
+### K-208 Stil `stimmung`
+- **Frage:** Ein Spiel will seine eigene Farbwelt, unabhängig davon, ob das Gerät hell oder dunkel eingestellt ist.
+- **Entscheidung:** `stimmung` mit `hell`, `dunkel`, `nacht` an der gezeigten Zutat; sie gilt für die ganze Theke, weil Dialoge außerhalb der Zutat liegen. An anderen
+  Zutaten bleibt sie ohne Wirkung. Feste Farbwelten statt freier Farben: Der Renderer hält so überall 4,5:1 ein (geprüft in `tests/theke`).
+- **App-Link:** Der Streifen über der App nimmt die Farbe der Nacht an. **Status:** umgesetzt.
+
+### K-209 Stil `rundung`, Zelleneigenschaft `zeichenart`
+- **Entscheidung:** `rundung` in Pixeln ≥ 0, für Kästen, Knöpfe und das Brett eines Rasters. `zeichenart: "leise"` zeichnet nur das Zeichen kleiner und blasser, Rahmen
+  und Tönung bleiben kräftig. Beide Namen stehen am Ende ihrer Listen, auch in den Fehlertexten; im Protokoll heißt `zeichenart` `l`.
+- **Betroffen:** wie K-197. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

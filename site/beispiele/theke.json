@@ -79,6 +79,7 @@
       "dateien": ["pizza.json", "hauptgang.pizza", "baecker.pizza", "brett.pizza", "brettfeld.pizza", "hinweise.pizza", "klaenge.pizza", "klaenge/fauchen-1.ogg", "klaenge/fauchen-2.ogg", "klaenge/fegen.ogg", "klaenge/gloeckchen.ogg", "klaenge/huschen.ogg", "klaenge/klappern.ogg", "klaenge/melodie.ogg", "klaenge/miau-1.ogg", "klaenge/miau-2.ogg", "klaenge/miau-3.ogg", "klaenge/plopp.ogg", "klaenge/quellen.md", "klaenge/schnurren-1.ogg", "klaenge/schnurren-2.ogg", "klaenge/schnurren-3.ogg", "klaenge/tapser-1.ogg", "klaenge/tapser-2.ogg", "klaenge/tapser-3.ogg", "klaenge/trillern.ogg", "klaenge/wischen.ogg", "lage.pizza", "menue.pizza", "partie.pizza", "raum.pizza", "regal.pizza", "spiel.pizza", "tafeln.pizza"],
       "tier": 1,
       "schlagworte": ["Theke", "Raster", "Dialog", "Stammtisch", "Link", "Klang", "Spiel", "Mehrspieler", "Vorratskammer"],
+      "echtzeit": 1790000000000,
       "theke": true
     },
     {

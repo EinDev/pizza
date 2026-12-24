@@ -70,6 +70,8 @@ assert.ok(!toks("belag X auf Pizza { }").some(([, b]) => b === "keyword"));   //
   assert.deepEqual(v('neu Dialog("Titel", inhalt, art: "').liste, ["mitte", "unten", "klein"]);
   assert.deepEqual(v('neu Auswahl(["a"], 1, art: "li').liste, ["leiste", "liste"]);
   assert.deepEqual(v('r.zelle(1, 2, zeichen: "x", rahmenart: "').liste, ["einfach", "doppelt", "gestrichelt"]);
+  assert.deepEqual(v('r.zelle(1, 2, zeichenart: "le').liste, ["normal", "leise"]);
+  assert.deepEqual(v('r.stil("stimmung", "').liste, ["hell", "dunkel", "nacht"]);
   assert.deepEqual(v('r.zelle(1, 2, toenung: "to').liste, W.STIL_WERTE.farbe);
   assert.equal(v('neu Knopf(art: "da'), null);
   assert.equal(v('stil("breite", "'), null);

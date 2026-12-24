@@ -12,6 +12,12 @@ margherita uhrzeit(salami sekunden) {
     serviere ((m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s);
 }
 
+// Ein Schild als kleine Plakette
+Schild plakette(Schild s, margherita farbe) { serviere (s.stil("hintergrund", farbe).stil("rundung", 99)); }
+
+// Nebeneinander und gleich breit
+Reihe gleichbreit(Blech zutaten) { serviere (neu Reihe(zutaten.belege(z -> z.stil("anteil", 1)))); }
+
 // ------------------------------------------------------------------------------------------------- Stand und Knöpfe
 
 Schild zeitschild(Spiel spiel) {
@@ -27,14 +33,17 @@ Stapel kurzstand(Spiel spiel) {
 Reihe standzeile(Spiel spiel) {
     Schild stufe = neu Schild("", id: "stufe").hinweis("So schwer ist dieses Brett");
     stufe.binde("text", () -> { spiel.zug.wert(); serviere (STUFENNAMEN.stück(spiel.partie.brett.stufe)); });
-    Schild rest = neu Schild("", id: "rest").stil("farbe", "kruste");
+    Schild rest = neu Schild("", id: "rest");
     rest.binde("text", () -> {
         salami fehlen = spiel.gelegt.wert() - spiel.katzen.wert();
         falls (spiel.geloest.wert()) { serviere ("Schnurrfekt! 😻"); }
         falls (fehlen == 1) { serviere ("noch 1 Katze"); }
         serviere (fehlen > 0 ? "noch " + fehlen + " Katzen" : "auseinanderschieben");
     });
-    serviere (neu Reihe([zeitschild(spiel), katzenschild(spiel), stufe, rest]).stil("abstand", 16));
+    serviere (neu Reihe([
+        plakette(zeitschild(spiel), "mozzarella").stil("schrift", "fett"), plakette(katzenschild(spiel), "mozzarella").stil("schrift", "fett"),
+        plakette(stufe, "mozzarella").stil("schrift", "fett"), plakette(rest, "kruste"),
+    ]).stil("abstand", 8));
 }
 
 // Ein Knopf, den Zuschauer nicht drücken können
@@ -69,15 +78,15 @@ Stapel knoepfe(Spiel spiel, margherita vor, belag danach) {
     Auswahl stufe = stufenwahl(spiel, vor + "schwierigkeit");
     stufe.hinweis("Schwierigkeit (neues Brett)").binde("aktiv", () -> spiel.darf.wert());
     stufe.beiAenderung(i -> { spiel.setzeStufe(i); spiel.neuesBrett(spiel.gelegt.wert()); danach(); });
-    serviere (neu Stapel([
-        neu Reihe([
-            hinweisknopf(spiel, "💡 Hinweis", danach, vor + "hinweis"),
-            spielknopf(spiel, "↶ Zurück", "Zurück (Strg+Z)", () -> { spiel.zurueck(); }, vor + "zurueck"),
-            spielknopf(spiel, "↷ Vor", "Vor (Strg+Umschalt+Z)", () -> { spiel.vor(); }, vor + "vor"),
-            spielknopf(spiel, "🧹 Leeren", "Alles vom Brett nehmen", () -> { spiel.leere(); danach(); }, vor + "leeren"),
-        ]).stil("abstand", 8),
-        neu Reihe([groesse, stufe, neuknopf(spiel, "🔀 Neu", "⏳ Brüte …", danach, vor + "neu").stil("farbe", "tomate")]).stil("abstand", 8),
-    ]).stil("abstand", 8));
+    Knopf tipp = hinweisknopf(spiel, "💡 Hinweis", danach, vor + "hinweis");
+    Knopf zurueck = spielknopf(spiel, "↶ Zurück", "Zurück (Strg+Z)", () -> { spiel.zurueck(); }, vor + "zurueck");
+    Knopf wieder = spielknopf(spiel, "↷ Vor", "Vor (Strg+Umschalt+Z)", () -> { spiel.vor(); }, vor + "vor");
+    Knopf leeren = spielknopf(spiel, "🧹 Leeren", "Alles vom Brett nehmen", () -> { spiel.leere(); danach(); }, vor + "leeren");
+    Knopf frisch = neuknopf(spiel, "🔀 Neu", "⏳ Brüte …", danach, vor + "neu").stil("farbe", "tomate");
+    // Im Blatt stehen sie zu zweit und gleich breit
+    Blech reihen = vor == "" ? [[tipp, zurueck, wieder, leeren], [groesse, stufe, frisch]] : [[tipp, leeren], [zurueck, wieder], [groesse, stufe]];
+    Stapel alle = neu Stapel(reihen.belege(r -> (vor == "" ? neu Reihe(r) : gleichbreit(r)).stil("abstand", 8))).stil("abstand", 8);
+    serviere (vor == "" ? alle : alle.hinzu(frisch));
 }
 
 // ------------------------------------------------------------------------------------------------- Hinweis
@@ -85,16 +94,17 @@ Stapel knoepfe(Spiel spiel, margherita vor, belag danach) {
 Abschnitt hinweistafel(Spiel spiel) {
     // Liest den Hinweis; ohne Hinweis bleibt die Tafel weg.
     belag lies = (fn) -> { Hinweis h = spiel.hinweis.wert(); serviere (h == karton ? "" : fn(h)); };
-    Schild marke = neu Schild("", id: "hinweis-marke").stil("schrift", "fett");
+    Schild marke = neu Schild("", id: "hinweis-marke").stil("schrift", "klein");
+    marke.bindeStil("hintergrund", () -> lies(h -> h.art) == "katze" ? "basilikum" : "tomate").stil("rundung", 99);
     marke.binde("text", () -> lies(h -> wähle (h.art) {
         fall "katze" -> "🐈 Katze setzen";
         fall "sperre" -> "🐾 Diese sperren";
         fall "entferne" -> (h.pfoteWeg ? "🧽 Diese Pfote entfernen" : "🧽 Diese Katze entfernen");
         standard -> "⚠️ Achtung";
     }));
-    Schild gespickt = neu Schild("gespickt").stil("hintergrund", "kruste").stil("schrift", "klein");
+    Schild gespickt = plakette(neu Schild("gespickt"), "kruste").stil("schrift", "klein");
     gespickt.binde("sichtbar", () -> spiel.hinweis.wert() != karton && spiel.hinweis.wert().gespickt);
-    Schild titel = neu Schild("", id: "hinweis-titel").stil("schrift", "gross").binde("text", () -> lies(h -> h.titel));
+    Schild titel = neu Schild("", id: "hinweis-titel").stil("schrift", "fett").binde("text", () -> lies(h -> h.titel));
     Schild grund = neu Schild("", id: "hinweis-grund").binde("text", () -> lies(h -> h.grund));
     Knopf nimm = neu Knopf("", () -> { spiel.uebernimmHinweis(); }, id: "hinweis-uebernehmen").stil("farbe", "tomate");
     nimm.binde("text", () -> lies(h -> wähle (h.art) {
@@ -104,7 +114,7 @@ Abschnitt hinweistafel(Spiel spiel) {
     }));
     nimm.binde("sichtbar", () -> spiel.hinweis.wert() != karton && spiel.hinweis.wert().art != "warnung" && !spiel.hinweis.wert().ziele.istLeer());
     Knopf weg = neu Knopf("Verwerfen", () -> { spiel.nimmHinweisWeg(); }, id: "hinweis-verwerfen").stil("farbe", "mozzarella");
-    Abschnitt a = neu Abschnitt("", [neu Reihe([marke, gespickt]), titel, grund, neu Reihe([nimm, weg])], id: "hinweistafel");
+    Abschnitt a = neu Abschnitt("", [neu Reihe([marke, gespickt]), titel, grund, neu Reihe([nimm, weg]).stil("abstand", 8)], id: "hinweistafel");
     serviere (a.binde("sichtbar", () -> spiel.hinweis.wert() != karton));
 }
 
@@ -148,7 +158,7 @@ Abschnitt solotafel(Spiel spiel, belag lade) {
 
 Reihe mitgliederzeile(Mitspieler m) {
     serviere (neu Reihe([
-        neu Schild(m.katze).stil("hintergrund", m.farbe),
+        neu Schild(m.katze).stil("hintergrund", m.farbe).stil("breite", 30).stil("hoehe", 30).stil("rundung", 15),
         neu Schild(m.name + (m.ichSelbst ? " (du)" : "")).stil("anteil", 1),
         neu Schild(m.schautZu ? "👀 schaut zu" : "🐾 spielt mit").stil("schrift", "klein"),
     ]));
@@ -167,7 +177,7 @@ klasse Raumtafel {
             margherita a = Link.mit(neu Speisekarte<margherita, margherita>().lege("raum", tisch.code()));
             serviere (a == karton ? "" : a);
         });
-        Schild status = neu Schild("", id: "status").stil("schrift", "klein");
+        Schild status = plakette(neu Schild("", id: "status").stil("schrift", "klein"), "mozzarella");
         status.binde("text", () -> wähle (tisch.status()) {
             fall "offen" -> "🟢 verbunden";
             fall "verbindet" -> "🟡 verbindet …";
@@ -180,7 +190,7 @@ klasse Raumtafel {
         kopiertBis.binde("aktiv", () -> kopiert.wert());
         Knopf kopiere = neu Knopf("Link kopieren", () -> { kopiert.setze(Zwischenablage.lege(adresse.wert())); }, id: "kopieren").stil("farbe", "mozzarella");
         kopiere.binde("text", () -> (kopiert.wert() ? "✓ Kopiert" : "Link kopieren"));
-        Reihe einladung = neu Reihe([link, kopiere]);
+        Reihe einladung = neu Reihe([link, kopiere]).stil("abstand", 8);
         einladung.binde("sichtbar", () -> adresse.wert() != "");
         spiel.raum.beiLeuten = () -> {
             mitglieder.leeren();
@@ -189,7 +199,7 @@ klasse Raumtafel {
         Knopf rolle = neu Knopf("", () -> { spiel.wechsleRolle(); }, id: "rolle").stil("farbe", "mozzarella");
         rolle.binde("text", () -> (spiel.raum.schautZu.wert() ? "🐾 Mitspielen" : "👀 Nur zuschauen"));
         Knopf raus = neu Knopf("Raum verlassen", () -> { spiel.spieleAllein(spiel.gelegt.wert()); }, id: "verlassen").stil("farbe", "mozzarella");
-        tafel = neu Abschnitt("", [status, einladung, mitglieder, neu Reihe([rolle, raus]), kopiertBis], id: "raumtafel");
+        tafel = neu Abschnitt("", [neu Reihe([status]), einladung, mitglieder, neu Reihe([rolle, raus]).stil("abstand", 8), kopiertBis], id: "raumtafel");
         tafel.binde("titel", () -> "Raum " + (tisch.code() == karton ? "…" : tisch.code()));
         tafel.binde("sichtbar", () -> spiel.raum.drin.wert());
     }
@@ -211,7 +221,7 @@ klasse Chattafel {
             }
         };
         spiel.raum.beiChat();
-        tafel = neu Abschnitt("Miau-Chat", [zeilen, neu Reihe([neue, neu Knopf("Senden", sende, id: "chat-senden").stil("farbe", "mozzarella")])], id: "chattafel");
+        tafel = neu Abschnitt("Miau-Chat", [zeilen, neu Reihe([neue, neu Knopf("Senden", sende, id: "chat-senden").stil("farbe", "mozzarella")]).stil("abstand", 8)], id: "chattafel");
         tafel.binde("sichtbar", () -> spiel.raum.drin.wert());
     }
 }

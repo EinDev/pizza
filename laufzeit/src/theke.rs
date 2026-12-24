@@ -84,11 +84,11 @@ const ARTEN: [&str; 17] = ["schild", "knopf", "eingabe", "haken", "stapel", "rei
 const ART_NAMEN: [u32; 17] = [N_G_SCHILD, N_G_KNOPF, N_G_EINGABE, N_G_HAKEN, N_G_STAPEL, N_G_REIHE, N_G_TAKT, N_G_FORTSCHRITT, N_G_ABSCHNITT, N_G_TABELLE, N_G_REITER, N_G_AUSWAHL, N_G_TASTATUR, N_G_VERWEIS, N_G_RASTER, N_G_DIALOG, N_G_UEBERZUG];
 fn behaelter(zart: u32) -> bool { matches!(zart, 4 | 5 | 8 | 10 | 15 | 16) }
 /// K-068/K-113/K-120/K-126: Stil-Whitelist in verbindlicher Reihenfolge (Fehlertext „Erlaubt: …“)
-const STIL_NAMEN: [&str; 14] = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund", "hoechsthoehe", "rollen", "anteil"];
+const STIL_NAMEN: [&str; 16] = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund", "hoechsthoehe", "rollen", "anteil", "rundung", "stimmung"];
 /// Art je Stil: 0 = Zahl ≥ 0, 1 = Vokabular (ausrichtung/schrift/farbe/senkrecht/hintergrund), 2 = ganze Zahl ≥ 1 (zeilen),
 /// 3 = Spaltengewichte (nicht leeres Blech aus Zahlen > 0, K-126), 4 = Farbe (Ton des Themas oder #rrggbb, K-197), 5 = Zahl > 0 (anteil)
-const STIL_ART: [u8; 14] = [0, 0, 0, 1, 1, 4, 2, 0, 1, 3, 4, 0, 1, 5];
-const STIL_ERLAUBT: &str = "breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil";
+const STIL_ART: [u8; 16] = [0, 0, 0, 1, 1, 4, 2, 0, 1, 3, 4, 0, 1, 5, 0, 1];
+const STIL_ERLAUBT: &str = "breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil, rundung, stimmung";
 /// K-183: was eine Eingabe annimmt (`eingabeart` in UiZutat ist der Index)
 const EINGABE_ARTEN: [&str; 4] = ["text", "datum", "zahl", "ganzzahl"];
 /// `unterart` in UiZutat ist der Index: Auswahl (K-195), Dialog (K-194)
@@ -96,14 +96,15 @@ const AUSWAHL_ARTEN: [&str; 2] = ["leiste", "liste"];
 const DIALOG_ARTEN: [&str; 3] = ["mitte", "unten", "klein"];
 
 /// K-193: Eigenschaften einer Zelle in der Reihenfolge des Fehlertexts „Erlaubt: …“, dazu die Kürzel im Protokoll
-const ZELLE_NAMEN: [&str; 10] = ["zeichen", "farbe", "schriftfarbe", "gruppe", "rahmen", "rahmenart", "toenung", "ecke", "eckfarbe", "hinweis"];
-const ZELLE_KURZ: [&str; 10] = ["z", "f", "s", "g", "r", "a", "t", "e", "k", "h"];
+const ZELLE_NAMEN: [&str; 11] = ["zeichen", "farbe", "schriftfarbe", "gruppe", "rahmen", "rahmenart", "toenung", "ecke", "eckfarbe", "hinweis", "zeichenart"];
+const ZELLE_KURZ: [&str; 11] = ["z", "f", "s", "g", "r", "a", "t", "e", "k", "h", "l"];
 const RAHMENARTEN: [&str; 3] = ["einfach", "doppelt", "gestrichelt"];
+const ZEICHENARTEN: [&str; 2] = ["normal", "leise"];
 const RASTER_MAX: f64 = 64.0;
 /// Zell-Animationen je Nachricht (ein ganzes Raster), zusätzlich zu den 32 anderen
 const ZELL_ANIM_MAX: usize = 4096;
 /// Zelle mit Abweichungen vom Standard: Texte als W, unveränderte Farben KARTON
-type Zelle = [W; 10];
+type Zelle = [W; 11];
 /// Raster (K-193): Zellen zeilenweise (None = leer), `fokus` ab 0, `neu` = geänderte Zellen seit dem letzten Senden
 pub struct Raster {
     z: usize, s: usize, name: W, zellen: Vec<Option<Zelle>>, fokus: usize, hoert: [bool; 4], neu: Vec<u32>,
@@ -512,6 +513,7 @@ fn stil_wert(ki: u32, k: W, w: W) -> Option<W> {
     let erlaubt: &[&str] = match ki {
         3 => &["links", "mitte", "rechts"], 4 => &["klein", "normal", "gross", "mono", "riesig", "fett"],
         8 => &["oben", "mitte", "unten", "strecken"],   // K-120: senkrecht
+        15 => &["hell", "dunkel", "nacht"],   // K-208: stimmung
         _ => &["ende"],   // K-197: rollen
     };
     if !erlaubt.contains(&s(w)) {
@@ -1195,12 +1197,12 @@ fn raster_nr(o: W, a: W, b: W) -> Option<usize> {
     wirf_tb(K_KEINSTUECK, &t);
     None
 }
-/// Die beiden Standardtexte je Lauf nur einmal anlegen – Werte gibt niemand frei, und Spiele fassen Zellen in jedem Takt an
-static mut ZELL_TEXTE: (W, W) = (KARTON, KARTON);
-fn zell_texte() -> (W, W) { unsafe { if ZELL_TEXTE.0 == KARTON { ZELL_TEXTE = (neu_str(""), neu_str("einfach")); } ZELL_TEXTE } }
+/// Die drei Standardtexte je Lauf nur einmal anlegen – Werte gibt niemand frei, und Spiele fassen Zellen in jedem Takt an
+static mut ZELL_TEXTE: (W, W, W) = (KARTON, KARTON, KARTON);
+fn zell_texte() -> (W, W, W) { unsafe { if ZELL_TEXTE.0 == KARTON { ZELL_TEXTE = (neu_str(""), neu_str("einfach"), neu_str("normal")); } ZELL_TEXTE } }
 fn zelle_leer() -> Zelle {
-    let (l, einfach) = zell_texte();
-    [l, KARTON, KARTON, zahl(0.0), KARTON, einfach, KARTON, l, KARTON, l]
+    let (l, einfach, normal) = zell_texte();
+    [l, KARTON, KARTON, zahl(0.0), KARTON, einfach, KARTON, l, KARTON, l, normal]
 }
 fn zellwert_gleich(a: W, b: W) -> bool {
     if ist_zahl(a) && ist_zahl(b) { return f(a) == f(b); }
@@ -1209,7 +1211,7 @@ fn zellwert_gleich(a: W, b: W) -> bool {
 }
 /// Standardwert einer Eigenschaft? (dann fehlt sie in der Nachricht)
 fn zellwert_standard(i: usize, w: W) -> bool {
-    match i { 3 => f(w) == 0.0, 5 => bytes(w) == b"einfach", 0 | 7 | 9 => bytes(w).is_empty(), _ => w == KARTON }
+    match i { 3 => f(w) == 0.0, 5 => bytes(w) == b"einfach", 10 => bytes(w) == b"normal", 0 | 7 | 9 => bytes(w).is_empty(), _ => w == KARTON }
 }
 fn zell_eigenschaft(name: &[u8]) -> Option<usize> {
     let i = ZELLE_NAMEN.iter().position(|n| n.as_bytes() == name);
@@ -1221,7 +1223,7 @@ fn zell_eigenschaft(name: &[u8]) -> Option<usize> {
 }
 /// Wert einer Zelleneigenschaft prüfen; karton → Standard, die Farbe normal ist keine
 fn zellwert(i: usize, w: W) -> Option<W> {
-    if w == KARTON || w == UNDEF { return Some(match i { 3 => zahl(0.0), 5 => zell_texte().1, 0 | 7 | 9 => zell_texte().0, _ => KARTON }); }
+    if w == KARTON || w == UNDEF { return Some(match i { 3 => zahl(0.0), 5 => zell_texte().1, 10 => zell_texte().2, 0 | 7 | 9 => zell_texte().0, _ => KARTON }); }
     match i {
         0 | 7 | 9 => { let t = text(w); if sig() { None } else { Some(t) } }
         3 => {
@@ -1230,10 +1232,11 @@ fn zellwert(i: usize, w: W) -> Option<W> {
             wirf_tb(K_TYP, &t);
             None
         }
-        5 => {
+        5 | 10 => {
             let x = text(w); if sig() { return None; }
-            if RAHMENARTEN.contains(&s(x)) { return Some(x); }
-            let mut t = Tb::neu(); t.s("Wert '").t(x).s("' ist für 'rahmenart' einer Zelle nicht erlaubt. Erlaubt: "); liste_in(&RAHMENARTEN, &mut t); t.s(".");
+            let erlaubt: &[&str] = if i == 5 { &RAHMENARTEN } else { &ZEICHENARTEN };
+            if erlaubt.contains(&s(x)) { return Some(x); }
+            let mut t = Tb::neu(); t.s("Wert '").t(x).s("' ist für '").s(ZELLE_NAMEN[i]).s("' einer Zelle nicht erlaubt. Erlaubt: "); liste_in(erlaubt, &mut t); t.s(".");
             wirf_tb(K_LAUFZEIT, &t);
             None
         }
@@ -1248,12 +1251,12 @@ fn raster_zelle(o: W, nr: usize, ben: &Ben) -> bool {
         let i = match zell_eigenschaft(&name.0) { Some(i) => i, None => return false };
         neu[i] = match zellwert(i, w) { Some(x) => x, None => return false };
     }
-    raster_schreibe(o, nr, if (0..10).all(|i| zellwert_standard(i, neu[i])) { None } else { Some(neu) });
+    raster_schreibe(o, nr, if (0..11).all(|i| zellwert_standard(i, neu[i])) { None } else { Some(neu) });
     true
 }
 fn raster_schreibe(o: W, nr: usize, neu: Option<Zelle>) {
     let r = raster(o);
-    let gleich = match (&r.zellen[nr], &neu) { (None, None) => true, (Some(a), Some(b)) => (0..10).all(|i| zellwert_gleich(a[i], b[i])), _ => false };
+    let gleich = match (&r.zellen[nr], &neu) { (None, None) => true, (Some(a), Some(b)) => (0..11).all(|i| zellwert_gleich(a[i], b[i])), _ => false };
     if gleich { return; }
     r.zellen[nr] = neu;
     schmutzig(o, F_ZELLEN);
@@ -1293,7 +1296,7 @@ fn zellen_json(r: &Raster, nummern: impl Iterator<Item = usize>, out: &mut Strin
         out.push('['); json_zahl(nr as f64, out); out.push_str(",{");
         if let Some(c) = &r.zellen[nr] {
             let mut erste = true;
-            for i in 0..10 {
+            for i in 0..11 {
                 if zellwert_standard(i, c[i]) { continue; }
                 if !erste { out.push(','); }
                 erste = false;

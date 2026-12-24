@@ -30,7 +30,9 @@ const UI_STIL = tabelle({
   // K-185: Hintergrund in einem Ton des Themas, die Schrift bleibt lesbar
   hintergrund: ['tomate', 'basilikum', 'mozzarella', 'kruste', 'normal'],
   // Theke v8 (K-197): höchstens so hoch (Inhalt rollt), beim Wachsen am Ende bleiben, Breitenanteil in einer Reihe
-  hoechsthoehe: 'zahl', rollen: ['ende'], anteil: 'positiv'
+  hoechsthoehe: 'zahl', rollen: ['ende'], anteil: 'positiv',
+  // Theke v9 (K-208, K-209): runde Ecken in px; Farbstimmung der ganzen Theke (an der Zutat, die theke.zeige bekommt)
+  rundung: 'zahl', stimmung: ['hell', 'dunkel', 'nacht']
 });
 // K-197: Farben sind die Töne des Themas oder #rrggbb (Stile farbe/hintergrund, Schwebetext, Zellen eines Rasters)
 const UI_FARB_STIL = tabelle({ farbe: true, hintergrund: true });
@@ -39,7 +41,8 @@ const UI_HEX = /^#[0-9a-f]{6}$/i;
 const UI_ZELLE = [
   ['zeichen', 'text', '', 'z'], ['farbe', 'farbe', null, 'f'], ['schriftfarbe', 'farbe', null, 's'], ['gruppe', 'gruppe', 0, 'g'],
   ['rahmen', 'farbe', null, 'r'], ['rahmenart', ['einfach', 'doppelt', 'gestrichelt'], 'einfach', 'a'], ['toenung', 'farbe', null, 't'],
-  ['ecke', 'text', '', 'e'], ['eckfarbe', 'farbe', null, 'k'], ['hinweis', 'text', '', 'h']
+  ['ecke', 'text', '', 'e'], ['eckfarbe', 'farbe', null, 'k'], ['hinweis', 'text', '', 'h'],
+  ['zeichenart', ['normal', 'leise'], 'normal', 'l']   // K-209
 ];
 const UI_ZELLE_NAMEN = UI_ZELLE.map(e => e[0]);
 const UI_ZELLE_LEER = UI_ZELLE.map(e => e[2]);

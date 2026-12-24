@@ -61,7 +61,7 @@ theke.bediene();
   (eine kleine Whitelist: `breite`, `hoehe`, `abstand`, `ausrichtung`, `schrift` = `"klein"|"normal"|"gross"|"mono"|"riesig"|"fett"`, `farbe` und `hintergrund` (K-185) = Themenfarben `"tomate"|"basilikum"|"mozzarella"|"kruste"|"normal"`,
   v4: `zeilen` = feste Zeilenzahl mit „…“, `mindestbreite` in px – K-113; v6: `senkrecht` = `"oben"|"mitte"|"unten"|"strecken"` quer zur Reihe – K-120;
   v7: `spalten` = Spaltengewichte einer Tabelle, z. B. `[1, 6, 3]` – K-126;
-  v8: Farben auch als `#rrggbb`, `hoechsthoehe`, `rollen` = `"ende"`, `anteil` – K-197).
+  v8: Farben auch als `#rrggbb`, `hoechsthoehe`, `rollen` = `"ende"`, `anteil` – K-197; v9: `rundung`, `stimmung` = `"hell"|"dunkel"|"nacht"` – K-208, K-209).
   v6: `marke(t)` / `marke()` – Badge am Reiter-Tab dieser Seite (K-124). `zeigeDich()` rollt die Zutat ins Bild und fokussiert ein Feld (K-185).
   `theke.beiZurueck(fn)`: Zurück-Taste unter Android, `ja` = erledigt, `nein` = schließen (K-186).
   Keine freien CSS-Strings (Sicherheit + Portabilität).

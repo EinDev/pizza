@@ -80,6 +80,9 @@ fn stuecke_der_konsole_haben_dieselben_zahlen() {
 fn theke_farbe_hinter_den_leisten_ist_die_der_seite() {
     let hier = Path::new(env!("CARGO_MANIFEST_DIR"));
     let css = fs::read_to_string(hier.join("../../site/js/theke/theke.css")).unwrap();
+    // Die Nacht-Stimmung (K-208) wählt das Programm, nicht das System – sie steht zwischen den dunklen Blöcken und zählt hier nicht
+    let (vor, rest) = css.split_once(".theke[data-stimmung=\"nacht\"] {").unwrap();
+    let css = [vor, rest.split_once('}').unwrap().1].concat();
     let grund: Vec<&str> = css.lines().filter_map(|z| z.trim().strip_prefix("--theke-grund: ")).map(|z| z.trim_end_matches(';')).collect();
     let xml = |ordner: &str| fs::read_to_string(hier.join("res").join(ordner).join("farben.xml")).unwrap();
     // hell; dunkel ausdrücklich; dunkel nach dem System

@@ -1,5 +1,9 @@
 [700, 400, nein, nein]
 liste leiste
+[leise, normal]
+LaufzeitAnanas: Wert 'laut' ist für 'zeichenart' einer Zelle nicht erlaubt. Erlaubt: normal, leise.
+LaufzeitAnanas: Wert 'rosa' ist für Stil 'stimmung' nicht erlaubt. Erlaubt: hell, dunkel, nacht.
+TypAnanas: Stil 'rundung' braucht eine Zahl ≥ 0, nicht -1.
 Stufe 3
 kurz Hallo
 Enter Hall

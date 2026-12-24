@@ -1558,7 +1558,8 @@
                 ["`rahmen`, `rahmenart`", "ein Ring in dieser Farbe: `\"einfach\"`, `\"doppelt\"`, `\"gestrichelt\"`"],
                 ["`ecke`, `eckfarbe`", "kleiner Text oben in der Ecke, auf Wunsch farbig hinterlegt"],
                 ["`gruppe`", "ganze Zahl ≥ 0: zwischen verschiedenen Gruppen liegt eine dicke Linie"],
-                ["`hinweis`", "was ein Vorleseprogramm statt des Zeichens sagt"]
+                ["`hinweis`", "was ein Vorleseprogramm statt des Zeichens sagt"],
+                ["`zeichenart`", "`\"leise\"`: das Zeichen steht kleiner und blasser da, etwa für Notizen; sonst `\"normal\"`"]
               ]
             },
             {
@@ -1806,7 +1807,9 @@
                 ["`spalten`", "nur `Tabelle`: Blech aus Zahlen > 0 – die **Gewichte** der Spalten. `[1, 6, 3]` teilt die Breite 10 % · 60 % · 30 %; fehlende Gewichte zählen 1, überzählige entfallen. Die Spalten stehen dann fest: langer Text bricht in der Zelle um (mit `zeilen` wird er abgeschnitten) und schiebt keine Spalte. Achtung, Namensgleichheit: `stil(\"spalten\", …)` sind Breiten, `tabelle.spalten()` die Überschriften."],
                 ["`hoechsthoehe`", "Pixel (Zahl ≥ 0): längerer Inhalt rollt in der Zutat"],
                 ["`rollen`", "`\"ende\"`: ein rollender Kasten bleibt unten stehen, wenn etwas dazukommt – etwa ein Chat –, außer der Gast hat hochgerollt"],
-                ["`anteil`", "Zahl > 0: Anteil an der Breite einer `Reihe`; mit 2 und 1 bekommt die erste Zutat doppelt so viel Platz"]
+                ["`anteil`", "Zahl > 0: Anteil an der Breite einer `Reihe`; mit 2 und 1 bekommt die erste Zutat doppelt so viel Platz"],
+                ["`rundung`", "Pixel (Zahl ≥ 0): so rund sind die Ecken von Kästen, Knöpfen und Spielbrettern. Ein `Schild` mit `hintergrund` und `rundung` 99 wird zur Plakette"],
+                ["`stimmung`", "`\"hell\"`, `\"dunkel\"` oder `\"nacht\"` (Violett mit Pink): Farben für das ganze Fenster, egal wie das Gerät eingestellt ist. Wirkt nur an der Zutat, die `theke.zeige` bekommt"]
               ]
             },
             { art: "text", md: "`zeilen` und `mindestbreite` sorgen für ein **ruhiges Layout**: Ein `Schild` mit `stil(\"zeilen\", 2)` wackelt nicht, wenn die Meldung mal eine Zeile länger ist, und ein Kaufknopf mit `stil(\"mindestbreite\", 120)` springt nicht, wenn aus `9 €` plötzlich `1.250 €` wird. `stil(schlüssel, karton)` entfernt einen Stil wieder. Für feste Raster: Der Inhalt des Fensters ist **immer `breite − 40` Pixel** breit – mit und ohne Rollbalken (bei `breite: 860` also 820: zwei Spalten à 404 mit `abstand` 12 passen genau nebeneinander)." },
@@ -1842,7 +1845,7 @@
               )
             },
             { art: "ausgabe", text: "2 Erfolge" },
-            { art: "text", md: "Unbekannte Schlüssel ergeben `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil.`; unpassende Werte eine `LaufzeitAnanas` mit der Liste der erlaubten Werte (`Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`) bzw. eine `TypAnanas` (`Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`)." }
+            { art: "text", md: "Unbekannte Schlüssel ergeben `LaufzeitAnanas: Stil 'x' gibt es nicht. Erlaubt: breite, hoehe, abstand, ausrichtung, schrift, farbe, zeilen, mindestbreite, senkrecht, spalten, hintergrund, hoechsthoehe, rollen, anteil, rundung, stimmung.`; unpassende Werte eine `LaufzeitAnanas` mit der Liste der erlaubten Werte (`Wert 'lila' ist für Stil 'farbe' nicht erlaubt. Erlaubt: …`) bzw. eine `TypAnanas` (`Stil 'zeilen' braucht eine ganze Zahl ≥ 1, nicht 0.`)." }
           ]
         },
         {

@@ -82,7 +82,7 @@ export const ALLE_METHODEN = [...new Set([
 
 /** Stil-Schlüssel (K-068, K-113, K-120, K-126, K-197) – Reihenfolge wie im Fehlertext „Erlaubt: …“. */
 export const STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund",
-  "hoechsthoehe", "rollen", "anteil"];
+  "hoechsthoehe", "rollen", "anteil", "rundung", "stimmung"];
 
 /** Erlaubte Werte der Vokabular-Stile. */
 export const STIL_WERTE = {
@@ -92,6 +92,7 @@ export const STIL_WERTE = {
   senkrecht: ["oben", "mitte", "unten", "strecken"],
   hintergrund: ["tomate", "basilikum", "mozzarella", "kruste", "normal"],
   rollen: ["ende"],
+  stimmung: ["hell", "dunkel", "nacht"],
 };
 
 /** Arten einer Eingabe (K-183). */
@@ -102,6 +103,9 @@ export const ZUTAT_ARTEN = { Eingabe: EINGABE_ARTEN, Auswahl: ["leiste", "liste"
 
 /** Rahmenarten einer Zelle (K-193). */
 export const RAHMENARTEN = ["einfach", "doppelt", "gestrichelt"];
+
+/** Zeichenarten einer Zelle (K-209). */
+export const ZEICHENARTEN = ["normal", "leise"];
 
 /** Bindbare Eigenschaften für binde("…", fn) über alle Zutaten (K-116, K-124). */
 export const BINDBAR = ["text", "aktiv", "wert", "an", "intervall", "titel", "klappbar", "zu", "spalten", "zeilen",
@@ -131,8 +135,8 @@ export function textArgumentVorschlaege(vorCursor) {
   const e = /\bart:\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
   const arten = e && ZUTAT_ARTEN[offenerAufruf(vorCursor)];
   if (arten) return { von: vorCursor.length - e[1].length, liste: arten, art: "constant" };
-  const c = /\b(schriftfarbe|rahmen|toenung|eckfarbe|rahmenart):\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
-  if (c && offenerAufruf(vorCursor) === "zelle") return { von: vorCursor.length - c[2].length, liste: c[1] === "rahmenart" ? RAHMENARTEN : STIL_WERTE.farbe, art: "constant" };
+  const c = /\b(schriftfarbe|rahmen|toenung|eckfarbe|rahmenart|zeichenart):\s*\(?"([\p{L}]*)$/u.exec(vorCursor);
+  if (c && offenerAufruf(vorCursor) === "zelle") return { von: vorCursor.length - c[2].length, liste: c[1] === "rahmenart" ? RAHMENARTEN : c[1] === "zeichenart" ? ZEICHENARTEN : STIL_WERTE.farbe, art: "constant" };
   const herd = herdTextVorschlaege(vorCursor);
   if (herd) return herd;
   const m = /\.(stil|bindeStil|binde|animiere)\(\(?"([\p{L}]*)$/u.exec(vorCursor);

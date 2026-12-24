@@ -49,6 +49,8 @@
     senkrecht: ["oben", "mitte", "unten", "strecken"]
   };
 
+  var STIMMUNGEN = ["hell", "dunkel", "nacht"];   // K-208
+
   // v8 (K-197): eigene Farben #rrggbb – Schrift darauf schwarz oder weiß, je nachdem, was besser zu lesen ist
   var HEX = /^#[0-9a-f]{6}$/i;
   function istHex(w) { return typeof w === "string" && HEX.test(w); }
@@ -134,8 +136,9 @@
         spaltenGewichte.set(el, w.slice());
         el.classList.add("theke-hat-spalten");
         setzeSpalten(el);
-      } else if (k === "mindestbreite" || k === "hoechsthoehe") {
+      } else if (k === "mindestbreite" || k === "hoechsthoehe" || k === "rundung") {
         // v4 (K-113): nie schmaler als … (min-width), darf wachsen – für jede Zutat. v8 (K-197): höchstens so hoch, der Inhalt rollt.
+        // v9 (K-209): Ecken so rund
         var mb = weg ? null : laenge(w);
         if (!weg && mb === null) { warne("Ungültiger Wert für stil." + k + ":", w); continue; }
         if (mb === null) { el.style.removeProperty("--theke-" + k); el.classList.remove("theke-hat-" + k); }
@@ -144,6 +147,11 @@
         // v8 (K-197): rollt und bleibt beim Wachsen am Ende (Verlauf, Chat) – die Engine rollt nach jeder Nachricht nach
         if (!weg && w !== "ende") { warne("Ungültiger Wert für stil.rollen:", w); continue; }
         setzeKlasse(el, "theke-rollen-", w);
+      } else if (k === "stimmung") {
+        // v9 (K-208): gilt für die ganze Theke, wenn sie an der gezeigten Zutat steht (ordneStimmung)
+        if (weg) { el.removeAttribute("data-theke-stimmung"); continue; }
+        if (STIMMUNGEN.indexOf(w) < 0) { warne("Ungültiger Wert für stil.stimmung:", w); continue; }
+        el.setAttribute("data-theke-stimmung", w);
       } else if (k === "anteil") {
         // v8 (K-197): Anteil an der Breite einer Reihe
         if (weg) { el.style.removeProperty("--theke-anteil"); el.classList.remove("theke-hat-anteil"); continue; }
@@ -163,7 +171,7 @@
   // K-115: Ein vollständiger Knoten (mit art) in einer kinder-Liste ist der ganze Zustand der Zutat. Felder, die das Programm nur
   // bei Abweichung vom Standard sendet, gelten dort als Standard – auch wenn das Element wiederverwendet wird (Zutat wandert).
   var STIL_SCHLUESSEL = ["breite", "hoehe", "abstand", "ausrichtung", "schrift", "farbe", "zeilen", "mindestbreite", "senkrecht", "spalten", "hintergrund",
-    "hoechsthoehe", "rollen", "anteil"];
+    "hoechsthoehe", "rollen", "anteil", "rundung", "stimmung"];
   var STANDARD_FELDER = {
     knopf: { aktiv: true }, takt: { aktiv: true }, auswahl: { aktiv: true }, tastatur: { aktiv: true },
     eingabe: { platzhalter: "", eingabeart: "text", min: "", max: "", maxlaenge: 0, nurlesen: false, aktiv: true }, haken: { aktiv: true },
@@ -996,7 +1004,7 @@
   var RASTER_MAX = 64;
   var ZELL_TEXTE = ["z", "e", "h"], ZELL_FARBEN = ["f", "s", "r", "t", "k"];
   var ZELL_RAHMEN = ["einfach", "doppelt", "gestrichelt"];
-  var LEERE_ZELLE = { z: "", f: null, s: null, g: 0, r: null, a: "einfach", t: null, e: "", k: null, h: "" };
+  var LEERE_ZELLE = { z: "", f: null, s: null, g: 0, r: null, a: "einfach", t: null, e: "", k: null, h: "", l: "normal" };
   var RICHTUNG = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
 
   function leseZelle(o) {
@@ -1010,6 +1018,7 @@
     }
     if (typeof o.g === "number" && isFinite(o.g)) n.g = o.g;
     if (ZELL_RAHMEN.indexOf(o.a) >= 0) n.a = o.a;
+    if (o.l === "leise") n.l = o.l;
     return n;
   }
   function gleicheZelle(a, b) { for (var k in LEERE_ZELLE) if (a[k] !== b[k]) return false; return true; }
@@ -1024,9 +1033,10 @@
   function zeichenZahl(t) { return Array.from(t.replace(/[\uFE0E\uFE0F]|[\u{1F3FB}-\u{1F3FF}]|\u200D./gu, "")).length; }
 
   function zeichneZelle(z, nr) {
-    var c = z.zellen[nr], el = z.els[nr], inhalt = el.firstChild;
+    var c = z.zellen[nr], el = z.els[nr], inhalt = el.firstChild.firstChild;
     if (inhalt.textContent !== c.z) inhalt.textContent = c.z;
     var n = zeichenZahl(c.z);
+    inhalt.classList.toggle("theke-zelle-leise", c.l === "leise");   // K-209: nur das Zeichen, der Rahmen bleibt kräftig
     setzeVar(el, "--theke-laenge", n > 1 ? String(n) : null);
     // Schrift passt zur Fläche; liegt eine eigene Tönung darüber, zählt die Mischung
     var schrift = zellFarbe(c.f, "-text");
@@ -1080,6 +1090,7 @@
         c.setAttribute("role", "gridcell");
         c.setAttribute("data-theke-zelle", String(nr));
         i.className = "theke-zelle-inhalt";
+        i.appendChild(z.ctx.dokument.createElement("span"));
         i.setAttribute("aria-hidden", "true");
         c.appendChild(i);
         reihe.appendChild(c);
@@ -1554,13 +1565,20 @@
     var beobachter = ansicht && typeof ansicht.ResizeObserver === "function" ? new ansicht.ResizeObserver(messe) : null;
     if (beobachter) beobachter.observe(wurzelEl);
     dok.addEventListener("fullscreenchange", messe);
+    var thema;
     setzeThema(optionen.thema);
     zeigeLeer("Die Theke wird vorbereitet …");
 
     function setzeThema(t) {
-      if (t === "hell" || t === "light") wurzelEl.setAttribute("data-theme", "light");
-      else if (t === "dunkel" || t === "dark") wurzelEl.setAttribute("data-theme", "dark");
-      else wurzelEl.removeAttribute("data-theme");
+      thema = t === "hell" || t === "light" ? "light" : t === "dunkel" || t === "dark" ? "dark" : null;
+      ordneStimmung();
+    }
+    /** K-208: Die Stimmung der gezeigten Zutat geht dem Thema vor und gilt auch für Dialoge, die außerhalb von ihr liegen. */
+    function ordneStimmung() {
+      var erste = inhalt.firstElementChild, s = erste ? erste.getAttribute("data-theke-stimmung") : null;
+      var soll = s === null ? thema : s === "hell" ? "light" : "dark";
+      if (soll !== wurzelEl.getAttribute("data-theme")) { if (soll === null) wurzelEl.removeAttribute("data-theme"); else wurzelEl.setAttribute("data-theme", soll); }
+      if (s !== wurzelEl.getAttribute("data-stimmung")) { if (s === null) wurzelEl.removeAttribute("data-stimmung"); else wurzelEl.setAttribute("data-stimmung", s); }
     }
 
     function sende(ereignis) {
@@ -2342,6 +2360,7 @@
         if (typeof n.v === "number" && n.v > VERSION) warne("Protokollversion " + n.v + " > " + VERSION + " – versuche es trotzdem.");
         if (typeof n.op !== "string" || !hat.call(OPS, n.op)) { warne("Unbekannte Operation ignoriert:", n.op); return; }
         OPS[n.op](n);
+        ordneStimmung();
       } catch (e) {
         warne("Nachricht konnte nicht verarbeitet werden:", e);
       }

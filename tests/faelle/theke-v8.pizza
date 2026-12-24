@@ -15,5 +15,13 @@ Schild masse = neu Schild("", id: "masse").binde("text", () -> t.fensterBreite()
 Knopf sperre = neu Knopf("Sperre", id: "sperre").beiKlick(() -> { kurz.aktiv(nein); h.aktiv(nein); stufe.aktiv(nein); link.nurlesen(nein); Bote.sage([kurz.aktiv(), h.aktiv(), link.nurlesen()]); });
 Knopf voll = neu Knopf("Voll", id: "voll").beiKlick(() -> { chat.hinzu(neu Schild("vorher")); t.vollbild(!t.vollbild()).vollbild(t.vollbild()); t.schwebe("x", farbe: "#00ff00"); });
 t.beiGroesse((b, ho) -> Bote.sage("Größe " + b + "," + ho));
-t.zeige(neu Stapel([stufe, leiste, reihe, h, tasten, chat, masse, sperre, voll]));
+leer versuch(Rezept fn) { probier { fn(); Bote.sage("ok"); } verbrannt (Ananas a) { Bote.sage(a.typ() + ": " + a.nachricht()); } }
+// K-208, K-209: Stimmung, Rundung, leise Zeichen
+Raster brett = neu Raster(1, 2, id: "brett").stil("rundung", 12);
+brett.zelle(1, 1, zeichen: "x", zeichenart: "leise").zelle(1, 2, zeichen: "y", zeichenart: "leise").zelle(1, 2, zeichenart: karton);
+Bote.sage([brett.liesZelle(1, 1, "zeichenart"), brett.liesZelle(1, 2, "zeichenart")]);
+versuch(() -> { brett.zelle(1, 1, zeichenart: "laut"); });
+versuch(() -> { brett.stil("stimmung", "rosa"); });
+versuch(() -> { brett.stil("rundung", -1); });
+t.zeige(neu Stapel([stufe, leiste, reihe, h, tasten, chat, masse, sperre, voll, brett]).stil("stimmung", "nacht"));
 t.bediene();
