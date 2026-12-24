@@ -60,6 +60,7 @@ klasse Raum {
     Zettel absage = neu Zettel("");        // warum es nicht geklappt hat
     Speisekarte<margherita, Zeiger> zeiger = neu Speisekarte();
     salami nummer = 0;                     // Nummer des Bretts auf dem Tisch
+    salami felderzahl = 0;                 // … und wie viele Felder es hat
     Dauer gezeigt = 0s;
     salami gezeigtAuf = 0;
 
@@ -162,11 +163,17 @@ klasse Raum {
         falls (schautZu.wert()) { tisch.setzeZuschauen(ja); }
     }
 
-    leer liesBrett(Speisekarte karte, diavolo erstes) {
+    leer liesBrett(belag karte, diavolo erstes) {
         falls (karte == karton) { serviere; }
-        Brett b = brettAus(karte);
-        falls (b == karton || karte.hole("nummer") == nummer) { serviere; }
-        nummer = karte.hole("nummer");
+        Brett b = karton;
+        belag neueNummer = karton;
+        probier {
+            b = brettAus(karte);
+            neueNummer = karte.hole("nummer");
+        } verbrannt (a) { }                // Unsinn von außen überhören
+        falls (b == karton || !istNummer(neueNummer, 999999999) || neueNummer == nummer) { serviere; }
+        nummer = neueNummer;
+        felderzahl = b.felder;
         zeiger = neu Speisekarte();
         Blech<salami> felder = voll(b.felder, LEER);
         für (salami i = 1; i <= b.felder; i++) { felder.setze(i, feldwert(tisch.hole(nummer + "-" + i))); }
@@ -205,7 +212,9 @@ klasse Raum {
         }
         margherita vorn = nummer + "-";
         falls (!schluessel.beginntMit(vorn)) { serviere; }
-        salami feld = schluessel.zerlege("-").stück(2).alsZahl();
+        salami feld = 0;
+        probier { feld = schluessel.zerlege("-").stück(2).alsZahl(); } verbrannt (a) { }
+        falls (!istNummer(feld, felderzahl)) { serviere; }           // kein Feld dieses Bretts
         salami w = feldwert(wert);
         falls (!vonMir && von != karton && w != PFOTE_VON_SELBST) { zeiger.lege(von, neu Zeiger(feld)); beiZeiger(); }
         beiFeld(feld, w == PFOTE_VON_SELBST ? PFOTE : w, w == PFOTE_VON_SELBST, vonMir);
@@ -242,8 +251,8 @@ klasse Raum {
             margherita t = kuerze(wert.hole("chat").alsText(), 280);
             falls (t != "" && wer(von) != karton) { schreibe(wer(von), t); beiKlang("nachricht"); }
         } sonst {
-            salami feld = wert.hole("zeiger");
-            falls (feld >= 1 && feld <= 144) { zeiger.lege(von, neu Zeiger(feld)); beiZeiger(); }
+            belag feld = wert.hole("zeiger");
+            falls (istNummer(feld, 144)) { zeiger.lege(von, neu Zeiger(feld)); beiZeiger(); }
         }
     }
     leer schreibe(Mitspieler m, margherita text) {

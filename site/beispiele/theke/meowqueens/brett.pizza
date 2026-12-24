@@ -89,6 +89,16 @@ klasse Brett {
     }
 }
 
+// Ganze Zahl von 1 bis `bis`? Für Werte, die von anderen kommen.
+diavolo istNummer(belag w, salami bis) {
+    probier {
+        salami i = w;
+        serviere (i >= 1 && i <= bis && i == i.ganz());
+    } verbrannt (a) {
+        serviere (nein);
+    }
+}
+
 // Liest ein Brett aus dem Raum. Was nicht passt, gibt karton – fremden Daten traut man nicht blind.
 Brett brettAus(Speisekarte<margherita, salami> k) {
     probier {
@@ -96,9 +106,9 @@ Brett brettAus(Speisekarte<margherita, salami> k) {
         salami stufe = k.hole("stufe");
         Blech<salami> gebiet = k.hole("gebiet");
         Blech<salami> loesung = k.hole("loesung");
-        falls (!GROESSEN.enthält(n) || stufe < 1 || stufe > 4 || gebiet.länge() != n * n || loesung.länge() != n) { serviere (karton); }
-        für (salami g : gebiet) { falls (g < 1 || g > n) { serviere (karton); } }
-        für (salami s : loesung) { falls (s < 1 || s > n) { serviere (karton); } }
+        falls (!GROESSEN.enthält(n) || !istNummer(stufe, 4) || gebiet.länge() != n * n || loesung.länge() != n) { serviere (karton); }
+        für (salami g : gebiet) { falls (!istNummer(g, n)) { serviere (karton); } }
+        für (salami s : loesung) { falls (!istNummer(s, n)) { serviere (karton); } }
         serviere (neu Brett(n, gebiet, loesung, stufe));
     } verbrannt (a) {
         serviere (karton);

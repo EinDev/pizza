@@ -182,6 +182,38 @@ test("Regelverstöße enden mit dem richtigen Close-Code", async (t) => {
   assert.equal(d.tisch.konto.bytes, 0);
 });
 
+test("halbe Nachrichten: ein Puffer statt vieler Stücke, und jede Adresse hat nur ihren Anteil am Konto", async (t) => {
+  const d = await dienst(t);
+  const raum = JSON.stringify({ v: 1, typ: "betrete", bereich: "test", code: "", profil: null, zuschauen: false });
+  const drin = async (ip) => {
+    const g = await gast(t, d, { kopf: { "X-Real-IP": ip } });
+    g.roh(rahmen(1, raum));
+    for (let i = 0; i < 300 && !g.rahmen.length; i++) await schlaf(10);
+    return g;
+  };
+  // byteweise: der belegte Speicher bleibt ein einziger, höchstens doppelt so großer Puffer
+  const a = await drin("10.0.0.1");
+  a.roh(rahmen(1, "", { laenge: 500_000 }));
+  for (let i = 0; i < 3000; i++) { a.roh(Buffer.from([32])); if (i % 10 === 0) await schlaf(0); }
+  const v = [...d.tisch.verbindungen][0];
+  for (let i = 0; i < 300 && v.teilBytes < 3000; i++) await schlaf(10);
+  assert.equal(v.teilBytes, 3000);
+  assert.equal(v.halb.length, 4096);
+  assert.equal(d.tisch.konto.bytes, 4096);
+
+  // eine Adresse füllt nur ihren Anteil; wer von anderswo kommt, schreibt weiter
+  for (let i = 0; i < 25; i++) (await drin("10.0.0.1")).roh(rahmen(1, "x".repeat(400_000), { laenge: 500_000 }));
+  for (let i = 0; i < 300 && d.tisch.jeAdresse.get(v.wo).zahl === 26; i++) await schlaf(10);
+  await schlaf(200);
+  assert.ok(d.tisch.konto.bytes <= d.tisch.konto.max / 4 + 600_000, "belegt: " + d.tisch.konto.bytes);
+  const b = await drin("10.0.0.2");
+  b.rahmen.length = 0;
+  const gross = rahmen(1, JSON.stringify({ v: 1, typ: "lege", nr: 1, paare: [["a", "y".repeat(200_000)]] }));
+  b.roh(gross.subarray(0, 100_000)); await schlaf(50); b.roh(gross.subarray(100_000));
+  for (let i = 0; i < 300 && !b.rahmen.length; i++) await schlaf(10);
+  assert.equal(b.zu, false); assert.ok(b.rahmen.length);
+});
+
 test("Teile, Pings dazwischen und einzelne Bytes ergeben eine Nachricht", async (t) => {
   const d = await dienst(t);
   const g = await gast(t, d);

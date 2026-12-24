@@ -102,7 +102,7 @@ export class Stammtisch {
     this.erlaubeAnfrage = erlaubeAnfrage;   // (adresse, art) → boolean, gleitendes Fenster des Dienstes
     this.raeume = new Map();                // "bereich/CODE" → Raum
     this.verbindungen = new Set();
-    this.jeAdresse = new Map();
+    this.jeAdresse = new Map();             // Adresse → { zahl, bytes (halbe Nachrichten), max }
     this.konto = { bytes: 0, max: 32 * 1024 * 1024 };
     this.bytes = 0;                         // Zustand aller Räume
     this.uhr = setInterval(() => this.puls(), k.stammtischPulsMs);
@@ -116,12 +116,15 @@ export class Stammtisch {
     const nein = pruefeAnfrage(req);
     if (nein) return lehneAb(socket, nein);
     if (!herkunftErlaubt(req, this.k.stammtischHerkunft)) return lehneAb(socket, { status: 403, text: "Diese Seite darf hier nicht mitspielen." });
-    const wo = adresse(ip), n = this.jeAdresse.get(wo) || 0;
+    const wo = adresse(ip), da = this.jeAdresse.get(wo), n = da ? da.zahl : 0;
     if (n >= this.k.stammtischJeIp || !this.erlaubeAnfrage(wo, "tisch-verbinden"))
       return lehneAb(socket, { status: 429, text: "Zu viele Verbindungen – bitte kurz warten.", kopf: { "Retry-After": "10" } });
     if (this.verbindungen.size >= this.k.stammtischVerbindungen) return lehneAb(socket, { status: 503, text: "Der Stammtisch ist gerade voll besetzt." });
+    // Anteil je Adresse: Wer viele Nachrichten halb liegen lässt, füllt nur seinen, nicht das Konto aller
+    const anteil = da || { zahl: 0, bytes: 0, max: this.konto.max / 4 };
+    this.jeAdresse.set(wo, anteil);
     const v = nimmAn(req, socket, kopf, {
-      maxBytes: DRAHT_VORHER, maxStau: this.k.stammtischStauBytes, konto: this.konto, jetzt: this.jetzt,
+      maxBytes: DRAHT_VORHER, maxStau: this.k.stammtischStauBytes, konto: this.konto, anteil, jetzt: this.jetzt,
       nachrichtenJeS: this.k.stammtischNachrichtenJeS, nachrichtenSchub: 4 * this.k.stammtischNachrichtenJeS,
       bytesJeS: this.k.stammtischBytesJeS, bytesSchub: 1024 * 1024,
     });
@@ -132,7 +135,9 @@ export class Stammtisch {
   nimm(v, wo) {
     v.wo = wo; v.gast = null; v.wiederholt = false;
     this.verbindungen.add(v);
-    this.jeAdresse.set(wo, (this.jeAdresse.get(wo) || 0) + 1);
+    const anteil = this.jeAdresse.get(wo) || { zahl: 0, bytes: 0, max: Infinity };
+    anteil.zahl++;
+    this.jeAdresse.set(wo, anteil);
     // wer nicht gleich einen Raum betritt, belegt keinen Platz
     v.frist = setTimeout(() => v.schliesse(1008, "Kein Raum betreten"), this.k.stammtischFristMs);
     v.frist.unref();
@@ -145,8 +150,7 @@ export class Stammtisch {
     v.beiEnde = () => {
       clearTimeout(v.frist);
       this.verbindungen.delete(v);
-      const m = this.jeAdresse.get(wo) - 1;
-      if (m > 0) this.jeAdresse.set(wo, m); else this.jeAdresse.delete(wo);
+      if (--anteil.zahl === 0) this.jeAdresse.delete(wo);
       if (v.gast) this.geht(v.gast);
     };
   }

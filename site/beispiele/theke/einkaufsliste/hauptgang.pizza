@@ -32,7 +32,7 @@ dabei.binde("text", () -> "Dabei: " + tisch.gaeste().belege(g -> g.hole("profil"
 leer zeichne() {
     waren.leeren();
     für (margherita w : tisch.schlüssel()) {
-        Haken h = neu Haken(w, tisch.hole(w));
+        Haken h = neu Haken(w, tisch.hole(w) == ja);           // Fremde können alles Mögliche ablegen: Nur ja ist ja
         h.beiAenderung(an -> { tisch.lege(w, an); });
         waren.hinzu(h);
     }
@@ -47,7 +47,7 @@ leer schreibe(margherita wer, margherita was) {
 }
 tisch.beiNachricht((was, von) -> {
     für (Speisekarte<margherita, margherita> g : tisch.gaeste()) {
-        falls (g.hole("id") == von) { schreibe(g.hole("profil"), was); }
+        falls (g.hole("id") == von) { schreibe("" + g.hole("profil"), "" + was); }
     }
 });
 
@@ -71,7 +71,7 @@ ware.beiEnter(w -> {
     falls (!w.trimme().istLeer()) { tisch.legeWennFrei(w.trimme(), nein); }   // steht sie schon da, bleibt sie, wie sie ist
 });
 aufraeumen.beiKlick(() -> {
-    für (margherita w : tisch.schlüssel()) { falls (tisch.hole(w)) { tisch.entferne(w); } }
+    für (margherita w : tisch.schlüssel()) { falls (tisch.hole(w) == ja) { tisch.entferne(w); } }
 });
 text.beiEnter(t -> {
     text.setzeWert("");

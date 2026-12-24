@@ -59,11 +59,12 @@ class Eimer {
  * `beiNachricht(text)`, `beiEnde()` (genau einmal, wenn die Verbindung weg ist).
  */
 export class Verbindung {
-  constructor(socket, { maxBytes, maxStau, konto = { bytes: 0, max: Infinity }, nachrichtenJeS, nachrichtenSchub, bytesJeS, bytesSchub, jetzt = Date.now }) {
+  constructor(socket, { maxBytes, maxStau, konto = { bytes: 0, max: Infinity }, anteil = { bytes: 0, max: Infinity }, nachrichtenJeS, nachrichtenSchub, bytesJeS, bytesSchub, jetzt = Date.now }) {
     this.socket = socket;
     this.maxBytes = maxBytes;
     this.maxStau = maxStau;
-    this.konto = konto;                // halbe Nachrichten aller Verbindungen zusammen
+    this.konto = konto;                // belegter Speicher halber Nachrichten, alle Verbindungen zusammen
+    this.anteil = anteil;              // … und nur die derselben Adresse
     this.beiNachricht = null;
     this.beiEnde = null;
     this.jetzt = jetzt;
@@ -72,7 +73,7 @@ export class Verbindung {
     this.zu = false;                   // Socket weg
     this.puffer = LEER;                // ungelesene Bytes (höchstens ein Stück vom Socket plus ein halber Kopf)
     this.kopf = null;                  // { fin, op, laenge, maske, gelesen }
-    this.teile = []; this.teilBytes = 0; this.teilZahl = 0; this.inNachricht = false;
+    this.halb = LEER; this.teilBytes = 0; this.teilZahl = 0; this.inNachricht = false;
     this.steuer = [];
     this.anzahl = new Eimer(nachrichtenJeS, nachrichtenSchub, jetzt);
     this.menge = new Eimer(bytesJeS, bytesSchub, jetzt);
@@ -91,7 +92,27 @@ export class Verbindung {
   }
 
   /** Angefangene Nachricht vergessen. */
-  leere() { this.konto.bytes -= this.teilBytes; this.teile = []; this.teilBytes = 0; this.inNachricht = false; }
+  leere() { this.belege(LEER); this.teilBytes = 0; this.inNachricht = false; }
+  /** Puffer der halben Nachricht tauschen; gezählt wird, was er wirklich belegt. */
+  belege(neu) {
+    const mehr = neu.length - this.halb.length;
+    this.konto.bytes += mehr; this.anteil.bytes += mehr;
+    this.halb = neu;
+  }
+  /**
+   * Stück anhängen. Ein einziger, sich verdoppelnder Puffer: Wer seine Nachricht byteweise schickt, bekommt nicht je Byte
+   * ein Objekt; und angekündigte, nie geschickte Bytes kosten nichts.
+   */
+  haengeAn(stueck) {
+    const n = this.teilBytes + stueck.length;
+    if (n > this.halb.length) {
+      const neu = Buffer.allocUnsafeSlow(Math.max(n, Math.min(this.maxBytes, Math.max(2 * this.halb.length, 1024))));
+      this.halb.copy(neu, 0, 0, this.teilBytes);
+      this.belege(neu);
+    }
+    stueck.copy(this.halb, this.teilBytes);
+    this.teilBytes = n;
+  }
 
   weg() {
     if (this.zu) return;
@@ -136,12 +157,12 @@ export class Verbindung {
       const k = this.kopf, n = Math.min(this.puffer.length, k.laenge - k.gelesen);
       if (n > 0) {
         const stueck = Buffer.from(this.puffer.subarray(0, n));   // eigene Kopie: hier wird demaskiert
-        this.puffer = this.puffer.subarray(n);
+        this.puffer = n < this.puffer.length ? this.puffer.subarray(n) : LEER;
         for (let i = 0; i < n; i++) stueck[i] ^= k.maske[(k.gelesen + i) & 3];
         k.gelesen += n;
-        if (k.op >= 8) this.steuer.push(stueck); else if (this.offen) { this.teile.push(stueck); this.teilBytes += n; this.konto.bytes += n; }
+        if (k.op >= 8) this.steuer.push(stueck); else if (this.offen) this.haengeAn(stueck);
       }
-      if (k.gelesen < k.laenge) { if (this.offen && this.konto.bytes > this.konto.max) this.falsch(1013, "Überlastet"); return; }
+      if (k.gelesen < k.laenge) { if (this.offen && (this.konto.bytes > this.konto.max || this.anteil.bytes > this.anteil.max)) this.falsch(1013, "Überlastet"); return; }
       this.kopf = null;
       this.rahmenFertig(k);
       this.bremse(k.laenge);
@@ -223,7 +244,7 @@ export class Verbindung {
       return;
     }
     if (!k.fin) return;
-    const b = Buffer.concat(this.teile, this.teilBytes);
+    const b = this.halb.subarray(0, this.teilBytes);     // bleibt nach leere() gültig
     this.leere();
     if (!this.offen) return;
     let text;
