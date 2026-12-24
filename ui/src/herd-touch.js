@@ -170,3 +170,11 @@ export function erstelleTouchSteuerung({ inhalt, sende, springen = false }) {
     },
   };
 }
+
+/** neu Herd(fuellen: ja): Das angegebene Spielfeld bleibt ganz sichtbar, eine Seite wächst, bis es das Ziel (Gerätepixel) füllt –
+ *  höchstens 4096, dann bleiben Ränder (gleich in host/src/herd_fenster.rs). */
+export function fuellendesFeld(basis, b, h) {
+  const s = Math.min(b / basis.breite, h / basis.hoehe);
+  const seite = (x, min) => Math.min(4096, Math.max(min, Math.round(x / s)));
+  return { breite: seite(b, basis.breite), hoehe: seite(h, basis.hoehe) };
+}

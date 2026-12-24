@@ -7,7 +7,7 @@
 // herd/fenster, überträgt das Canvas und reicht Eingaben weiter. Rückfall ohne OffscreenCanvas/rAF im Worker: dieselbe Glut
 // (js/herd/zeichner.js) im Hauptthread. Kein WebGPU und kein WebGL2 → Meldung, das Programm bekommt „geschlossen“.
 
-import { erstelleFingerpaar, erstelleTouchSteuerung } from "./herd-touch.js";
+import { erstelleFingerpaar, erstelleTouchSteuerung, fuellendesFeld } from "./herd-touch.js";
 
 const KEIN_KONTEXT = "Dieser Browser kann weder WebGPU noch WebGL2 – der Herd braucht eines davon.";
 const PUFFER_BYTES = 16 + 8192;
@@ -157,6 +157,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
   let r = null;                // aktueller Renderer
   let portDa = null;           // Promise<MessagePort>: Port ist (wieder) bei der Seite
   let feld = { breite: 640, hoehe: 360 };
+  let basis = null;          // angegebenes Spielfeld bei fuellen: ja, sonst null
   let nr = 0;
   let fangWunsch = false;      // Programm will die Maus fangen (herd.mausFangen) – der nächste Klick ins Bild fängt sie
 
@@ -285,7 +286,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     canvas.setAttribute("aria-label", "Herd-Spielfeld");
     // Handy: das Canvas ist nur so groß wie das eingepasste Spielfeld (leere Ränder kosten sonst Speicher und Rechenzeit)
     const sparsam = istTouchGeraet() && !kontext.manuell;
-    inhalt.classList.toggle("herd-spar", sparsam);
+    inhalt.classList.toggle("herd-spar", sparsam && !basis);
     canvas.style.setProperty("--herd-seiten", String(feld.breite / feld.hoehe));
     inhalt.appendChild(canvas);
     let statusEl = null;
@@ -305,6 +306,12 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
     };
     rr.sende = sende;
     zeigeTouch();
+    // fuellen: ja – das Spielfeld wächst mit dem Canvas; das Programm erfährt es im nächsten Takt
+    const fuelle = (pb, ph) => {
+      if (!basis || !(pb > 0 && ph > 0)) return;
+      feld = fuellendesFeld(basis, pb, ph);
+      sende({ typ: "feld", breite: feld.breite, hoehe: feld.hoehe });
+    };
     const hoere = (el, typ, fn, opt) => { el.addEventListener(typ, fn, opt); rr.hoerer.push([el, typ, fn]); };
 
     // Eingabe nur bei Fokus (Canvas fokussierbar); ohne Wiederholungen; Fokusverlust = alles losgelassen. Losgelassen wird
@@ -408,6 +415,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
         const [nb, nh] = geraetePixel(canvas, eintraege[0], sparsam);
         if (rr.worker) rr.worker.postMessage({ typ: "groesse", breite: nb, hoehe: nh });
         else if (rr.zeichner) rr.zeichner.groesse(nb, nh);
+        fuelle(nb, nh);
       });
       try { rr.beobachter.observe(canvas, { box: "device-pixel-content-box" }); } catch (e) { rr.beobachter.observe(canvas); }
     }
@@ -423,6 +431,7 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
         const off = canvas.transferControlToOffscreen();
         portDa = null;
         w.postMessage({ typ: "start", canvas: off, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam }, [off, port]);
+        fuelle(b, h);
         if (document.visibilityState === "hidden") pausiere();   // schon beim Öffnen verdeckt
         return;
       }
@@ -433,8 +442,9 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
       canvas, puffer: kontext.puffer, port, breite: Math.max(1, b), hoehe: Math.max(1, h), wasmUrl: "js/herd/glut_bg.wasm", manuell: !!kontext.manuell, messung: !!kontext.messung, sparsam,
       melde: (n) => melde(rr, n),
     });
-    if (rr.aus) rr.zeichner.stopp();
-    else if (document.visibilityState === "hidden") pausiere();
+    if (rr.aus) { rr.zeichner.stopp(); return; }
+    fuelle(b, h);
+    if (document.visibilityState === "hidden") pausiere();
   }
 
   /** Programme mit Mausfang (Ich-Perspektive) bekommen auf Touch-Geräten Laufknüppel und Umsehen per Wischen. */
@@ -445,8 +455,10 @@ export function erstelleHerdAnzeige({ vorschau, vollbild = false, beiMeldung = n
 
   function oeffne(info) {
     const titel = info.titel ? String(info.titel) : "Herd";
-    feld = { breite: Number(info.breite) || 640, hoehe: Number(info.hoehe) || 360 };
     const warOffen = vorschau.offen && r;
+    const angabe = { breite: Number(info.breite) || 640, hoehe: Number(info.hoehe) || 360 };
+    basis = info.fuellen === true ? angabe : null;
+    if (!basis || !warOffen) feld = angabe;
     const inhalt = vorschau.herd({ titel, breite: feld.breite, hoehe: feld.hoehe });
     if (warOffen) return;
     nr++;

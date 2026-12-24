@@ -193,18 +193,21 @@ impl Kern {
             if self.welt.is_some() {
                 return Err(fehler::welt_doppelt());
             }
-            for (n, v) in [("breite", breite), ("hoehe", hoehe)] {
-                if !ganz(v) {
-                    return Err(fehler::herd_ganz(n, v));
-                }
-                if !(64.0..=4096.0).contains(&v) {
-                    return Err(fehler::herd_bereich(n, v));
-                }
-            }
+            feldgroesse(breite, hoehe)?;
             let t = String::from(utf8(titel)?);
             self.welt = Some(Welt::neu(breite as u32, hoehe as u32, t, ARTEN));
             self.gesendet = Gesendet::default();
             self.klangbild = Default::default();
+            Ok(0)
+        })();
+        self.ri(e)
+    }
+    /// Neue Spielfeldgröße (H-K30, `neu Herd(fuellen: ja)`); Prüfung wie `welt_neu`.
+    pub fn welt_groesse(&mut self, breite: f64, hoehe: f64) -> i32 {
+        let e = (|| {
+            feldgroesse(breite, hoehe)?;
+            let w = self.w()?;
+            (w.breite, w.hoehe) = (breite as u32, hoehe as u32);
             Ok(0)
         })();
         self.ri(e)
@@ -1414,6 +1417,19 @@ fn texte(b: &[u8]) -> Erg<Vec<&str>> {
         i += n;
     }
     Ok(v)
+}
+
+/// Spielfeld: ganzzahlig 64 … 4096.
+fn feldgroesse(breite: f64, hoehe: f64) -> Erg<()> {
+    for (n, v) in [("breite", breite), ("hoehe", hoehe)] {
+        if !ganz(v) {
+            return Err(fehler::herd_ganz(n, v));
+        }
+        if !(64.0..=4096.0).contains(&v) {
+            return Err(fehler::herd_bereich(n, v));
+        }
+    }
+    Ok(())
 }
 
 /// Kanonischer Szenenzustand → FNV-1a 64.

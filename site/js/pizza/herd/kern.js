@@ -166,8 +166,9 @@ function herdSchema(modul, kern) {
 
 // ---------- Objekte (Handles) ----------
 class HerdWelt {
-  constructor(titel, breite, hoehe) {
+  constructor(titel, breite, hoehe, fuellen) {
     this.titel = titel; this.breite = breite; this.hoehe = hoehe;
+    this.fuellen = fuellen; this.basisBreite = breite; this.basisHoehe = hoehe;   // fuellen: Spielfeld wächst mit dem Fenster (K-212)
     this.offen = false; this.bildnummer = 0; this.schliessen = false; this.imRueckruf = false;
     this.uhrBasis = 0;   // Uhr.jetzt() bei „neu Herd“ (Sekunden)
     this.pause = 0; this.zuSeit = null;   // Klangzeit ohne Fenster (K-181): Summe bisheriger Pausen, Uhrstand beim Zugehen (Sekunden)

@@ -3213,6 +3213,15 @@ WebView. Wie kommen sie ins Programm?
 - In `backe` gelesen gilt die Lage vor den Systemen dieses Takts: Bewegt eine `Leine` die Kamera, hinkt das Schild einen Takt nach. In `Kniff.takt()` geschrieben, passt es genau.
 - **Betroffen:** SPEC §18.6, HERD.md §11.1/§13, `herd/kern/src/komponenten/peilung.rs`, `strahl.rs`, `kern.wasm`, `schema.json`. **Status:** umgesetzt.
 
+### K-212 Herd: Spielfeld füllt das Fenster (`fuellen: ja`)
+- **Frage:** Handys haben jedes Seitenverhältnis; das feste Spielfeld lässt Ränder. K-198/K-199 gelten nur für die Theke.
+- **Entscheidung:** `neu Herd(…, fuellen: ja)`. Die angegebene Fläche bleibt ganz sichtbar, eine Seite wächst (wie Unitys Canvas Scaler „Expand“), höchstens bis 4096. Dreht
+  man das Handy, bleibt also die Höhe stehen und die Breite wächst; so fällt nie etwas Angegebenes aus dem Bild.
+- Die Größe ist Eingabe: `"feld":[b,h]` im `takt`, nur bei Änderung. Damit bleibt jeder Lauf aus seinen Ereignissen wiederholbar. Ohne `fuellen` ändert sich kein Ereignis und kein Hash.
+- `sicht` der Kamera bleibt der senkrechte Winkel: Wird das Feld höher, zeigt 3D seitlich weniger. Wer das nicht will, rechnet `sicht` in `backe` aus `breite()/hoehe()`.
+- Android spart Kamera-Ausschnitt und Titelleiste weiter aus. `--bilder` (Offscreen) zeichnet in der angegebenen Größe.
+- **Betroffen:** SPEC §18.1/§18.7, HOST-ABI §2 (Import `welt_groesse`), Kern, Interpreter, Laufzeit, `zeichner.js`, `ui/src/herd.js`, `host/src/herd_fenster.rs`, `host/android`. **Status:** umgesetzt.
+
 ## Offene Umsetzungen (Aufträge für andere Agents)
 
 | Nr. | Datei(en) | Was | Testfall |

@@ -8486,8 +8486,9 @@
 
   // ---------- Objekte (Handles) ----------
   class HerdWelt {
-    constructor(titel, breite, hoehe) {
+    constructor(titel, breite, hoehe, fuellen) {
       this.titel = titel; this.breite = breite; this.hoehe = hoehe;
+      this.fuellen = fuellen; this.basisBreite = breite; this.basisHoehe = hoehe;   // fuellen: Spielfeld wächst mit dem Fenster (K-212)
       this.offen = false; this.bildnummer = 0; this.schliessen = false; this.imRueckruf = false;
       this.uhrBasis = 0;   // Uhr.jetzt() bei „neu Herd“ (Sekunden)
       this.pause = 0; this.zuSeit = null;   // Klangzeit ohne Fenster (K-181): Summe bisheriger Pausen, Uhrstand beim Zugehen (Sekunden)
@@ -8861,7 +8862,7 @@
       const k = this.hk;
       this.herdI(k.e.welt_titel(k.text(titel), k.len));
       h.titel = titel;
-      if (h.offen) this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
+      if (h.offen) this.herdFenster(h);
       return h;
     },
     'breite': function (h) { return h.breite; },
@@ -9316,8 +9317,10 @@
         let b = arg(pos, ben, 1, 'breite'), ho = arg(pos, ben, 2, 'hoehe');
         b = b === undefined || b === null ? 640 : (typeof b === 'number' ? b : this.ganzzahl(b, 'Herd(breite: …)'));
         ho = ho === undefined || ho === null ? 360 : (typeof ho === 'number' ? ho : this.ganzzahl(ho, 'Herd(hoehe: …)'));
+        const fu = arg(pos, ben, 3, 'fuellen');
+        const fuellen = fu === undefined || fu === null ? false : this.bool(fu);
         this.herdI(e.welt_neu(b, ho, k.text(titel), k.len));
-        this.herd = new HerdWelt(titel, b, ho);
+        this.herd = new HerdWelt(titel, b, ho, fuellen);
         this.herd.uhrBasis = (this.schritte + this.offset) / 1000;   // Zeitbasis der Spuren von vor dem Herd (klangJetzt)
         return this.herd;
       }
@@ -9514,11 +9517,17 @@
       this.emit(ev);
       if (this.onHerd !== null) { try { this.onHerd(art, daten); } catch (x) { /* Renderer-Fehler ignorieren */ } }
     },
+    /** Ereignis „fenster“ (Öffnen, setzeTitel): immer die angegebene Größe; fuellen steht nur dabei, wenn verlangt. */
+    herdFenster(h) {
+      const daten = { titel: h.titel, breite: h.basisBreite, hoehe: h.basisHoehe };
+      if (h.fuellen) daten.fuellen = true;
+      this.herdSende('fenster', daten);
+    },
     herdOeffne(h) {
       if (h.zuSeit !== null) { h.pause += (this.schritte + this.offset) / 1000 - h.zuSeit; h.zuSeit = null; }   // K-181
       h.offen = true;
       this.hk.e.paket_voll();     // neues Fenster: das nächste Paket enthält wieder alle Ressourcen
-      this.herdSende('fenster', { titel: h.titel, breite: h.breite, hoehe: h.hoehe });
+      this.herdFenster(h);
     },
     // Fenster zu (schliesse, vom Nutzer geschlossen, Programmende): Schalle in Schleife aus, gesammelte Klang-Ereignisse hinaus (K-153);
     // der Mausfang endet mit dem Fenster (SPEC §18.3)
@@ -9568,6 +9577,12 @@
       const r = ev.rad;
       h.rad = typeof r === 'number' && isFinite(r) ? r : 0;
       if (typeof ev.gefangen === 'boolean') h.gefangen = ev.gefangen;
+      // neue Spielfeldgröße (nur mit fuellen: ja; fehlt/ungültig → unverändert)
+      const g = ev.feld, gut = (x) => typeof x === 'number' && Number.isInteger(x) && x >= 64 && x <= 4096;
+      if (h.fuellen && Array.isArray(g) && g.length === 2 && gut(g[0]) && gut(g[1]) && (g[0] !== h.breite || g[1] !== h.hoehe)) {
+        this.herdI(this.hk.e.welt_groesse(g[0], g[1]));
+        h.breite = g[0]; h.hoehe = g[1];
+      }
     },
     // Rückruf aus der Spielschleife (fn oder Kniff-Phase): schliesse() wirkt danach, Panik beendet sofort (kein schliesse)
     herdRueckruf(h, f) {

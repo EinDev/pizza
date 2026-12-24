@@ -129,6 +129,7 @@
     var tStart = jetzt(), anlauf = { typ: "anlauf", bereitMs: 0, bilder: [] }, tVorher = 0;
     var gehalten = new Set(), kurz = new Set(), maus = [0, 0], knoepfe = 0, knoepfeKurz = 0;
     var bewegung = [0, 0], rad = 0, gefangen = false, gefangenGemeldet = false;   // Mausfang (SPEC §18.3)
+    var feldNeu = null;          // neue Spielfeldgröße für den nächsten Takt (fuellen, SPEC §18.1)
     var statT = jetzt(), statBilder = 0, letzteStat = null, letzteBildnr = 0;
     // Messung (o.messung, nur Messläufe): je rAF ein Eintrag, gemeldet ~1×/s als {typ:"messung", bilder:[…]}
     var mess = o.messung ? [] : null, messT = 0, tAnfrage = 0, tEmpfang = 0, paketBytes = 0;
@@ -163,9 +164,11 @@
       if (bewegung[0] !== 0 || bewegung[1] !== 0) nachricht.bewegung = [bewegung[0], bewegung[1]];
       if (rad !== 0) nachricht.rad = rad;
       if (gefangen !== gefangenGemeldet) { nachricht.gefangen = gefangen; gefangenGemeldet = gefangen; }
+      if (feldNeu) nachricht.feld = feldNeu;
       knoepfeKurz = 0; bewegung = [0, 0]; rad = 0;
       var bytes = kodierer.encode(JSON.stringify(nachricht));
-      if (bytes.length > daten.length) bytes = kodierer.encode(JSON.stringify({ typ: "takt", anzahl: anzahl }));
+      if (bytes.length > daten.length) bytes = kodierer.encode(JSON.stringify(feldNeu ? { typ: "takt", anzahl: anzahl, feld: feldNeu } : { typ: "takt", anzahl: anzahl }));
+      feldNeu = null;
       daten.set(bytes);
       Atomics.store(ctrl, 2, bytes.length);
       Atomics.add(ctrl, 0, 1);
@@ -301,6 +304,8 @@
         rad += e.wert;
       } else if (e.typ === "gefangen") {
         gefangen = e.an === true;
+      } else if (e.typ === "feld" && isFinite(e.breite) && isFinite(e.hoehe)) {
+        feldNeu = [e.breite, e.hoehe];
       } else if (e.typ === "loslassen") {
         gehalten.clear(); knoepfe = 0;
       }

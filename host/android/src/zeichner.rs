@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use herd_glut::wgpu::{Backends, DeviceType};
 use herd_glut::{adapter_arten, Adapter, FensterHandle, Glut, Optionen as GlutOptionen, Ziel};
-use pizzahost::herd_fenster::{spielfeld_punkt, AnFenster, Eingabe, Taktgeber, GESCHLOSSEN};
+use pizzahost::herd_fenster::{fuellendes_feld, spielfeld_punkt, AnFenster, Eingabe, Taktgeber, GESCHLOSSEN};
 
 use crate::lauf::{panik_text, Ansicht, Lauf};
 use crate::post::art;
@@ -186,6 +186,8 @@ pub struct Zeichner<G: Grafik> {
     /// … und die Grafik dazu steht
     bereit: bool,
     feld: (f64, f64),
+    /// Angegebenes Spielfeld bei `fuellen: ja`.
+    basis: Option<(f64, f64)>,
     titel: String,
     /// `herd.mausFangen`: Wunsch des Programms
     fang: bool,
@@ -220,6 +222,7 @@ impl<G: Grafik> Zeichner<G> {
             offen: false,
             bereit: false,
             feld: (640.0, 360.0),
+            basis: None,
             titel: String::new(),
             fang: false,
             springen: false,
@@ -277,7 +280,9 @@ impl<G: Grafik> Zeichner<G> {
     }
 
     fn melde_fenster(&self) {
-        self.lauf.post.sende_stand(art::FELD, 0, (self.feld.0 / self.feld.1).to_string());
+        // 0 = die Fläche füllt die Ansicht (`lage.rs`)
+        let seiten = if self.basis.is_some() { 0.0 } else { self.feld.0 / self.feld.1 };
+        self.lauf.post.sende_stand(art::FELD, 0, seiten.to_string());
         self.lauf.post.sende_stand(art::TITEL, 0, self.titel.clone());
     }
 
@@ -287,12 +292,14 @@ impl<G: Grafik> Zeichner<G> {
 
     fn nachricht(&mut self, n: AnHerd, jetzt: Instant) {
         match n {
-            AnHerd::Programm(AnFenster::Fenster { titel, breite, hoehe }) => {
+            AnHerd::Programm(AnFenster::Fenster { titel, breite, hoehe, fuellen }) => {
                 self.schliesse();
                 self.offen = true;
                 self.feld = (breite.max(1.0), hoehe.max(1.0));
+                self.basis = fuellen.then_some(self.feld);
                 self.takt.zuruecksetzen();
                 self.eingabe = Eingabe::default();
+                self.fuelle();
                 (self.ausstehend, self.gezeigt, self.lief) = (false, false, false);
                 self.regler = Regler::default();
                 self.grafik.pixel3d(self.regler.pixel());
@@ -346,6 +353,7 @@ impl<G: Grafik> Zeichner<G> {
             AnHerd::Programm(AnFenster::Fertig(_)) => {}
             AnHerd::Flaeche(f, groesse) => {
                 self.flaeche = Some((f.clone(), groesse));
+                self.fuelle();
                 if !self.bereit {
                     self.oeffne();
                 } else if let Err(e) = self.grafik.flaeche(f, groesse) {
@@ -364,6 +372,7 @@ impl<G: Grafik> Zeichner<G> {
                         }
                     }
                 }
+                self.fuelle();
                 self.maus();
             }
             AnHerd::FlaecheWeg(weg) => {
@@ -399,6 +408,14 @@ impl<G: Grafik> Zeichner<G> {
             Tun::Rad(r) => self.eingabe.rad(r),
             Tun::Gefangen(an) => self.eingabe.gefangen = an,
             Tun::Loslassen => self.eingabe.loslassen(),
+        }
+    }
+
+    /// `fuellen: ja`: Spielfeld an die Fläche anpassen und dem Programm mit dem nächsten Takt melden.
+    fn fuelle(&mut self) {
+        if let (Some(basis), Some((_, g))) = (self.basis, &self.flaeche) {
+            self.feld = fuellendes_feld(basis, *g);
+            self.eingabe.feld = Some(self.feld);
         }
     }
 
@@ -612,7 +629,7 @@ mod tests {
         }
         fn offen(kaputt: bool) -> Probe {
             let mut p = Probe::neu(kaputt);
-            p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0 }));
+            p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0, fuellen: false }));
             p.an(AnHerd::Flaeche(Arc::new(Blech), (1280, 720)));
             p
         }
@@ -633,7 +650,7 @@ mod tests {
     #[test]
     fn takt_erst_mit_flaeche_und_je_bild_einer() {
         let mut p = Probe::neu(false);
-        p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0 }));
+        p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0, fuellen: false }));
         assert!(p.von.try_recv().is_err());
         p.an(AnHerd::Flaeche(Arc::new(Blech), (1280, 720)));
         assert!(p.von.try_recv().unwrap().contains("\"anzahl\":1"));
@@ -686,7 +703,7 @@ mod tests {
         for beim in ["bild", "groesse", "flaeche", "oeffne"] {
             let mut p = if beim == "oeffne" { Probe::neu(false) } else { Probe::offen(false) };
             if beim == "oeffne" {
-                p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0 }));
+                p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 640.0, hoehe: 360.0, fuellen: false }));
             } else {
                 p.von.try_recv().unwrap();
             }
@@ -781,6 +798,24 @@ mod tests {
     }
 
     #[test]
+    fn fuellen_meldet_jede_neue_groesse() {
+        let mut p = Probe::offen(false);
+        while p.von.try_recv().is_ok() {}
+        p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 360.0, hoehe: 640.0, fuellen: true }));
+        let alle = |p: &Probe| std::iter::from_fn(|| p.von.try_recv().ok()).collect::<Vec<_>>().concat();
+        let erste = alle(&p);
+        assert!(erste.contains("\"feld\":["), "gleich mit dem ersten Takt: {}", erste);
+        p.bild(1);
+        p.jetzt += Duration::from_secs(1);
+        p.an(AnHerd::Groesse(1080, 2340));
+        p.bild(2);
+        p.jetzt += Duration::from_secs(1);
+        p.an(AnHerd::Groesse(1080, 2340));
+        assert!(alle(&p).contains("\"feld\":[360,780]"));
+        assert_eq!(std::iter::from_fn(|| p.z.lauf.post.nimm()).filter(|n| n.art == art::FELD).last().unwrap().text, "0");
+    }
+
+    #[test]
     fn ruckelt_es_wird_die_3d_szene_groeber() {
         let mut p = Probe::offen(false);
         assert_eq!(*p.a.pixel.lock().unwrap(), crate::regler::START);
@@ -804,7 +839,7 @@ mod tests {
         let mut p = Probe::neu(false);
         p.z.springen = true;
         p.an(AnHerd::Programm(AnFenster::Mausfang(true)));
-        p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 1280.0, hoehe: 640.0 }));
+        p.an(AnHerd::Programm(AnFenster::Fenster { titel: "T".into(), breite: 1280.0, hoehe: 640.0, fuellen: false }));
         let stand = |p: &Probe| -> Vec<(i32, i64, String)> {
             std::iter::from_fn(|| p.z.lauf.post.nimm()).filter(|n| n.art >= 200).map(|n| (n.art, n.zahl, n.text)).collect()
         };

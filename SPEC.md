@@ -1965,7 +1965,7 @@ Die Szene lebt in der Engine (Herd-Kern, Rust); Interpreter und Wasm-Laufzeit si
 
 | Klasse | Konstruktor | Methoden |
 |---|---|---|
-| `Herd` | `(titel = "", breite: 640, hoehe: 360)` | Schleife §18.2, Eingabe §18.3, Welt und Fabriken §18.5: `backe(fn = karton)`, `schliesse()`, `titel()`, `setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
+| `Herd` | `(titel = "", breite: 640, hoehe: 360, fuellen: nein)` | Schleife §18.2, Eingabe §18.3, Welt und Fabriken §18.5: `backe(fn = karton)`, `schliesse()`, `titel()`, `setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
 | `Teil` | – (nur über Fabriken, `kopie()`) | §18.4 |
 | `Form` | `(punkte, dreiecke, glatt: nein)` | `id()`; statisch `Form.wuerfel()`, `Form.kugel(teile: 24)`, `Form.zylinder(teile: 32)`, `Form.kegel(teile: 32)`, `Form.ebene()`, `Form.ring(dicke: 0.3, teile: 32)` |
 | `Bildchen` | `(zeilen, farben: karton)` | `breite()`, `hoehe()`, `id()` |
@@ -1986,6 +1986,12 @@ Die Szene lebt in der Engine (Herd-Kern, Rust); Interpreter und Wasm-Laufzeit si
 - **Größe:** `breite`/`hoehe` ganzzahlig (`TypAnanas: Herd(breite: …) braucht eine Ganzzahl, nicht 2.5.`), 64 … 4096
   (`LaufzeitAnanas: Herd(breite: …) muss zwischen 64 und 4096 liegen, nicht 10.`); fehlend oder `karton` → Standard. `titel` nimmt die
   Textform (K-102).
+- **Fenster füllen (K-212):** Ohne `fuellen` bleibt das Spielfeld so groß wie angegeben und wird seitentreu eingepasst. Mit `fuellen: ja`
+  bleibt die angegebene Fläche ganz sichtbar, und **eine** Seite wächst, bis das Fenster gefüllt ist (höchstens 4096, danach Ränder). Ursprung
+  bleibt links oben. `breite()`/`hoehe()` liefern die aktuelle Größe, vor dem ersten Takt die angegebene. Der Renderer meldet jede neue
+  Größe im `takt`-Ereignis als `"feld":[breite,hoehe]` (ganzzahlig, 64 … 4096; sonst und ohne `fuellen` ignoriert). Sie gilt ab diesem Takt,
+  also vor `fn()`, und gehört zum Szenen-Hash. Das Ereignis `fenster` nennt immer die angegebene Größe und trägt nur dann als letztes Feld
+  `"fuellen":true`.
 - **Kern:** Herd-Programme brauchen den Herd-Kern (`site/js/herd/kern.wasm` bzw. nativ eingebaut). Fehlt er, endet der Lauf vor dem Start
   mit `{ typ: "fehler", code: "HOST", art: "intern", text: "PizzaFehler HOST: Der Herd-Kern fehlt (kern.wasm)." }`, Exit 2 (K-128).
 - **Zahlen-Parameter** verlangen salami/funghi (`TypAnanas: <methode>() braucht eine Zahl für '<parameter>', nicht <Darstellung>.`);
@@ -2249,7 +2255,7 @@ zählt. Mehrere Takte eines Ereignisses: Drücken/Loslassen nur im ersten.
 
 ### 18.7 Schnittstellen und Tests (K-134)
 
-- **Ereignisse:** `{ typ: "herd", art: "fenster", titel, breite, hoehe }`, `{ typ: "herd", art: "bild", bildnummer, szene, paket }`
+- **Ereignisse:** `{ typ: "herd", art: "fenster", titel, breite, hoehe }` (mit `fuellen: ja` dazu `fuellen: true`, K-212), `{ typ: "herd", art: "bild", bildnummer, szene, paket }`
   (`szene`/`paket` = FNV-1a-64 als 16 Hex-Ziffern über Szenenzustand und Bildpaket, vom Kern berechnet), `{ typ: "herd", art: "schliesse" }`.
   Die Bytes des Bildpakets gehen nur an `optionen.onHerd(art, daten)` (Renderer), nie in die Ereignisliste – als eigene Kopie, mit
   `optionen.herdAnsicht: true` als Ansicht in den Kern-Speicher, die nur während des Aufrufs gilt (Browser-Worker: Bildfach). `herd`-Ereignisse stehen nicht

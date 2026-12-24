@@ -169,6 +169,8 @@ pub struct Eingabe {
     gehalten: Vec<String>,
     kurz: Vec<String>,
     pub maus: (f64, f64),
+    /// Neue Spielfeldgröße für den nächsten Takt (`fuellen: ja`).
+    pub feld: Option<(f64, f64)>,
     knoepfe: u32,
     knoepfe_kurz: u32,
     bewegung: (f64, f64),
@@ -271,7 +273,7 @@ impl Eingabe {
         self.knoepfe = 0;
     }
 
-    /// `{"typ":"takt","anzahl":n,"tasten":[…],"maus":[x,y],"knoepfe":k}`, dazu nur bei Bedarf `"bewegung":[dx,dy]`,
+    /// `{"typ":"takt","anzahl":n,"tasten":[…],"maus":[x,y],"knoepfe":k}`, dazu nur bei Bedarf `"bewegung":[dx,dy]`, `"feld":[b,h]` (neue Größe bei `fuellen`),
     /// `"rad":r` (≠ 0) und `"gefangen":…` (bei Wechsel, frühestens im Takt nach dem fangenden Klick) – wie `zeichner.js`; setzt die „kurz“-Mengen und Summen zurück.
     pub fn takt_json(&mut self, anzahl: u32) -> String {
         let mut tasten: Vec<&String> = self.gehalten.iter().collect();
@@ -294,6 +296,9 @@ impl Eingabe {
         if !std::mem::take(&mut self.fang_neu) && self.gefangen != self.gefangen_gemeldet {
             s.push_str(if self.gefangen { ",\"gefangen\":true" } else { ",\"gefangen\":false" });
             self.gefangen_gemeldet = self.gefangen;
+        }
+        if let Some((b, h)) = self.feld.take() {
+            s.push_str(&format!(",\"feld\":[{},{}]", json_zahl(b), json_zahl(h)));
         }
         s.push('}');
         self.kurz.clear();
@@ -403,6 +408,14 @@ pub fn spielfeld_punkt(px: f64, py: f64, ziel: (u32, u32), feld: (f64, f64)) -> 
     let ox = (b - feld.0 * s) / 2.0;
     let oy = (h - feld.1 * s) / 2.0;
     ((px - ox) / s, (py - oy) / s)
+}
+
+/// `neu Herd(fuellen: ja)`: Das angegebene Spielfeld bleibt ganz sichtbar, eine Seite wächst, bis es das Ziel (Gerätepixel)
+/// füllt – höchstens 4096, dann bleiben Ränder (gleich in ui/src/herd-touch.js).
+pub fn fuellendes_feld(basis: (f64, f64), ziel: (u32, u32)) -> (f64, f64) {
+    let (b, h) = (ziel.0.max(1) as f64, ziel.1.max(1) as f64);
+    let s = (b / basis.0).min(h / basis.1);
+    ((b / s).round().clamp(basis.0, 4096.0), (h / s).round().clamp(basis.1, 4096.0))
 }
 
 /// Anfangsgröße des Fensters (logische Pixel): das Spielfeld, bei Bedarf seitentreu auf 90 % des Bildschirms verkleinert.
@@ -531,7 +544,8 @@ pub fn offscreen_takte(bis: u64) -> std::collections::VecDeque<String> {
 /// Vom Programm-Thread an den Hauptthread.
 #[derive(Debug)]
 pub enum AnFenster {
-    Fenster { titel: String, breite: f64, hoehe: f64 },
+    /// `fuellen`: das Spielfeld wächst mit dem Fenster (`fuellendes_feld`, SPEC §18.1).
+    Fenster { titel: String, breite: f64, hoehe: f64, fuellen: bool },
     /// `setzeTitel` am offenen Fenster.
     Titel(String),
     Bild(Vec<u8>),
@@ -549,6 +563,7 @@ pub fn anbindung(sende: impl Fn(AnFenster) + Send + 'static) -> HerdAnbindung {
                 titel: json_feld_text(json, "titel").unwrap_or_default(),
                 breite: json_feld_zahl(json, "breite").unwrap_or(640.0),
                 hoehe: json_feld_zahl(json, "hoehe").unwrap_or(360.0),
+                fuellen: json.contains("\"fuellen\":true"),
             },
             "titel" => AnFenster::Titel(json_feld_text(json, "titel").unwrap_or_default()),
             "bild" => match paket {
@@ -669,6 +684,7 @@ where
         fenster: None,
         glut: None,
         feld: (640.0, 360.0),
+        basis: None,
         takt: Taktgeber::default(),
         eingabe: Eingabe::default(),
         tasten: HashMap::new(),
@@ -696,6 +712,8 @@ struct App {
     fenster: Option<Arc<Window>>,
     glut: Option<Glut>,
     feld: (f64, f64),
+    /// Angegebenes Spielfeld bei `fuellen: ja`.
+    basis: Option<(f64, f64)>,
     takt: Taktgeber,
     eingabe: Eingabe,
     /// Gedrückte Tasten nach physischer Taste → Name beim Drücken (Loslassen trifft dieselbe Taste, auch wenn sich
@@ -728,9 +746,10 @@ fn abbruch_sofort(meldung: &str, detail: &str, debug: bool) -> ! {
 
 #[cfg(feature = "herd")]
 impl App {
-    fn oeffne(&mut self, el: &ActiveEventLoop, titel: &str, breite: f64, hoehe: f64) {
+    fn oeffne(&mut self, el: &ActiveEventLoop, titel: &str, breite: f64, hoehe: f64, fuellen: bool) {
         self.schliesse();
         self.feld = (breite.max(1.0), hoehe.max(1.0));
+        self.basis = fuellen.then_some(self.feld);
         let bildschirm = el.primary_monitor().map(|m| {
             let s = m.scale_factor().max(0.1);
             (m.size().width as f64 / s, m.size().height as f64 / s)
@@ -771,6 +790,7 @@ impl App {
         self.fenster = Some(fenster);
         self.takt.zuruecksetzen();
         self.eingabe = Eingabe::default();
+        self.fuelle(groesse);
         self.finger.los();
         self.zeiger = None;
         self.tasten.clear();
@@ -871,6 +891,14 @@ impl App {
         }
     }
 
+    /// `fuellen: ja`: Spielfeld an die Fenstergröße anpassen und dem Programm mit dem nächsten Takt melden.
+    fn fuelle(&mut self, g: PhysicalSize<u32>) {
+        if let (Some(basis), true) = (self.basis, g.width > 0 && g.height > 0) {
+            self.feld = fuellendes_feld(basis, (g.width, g.height));
+            self.eingabe.feld = Some(self.feld);
+        }
+    }
+
     fn punkt(&self, p: PhysicalPosition<f64>) -> (f64, f64) {
         let groesse = self.fenster.as_ref().map(|f| f.inner_size()).unwrap_or(PhysicalSize::new(1, 1));
         spielfeld_punkt(p.x, p.y, (groesse.width, groesse.height), self.feld)
@@ -883,7 +911,7 @@ impl ApplicationHandler<AnFenster> for App {
 
     fn user_event(&mut self, el: &ActiveEventLoop, e: AnFenster) {
         match e {
-            AnFenster::Fenster { titel, breite, hoehe } => self.oeffne(el, &titel, breite, hoehe),
+            AnFenster::Fenster { titel, breite, hoehe, fuellen } => self.oeffne(el, &titel, breite, hoehe, fuellen),
             AnFenster::Titel(t) => {
                 // Hat der Nutzer das Fenster eben geschlossen (`geschlossen` ist unterwegs), bleibt es zu.
                 if let Some(f) = self.fenster.as_ref() {
@@ -928,6 +956,7 @@ impl ApplicationHandler<AnFenster> for App {
                 if let Some(glut) = self.glut.as_mut() {
                     glut.groesse(g.width.max(1), g.height.max(1));
                 }
+                self.fuelle(g);
             }
             WindowEvent::CloseRequested => {
                 self.schliesse();
@@ -1213,6 +1242,18 @@ mod tests {
         e.raste(1.0);
         e.raste(1.0);
         assert!(e.takt_json(1).contains("\"rad\":2"));
+    }
+
+    #[test]
+    fn fuellendes_feld_laesst_die_angabe_ganz_und_waechst() {
+        let f = |ziel| fuellendes_feld((360.0, 640.0), ziel);
+        assert_eq!(f((1080, 1920)), (360.0, 640.0));
+        assert_eq!(f((1080, 2340)), (360.0, 780.0));
+        assert_eq!(f((2340, 1080)), (1387.0, 640.0));
+        assert_eq!(f((4000, 100)), (4096.0, 640.0));
+        let mut e = Eingabe { feld: Some(f((1080, 2340))), ..Default::default() };
+        assert!(e.takt_json(1).contains(",\"feld\":[360,780]"));
+        assert!(!e.takt_json(1).contains("feld"));
     }
 
     #[test]

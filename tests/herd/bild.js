@@ -78,6 +78,7 @@ const u32s = (p, n) => { const d = dv(); return Array.from({ length: n }, (_, i)
 const I = (a) => String(a | 0), F = zahl;
 const AUFZEICHNEN = {
   welt_neu: (a) => [F(a[0]), F(a[1]), textAn(a[2], a[3])],
+  welt_groesse: (a) => [F(a[0]), F(a[1])],
   welt_titel: (a) => [textAn(a[0], a[1])],
   welt_hintergrund: (a) => [textAn(a[0], a[1])],
   welt_himmel: (a) => [textAn(a[0], a[1]), a[3] ? textAn(a[2], a[3]) : textAn(a[0], a[1])],

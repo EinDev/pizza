@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { erstelleFingerpaar, knueppelTasten } from "../src/herd-touch.js";
+import { erstelleFingerpaar, fuellendesFeld, knueppelTasten } from "../src/herd-touch.js";
 
 const JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "site", "js");
 const QUELLE = fs.readFileSync(path.join(JS, "herd", "zeichner.js"), "utf8");
@@ -103,6 +103,14 @@ async function lauf({ hz, zittern = 0, latenz = 2, sekunden = 60, fach = true, s
   return { haeufigkeit: h, ueberFach, uebertragen, belegtBeimZeichnen, maxUnfertig, bildAufrufe, nummern };
 }
 
+// fuellen: ja (K-212) – die Angabe bleibt ganz, eine Seite wächst; gleiche Fälle in host/src/herd_fenster.rs
+{
+  const f = (b, h) => { const r = fuellendesFeld({ breite: 360, hoehe: 640 }, b, h); return [r.breite, r.hoehe]; };
+  assert.deepEqual(f(1080, 1920), [360, 640]);
+  assert.deepEqual(f(1080, 2340), [360, 780]);
+  assert.deepEqual(f(2340, 1080), [1387, 640]);
+  assert.deepEqual(f(4000, 100), [4096, 640]);
+}
 // 60,000 Hz mit Zittern: immer genau ein Takt je Bild
 {
   const r = await lauf({ hz: 60, zittern: 1 });

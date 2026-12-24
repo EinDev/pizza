@@ -1,0 +1,3 @@
+// Herd §18.1 / K-212: ohne fuellen bleibt das Spielfeld fest, auch wenn ein takt-Ereignis eine Größe nennt
+Herd herd = neu Herd("Fest", breite: 360, hoehe: 640);
+herd.backe(() -> { Bote.sage((herd.breite() + "×" + herd.hoehe())); });

@@ -9370,3 +9370,18 @@ mod hk29 {
         assert_eq!(lies(&mut k, c), [0.0; 4]);
     }
 }
+
+/// K-212: `welt_groesse` – wie `welt_neu` geprüft; gleiche Größe = gleicher Hash.
+#[test]
+fn welt_groesse_aendert_das_spielfeld() {
+    let mut k = Kern::default();
+    assert!(k.welt_groesse(100.0, 100.0) < 0, "erst braucht es einen Herd");
+    assert_eq!(k.welt_neu(360.0, 640.0, b"T"), 0);
+    let vorher = k.hash_szene();
+    assert_eq!(k.welt_groesse(360.0, 780.0), 0);
+    assert_eq!((k.welt_hole(1), k.welt_hole(2)), (360.0, 780.0));
+    assert_ne!(k.hash_szene(), vorher);
+    assert!(k.welt_groesse(360.5, 640.0) < 0 && k.welt_groesse(360.0, 5000.0) < 0);
+    assert_eq!(k.welt_groesse(360.0, 640.0), 0);
+    assert_eq!(k.hash_szene(), vorher);
+}

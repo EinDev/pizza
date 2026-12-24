@@ -136,7 +136,7 @@ herd.backe(() -> {
 
 | Was | API |
 |---|---|
-| Herd | `neu Herd(titel = "", breite: 640, hoehe: 360)`; `backe(fn = karton)`, `schliesse()`, `titel()`/`setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
+| Herd | `neu Herd(titel = "", breite: 640, hoehe: 360, fuellen: nein)` (`fuellen: ja`: Spielfeld wächst mit dem Fenster, K-212); `backe(fn = karton)`, `schliesse()`, `titel()`/`setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
 | Eingabe | `taste(n)`, `gedrueckt(n)`, `losgelassen(n)`, `mausX()`, `mausY()`, `maus(k = 1)`, `klick(k = 1)`; Mausfang `mausFangen(an = ja)`, `mausGefangen()`, Rohbewegung `mausDX()`/`mausDY()`, `mausrad()` (K-155); Tasten auch `Umschalt`, `Strg`, `Alt` |
 | Welt | `hintergrund(f)`, `himmel(oben, unten = oben)`, `umgebung(f, staerke: 0.35)`, `nebel(f, von, bis)`, `kamera()` → Kamera-Teil, `sonne()` → Sonnen-Teil |
 | Teile 2D | `herd.rechteck(x, y, b, h, farbe:, rundung: 0, umriss: 0)`, `herd.kreis(x, y, r, farbe:, umriss: 0)`, `herd.text(t, x, y, groesse: 16, farbe: "ofen", ausrichtung: "links")`, `herd.bild(bildchen, x, y, groesse: 1)`, `herd.gruppe(x = 0, y = 0)` |

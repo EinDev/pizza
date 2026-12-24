@@ -1,0 +1,12 @@
+// Herd §18.1 / K-212: neu Herd(fuellen: ja) – das Spielfeld wächst mit dem Fenster. Die Größe kommt mit dem takt-Ereignis ("feld"),
+// ungültige Angaben zählen nicht; das fenster-Ereignis trägt immer die angegebene Größe; Peilung rechnet mit der neuen
+Herd herd = neu Herd("Füllen", breite: 360, hoehe: 640, fuellen: ja);
+Teil leiste = herd.rechteck(0, 0, 360, 40, farbe: "tomate");
+Peilung p = herd.raum(0, 0, 0).mit(neu Peilung());
+herd.backe(() -> {
+  leiste.setzeLage(herd.breite() / 2, herd.hoehe() - 20);
+  Bote.sage((herd.bildnummer() + ": " + herd.breite() + "×" + herd.hoehe() + ", Mitte " + p.bildX().runden(1) + " " + p.bildY().runden(1)));
+  falls (herd.bildnummer() == 3) { herd.setzeTitel("Neu"); }
+});
+Bote.sage((herd.breite() + "×" + herd.hoehe()));
+probier { neu Herd("x", fuellen: 1); } verbrannt (Ananas a) { Bote.sage((a.typ() + ": " + a.nachricht())); }

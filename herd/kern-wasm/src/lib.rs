@@ -182,6 +182,7 @@ mod wasm {
         fn melde_typfehler(typ: i32, feld: i32, p: i32, l: i32) -> i32 { k().melde_typfehler(typ, feld, b(p, l)) }
 
         fn welt_neu(breite: f64, hoehe: f64, p: i32, l: i32) -> i32 { k().welt_neu(breite, hoehe, b(p, l)) }
+        fn welt_groesse(breite: f64, hoehe: f64) -> i32 { k().welt_groesse(breite, hoehe) }
         fn welt_titel(p: i32, l: i32) -> i32 { k().welt_titel(b(p, l)) }
         fn welt_hintergrund(p: i32, l: i32) -> i32 { k().welt_hintergrund(b(p, l)) }
         fn welt_himmel(op: i32, ol: i32, up: i32, ul: i32) -> i32 { k().welt_himmel(b(op, ol), b(up, ul)) }

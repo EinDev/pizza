@@ -419,6 +419,38 @@ e2e("Herd: zwei Finger sind das Mausrad", { timeout: 90_000 }, async ({ page, oe
   await warteLaufEnde(page);
 });
 
+// fuellen: ja (K-212): das Canvas füllt die Vorschau, das Programm kennt die neue Größe, auch nach dem Drehen; Tippen trifft
+const FUELL_PROG = [
+  'Herd herd = neu Herd("Füllen", breite: 360, hoehe: 640, fuellen: ja);',
+  'salami b = 0;',
+  'herd.backe(() -> {',
+  '    falls (herd.breite() + herd.hoehe() != b) { b = herd.breite() + herd.hoehe(); Bote.sage("feld " + herd.breite() + " " + herd.hoehe() + " ende"); }',
+  '    falls (herd.klick()) { Bote.sage("klick " + Mathe.runden(herd.mausX() - herd.breite()) + " " + Mathe.runden(herd.mausY() - herd.hoehe()) + " ende"); }',
+  '});',
+].join("\n");
+e2e("Herd: fuellen – Spielfeld ohne Ränder", { timeout: 90_000 }, async ({ page, oeffne }) => {
+  await page.setViewport({ width: 412, height: 915, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await oeffne();
+  await setzeCode(page, FUELL_PROG);
+  await strg(page, "Enter");
+  await page.waitForFunction((sel) => Number(document.querySelector(sel)?.dataset.bild || 0) > 5, { timeout: 20_000, polling: 100 }, CANVAS);
+  const pruefe = async () => {
+    const m = await page.$eval(CANVAS, (c) => { const r = c.getBoundingClientRect(), i = c.parentElement.getBoundingClientRect(); return { x: r.right, y: r.bottom, b: r.width, h: r.height, ib: i.width, ih: i.height }; });
+    assert.ok(Math.abs(m.b - m.ib) < 1.5 && Math.abs(m.h - m.ih) < 1.5, "Canvas füllt die Vorschau: " + JSON.stringify(m));
+    const s = Math.min(m.b / 360, m.h / 640);
+    await warteAusgabe(page, new RegExp(`feld (${[-1, 0, 1].map((d) => Math.round(m.b / s) + d).join("|")}) (${[-1, 0, 1].map((d) => Math.round(m.h / s) + d).join("|")}) ende`));
+    const f = await page.touchscreen.touchStart(m.x - 20 * s, m.y - 30 * s);
+    await warteAusgabe(page, /klick -(19|20|21) -(29|30|31) ende/);
+    await f.end();
+  };
+  await pruefe();
+  await page.setViewport({ width: 915, height: 412, isMobile: true, hasTouch: true, deviceScaleFactor: 2, isLandscape: true });
+  await page.waitForFunction((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.width > r.height; }, { timeout: 10_000 }, CANVAS);
+  await pruefe();
+  await page.click(VORSCHAU_ZU);
+  await warteLaufEnde(page);
+});
+
 // Handy: Sparstufe, Canvas nur so groß wie das Spielfeld, Laufknüppel und Umsehen per Wischen (Programme mit Mausfang)
 const TOUCH_PROG = [
   'Herd herd = neu Herd("Touch", breite: 640, hoehe: 360);',
