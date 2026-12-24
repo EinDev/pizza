@@ -729,11 +729,13 @@ mod tests {
         assert!(!p.w.klingt_aus());
         assert_eq!(G.offen.load(Ordering::SeqCst), 0);
         assert_eq!(gespielt().last(), Some(&0.0));
-        // Spur 1 endet mit ihrer letzten vollen Welle selbst hart (Gleichspannung); danach nur noch die Blende der Schleife
+        // Nach unten springt nur Spur 1, sie endet mit ihrer letzten vollen Welle selbst hart (Gleichspannung); die Schleife blendet.
+        // Nach oben springen höchstens die beiden Einsätze: Holt das Gerät vor oder zwischen ihnen schon Blöcke ab, sind beide zu sehen.
         let g = gespielt();
         let l: Vec<f32> = g.chunks_exact(2).map(|f| f[0]).collect();
-        let hart = l.windows(2).filter(|w| (w[0] - w[1]).abs() > 0.01).count();
-        assert!(hart <= 2, "{hart} Sprünge");
+        let hoch = l.windows(2).filter(|w| w[1] - w[0] > 0.01).count();
+        let runter = l.windows(2).filter(|w| w[0] - w[1] > 0.01).count();
+        assert!(hoch <= 2 && runter <= 1, "{hoch} Sprünge nach oben, {runter} nach unten");
     }
 
     /// Ein Rückruf nach dem Schließen (kommt auf manchen Geräten vor) bekommt Stille und beendet seinen Strom.
