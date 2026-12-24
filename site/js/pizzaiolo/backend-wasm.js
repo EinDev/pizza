@@ -1031,6 +1031,7 @@
         if (k.art === 'blockwert') { this.br(art === 'ret' ? k.ret : k.ende); return; }
         if (k.art === 'oben') { this.br(art === 'ret' ? k.ende : k.stmtEnde); return; }
         if (k.art === 'loop' && (art === 'brk' || art === 'cnt')) { this.br(art === 'brk' ? k.brk : k.cnt); return; }
+        if (k.liste !== undefined) c.get(k.liste).call(this.rt('rt_fuer_ende'));   // serviere aus der Schleife
         if (k.art === 'waehle' && art === 'brk') { this.br(k.ende); return; }
       }
       throw new Error('verlasse ohne Ziel');
@@ -1461,7 +1462,7 @@
       if (a.typ) t = this.typPruefen('W', a.typ, a.name);
       this.speichereSlotNeu(a.slot, t);
       const cnt = this.auf('block');
-      this.ctrl.push({ art: 'loop', brk, cnt });
+      this.ctrl.push({ art: 'loop', brk, cnt, liste });
       for (const s of a.body) this.anw(s);
       this.flush();
       this.ctrl.pop();
@@ -1469,6 +1470,7 @@
       c.get(i).i32(1).op(OP.i32_add).set(i);
       this.br(top);
       this.zu(); this.zu();
+      c.get(liste).call(this.rt('rt_fuer_ende'));   // die Kopie sieht nur die Schleife; nach einer Ananas bleibt sie liegen
       this.frei_('W', liste); this.frei_('B', n); this.frei_('B', i);
     }
 

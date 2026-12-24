@@ -45,6 +45,11 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Handys:** Ruckelt es, sinkt die Auflösung der 3D-Szene jetzt auch ohne `Stimmung`; Text und 2D bleiben scharf. Solche Szenen beginnen in voller Auflösung. Szenen ohne
   Schatten tasten keine Schattenkarte mehr ab, und ohne Punktlichter nehmen matte Flächen (`glanz: 0`) den schnellen Weg von selbst.
 
+### Behoben – Spiele laufen länger (K-215)
+
+- `für (x : liste)` und `Mathe.max`/`min` belegen im Wasm-Motor und in heruntergeladenen Programmen keinen bleibenden Speicher mehr. Ein Spiel mit 60 Takten je Sekunde
+  füllte damit in Stunden seinen Speicher.
+
 ### Neu – Theke v9: Stimmung und Feinschliff (K-208, K-209)
 
 - **`stil("stimmung", "nacht")`** gibt dem ganzen Fenster eine eigene Farbwelt (auch `"hell"` und `"dunkel"`), egal wie das Gerät eingestellt ist.
