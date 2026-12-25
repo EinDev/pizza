@@ -16,10 +16,11 @@ pub const KOPF: u32 = 8;
 pub const MERKER: u32 = 7;
 /// Merker: enthält keine Zeiger (Textbytes) – wird nicht durchsucht
 pub const BLATT: u32 = 1;
-/// Zustände: unberührt · erreicht · frei; dazwischen (≥ 8) Verkettung der noch zu durchsuchenden Blöcke
+/// Zustände: unberührt · erreicht · Lücke · in einer Freiliste der Laufzeit; dazwischen (≥ 8) Verkettung der noch zu durchsuchenden Blöcke
 pub const WEISS: u32 = 0;
 pub const SCHWARZ: u32 = 1;
 pub const FREI: u32 = 2;
+pub const IN_LISTE: u32 = 3;
 /// Ende der Verkettung
 const LETZTER: u32 = 4;
 /// kleinste Lücke, die wieder vergeben wird (kleinere warten auf Nachbarn)

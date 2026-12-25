@@ -74,6 +74,18 @@ exports.pruefe = function (pruefe) {
     if (!/i21/.test(soll)) throw new Error(soll.slice(0, 300));
     for (const a of [0, 1, 2]) if (lauf('wasm', a) !== soll) throw new Error('Stufe ' + a + ': ' + lauf('wasm', a).slice(0, 300) + ' statt ' + soll.slice(0, 300));
   });
+  pruefe('Herd: Werte in Lokalen überleben eine zweite Spielschleife und eine Schleife im Rückruf', () => {
+    // `a`, `b` und `c` stehen nur in Lokalen (kein Lambda fängt sie ein); b entsteht zwischen den Schleifen, c in einer laufenden
+    const q = 'Herd h = neu Herd("x"); Etwas muell = []; salami innen = 0;\n'
+      + 'leer mach() { muell = ["Takt " + h.bildnummer(), [h.bildnummer(), 2]]; }\n'
+      + 'leer mitLokal() { Etwas c = ["c" + h.bildnummer()]; innen = 0; h.backe(() -> { mach(); innen++; falls (innen > 20) { h.schliesse(); } }); mach(); Bote.sage(c + " " + muell); }\n'
+      + 'leer spiel() { Etwas a = ["a" + 1]; salami n = 0; h.backe(() -> { mach(); n++; falls (n > 20) { h.schliesse(); } }); Etwas b = ["b" + n, a]; n = 0;'
+      + ' h.backe(() -> { mach(); n++; falls (n == 5) { mitLokal(); } falls (n > 20) { h.schliesse(); } }); mach(); Bote.sage(a + " " + b + " " + muell); }\nspiel();';
+    const lauf = (motor, aufraeumen) => { const x = (motor === 'wasm' ? Z : P).run(q, { motor, aufraeumen, onUiWarte: warte(300, { typ: 'takt', anzahl: 1 }) }); return JSON.stringify([x.exitCode, x.ereignisse.filter((e) => e.typ !== 'herd')]); };
+    const soll = lauf('interpreter');
+    if (!/\[b21, \[a1\]\]/.test(soll) || !/\[c\d+\]/.test(soll)) throw new Error(soll.slice(0, 400));
+    for (const a of [0, 1, 2]) if (lauf('wasm', a) !== soll) throw new Error('Stufe ' + a + ': ' + lauf('wasm', a).slice(0, 300) + ' statt ' + soll.slice(0, 300));
+  });
   pruefe('Vorratskammer: 3000 × 9 KB überschreiben in 8 MiB', () => {
     wasm('Vorratskammer v = neu Vorratskammer("spiel");\nBlech<salami> b = [1 .. 2000];\nfür (salami i = 0; i < 3000; i++) { v.lege("stand", b); }\nBote.sage((v.länge()));', '1', { speicherMiB: 8, vorrat: {} });
   });

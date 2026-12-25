@@ -280,9 +280,10 @@ unsafe impl core::alloc::GlobalAlloc for Zuteiler {
         alloc_art(g, l.align() as u32, l.align() == 1)
     }
     unsafe fn dealloc(&self, p: *mut u8, l: core::alloc::Layout) {
-        if !FREIGABE || in_kueche() || l.align() > 8 { return; }
-        let (k, _) = groessenklasse(l.size() as u32);
-        if k < KLASSEN_N { *(p as *mut u32) = FREILISTE[k]; FREILISTE[k] = p as u32; }
+        if in_kueche() || l.align() > 8 { return; }
+        let (k, g) = groessenklasse(l.size() as u32);
+        let in_liste = FREIGABE && k < KLASSEN_N;
+        if muell::gib_ab(p as u32, g, in_liste) && in_liste { *(p as *mut u32) = FREILISTE[k]; FREILISTE[k] = p as u32; }
     }
     unsafe fn realloc(&self, p: *mut u8, l: core::alloc::Layout, neu: usize) -> *mut u8 {
         // gleiche Klasse: der Block ist schon groß genug

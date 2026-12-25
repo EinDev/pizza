@@ -4,6 +4,10 @@
 //! fertig ist und kein Rückruf läuft. Alle Funktionen darunter auf dem Wasm-Stapel stehen seit dem Aufruf von `backe` still; ihre Lokale (die niemand
 //! lesen kann) kennen also nur Blöcke, die es beim Eintritt in die Schleife schon gab. Freigegeben wird deshalb nur, was seitdem
 //! entstanden ist: ab `AB`. Alles davor bleibt liegen und gilt als Wurzel.
+//! `backe` selbst hält beim Aufräumen nur Zahlen und die Funktion von vor der Schleife: Alles, was ein Bild anlegt (Ereignis-JSON …), lebt in
+//! `ein_bild` und ist mit dessen Ende weg. Wer dort etwas ändert: Ein Zeiger in einem Rust-Lokal kann im Wasm-Lokal liegen, dann sieht ihn die Suche nicht.
+//! Eine Schleife in einem Rückruf einer anderen oder nach ihr beginnt mit neuem `AB` oberhalb von allem, was die Aufrufer halten können. `gib_ab` prüft jedes
+//! `dealloc`: In der Probe fällt ein zu früh freigegebener Block sofort auf.
 //!
 //! **Wurzeln** (wortweise gelesen, jedes Wort, das in einen neuen Block zeigt, hält ihn – auch mitten hinein): statische Daten der
 //! Laufzeit, Programmdaten samt globaler Variablen, die alte Halde, der Schattenstapel. Werte (`W`, NaN-Boxing) tragen den Zeiger in den unteren 32 Bit,
@@ -17,8 +21,8 @@
 //! **Wer nicht aufräumt:** Küchenbrigade – Köche schreiben hinter die Halde und rechnen mit ihrer Spitze; ab der ersten `brigade` bleibt alles
 //! liegen. Zettel-Bindungen der Theke – ihre Tabellen kennen Objekte nur nach Adresse; sobald es eine gibt, ebenso.
 
-use crate::kehren::{karte_bytes, kehre, Speicher, AUFTRAG, BLATT, FREI, KOPF, LUECKE_MIN, MERKER, WEISS};
-use crate::{HEAP_ENDE, HEAP_START, HEAP_TOP};
+use crate::kehren::{karte_bytes, kehre, Speicher, AUFTRAG, FREI, IN_LISTE, KOPF, LUECKE_MIN, MERKER, WEISS};
+use crate::{HEAP_ENDE, HEAP_TOP};
 
 /// So viel Neues darf sich ansammeln: ab `KLEIN` räumt ein ohnehin stockendes Bild auf (der Host holt Takte nach, etwa nach der Rückkehr aus dem
 /// Hintergrund), ab `MITTEL` ein Bild ohne Finger, Maus- oder Tastendruck, ab dem Doppelten jedes. Lebt mehr als `MITTEL`, wächst die Grenze mit.
@@ -98,7 +102,22 @@ pub unsafe fn hole(groesse: u32, blatt: bool) -> *mut u8 {
 /// Ein Block aus den Freilisten der Laufzeit (`lib.rs`) wechselt den Besitzer
 #[inline(always)]
 pub unsafe fn umwidmen(p: u32, blatt: bool) {
-    if AB != 0 && p >= AB { let k = p - KOPF; setze(k, w(k) & !MERKER | blatt as u32); }
+    if AB != 0 && p >= AB { let k = p - KOPF; setze(k, w(k) & !MERKER | blatt as u32); setze(k + 4, WEISS); }
+}
+
+/// `dealloc` eines Blocks mit `groesse` Bytes: Lebt er noch? Wenn nicht, hat ein Aufräumen ihn freigegeben, obwohl ihn noch jemand hielt (oder er
+/// wird zweimal freigegeben). In der Probe endet das Programm dann sofort; sonst bleibt der Block, wo er ist, statt doppelt vergeben zu werden.
+/// `in_liste`: Er kommt jetzt in eine Freiliste.
+#[inline(always)]
+pub unsafe fn gib_ab(p: u32, groesse: u32, in_liste: bool) -> bool {
+    if AB == 0 || p < AB { return true; }
+    let k = p - KOPF;
+    if w(k + 4) != WEISS || w(k) & !MERKER < groesse + KOPF {
+        if PROBE == 1 { core::arch::wasm32::unreachable(); }
+        return false;
+    }
+    if in_liste { setze(k + 4, IN_LISTE); }
+    true
 }
 
 unsafe fn rest_schliessen() {

@@ -3407,6 +3407,10 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - **Entscheidung:** Mark & Sweep ohne Verschieben, nur an einer Stelle: in `backe`, nachdem ein Bild fertig ist und kein Rückruf läuft. Kein beobachtbarer Unterschied.
 - **Was frei werden kann:** nur Blöcke, die seit dem Eintritt in diese Spielschleife entstanden sind. Funktionen darunter auf dem Stapel (das Hauptprogramm, das `backe` gerufen
   hat) stehen seitdem still; ihre Lokale im Wasm-Stapel, die niemand lesen kann, können solche Blöcke also nicht kennen.
+- **Die Laufzeit selbst:** Zeiger in Rust-Lokalen können in Wasm-Lokalen liegen, wo die Suche sie nicht sieht. Deshalb lebt alles, was ein Bild anlegt, in einer eigenen, nie
+  eingebetteten Funktion (`ein_bild`); beim Aufräumen hält `backe` nur Zahlen und die Funktion von vor der Schleife. Eine zweite Schleife oder eine im Rückruf (auch aus Kniff, Klang,
+  Stammtisch) beginnt oberhalb von allem, was ihre Aufrufer halten können.
+- **Wächter:** Jedes `dealloc` prüft, ob der Block noch lebt (`gib_ab`). In der Probe endet das Programm sonst sofort; im Betrieb bleibt der Block liegen, statt doppelt vergeben zu werden.
 - **Wurzeln** – jedes 4-Byte-Wort, das in einen neuen Block zeigt (auch mitten hinein), hält ihn:
   - Schattenstapel der Laufzeit und belegter Teil des Argumentstapels,
   - Programmdaten: globale Variablen, Konstanten,
