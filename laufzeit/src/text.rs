@@ -9,7 +9,7 @@ pub fn neu_text(b: &[u8]) -> W { neu_text_mal(b, 1) }
 pub fn neu_text_mal(b: &[u8], mal: usize) -> W {
     let mal = if crate::platz(16 + b.len() as u64 * mal as u64) { mal } else { 0 };
     let len = b.len() * mal;
-    let q = crate::alloc_roh(16 + len as u32, 8);
+    let q = crate::alloc_blatt(16 + len as u32);   // `daten` zeigt in denselben Block
     unsafe {
         let t = q as *mut Text;
         (*t).art = A_TEXT;
@@ -63,7 +63,7 @@ pub fn verkette(a: &[u8], b: &[u8], a_w: W) -> W {
             start = a_ende - a.len() as u32;
             ARENA_TOP += b.len() as u32;
         } else if vorrat && crate::speicher_passt(2 * n as u32 + 24) {
-            let q = crate::alloc_roh(2 * n as u32 + 8, 8) as u32;
+            let q = crate::alloc_blatt(2 * n as u32 + 8) as u32;
             start = q + 8;
             *(q as *mut u32) = start + n as u32;
             *((q + 4) as *mut u32) = start + 2 * n as u32;
@@ -82,7 +82,7 @@ pub fn verkette(a: &[u8], b: &[u8], a_w: W) -> W {
                     return KARTON;
                 }
                 let groesse = groesse as u32;
-                ARENA_TOP = crate::alloc_roh(groesse, 8) as u32;
+                ARENA_TOP = crate::alloc_blatt(groesse) as u32;
                 ARENA_ENDE = ARENA_TOP + groesse;
             }
             start = ARENA_TOP;

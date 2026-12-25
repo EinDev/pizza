@@ -136,6 +136,8 @@ RUN sed -i 's/\r$//' host/android/baue.sh && \
 # (nginx gzip_static): Ihre Bibliotheken müssen unkomprimiert in der APK stehen, übertragen werden so 8 statt 18 MB.
 # Theke-Renderer (eine Render-Engine für Browser und nativ) – build.rs bettet ihn ins Host-Binary ein.
 COPY site/js/theke/ site/js/theke/
+# Aufräumen (K-218): host/src/kehren.rs übersetzt diese Datei der Laufzeit mit
+COPY laufzeit/src/kehren.rs laufzeit/src/kehren.rs
 COPY host/src/ host/src/
 COPY host/android/ host/android/
 # ARG erst hier: STRICT_BUILD soll die Abhängigkeits-Layer davor nicht invalidieren.

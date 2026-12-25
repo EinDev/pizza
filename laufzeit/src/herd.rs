@@ -111,6 +111,8 @@ extern "C" {
     fn herd_warte(p: *mut u8, kap: i32) -> i32;
     /// Ereignis (JSON ohne `typ`) an den Host; paket_len ≥ 0: Bildpaket liegt im Kern ab `bild_zeiger()`
     fn herd_senden(p: *const u8, n: i32, paket_len: i32);
+    /// Aufräumen (K-218) nativ ausführen; `p` = Auftrag (kehren.rs); 0 = macht die Laufzeit selbst
+    fn herd_kehre(p: u32) -> i32;
 }
 
 // ---------------------------------------------------------------- Schema (generisch aus dem Kern)
@@ -1209,6 +1211,7 @@ fn fabrik(raum: i32, x: f64, y: f64, zz: f64, art_name: &str, felder: &[(&str, W
 
 // ---------------------------------------------------------------- Spielschleife (SPEC §18.2)
 fn json_zahl(x: f64, out: &mut Vec<u8>) { zl::js_text(x, out); }
+pub fn host_kehrt(auftrag: u32) -> bool { unsafe { herd_kehre(auftrag) != 0 } }
 fn sende(json: &[u8], paket_len: i32) { unsafe { herd_senden(json.as_ptr(), json.len() as i32, paket_len); } }
 fn sende_fenster() {
     let h = welt();
@@ -1324,56 +1327,67 @@ fn backe(fw: W, knoten: i32) {
         schliesse_fenster();
         return;
     }
-    loop {
-        let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { fenster_zu(); return; } };
-        let typ = match &ev { Json::O(_) => ev.text("typ"), _ => None };
-        if !matches!(ev, Json::O(_) | Json::A(_)) { fenster_zu(); return; }
-        if typ.as_deref() == Some("geschlossen") { fenster_zu(); return; }
-        if typ.as_deref() != Some("takt") { continue; }
-        eingabe(&ev);
-        let n = match ev.feld("anzahl") { Some(Json::N(a)) if zl::ist_ganz(*a) && *a >= 1.0 => if *a > 4.0 { 4 } else { *a as u32 }, _ => 1 };
-        for i in 0..n {
-            // Stammtisch (SPEC §19): Rückrufe vor fn dieses Takts
-            if crate::stammtisch::da() {
-                welt().im_rueckruf = true;
-                crate::stammtisch::abholen(KARTON, knoten);
-                if !nach_rueckruf() { return; }
-            }
-            let h = welt();
-            h.bildnummer += 1.0;
-            h.erster = i == 0;
-            // H-K12 (K-151): Eingabezustand an den Kern – je Takt vor fn() (UI-Bausteine, Blick.mausX)
-            if hi(unsafe { k_eingabe(h.maus_x, h.maus_y, h.knoepfe as i32) }).is_none() { return; }
-            let h = welt();
-            // K-087: jeder Takt beginnt mit frischem Schrittbudget (P0002 je Takt)
-            unsafe { crate::pf::LIMIT_BASIS = z().schritte; }
-            crate::pf::neu_grenze();
-            if fw != KARTON {
-                h.im_rueckruf = true;
-                rufe(fw, &[], &[], knoten);
-                if !nach_rueckruf() { return; }   // schliesse() im Rückruf: Systeme und Bild entfallen
-            }
-            if hi(unsafe { k_takt() }).is_none() { welt().erster = false; return; }
-            // H-K13 (K-152): Kniff-Rückrufe nach Systemen und Nachlauf; gedrueckt/klick gelten wie in fn
-            if unsafe { !KNIFF_AN.is_empty() } {
-                welt().im_rueckruf = true;
-                kniff_phase(knoten);
-                if !nach_rueckruf() { return; }   // schliesse() in einem Kniff: übrige Kniffe und Bild entfallen
-            }
-            // H-K14 (K-153): Spur.beimEnde nach den Kniffen (Spuren nach Nummer, die bis zu diesem Takt ausgelaufen sind)
-            if crate::klang::hat_enden() {
-                welt().im_rueckruf = true;
-                crate::klang::ende_phase(knoten);
-                if !nach_rueckruf() { return; }
-            }
-            welt().erster = false;
-        }
-        if !bild() { return; }
-        crate::stammtisch::nach_bild();
+    crate::muell::beginne();
+    // `n` = Takte dieses Bildes, 0 = Ereignis ohne Bild
+    while let Some(n) = ein_bild(fw, knoten) {
+        if n == 0 { continue; }
+        // Einzige Stelle, an der Programmwerte frei werden (K-218). Hier dürfen nur Zahlen und `fw` (von vor der Schleife) leben: siehe muell.rs
+        crate::muell::vielleicht(welt().knoepfe == 0 && welt().tasten.is_empty(), n);
         // K-089: auch ein Spiel ohne eigene Prüfstellen bekommt die fangbare Kühlschrank-Ananas statt eines Traps
         crate::speicher_pruefen();
         if sig() { return; }
     }
+}
+/// Ein Ereignis der Spielschleife bis zum fertigen Bild → Zahl der Takte (0 = kein Takt-Ereignis), None = die Schleife endet. Eigene Funktion (nie eingebettet),
+/// damit alles hier Angelegte vor dem Aufräumen weg ist.
+#[inline(never)]
+fn ein_bild(fw: W, knoten: i32) -> Option<u32> {
+    let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { fenster_zu(); return None; } };
+    let typ = match &ev { Json::O(_) => ev.text("typ"), _ => None };
+    if !matches!(ev, Json::O(_) | Json::A(_)) { fenster_zu(); return None; }
+    if typ.as_deref() == Some("geschlossen") { fenster_zu(); return None; }
+    if typ.as_deref() != Some("takt") { return Some(0); }
+    eingabe(&ev);
+    let n = match ev.feld("anzahl") { Some(Json::N(a)) if zl::ist_ganz(*a) && *a >= 1.0 => if *a > 4.0 { 4 } else { *a as u32 }, _ => 1 };
+    for i in 0..n {
+        // Stammtisch (SPEC §19): Rückrufe vor fn dieses Takts
+        if crate::stammtisch::da() {
+            welt().im_rueckruf = true;
+            crate::stammtisch::abholen(KARTON, knoten);
+            if !nach_rueckruf() { return None; }
+        }
+        let h = welt();
+        h.bildnummer += 1.0;
+        h.erster = i == 0;
+        // H-K12 (K-151): Eingabezustand an den Kern – je Takt vor fn() (UI-Bausteine, Blick.mausX)
+        if hi(unsafe { k_eingabe(h.maus_x, h.maus_y, h.knoepfe as i32) }).is_none() { return None; }
+        let h = welt();
+        // K-087: jeder Takt beginnt mit frischem Schrittbudget (P0002 je Takt)
+        unsafe { crate::pf::LIMIT_BASIS = z().schritte; }
+        crate::pf::neu_grenze();
+        if fw != KARTON {
+            h.im_rueckruf = true;
+            rufe(fw, &[], &[], knoten);
+            if !nach_rueckruf() { return None; }   // schliesse() im Rückruf: Systeme und Bild entfallen
+        }
+        if hi(unsafe { k_takt() }).is_none() { welt().erster = false; return None; }
+        // H-K13 (K-152): Kniff-Rückrufe nach Systemen und Nachlauf; gedrueckt/klick gelten wie in fn
+        if unsafe { !KNIFF_AN.is_empty() } {
+            welt().im_rueckruf = true;
+            kniff_phase(knoten);
+            if !nach_rueckruf() { return None; }   // schliesse() in einem Kniff: übrige Kniffe und Bild entfallen
+        }
+        // H-K14 (K-153): Spur.beimEnde nach den Kniffen (Spuren nach Nummer, die bis zu diesem Takt ausgelaufen sind)
+        if crate::klang::hat_enden() {
+            welt().im_rueckruf = true;
+            crate::klang::ende_phase(knoten);
+            if !nach_rueckruf() { return None; }
+        }
+        welt().erster = false;
+    }
+    if !bild() { return None; }
+    crate::stammtisch::nach_bild();
+    Some(n)
 }
 /// Programmende (wie K-061): offenes Fenster schließen (nicht bei Panik – der Aufrufer prüft das)
 pub fn ende() { if unsafe { WELT.is_some() } { schliesse_fenster(); } }

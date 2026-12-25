@@ -92,6 +92,7 @@ teigball/                         ← Projektwurzel (Ordnername = Standard-Proje
 | `hauptdatei` | nein | Pfad der Hauptdatei; Standard `hauptgang.pizza`, sonst – falls es genau **eine** `.pizza`-Datei gibt – diese |
 | `beschreibung` | nein | ≤ 500 Zeichen, nur Anzeige (Galerie, Teilen-Vorschau) |
 | `args` | nein | Standard-Argumente für `hauptgang` (Blech aus Texten, ≤ 32 Einträge à ≤ 200 Zeichen): gelten überall, wo **keine** Argumente übergeben werden – CLI, App-Link, EXE (die Laufzeit nimmt die im Modul eingebetteten Standard-Argumente, wenn der Host 0 Argumente liefert) und Startwert des Playground-Felds „Argumente“ |
+| `aufraeumen` | nein | `false` = die Spielschleife des Herds gibt keine Werte frei (K-218); nur zum Eingrenzen eines Fehlers. Standard `true` |
 | `android` | nein | Angaben für die Android-App (K-189, Regeln SPEC §2.1): `paket`, `versionCode`, `versionName`, `symbol` (PNG des Projekts), `name`, `uebernahme` (Daten einer früheren App, K-190), `fehlerbericht` (`false`: ohne Aufzeichnung für Fehlerberichte, K-191). Der Download-Dialog füllt damit seine Felder vor; Änderungen dort gelten nur für den einen Bau. Ohne Angabe: Paketname aus dem Projekt, Version aus der Zeit, Projektname, Pizza-Symbol. Wirkt nicht zur Laufzeit; CLI und Compiler prüfen nur, ob es gültig ist. Schlüssel und Passwörter gehören nie hierher |
 
 Ungültige `pizza.json` (kein JSON, `pizza` fehlt, Feld mit falschem Typ) → Ladefehler `PizzaFehler P0015: pizza.json ist ungültig: <Grund>.`

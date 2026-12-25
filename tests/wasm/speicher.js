@@ -53,8 +53,38 @@ exports.pruefe = function (pruefe) {
     wasm(q, 'Der Kühlschrank ist voll (Speicherlimit erreicht).|weiter 1', { speicherMiB: 2, onUiWarte: warte(200000, { typ: 'takt', id: 'z1', anzahl: 1 }) });
   });
   pruefe('Herd: voller Speicher in einem Takt ohne eigene Prüfung → fangbare Kühlschrank-Ananas (K-089)', () => {
-    const q = 'Herd h = neu Herd("x");\nauto f = karton;\nprobier { h.backe(() -> { f = () -> 1; }); } verbrannt (Ananas a) { Bote.sage(a.holeNachricht()); Bote.sage("weiter " + 1); }';
+    const q = 'Herd h = neu Herd("x");\nBlech<Etwas> f = [];\nprobier { h.backe(() -> { f.hinzu(() -> 1); }); } verbrannt (Ananas a) { Bote.sage(a.holeNachricht()); Bote.sage("weiter " + 1); }';
     wasm(q, 'Der Kühlschrank ist voll (Speicherlimit erreicht).|weiter 1', { speicherMiB: 2, onUiWarte: warte(200000, { typ: 'takt', anzahl: 1 }) });
+  });
+  // ---- Aufräumen zwischen den Takten (K-218); aufraeumen: 1 = nach jedem Takt, Freies wird überschrieben
+  const herd = (rueckruf, vorher, nachher) => vorher + '\nHerd h = neu Herd("x");\nh.backe(() -> { ' + rueckruf + ' });\n' + nachher;
+  const abfall = herd('margherita t = "Takt " + h.bildnummer(); Etwas b = [t, neu Speisekarte<margherita, Etwas>().lege("x", [1, 2, 3])]; letzte = b;', 'Etwas letzte = [];', 'Bote.sage(letzte.stück(1) + " " + letzte.stück(2).hole("x"));');
+  pruefe('Herd: 50000 Takte voller Abfall in 4 MiB', () => { wasm(abfall, 'Takt 50000 [1, 2, 3]', { speicherMiB: 4, onUiWarte: warte(50000, { typ: 'takt', anzahl: 1 }) }); });
+  pruefe('Herd: abgeschaltet bleibt der Abfall liegen (Option und pizza.json)', () => {
+    const voll = (r) => { if (!r.ereignisse.some((e) => e.typ === 'fehler' && /Kühlschrank ist voll/.test(e.text))) throw new Error('nicht voll: ' + JSON.stringify(r.ereignisse.slice(-2)).slice(0, 200)); };
+    voll(Z.run(abfall, { motor: 'wasm', speicherMiB: 4, aufraeumen: 2, onUiWarte: warte(50000, { typ: 'takt', anzahl: 1 }) }));
+    voll(Z.run({ dateien: { 'hauptgang.pizza': abfall, 'pizza.json': '{"pizza":1,"aufraeumen":false}' } }, { motor: 'wasm', speicherMiB: 4, onUiWarte: warte(50000, { typ: 'takt', anzahl: 1 }) }));
+  });
+  pruefe('Herd: Erreichtes überlebt jedes Aufräumen (Felder, Lambdas, Schlüssel, Texte, Kühlschrank)', () => {
+    const vorher = 'klasse Kiste_ { Etwas inhalt; Kiste_(Etwas i) { dies.inhalt = i; } }\nklasse Rechner { salami n = 0; @kühlschrank speisekarte salami miss(Kiste_ k) { n++; serviere (n); } }\nBlech<Etwas> alle = []; Speisekarte<margherita, Etwas> karte = neu Speisekarte<margherita, Etwas>(); Blech<Etwas> fns = []; margherita lang = ""; Rechner r = neu Rechner(); salami falsch = 0;';
+    const takt = 'salami nr = h.bildnummer(); Kiste_ k = neu Kiste_(["i" + nr]); falls (nr % 7 == 0) { alle.hinzu(k); karte.lege("k" + nr, k); fns.hinzu(() -> nr * 2); lang += "," + nr; } falls (r.miss(k) != nr) { falsch++; } falls (nr % 50 == 0) { alle.entferne(1); }';
+    const nachher = 'margherita aus = ""; für (k : alle) { aus += k.inhalt.stück(1); } salami s = 0; für (f : fns) { s += f(); } Bote.sage(aus); Bote.sage(s + " " + lang + " " + karte.hole("k14").inhalt + " " + karte.länge() + " " + falsch);';
+    const lauf = (motor, aufraeumen) => { const x = (motor === 'wasm' ? Z : P).run(herd(takt, vorher, nachher), { motor, aufraeumen, onUiWarte: warte(300, { typ: 'takt', anzahl: 1 }) }); return JSON.stringify([x.exitCode, x.ereignisse.filter((e) => e.typ !== 'herd')]); };
+    const soll = lauf('interpreter');
+    if (!/i21/.test(soll)) throw new Error(soll.slice(0, 300));
+    for (const a of [0, 1, 2]) if (lauf('wasm', a) !== soll) throw new Error('Stufe ' + a + ': ' + lauf('wasm', a).slice(0, 300) + ' statt ' + soll.slice(0, 300));
+  });
+  pruefe('Herd: Werte in Lokalen überleben eine zweite Spielschleife und eine Schleife im Rückruf', () => {
+    // `a`, `b` und `c` stehen nur in Lokalen (kein Lambda fängt sie ein); b entsteht zwischen den Schleifen, c in einer laufenden
+    const q = 'Herd h = neu Herd("x"); Etwas muell = []; salami innen = 0;\n'
+      + 'leer mach() { muell = ["Takt " + h.bildnummer(), [h.bildnummer(), 2]]; }\n'
+      + 'leer mitLokal() { Etwas c = ["c" + h.bildnummer()]; innen = 0; h.backe(() -> { mach(); innen++; falls (innen > 20) { h.schliesse(); } }); mach(); Bote.sage(c + " " + muell); }\n'
+      + 'leer spiel() { Etwas a = ["a" + 1]; salami n = 0; h.backe(() -> { mach(); n++; falls (n > 20) { h.schliesse(); } }); Etwas b = ["b" + n, a]; n = 0;'
+      + ' h.backe(() -> { mach(); n++; falls (n == 5) { mitLokal(); } falls (n > 20) { h.schliesse(); } }); mach(); Bote.sage(a + " " + b + " " + muell); }\nspiel();';
+    const lauf = (motor, aufraeumen) => { const x = (motor === 'wasm' ? Z : P).run(q, { motor, aufraeumen, onUiWarte: warte(300, { typ: 'takt', anzahl: 1 }) }); return JSON.stringify([x.exitCode, x.ereignisse.filter((e) => e.typ !== 'herd')]); };
+    const soll = lauf('interpreter');
+    if (!/\[b21, \[a1\]\]/.test(soll) || !/\[c\d+\]/.test(soll)) throw new Error(soll.slice(0, 400));
+    for (const a of [0, 1, 2]) if (lauf('wasm', a) !== soll) throw new Error('Stufe ' + a + ': ' + lauf('wasm', a).slice(0, 300) + ' statt ' + soll.slice(0, 300));
   });
   pruefe('Vorratskammer: 3000 × 9 KB überschreiben in 8 MiB', () => {
     wasm('Vorratskammer v = neu Vorratskammer("spiel");\nBlech<salami> b = [1 .. 2000];\nfür (salami i = 0; i < 3000; i++) { v.lege("stand", b); }\nBote.sage((v.länge()));', '1', { speicherMiB: 8, vorrat: {} });

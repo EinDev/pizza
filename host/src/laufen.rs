@@ -19,6 +19,8 @@ pub struct Optionen {
     pub schritt_limit: Option<f64>,
     /// Heap-Obergrenze in MiB (`speicher_limit_setzen`); `None` → Standard des Moduls (64).
     pub speicher_mib: Option<i32>,
+    /// Aufräumen zwischen den Takten (`aufraeumen`, K-218): 0 = von selbst, 1 = nach jedem Takt (Probe), 2 = nie; `None` → Standard (0).
+    pub aufraeumen: Option<i32>,
     /// Vorgegebene Eingabezeilen (`--eingabe datei`); `None` → zeilenweise von stdin.
     pub eingabe: Option<Vec<String>>,
     /// Eigene Eingabequelle statt stdin (Android-Hülle: Eingabezeile der App); `eingabe` hat Vorrang.
@@ -1209,6 +1211,11 @@ fn lauf(store: &mut Store<Zustand>, module: &Module, args: &[String], opt: &Opti
         if let Some(m) = opt.speicher_mib {
             if let Ok(f) = inst.get_typed_func::<i32, ()>(&*store, "speicher_limit_setzen") {
                 f.call(&mut *store, m)?;
+            }
+        }
+        if let Some(n) = opt.aufraeumen {
+            if let Ok(f) = inst.get_typed_func::<i32, i32>(&*store, "aufraeumen") {
+                f.call(&mut *store, n)?;
             }
         }
         if !args.is_empty() {

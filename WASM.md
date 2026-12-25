@@ -51,8 +51,8 @@ quelltext ──► Frontend (PizzaLang.parse → Semantik/Typisierung) ──�
 - **Speicher (Phase 1):** Bump/Arena-Allocator mit fester Obergrenze (Standard 1024 MiB, `speicher_limit_setzen`). Überschreitung →
   `LaufzeitAnanas: Der Kühlschrank ist voll (Speicherlimit erreicht).` (fangbar, deterministisch). Nach jeder
   Meldung liegt die Schwelle 16 MiB höher (bis in die Reserve von 64 MiB), damit das Programm nach dem Fangen weiterlaufen kann;
-  große Einzelergebnisse werden vor der Allokation geprüft (`platz`). Ein echter GC
-  folgt in Phase 2. Programmwerte bleiben also liegen; Zwischenablagen der Laufzeit selbst (Eingabepuffer, Ereignis- und
+  große Einzelergebnisse werden vor der Allokation geprüft (`platz`). Programmwerte
+  bleiben liegen, außer in der Spielschleife des Herds: Dort räumt die Laufzeit zwischen zwei Bildern auf (K-218, `laufzeit/src/muell.rs`). Zwischenablagen der Laufzeit selbst (Eingabepuffer, Ereignis- und
   Bild-JSON, Kniff-Plan, Kammer-JSON, die Kopie, über die `für (x : …)` läuft …) werden dagegen wiederverwendet (Freilisten nach Größenklasse, `freigeben()` in
   `laufzeit/src/lib.rs`), und abwechselnd verlängerte Texte wachsen in eigenen Puffern mit doppelter Kapazität. Der Interpreter hat kein eigenes festes Limit, meldet aber Engine-Grenzen
   (z. B. V8 „Invalid string length“) mit derselben Ananas (K-089); die genaue Grenze darf je Motor abweichen –

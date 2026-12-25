@@ -323,7 +323,7 @@
      *  `Kiste`, `Bildchen` oder `Modell` nennt – sonst ist sie unbeobachtbar) */
     projektIR() {
       const pj = this.kontext.projekt || {};
-      return { dateien: pj.dateien || null, args: pj.args || [], kiste: this.nutztKiste && pj.kiste ? pj.kiste : null };
+      return { dateien: pj.dateien || null, args: pj.args || [], ...(pj.aufraeumen === false ? { aufraeumen: false } : {}), kiste: this.nutztKiste && pj.kiste ? pj.kiste : null };
     }
 
     typIR(t) { return t && !t.feld ? t.name : null; }

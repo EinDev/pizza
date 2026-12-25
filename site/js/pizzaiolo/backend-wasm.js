@@ -191,7 +191,7 @@
       for (const w of ir.warnungen) { c.i32(this.text(w.code)).i32(this.text(w.text)).i32(w.pos); call('rt_warnung_statisch'); }
       if (ir.startfehler) { const sf = ir.startfehler; c.i32(this.text(sf.code)).i32(this.text(sf.text)).i32(sf.pos); call('rt_startfehler'); }
       // Herd: Gruppe herd → rt_lauf lädt das Schema nach den Startfehlern; herdNoetig (K-128) → Kern ist Pflicht (pizza.herd_kern(1))
-      if ((ir.gruppen || []).includes('herd')) { c.i32(ir.herdNoetig ? 1 : 0); call('rt_herd_noetig'); }
+      if ((ir.gruppen || []).includes('herd')) { c.i32(ir.herdNoetig ? 1 : 0); call('rt_herd_noetig'); if (pj && pj.aufraeumen === false) call('rt_aufraeumen_aus'); }
       // Klang (K-153): Gruppe klang → klangNoetig = Erzeuger ist Pflicht (pizza.klang_kern(1))
       if ((ir.gruppen || []).includes('klang')) { c.i32(ir.klangNoetig ? 1 : 0); call('rt_klang_noetig'); }
       if (pj && pj.spaetfehler) { c.i32(this.text(pj.spaetfehler.code)).i32(this.text(pj.spaetfehler.text)); call('rt_spaetfehler'); }

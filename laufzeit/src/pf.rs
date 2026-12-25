@@ -323,7 +323,8 @@ pub fn pf_methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
 }
 
 // ---------------------------------------------------------------- Kühlschrank
-struct CacheEintrag { halter: u64, m: u32, h: u32, key: Vec<u8>, w: W, t: f64 }
+/// `halten`: Objekte, die im Schlüssel nur als Adresse stehen – solange es den Eintrag gibt, darf keine davon neu vergeben werden (muell.rs)
+struct CacheEintrag { halter: u64, m: u32, h: u32, key: Vec<u8>, w: W, t: f64, halten: Vec<W> }
 static mut CACHE: Vec<CacheEintrag> = Vec::new();
 pub fn cache_laenge() -> u32 { unsafe { CACHE.len() as u32 } }
 
@@ -370,12 +371,12 @@ fn cache_hole(halter: u64, m: u32, h: u32, key: &[u8]) -> Option<(W, f64)> {
     }
 }
 
-fn cache_setze(halter: u64, m: u32, h: u32, key: Vec<u8>, w: W) {
+fn cache_setze(halter: u64, m: u32, h: u32, key: Vec<u8>, halten: Vec<W>, w: W) {
     let t = z().schritte + z().offset;
     let ix = unsafe { &mut *core::ptr::addr_of_mut!(CACHE_INDEX) };
     unsafe {
         if let Some(i) = cache_in_ebene(ix, halter, m, h, &key) { CACHE[i].w = w; CACHE[i].t = t; return; }
-        CACHE.push(CacheEintrag { halter, m, h, key, w, t });
+        CACHE.push(CacheEintrag { halter, m, h, key, w, t, halten });
     }
     let n = unsafe { CACHE.len() };
     let mut ab = n - 1;
@@ -392,10 +393,10 @@ fn cache_setze(halter: u64, m: u32, h: u32, key: Vec<u8>, w: W) {
 }
 
 /// Kühlschrank-Schlüssel (K-018): Text, Zahl, Wahrheitswert, karton, Dauer nach Wert; Blech, Speisekarte und die Hüllen Reste,
-/// Rohling, Zustellung, Zettel nach Inhalt; alles andere nach Identität (Adresse: die Laufzeit gibt nichts frei, Einträge
+/// Rohling, Zustellung, Zettel nach Inhalt; alles andere nach Identität (Adresse: der Eintrag hält diese Objekte, `halten`; Einträge
 /// einer Küche verfallen mit ihr). Jeder Teil hat eine Marke und feste Länge oder Längenangabe, ein schon besuchter Behälter
 /// wird zum Verweis (Zyklen). Ruft nie `alsText`, kostet 0 Schritte. Gleiche Einteilung wie `cacheSchluessel` im Interpreter.
-struct Schluessel { aus: Vec<u8>, erster: u32, besucht: Option<crate::kueche::Memo>, stapel: Vec<(W, usize)> }
+struct Schluessel { aus: Vec<u8>, halten: Vec<W>, erster: u32, besucht: Option<crate::kueche::Memo>, stapel: Vec<(W, usize)> }
 impl Schluessel {
     fn marke(&mut self, c: u8, x: u32) { self.aus.push(c); self.aus.extend_from_slice(&x.to_le_bytes()); }
     // -0 = 0; NaN hat je nach Rechenweg verschiedene Bits (Vorzeichen), zählt aber als ein Wert
@@ -404,7 +405,7 @@ impl Schluessel {
         self.aus.push(c);
         self.aus.extend_from_slice(&x.to_bits().to_le_bytes());
     }
-    fn identitaet(&mut self, v: W) { if ist_ptr(v) { self.marke(b'o', p(v)); } else { self.teil(v); } }
+    fn identitaet(&mut self, v: W) { if ist_ptr(v) { self.halten.push(v); self.marke(b'o', p(v)); } else { self.teil(v); } }
 
     fn behaelter(&mut self, v: W, c: u8, x: u32) {
         // Der erste Behälter braucht noch keine Tabelle (ein flaches Blech ist der Normalfall)
@@ -441,7 +442,7 @@ impl Schluessel {
                 if matches!(art(g.empf), A_TEXT | A_DAUER) { self.teil(g.empf); } else { self.identitaet(g.empf); }
             }
             A_KLASSE | A_ENUMT | A_REZEPTUR | A_MODUL => { self.marke(b'T', art(v)); self.marke(b'.', obj::<Ref>(v).id); }
-            _ => { self.aus.push(b'o'); self.aus.extend_from_slice(&v.to_le_bytes()); }
+            _ => { if ist_ptr(v) { self.halten.push(v); } self.aus.push(b'o'); self.aus.extend_from_slice(&v.to_le_bytes()); }
         }
     }
 
@@ -459,8 +460,8 @@ impl Schluessel {
     }
 }
 
-fn cache_schluessel(werte: &[W]) -> Vec<u8> {
-    let mut s = Schluessel { aus: Vec::new(), erster: 0, besucht: None, stapel: Vec::new() };
+fn cache_schluessel(werte: &[W]) -> (Vec<u8>, Vec<W>) {
+    let mut s = Schluessel { aus: Vec::new(), halten: Vec::new(), erster: 0, besucht: None, stapel: Vec::new() };
     for &w in werte {
         s.teil(w);
         while let Some(&(v, i)) = s.stapel.last() {
@@ -474,7 +475,7 @@ fn cache_schluessel(werte: &[W]) -> Vec<u8> {
             }
         }
     }
-    s.aus
+    (s.aus, s.halten)
 }
 
 #[inline(never)]
@@ -504,7 +505,7 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
         geordnet = ps.iter().enumerate().map(|(i, p)| if i < pos.len() { pos[i] } else { ben.iter().find(|(n, _)| *n == p.name).map(|x| x.1).unwrap_or(KARTON) }).collect();
         &geordnet
     };
-    let key = cache_schluessel(teile);
+    let (key, halten) = cache_schluessel(teile);
     if sig() { return KARTON; }
     let h = cache_hash(halter, m, &key);
     // Küchenbrigade D12: neueste Einträge zuerst; Einträge der Hauptküche werden nicht verändert (cache_setze)
@@ -514,7 +515,7 @@ pub fn kuehlschrank(m: u32, dies: W, pos: &[W], ben: &Ben, _knoten: i32, modus: 
     }
     let v = rechne(pos, ben);
     if sig() { return KARTON; }
-    cache_setze(halter, m, h, key, v);
+    cache_setze(halter, m, h, key, halten, v);
     if modus == 1 { match alt { Some((w, _)) => reste(w, true), None => reste(v, false) } } else { v }
 }
 

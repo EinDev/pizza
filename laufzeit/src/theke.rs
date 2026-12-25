@@ -209,6 +209,8 @@ pub fn quelle(o: W, feld: u32) {
         l.b.push(eintrag);
     }
 }
+/// Gibt es Bindungen oder Leser? Die Schlüssel unten halten ihre Objekte nicht am Leben (muell.rs)
+pub fn nach_adresse() -> bool { unsafe { QUELLEN != KARTON || ZIELE != KARTON } }
 /// (Objekt, Feld) als Zahlenschlüssel einer Speisekarte
 fn schluessel(o: W, feld: u32) -> W { zahl(p(o) as f64 * 64.0 + feld as f64) }
 fn karte_hole(m: W, o: W, feld: u32) -> Option<u32> {

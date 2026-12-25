@@ -13,10 +13,10 @@
   'use strict';
   const { Puffer, section, verbinde, leseModul, utf8 } = K;
 
-  const ABI_EXPORTE = ['memory', 'abi_version', 'limit_setzen', 'speicher_limit_setzen', 'saat_setzen', 'arg_puffer', 'arg_fertig', 'schritte', 'zeitMs'];
+  const ABI_EXPORTE = ['memory', 'abi_version', 'limit_setzen', 'speicher_limit_setzen', 'saat_setzen', 'aufraeumen', 'arg_puffer', 'arg_fertig', 'schritte', 'zeitMs'];
   /** optionale Importe → Gruppe (HOST-ABI §2: ein .pkarton importiert nur, was das Programm braucht) */
   const OPTIONAL = { ui_senden: 'theke', ui_warte: 'theke', vorrat_lesen: 'vorrat', vorrat_schreiben: 'vorrat', echtzeit_ms: 'echtzeit', zone_ms: 'echtzeit', kueche_auftrag: 'kueche', kueche_bericht: 'kueche',
-    herd_kern: 'herd', herd_schreibe: 'herd', herd_lies: 'herd', herd_warte: 'herd', herd_senden: 'herd',
+    herd_kern: 'herd', herd_schreibe: 'herd', herd_lies: 'herd', herd_warte: 'herd', herd_senden: 'herd', herd_kehre: 'herd',
     klang_kern: 'klang', klang_schreibe: 'klang', klang_lies: 'klang', klang_senden: 'klang',
     zwischenablage_lege: 'zwischenablage', stammtisch_tu: 'stammtisch', stammtisch_lies: 'stammtisch',
     link_lies: 'link', link_setze: 'link' };

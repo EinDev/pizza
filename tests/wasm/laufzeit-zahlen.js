@@ -15,7 +15,7 @@ function laden() {
   }
   const inst = new WebAssembly.Instance(modul, {
     pizza: { ausgabe: leer, fehlerausgabe: leer, warnung: leer, fehler: leer, panik: leer, schreibe: leer, leeren: leer, eingabe: () => -1, ui_senden: leer, ui_warte: () => -1, vorrat_lesen: () => -1, vorrat_schreiben: () => 0, echtzeit_ms: () => 0, zone_ms: () => 0, kueche_auftrag: () => -1, kueche_bericht: () => -2, zwischenablage_lege: () => 0, stammtisch_tu: () => 0, stammtisch_lies: () => 0, link_lies: () => 0, link_setze: () => 0,
-      herd_kern: () => 0, herd_schreibe: leer, herd_lies: leer, herd_warte: () => -1, herd_senden: leer,
+      herd_kern: () => 0, herd_schreibe: leer, herd_lies: leer, herd_warte: () => -1, herd_senden: leer, herd_kehre: () => 0,
       klang_kern: () => 0, klang_schreibe: leer, klang_lies: leer, klang_senden: leer },
     herd,
     klang,

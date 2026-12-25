@@ -484,6 +484,8 @@ fn main() -> ExitCode {
         Some(pizzahost::wiedergabe::Wiedergabe::geraet())
     };
     opt.klang = klang.clone();
+    // Aufräumen zwischen den Takten (K-218): 0 = von selbst, 1 = nach jedem Takt (Probe), 2 = nie
+    opt.aufraeumen = std::env::var("PIZZA_AUFRAEUMEN").ok().and_then(|v| v.parse().ok());
     // Zwischenablage (K-187): in Tests (JSON-Modus, `--ui-ereignisse`, `--herd-bilder`) bleibt die des Nutzers unberührt → `nein`
     if !json && !opt.fahrt.spielt() && opt.ui.is_none() && herd.bilder.is_none() {
         opt.zwischenablage = pizzahost::zwischenablage::system();

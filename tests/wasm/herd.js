@@ -171,7 +171,7 @@ function pruefe(pruefe1) {
     const herd = imp.filter(i => i.module === 'herd');
     if (!herd.length || herd.some(i => !kern.has(i.name) || i.kind !== 'function')) throw new Error('herd.* ' + herd.map(i => i.name));
     const ph = imp.filter(i => i.module === 'pizza' && i.name.startsWith('herd_')).map(i => i.name).sort().join();
-    if (ph !== 'herd_kern,herd_lies,herd_schreibe,herd_senden,herd_warte') throw new Error('pizza.herd_* ' + ph);
+    if (ph !== 'herd_kehre,herd_kern,herd_lies,herd_schreibe,herd_senden,herd_warte') throw new Error('pizza.herd_* ' + ph);
     if (imp.some(i => i.name === 'ui_senden')) throw new Error('theke-Importe');
     const ohne = WebAssembly.Module.imports(new WebAssembly.Module(Z.kompiliere('Bote.sage((1));').pkarton));
     if (ohne.some(i => i.module === 'herd' || i.name.startsWith('herd_'))) throw new Error('Programm ohne Herd importiert herd');

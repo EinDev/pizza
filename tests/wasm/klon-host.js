@@ -127,6 +127,7 @@ function fuehreMitKlonen(modul, optionen = {}, strategie = 'vor') {
     pizza.herd_kern = () => 1;
     pizza.herd_schreibe = (kp, pp, n) => { km().set(mem().subarray(pp, pp + n), kp); };
     pizza.herd_lies = (pp, kp, n) => { mem().set(km().subarray(kp, kp + n), pp); };
+    pizza.herd_kehre = () => 0;
     pizza.herd_warte = (p, kap) => (kap < 0 ? 0 : -1);
     pizza.herd_senden = (p, n) => { const d = JSON.parse(t(p, n)); const art = d.art; delete d.art; emit(Object.assign({ typ: 'herd', art }, d)); };
   }

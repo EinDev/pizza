@@ -513,6 +513,8 @@ pub struct Auftrag {
 /// Brigade neu angelegte Aufträge und Berichtspuffer blieben sonst liegen und würden bei jedem Anschnitt mit an die Köche
 /// kopiert. Nur in der Hauptküche (`gefroren == 0`) – Stücke und innere Brigaden fassen ihn nie an (K-104/12).
 static mut HAUPT_AUFTRAG: u32 = 0;
+/// Gab es schon eine `brigade`?
+pub fn benutzt() -> bool { unsafe { HAUPT_AUFTRAG != 0 || crate::in_kueche() } }
 
 extern "C" { static __heap_base: u8; }
 fn statisch_bereich() -> (u32, u32) {
@@ -669,6 +671,7 @@ pub fn brigade(o: W, f: W, knoten: i32) -> W {
     // ---- Anschnitt
     let zz = z();
     let haupt = zz.gefroren == 0;
+    if haupt { crate::muell::abschalten(); }
     let (s, e) = statisch_bereich();
     let benutzt = unsafe { crate::HEAP_TOP.saturating_sub(crate::HEAP_START) };
     let rest = unsafe { crate::SPEICHER_LIMIT.saturating_sub(benutzt) };
