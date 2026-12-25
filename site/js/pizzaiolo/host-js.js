@@ -277,6 +277,7 @@
       herd_schreibe: (kp, pp, n) => { kernMem().set(mem().subarray(pp, pp + n), kp); },
       herd_lies: (pp, kp, n) => { mem().set(kernMem().subarray(kp, kp + n), pp); },
       herd_warte: warte,
+      herd_kehre: () => 0,   // Aufräumen (K-218): die Laufzeit rechnet selbst, hier ist sie übersetzt
       // Ereignis (JSON ohne typ); Bildpaket-Bytes nur an onHerd, nie in die Ereignisliste (SPEC §18.7)
       herd_senden: (p, n, paketLen) => {
         const daten = JSON.parse(t(p, n));
@@ -387,6 +388,7 @@
     if (typeof optionen.schrittLimit === 'number' && optionen.schrittLimit > 0) e.limit_setzen(optionen.schrittLimit);
     if (typeof optionen.zufallsSaat === 'number' && Number.isInteger(optionen.zufallsSaat) && e.saat_setzen) e.saat_setzen(optionen.zufallsSaat);
     if (typeof optionen.speicherMiB === 'number') e.speicher_limit_setzen(optionen.speicherMiB);
+    if (typeof optionen.aufraeumen === 'number' && e.aufraeumen) e.aufraeumen(optionen.aufraeumen);   // K-218: 0 von selbst, 1 vor jedem Takt (Probe), 2 nie
     for (const a of (Array.isArray(optionen.args) ? optionen.args.map(String) : [])) {
       const b = enk.encode(a);
       const p = e.arg_puffer(b.length);

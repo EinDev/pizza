@@ -45,6 +45,11 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - **Handys:** Ruckelt es, sinkt die Auflösung der 3D-Szene jetzt auch ohne `Stimmung`; Text und 2D bleiben scharf. Solche Szenen beginnen in voller Auflösung. Szenen ohne
   Schatten tasten keine Schattenkarte mehr ab, und ohne Punktlichter nehmen matte Flächen (`glanz: 0`) den schnellen Weg von selbst.
 
+### Neu – Die Spielschleife räumt auf (K-218)
+
+- Spiele mit `backe` geben im Wasm-Motor, in heruntergeladenen Programmen und Apps unbenutzte Werte wieder frei. Der Kühlschrank wird nur noch voll, wenn das Programm so viel
+  wirklich festhält. Abschalten: `"aufraeumen": false` in `pizza.json`.
+
 ### Behoben – Spiele laufen länger (K-215)
 
 - `für (x : liste)` und `Mathe.max`/`min` belegen im Wasm-Motor und in heruntergeladenen Programmen keinen bleibenden Speicher mehr. Ein Spiel mit 60 Takten je Sekunde

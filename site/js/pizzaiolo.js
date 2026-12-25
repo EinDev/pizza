@@ -186,7 +186,7 @@
     if (!k.ok) return { ok: false, fehler: k.fehler };
     const dateien = p.ast.dateiPfade || null;
     const warnungen = p.warnungen.map(w => ({ code: w.code, text: w.text, zeile: w.zeile, spalte: w.spalte, d: w.datei !== null && dateien ? Math.max(0, dateien.indexOf(w.datei)) : 0 }));
-    const f = teile.frontend.frontend(p.ast, { PizzaLang, warnungen, teigmengeFehler: k.teigmengeFehler, klangmengeFehler: k.klangmengeFehler, projekt: { dateien, args: p.args, kiste: k.kiste } });
+    const f = teile.frontend.frontend(p.ast, { PizzaLang, warnungen, teigmengeFehler: k.teigmengeFehler, klangmengeFehler: k.klangmengeFehler, projekt: { dateien, args: p.args, aufraeumen: p.aufraeumen, kiste: k.kiste } });
     if (!f.ok) return { ok: false, nichtUnterstuetzt: f.nichtUnterstuetzt };
     return { ok: true, ir: f.ir, projekt: { name: p.name, dateien: p.ladeliste.length } };
   }

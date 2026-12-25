@@ -18,6 +18,8 @@ pub mod programm;
 pub mod karte;
 pub mod theke;
 pub mod vorrat;
+pub mod kehren;
+pub mod muell;
 pub mod kueche;
 pub mod herd;
 pub mod klang;
@@ -146,7 +148,30 @@ fn heap_init() {
     }
 }
 
-pub fn alloc_roh(groesse: u32, ausr: u32) -> *mut u8 {
+/// Ende des Schattenstapels: Er liegt unter den statischen Daten (wasm-ld legt ihn zuerst, Größe in .cargo/config.toml)
+pub(crate) const STAPEL_ENDE: u32 = 1 << 20;
+pub(crate) fn halde_basis() -> u32 { core::ptr::addr_of!(__heap_base) as u32 }
+pub(crate) fn freilisten_leeren() { unsafe { FREILISTE = [0; KLASSEN_N]; } }
+/// Nach dem Aufräumen: Die Meldung „voll“ gilt wieder ab dem Limit, wenn darunter Platz geworden ist
+pub(crate) fn wieder_platz() { unsafe { if HEAP_TOP - HEAP_START < SPEICHER_LIMIT { VOLL_MELDEN = false; MELDE_AB = SPEICHER_LIMIT; } } }
+/// Block an der Spitze der Halde (für `muell`)
+pub(crate) unsafe fn halde_oben(g: u32) -> u32 { alloc_oben(g, 8) as u32 }
+
+pub fn alloc_roh(groesse: u32, ausr: u32) -> *mut u8 { alloc_art(groesse, ausr, false) }
+/// wie `alloc_roh`, für Blöcke ohne Zeiger (Textbytes)
+pub fn alloc_blatt(groesse: u32) -> *mut u8 { alloc_art(groesse, 8, true) }
+#[inline]
+fn alloc_art(groesse: u32, ausr: u32, blatt: bool) -> *mut u8 {
+    unsafe {
+        if muell::AB != 0 && !in_kueche() {
+            // Größere Ausrichtung kommt praktisch nicht vor (nur der Argumentstapel vor dem Start): innerhalb des Blocks ausrichten
+            if ausr > 8 { return ((muell::hole(groesse.saturating_add(ausr), blatt) as u32 + ausr - 1) & !(ausr - 1)) as *mut u8; }
+            return muell::hole(groesse, blatt);
+        }
+        alloc_oben(groesse, ausr)
+    }
+}
+fn alloc_oben(groesse: u32, ausr: u32) -> *mut u8 {
     unsafe {
         heap_init();
         let a = if ausr < 8 { 8 } else { ausr };
@@ -250,9 +275,9 @@ unsafe impl core::alloc::GlobalAlloc for Zuteiler {
         let (k, g) = groessenklasse(l.size() as u32);
         if k < KLASSEN_N && l.align() <= 8 && !in_kueche() {
             let p = FREILISTE[k];
-            if p != 0 { FREILISTE[k] = *(p as *const u32); return p as *mut u8; }
+            if p != 0 { FREILISTE[k] = *(p as *const u32); muell::umwidmen(p, l.align() == 1); return p as *mut u8; }
         }
-        alloc_roh(g, l.align() as u32)
+        alloc_art(g, l.align() as u32, l.align() == 1)
     }
     unsafe fn dealloc(&self, p: *mut u8, l: core::alloc::Layout) {
         if !FREIGABE || in_kueche() || l.align() > 8 { return; }
@@ -301,6 +326,9 @@ pub extern "C" fn rt_args(n: u32) -> u32 {
 pub fn args_von(p: u32, n: u32) -> &'static [W] {
     unsafe { core::slice::from_raw_parts(p as *const W, n as usize) }
 }
+
+/// Unbenutzter Teil des Argumentstapels: (Spitze, Ende)
+pub(crate) fn argstapel_frei() -> (u32, u32) { unsafe { (ZUSTAND.argtop, ARGSTAPEL_ENDE) } }
 
 /// Legt Werte auf den Argumentstapel (für Rückrufe aus der Laufzeit).
 pub fn args_push(w: &[W]) -> u32 {

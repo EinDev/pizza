@@ -30,6 +30,7 @@ Grundidee: ein **aufgelöster Baum** – nah am AST, aber
   oben: fnId,                          // Top-Level-Anweisungen; liefert den Wert der globalen Variable `hauptgang`
   gruppen: [name],                     // optionale Host-Importgruppen (HOST-ABI §2): theke, vorrat, echtzeit, kueche, herd, klang, zwischenablage, link
   herdNoetig: bool                     // Herd-Kern vor dem Start nötig (neu Herd/Form/Bildchen, Form.…/Herd.…) → rt_herd_noetig(1)
+  // projekt.aufraeumen: false        // nur bei "aufraeumen": false in pizza.json → rt_aufraeumen_aus (K-218)
 }
 ```
 

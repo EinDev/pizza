@@ -67,7 +67,7 @@ Ein `.pkarton` importiert **nur, was das Programm braucht**:
   jetzt in ganzen Minuten × 60 000 (JS `-new Date().getTimezoneOffset()`, Windows `SystemTimeToTzSpecificLocalTime`, Unix
   `localtime_r` → `tm_gmtoff`).
 - **Gruppe `herd` (SPEC §18, Paket H4):** Modul `herd` (Exporte von `kern.wasm`, siehe unten) und `herd_kern`, `herd_schreibe`,
-  `herd_lies`, `herd_warte`, `herd_senden` – nur wenn das Programm Herd-Klassen benutzt (`neu Herd/Form/Bildchen/<Komponente>`,
+  `herd_lies`, `herd_warte`, `herd_senden`, `herd_kehre` – nur wenn das Programm Herd-Klassen benutzt (`neu Herd/Form/Bildchen/<Komponente>`,
   `Form.…`, `Herd.…`, `Bildchen.…` – Letzteres für `Bildchen.laden`, K-145 –, `Modell.…` für `Modell.laden`, H-K16/K-161). Siehe unten „Herd“.
 - **Gruppe `klang` (SPEC §18.8, K-153, H-K14):** Modul `klang` (Exporte von `klang.wasm`) und `klang_kern`, `klang_schreibe`, `klang_lies`,
   `klang_senden` – nur wenn das Programm `Klang` nennt (`Klang.…` oder als Wert, ohne eigene Klasse `Klang`). Siehe unten „Klang“.
@@ -267,6 +267,8 @@ Kopierweg unten. **Modul `pizza`**: fünf Hostfunktionen `herd_*`. Das Modul imp
 | `herd_warte` | `(puffer_ptr i32, puffer_kap i32) -> i32` | nächstes Fenster-Ereignis (UTF-8-JSON, z. B. `{"typ":"takt","anzahl":2,"tasten":[…],"maus":[x,y],"knoepfe":1}`, ab K-155 optional `"bewegung":[dx,dy]`, `"rad":r`, `"gefangen":true`; `{"typ":"geschlossen"}`); genau wie `ui_warte`: `-1` = kein Renderer/geschlossen, Länge `> kap` → nichts geschrieben, Retry (K-013), **`kap = -1`** = Abfrage „Renderer da?“ (`1`/`0`; `0` → `backe` öffnet und schließt das Fenster und warnt W0104). JS-Host: dieselbe Quelle wie `ui_warte` (`onUiWarte` bzw. `uiEreignisse`) |
 | `herd_senden` | `(ptr i32, len i32, paket_len i32) -> ()` | Fenster-Ereignis als JSON **ohne** `typ`: `{"art":"fenster","titel","breite","hoehe"}` (bei `fuellen: ja` dazu `"fuellen":true`; der Host meldet dann Größen als `"feld":[b,h]` im `takt`, K-212), `{"art":"bild","bildnummer","szene","paket"}`, `{"art":"schliesse"}`, `{"art":"mausfang","an":true|false}` (K-155). Der Host meldet `{ typ: "herd", … }` (Schlüsselreihenfolge wie im JSON) und gibt es an den Renderer. `paket_len ≥ 0` (nur `bild`): das Bildpaket liegt im Kern ab `bild_zeiger()` (`paket_len` Bytes, gültig bis zum nächsten `bild`) – der Host liest es dort für den Renderer (JS: `optionen.onHerd(art, daten)` mit `daten.bytes`); die Bytes stehen **nie** im Ereignis |
 
+- **`herd_kehre(auftrag i32) -> i32`** (K-218): Aufräumen im Speicher des Programms nativ ausführen (Auftrag und Ablauf: `laufzeit/src/kehren.rs`) und `1` liefern, oder `0`: Dann
+  rechnet die Laufzeit selbst. `0` ist immer richtig.
 - **Ablauf je Bild** (Vertrag für bitgleiche Hashes, wie der Interpreter): Fenster öffnen = `paket_voll` + `herd_senden(fenster)`; je
   `takt`-Ereignis Eingabe übernehmen (bei neuem `feld` und `fuellen: ja` `welt_groesse`), `n` × (`eingabe(maus_x, maus_y, knoepfe)`, Rückruf, `takt`), dann `bild(n)` → `hash_szene` → `hash_paket` → `herd_senden(bild)`.
   Spielschleife, Eingabezustand, Schrittbudget je Takt (K-087), Fehlertexte und W0104 erledigt das Modul; der Host kennt keine
@@ -330,6 +332,7 @@ die **aufrufende** Instanz, sondern nur andere Instanzen desselben Moduls (Klone
 | `memory` | Memory | linearer Speicher (wächst ggf. während des Laufs) |
 | `abi_version` | `() -> i32` | liefert `2` (**v2**) |
 | `limit_setzen` | `(schritte f64) -> ()` | Schrittlimit (`optionen.schrittLimit`); Werte ≤ 0 oder NaN → Standard 5 000 000. Optional, vor `start`. |
+| `aufraeumen` | `(stufe i32) -> i32` | Aufräumen der Spielschleife (K-218): 0 von selbst (Standard), 1 nach jedem Bild und Freies überschreiben (Probe), 2 nie, negativ = nichts ändern. Ergebnis: bisherige Läufe. Optional, vor `start`. |
 | `speicher_limit_setzen` | `(mib i32) -> ()` | Heap-Obergrenze in MiB (Standard 1024, max. 3072). Optional, vor `start`. |
 | `arg_puffer` | `(len i32) -> i32` | liefert Zeiger auf `len` beschreibbare Bytes für das nächste Argument |
 | `arg_fertig` | `(len i32) -> ()` | übernimmt die `len` Bytes aus dem zuletzt gelieferten Puffer als nächstes Argument |

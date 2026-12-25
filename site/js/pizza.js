@@ -1395,6 +1395,7 @@
         if (!Array.isArray(pj.args) || pj.args.some(a => typeof a !== 'string')) return ungueltig('"args" muss ein Blech aus Texten sein');
         if (pj.args.length > 32 || pj.args.some(a => a.length > 200)) return ungueltig('"args" ist zu lang');
       }
+      if (pj.aufraeumen !== undefined && typeof pj.aufraeumen !== 'boolean') return ungueltig('"aufraeumen" muss true oder false sein');
       const a = pj.android === undefined ? null : pruefeAndroid(pj.android, sammlung);
       if (a) return ungueltig('"' + a.feld + '" ' + a.grund);
     }
@@ -1411,7 +1412,7 @@
     const saeubere = (t) => t.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 80);
     let name = pj && pj.name !== undefined ? pj.name : (typeof vorschlag.name === 'string' ? vorschlag.name : null);
     if (name === null || saeubere(name) === '') name = haupt.slice(haupt.lastIndexOf('/') + 1, -6);
-    return { name: saeubere(name), hauptdatei: haupt, args: pj && pj.args ? pj.args.slice() : [], dateien: sammlung };
+    return { name: saeubere(name), hauptdatei: haupt, args: pj && pj.args ? pj.args.slice() : [], aufraeumen: !(pj && pj.aufraeumen === false), dateien: sammlung };
   }
 
   // Oberste Namen einer Datei (SPEC §2.4): Klassen/Rezepturen/quattrostagioni (auch verschachtelte), Funktionen, Variablen
@@ -1608,7 +1609,7 @@
     ast.ladeRang = rang;                               // Datei-Index → Position in der Ladeliste (Reihenfolge der Warnungen)
     w0004.sort((a, b) => rang[info.get(a.pfad).d] - rang[info.get(b.pfad).d] || a.z - b.z || a.s - b.s);
     const warnungen = w0004.map(w => ({ code: w.code, text: w.text, datei: mehr ? w.pfad : null, zeile: w.z, spalte: w.s, d: info.get(w.pfad).d }));
-    return { ok: true, ladeliste, dateien, ast, warnungen, args: aus.args, kiste: sammlung, name: aus.name, hauptdatei: haupt };
+    return { ok: true, ladeliste, dateien, ast, warnungen, args: aus.args, aufraeumen: aus.aufraeumen, kiste: sammlung, name: aus.name, hauptdatei: haupt };
   }
 
   // Öffentliche Sicht von projekt.lade: ohne interne Felder (d an Warnungen bleibt am AST)
@@ -1618,7 +1619,7 @@
     return {
       ok: true, ladeliste: r.ladeliste.slice(), dateien: r.dateien.slice(), ast: r.ast,
       warnungen: r.warnungen.map(w => ({ code: w.code, text: w.text, datei: w.datei, zeile: w.zeile, spalte: w.spalte })),
-      args: r.args.slice(), kiste: r.kiste, name: r.name, hauptdatei: r.hauptdatei
+      args: r.args.slice(), aufraeumen: r.aufraeumen, kiste: r.kiste, name: r.name, hauptdatei: r.hauptdatei
     };
   }
 

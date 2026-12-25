@@ -3251,7 +3251,7 @@ WebView. Wie kommen sie ins Programm?
   bei 60 Takten je Sekunde über 100 MiB je Stunde, bis der Kühlschrank voll ist (1 GiB).
 - **Entscheidung:** Die Kopie der Schleife kennt kein Programmcode; `rt_fuer_ende` gibt sie nach der Schleife in die Freilisten zurück, auch nach `abbrechen` und `serviere`.
   Verlässt eine Ananas die Schleife, bleibt sie liegen. `max`/`min` rechnen ohne Liste, mit denselben Prüfungen in derselben Reihenfolge. Kein beobachtbarer Unterschied.
-- Zeichen aus `für (c : text)` und Schlüssel aus `schlüssel()` sind Programmwerte und bleiben liegen. Der GC (Phase 2) bleibt offen.
+- Zeichen aus `für (c : text)` und Schlüssel aus `schlüssel()` sind Programmwerte und bleiben liegen (in der Spielschleife bis zum Aufräumen, K-218).
 - **Betroffen:** WASM.md §2, `laufzeit/src/programm.rs`, `std_m.rs`, `site/js/pizzaiolo/backend-wasm.js`, `laufzeit.wasm`. **Status:** umgesetzt.
 
 ## Offene Umsetzungen (Aufträge für andere Agents)
@@ -3400,3 +3400,26 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - Von den im Auftrag genannten Beispielen waren Pizza-Literal, W0032, Panik-Banner, Schrittzählung, Zahlformatierung,
   Blech-Mutation und `karton` je Typ bereits in SPEC §14 (Interpreter-Agent) geklärt; dieses Protokoll bestätigt und
   ergänzt sie (K-001, K-002, K-005, K-010, K-017, K-030) und fügt die neuen Punkte aus EINGABE/HOST-ABI hinzu.
+
+### K-218 Laufzeit: Die Spielschleife räumt auf
+- **Frage:** Programmwerte gab die Wasm-Laufzeit nie frei. Ein Spiel legt je Takt und je Menü Texte, Listen und Objekte an; nach einer langen Sitzung war der Kühlschrank voll
+  (PizzaFactory: 374 geöffnete Karten = 563 MiB).
+- **Entscheidung:** Mark & Sweep ohne Verschieben, nur an einer Stelle: in `backe`, nachdem ein Bild fertig ist und kein Rückruf läuft. Kein beobachtbarer Unterschied.
+- **Was frei werden kann:** nur Blöcke, die seit dem Eintritt in diese Spielschleife entstanden sind. Funktionen darunter auf dem Stapel (das Hauptprogramm, das `backe` gerufen
+  hat) stehen seitdem still; ihre Lokale im Wasm-Stapel, die niemand lesen kann, können solche Blöcke also nicht kennen.
+- **Wurzeln** – jedes 4-Byte-Wort, das in einen neuen Block zeigt (auch mitten hinein), hält ihn:
+  - Schattenstapel der Laufzeit und belegter Teil des Argumentstapels,
+  - Programmdaten: globale Variablen, Konstanten,
+  - die ganze Halde von vor der Schleife: alte Objekte, Lambdas samt eingefangener Variablen (`Zelle`), das Hauptprogramm,
+  - statische Daten der Laufzeit, also alles, was sie selbst hält: Klassen, statische Felder und Namen (`klassen.rs`, `text.rs`), Öfen, Lieferungen, Zeitschlange und Kühlschrank-Cache
+    (`pf.rs`: `OEFEN`, `LIEFERUNGEN`, `SCHLANGE`, `CACHE`), Herd-Welt, Kniffe, geladene Modelle und Bildchen (`herd.rs`), Klänge, Schalle und Ende-Rückrufe (`klang.rs`), Vorratskammern
+    (`vorrat.rs`), Stammtisch-Rückrufe (`stammtisch.rs`), Theke, Zwischenablage, Link, die schwebende Ananas.
+  - Herd-Kern, Klang-Erzeuger und Hosts bekommen nie Zeiger auf Programmwerte, nur Nummern und Kopien.
+- **Adresse als Kennung:** Der Kühlschrank-Cache kennt Objekte im Schlüssel nur nach Adresse; der Eintrag hält sie jetzt (`halten`). Sobald es Zettel-Bindungen der Theke gibt
+  (`QUELLEN`, `ZIELE`) oder eine `brigade` lief (Köche rechnen mit der Haldenspitze), räumt das Programm nicht mehr auf.
+- **Wann:** ab 8 MiB Neuem in einem Bild, das ohnehin stockte (≥ 3 Takte nachgeholt, etwa nach der Rückkehr aus dem Hintergrund); ab 32 MiB ohne Finger und Taste; ab 64 MiB immer. Lebt
+  mehr als 32 MiB, wachsen die Grenzen mit; bei kleinem Kühlschrank sinken sie.
+- **Nativer Host:** Markieren und Kehren führt er über `herd_kehre` selbst aus (derselbe Quelltext `laufzeit/src/kehren.rs`, geprüfte Zugriffe); gedeutet dauerte es ein Vielfaches.
+- **Abschalten:** `"aufraeumen": false` in `pizza.json`, JS-Option `aufraeumen: 2`, nativer Host `PIZZA_AUFRAEUMEN=2`. Stufe 1 räumt nach jedem Bild auf und überschreibt Freies (Probe für Tests).
+- **Betroffen:** WASM.md §2, HOST-ABI.md §2/§3, PROJEKTE.md §1.2, IR.md, `laufzeit/src/{muell,kehren}.rs`, `host/src/kehren.rs`. **Status:** umgesetzt.
+

@@ -111,6 +111,8 @@ extern "C" {
     fn herd_warte(p: *mut u8, kap: i32) -> i32;
     /// Ereignis (JSON ohne `typ`) an den Host; paket_len ≥ 0: Bildpaket liegt im Kern ab `bild_zeiger()`
     fn herd_senden(p: *const u8, n: i32, paket_len: i32);
+    /// Aufräumen (K-218) nativ ausführen; `p` = Auftrag (kehren.rs); 0 = macht die Laufzeit selbst
+    fn herd_kehre(p: u32) -> i32;
 }
 
 // ---------------------------------------------------------------- Schema (generisch aus dem Kern)
@@ -1209,6 +1211,7 @@ fn fabrik(raum: i32, x: f64, y: f64, zz: f64, art_name: &str, felder: &[(&str, W
 
 // ---------------------------------------------------------------- Spielschleife (SPEC §18.2)
 fn json_zahl(x: f64, out: &mut Vec<u8>) { zl::js_text(x, out); }
+pub fn host_kehrt(auftrag: u32) -> bool { unsafe { herd_kehre(auftrag) != 0 } }
 fn sende(json: &[u8], paket_len: i32) { unsafe { herd_senden(json.as_ptr(), json.len() as i32, paket_len); } }
 fn sende_fenster() {
     let h = welt();
@@ -1324,6 +1327,7 @@ fn backe(fw: W, knoten: i32) {
         schliesse_fenster();
         return;
     }
+    crate::muell::beginne();
     loop {
         let ev = match naechstes().and_then(|b| Json::lies(&b)) { Some(j) => j, None => { fenster_zu(); return; } };
         let typ = match &ev { Json::O(_) => ev.text("typ"), _ => None };
@@ -1370,6 +1374,8 @@ fn backe(fw: W, knoten: i32) {
         }
         if !bild() { return; }
         crate::stammtisch::nach_bild();
+        // Einzige Stelle, an der Programmwerte frei werden (K-218): Hier hält keine Funktion einen Wert, den diese Schleife angelegt hat
+        crate::muell::vielleicht(welt().knoepfe == 0 && welt().tasten.is_empty(), n);
         // K-089: auch ein Spiel ohne eigene Prüfstellen bekommt die fangbare Kühlschrank-Ananas statt eines Traps
         crate::speicher_pruefen();
         if sig() { return; }

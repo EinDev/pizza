@@ -2,6 +2,7 @@ pub mod anzeige;
 pub mod ereignis;
 pub mod fahrt;
 pub mod herd;
+mod kehren;
 pub mod klang;
 #[cfg(feature = "herd-teile")]
 pub mod herd_fenster;

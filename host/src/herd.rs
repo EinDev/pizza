@@ -17,6 +17,7 @@ use herd_kern::Kern;
 use wasmi::{Caller, Extern, Linker};
 
 use crate::ereignis::Ereignis;
+use crate::kehren;
 use crate::laufen::Zustand;
 
 /// Text des HOST-Fehlers, wenn der Kern fehlt (HOST-ABI §2, K-128).
@@ -44,7 +45,7 @@ pub const IMPORTE_HERD: [&str; 62] = [
 ];
 
 /// Bekannte Importe `pizza.herd_*` (HOST-ABI §2).
-pub const IMPORTE_PIZZA: [&str; 5] = ["herd_kern", "herd_schreibe", "herd_lies", "herd_warte", "herd_senden"];
+pub const IMPORTE_PIZZA: [&str; 6] = ["herd_kern", "herd_schreibe", "herd_lies", "herd_warte", "herd_senden", "herd_kehre"];
 
 /// Importiert das Modul die Gruppe `herd` (Modul `herd` oder `pizza.herd_*`)? Entscheidet über Fenster, Starter und
 /// PE-Subsystem (wie `braucht_theke`).
@@ -673,6 +674,23 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
             c.data_mut().herd.takt_angenommen(&e);
         }
         Ok(n)
+    })?;
+    // Aufräumen der Laufzeit (K-218) nativ statt gedeutet: derselbe Quelltext, geprüfte Zugriffe
+    l.func_wrap("pizza", "herd_kehre", |mut c: C, auftrag: i32| -> Result<i32, wasmi::Error> {
+        let Some(Extern::Memory(mem)) = c.get_export("memory") else {
+            return Err(wasmi::Error::new("Export 'memory' fehlt"));
+        };
+        #[cfg(target_os = "android")]
+        let t0 = Instant::now();
+        let mut s = kehren::Geprueft::neu(mem.data_mut(&mut c));
+        let gut = kehren::kehre(&mut s, auftrag as u32);
+        // steht im Protokoll der App (logcat, Fehlerbericht): So lange stand das Bild
+        #[cfg(target_os = "android")]
+        println!("Aufgeräumt in {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
+        if !gut || s.daneben() {
+            return Err(wasmi::Error::new("Aufräumen: Der Programmspeicher ist beschädigt"));
+        }
+        Ok(1)
     })?;
     // Ereignis `herd` (JSON ohne `typ`, `art` zuerst) + Bildpaket an den Renderer.
     l.func_wrap("pizza", "herd_senden", |mut c: C, p: i32, n: i32, paket_len: i32| -> Result<(), wasmi::Error> {
