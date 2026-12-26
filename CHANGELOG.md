@@ -24,6 +24,10 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
   eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
 
+### Besser – Bilder und Modelle liegen gepackt im Programm (K-221)
+
+- EXE, APK und Modul werden kleiner, und ein Programm braucht im Betrieb weniger Speicher. Neu gebaute Programme brauchen den passenden Host.
+
 ### Besser – Herd: Große Bilder und Modelle brauchen beim Laden viel weniger Speicher (K-220)
 
 - Bisher lag alles bis zu viermal zugleich im Speicher. Ein Modell mit 37 MiB Bildern kostet beim Laden jetzt rund 76 statt 238 MiB.

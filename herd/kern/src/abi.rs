@@ -993,7 +993,8 @@ impl Kern {
     pub fn bildchen_teigling(&mut self, t: &[u8]) -> i32 {
         let e = (|| {
             self.w()?;
-            let g = crate::teigling::pruefe(t)?;
+            let entpackt = crate::packung::entpacke(t).transpose().map_err(|_| fehler::teigling_kein_bild())?;
+            let g = crate::teigling::pruefe(entpackt.as_deref().unwrap_or(t))?;
             let w = self.w()?;
             Ok(w.ressourcen.teigling_neu(g) as i32)
         })();
@@ -1035,6 +1036,8 @@ impl Kern {
     pub fn modell_teig(&mut self, t: &[u8]) -> i32 {
         let e = (|| {
             self.w()?;
+            let entpackt = crate::packung::entpacke(t).transpose().map_err(|_| crate::modell::kein())?;
+            let t = entpackt.as_deref().unwrap_or(t);
             let teig = crate::modell::pruefe(t)?;
             self.modell_anlegen(teig, t)
         })();

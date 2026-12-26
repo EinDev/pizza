@@ -3445,3 +3445,10 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - **Entscheidung:** Vom Teig bleibt nur eine Kopie. Der Austauschpuffer gibt nach einem Teig über 1 MiB seinen Platz her, das Bildpaket holt ihn sich auf einmal und behält ihn nicht länger
   als ein Bild. Im Wasm belegen Stücke über 64 KiB ganze Seiten und verschmelzen beim Freigeben mit ihren Nachbarn; kleine Stücke gehen wie bisher über Größenklassen.
 - Szene, Bildpaket und ABI bleiben Byte für Byte gleich. Gleiches Beispiel jetzt: 7 → 83 MiB.
+
+### K-221 Teiglinge und Modellteige liegen gepackt im Modul
+- **Frage:** Ein Spiel mit gezeichnetem Vorspann hatte 103 MiB Modul, davon 61 MiB rohe Bildpunkte. Der native Host hält das passive Segment für die ganze Laufzeit im Speicher, die APK trägt es ungepackt.
+- **Entscheidung:** Der Compiler packt Bilder und Modelle (`TEIGPACK`, Rohlänge, ein LZ4-Block; `herd/teigling/src/packung.rs`), der Kern entpackt sie beim Laden (`herd/kern/src/packung.rs`). Spart es
+  weniger als ein Achtel, bleibt der Teig roh; rohe Teige nimmt der Kern weiter an.
+- **Warum LZ4:** Der Kern entpackt nativ und ohne neue Abhängigkeit, 40 Zeilen; gleiche Eingabe ergibt gleiche Bytes. Klänge bleiben roh, sie gewinnen kaum etwas.
+- **Unverändert:** Teigmenge (P0020 zählt weiter roh), Zwischenspeicher, Interpreter, Szene, Bildpaket. Ein Host vor diesem Stand kennt die Packung nicht und meldet das Bild als unlesbar.

@@ -135,9 +135,14 @@
     const teiglinge = optionen.teiglinge && typeof optionen.teiglinge === 'object' ? optionen.teiglinge : {};
     const stuecke = [], gesehen = new Map(), eintraege = [], fertig = [], klangteige = [];
     let laenge = 0, mitModellen = false;
-    const lege = (schluessel, bytes) => {
+    // Teiglinge und Modellteige liegen gepackt im Modul (K-221): Der Kern entpackt sie erst beim Laden. Zurück kommt der Platz { off, len }
+    const lege = (schluessel, bytes, packen = false) => {
       let o = gesehen.get(schluessel);
-      if (o === undefined) { o = laenge; gesehen.set(schluessel, o); stuecke.push(bytes); laenge += bytes.length; }
+      if (o === undefined) {
+        const b = packen ? vb.packe(bytes) : bytes;
+        o = { off: laenge, len: b.length };
+        gesehen.set(schluessel, o); stuecke.push(b); laenge += b.length;
+      }
       return o;
     };
     for (const pfad of pfade) {
@@ -147,20 +152,20 @@
         const t = vb.besorge(teiglinge[pfad] instanceof Uint8Array ? teiglinge[pfad] : null, bytes);
         const k = V.kopf(t);
         fertig.push(t);
-        eintraege.push({ pfad, art: ART_BILD, off: lege('t:' + (k ? k.sha256 + ':' + t.length : pfad), t), len: t.length });
+        eintraege.push({ pfad, art: ART_BILD, ...lege('t:' + (k ? k.sha256 + ':' + t.length : pfad), t, true) });
       } else if (MODELL_ENDUNG.test(pfad)) {
         const t = vb.modellBesorge(teiglinge[pfad] instanceof Uint8Array ? teiglinge[pfad] : null, pfad, sammlung);
         const k = V.modellKopf(t);
         fertig.push(t);
         if (k && !k.fehler) mitModellen = true;
-        eintraege.push({ pfad, art: ART_MODELL, off: lege('m:' + (k ? k.sha256 + ':' + t.length : pfad), t), len: t.length });
+        eintraege.push({ pfad, art: ART_MODELL, ...lege('m:' + (k ? k.sha256 + ':' + t.length : pfad), t, true) });
       } else if (KLANG_ENDUNG.test(pfad)) {
         const t = vb.klangBesorge(teiglinge[pfad] instanceof Uint8Array ? teiglinge[pfad] : null, bytes);
         const k = V.klangKopf(t);
         klangteige.push(t);
-        eintraege.push({ pfad, art: ART_KLANG, off: lege('k:' + (k ? k.sha256 + ':' + t.length : pfad), t), len: t.length });
+        eintraege.push({ pfad, art: ART_KLANG, ...lege('k:' + (k ? k.sha256 + ':' + t.length : pfad), t) });
       } else if (TEXT_ENDUNG.test(pfad)) {
-        eintraege.push({ pfad, art: ART_TEXT, off: lege('p:' + pfad, bytes), len: bytes.length });
+        eintraege.push({ pfad, art: ART_TEXT, ...lege('p:' + pfad, bytes) });
       } else eintraege.push({ pfad, art: ART_SONST, off: 0, len: 0 });
     }
     const teigmengeFehler = V ? V.teigmengeFehler(V.teigmenge(fertig), mitModellen) : null;
