@@ -692,6 +692,16 @@ impl Welt {
         self.eingabe.vor_knoepfe = self.eingabe.knoepfe;
     }
 
+    /// Streu nach einer Freigabe (K-219) sofort nachführen: Ihre Instanzen liegen in der Glut mit fester Schicht der Textur. Ohne den
+    /// Neubau zeigte ein `bild` vor dem nächsten Takt das Bild, das die freie Schicht inzwischen belegt.
+    pub fn streu_neu(&mut self) {
+        let art = &crate::komponenten::streu::ART;
+        let (Some(a), Some(f)) = (self.art_index(art.schema.name), art.takt) else { return };
+        let mut s = core::mem::take(&mut self.speicher[a]);
+        f(self, &mut s);
+        self.speicher[a] = s;
+    }
+
     /// Hülle eines Teils (erste Komponente mit Hülle in Registry-Reihenfolge).
     pub fn huelle(&mut self, id: u32) -> Option<Huelle> {
         let z = self.zeile_opt(id)?;

@@ -2161,7 +2161,7 @@ Schema und ist eine eingebaute Klasse:
 - **Freigeben (K-219):** `bildchen.entlade()` und `modell.entlade()` → karton geben den Speicher im Kern und auf der Grafikkarte frei
   (Pixel samt Mipmaps; beim Modell Netze, Haut und Bilder – ein Bild, das ein anderes geladenes Modell noch braucht, bleibt). Zweimal
   ist kein Fehler. Was es noch benutzt, bleibt in der Szene und zeichnet ohne: ein `Bild` nichts, ein `Koerper` ohne Textur, ein Teil
-  aus dem Modell nichts (es stößt auch nicht mehr an). Größe, Namen und Maße bleiben abfragbar. Neu setzen oder `herd.modell(m)` →
+  aus dem Modell nichts (es stößt auch nicht mehr an), eine `Streu` ihre Punkte ohne das Bild. Größe, Namen und Maße bleiben abfragbar. Neu setzen oder `herd.modell(m)` →
   `LaufzeitAnanas: Das Bildchen ist entladen – lade es neu.` bzw. `Das Modell …`. `laden()` mit demselben Pfad lädt danach neu und
   liefert ein neues Objekt (neue ID). Ein Bildchen aus Text behält seinen Platz im gemeinsamen Atlas. Die Datei in der Kiste bleibt.
 - **Vorbacken:** PNG/JPEG sind nur Eingabe. Vor dem Start wird **jedes** Bild der Kiste zu einem **Teigling** vorgebacken (RGBA8 nicht

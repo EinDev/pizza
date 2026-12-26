@@ -1008,6 +1008,7 @@ impl Kern {
                 Some(Ressource::Bildchen(_)) | Some(Ressource::Entladen(Some(_))) => w.ressourcen.entlade(id as u32),
                 _ => return Err(fehler::ressource("Bildchen", id as u32)),
             }
+            w.streu_neu();
             Ok(0)
         })();
         self.ri(e)
@@ -1018,7 +1019,9 @@ impl Kern {
     pub fn modell_entlade(&mut self, id: i32) -> i32 {
         let e = (|| {
             self.modell_von(id)?;
-            self.w()?.ressourcen.entlade_modell(id as usize - 1);
+            let w = self.w()?;
+            w.ressourcen.entlade_modell(id as usize - 1);
+            w.streu_neu();
             Ok(0)
         })();
         self.ri(e)

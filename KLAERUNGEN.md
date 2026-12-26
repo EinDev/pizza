@@ -3435,3 +3435,5 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
   oder `herd.modell` damit wirft (Kern-Code 68).
 - **Bildpaket:** Abschnitt `ENTLADEN = 6`, nur wenn etwas frei wurde; Programme ohne `entlade()` senden dieselben Bytes wie zuvor. Der Szenen-Hash enthält die Freigabe.
 - **Glut:** Eine Schicht behält ihre Nummer, weil `STREU`-Instanzen sie fest tragen. Deshalb schrumpft ein Array nur am Ende; Lücken füllt das nächste Bild derselben Größenklasse.
+- **Streu:** Der Kern baut Streu, deren Belag ein freigegebenes Bild benutzte, sofort beim `entlade()` neu und sendet sie im nächsten Bildpaket – nicht erst im nächsten Takt. Sonst
+  zeigte sie das Bild, das ihre alte Schicht übernimmt.
