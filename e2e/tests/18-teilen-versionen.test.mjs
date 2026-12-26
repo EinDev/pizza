@@ -1,7 +1,7 @@
 // Teilen mit Versionen (PROJEKTE.md §4.4, §4.9, K-143, PB2) gegen die echte Durchreiche (e2e/server.mjs):
 // Link erstellen → neue Version (Link bleibt) → #h=/#app= zeigen die neueste, @n eine feste → Bearbeitungsschlüssel auf ein
 // anderes Gerät übertragen (F10) → eigenes Projekt bekommt den Hinweis „neuere Version“ → neuer Link → Link löschen (404);
-// Mehrdatei-Projekt mit PNG (Dedup: das Bild wird nie erneut hochgeladen), 100 Dateien zweimal öffnen ohne 429, alte
+// Mehrdatei-Projekt mit PNG (Dedup: das Bild wird nie erneut hochgeladen), 200 Dateien zweimal öffnen ohne 429, alte
 // Hastebin-Links verfallen mit klarer Meldung (F6).
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
@@ -249,17 +249,17 @@ e2e("Teilen: Mehrdatei-Projekt mit PNG – Code-Link und App-Link laden alle Dat
   assert.match(g.dateien["hauptgang.pizza"], /"neu " \+ tisch\(\)/);
 });
 
-e2e("Teilen: Projekt mit 100 Dateien zweimal hintereinander öffnen – ohne 429", { timeout: 90_000 }, async ({ page, neueSeite, server, basis }) => {
+e2e("Teilen: Projekt mit 200 Dateien zweimal hintereinander öffnen – ohne 429", { timeout: 90_000 }, async ({ page, neueSeite, server, basis }) => {
   const dateien = { "hauptgang.pizza": 'Bote.sage(("Hundert: " + Kiste.liste("daten").länge()));' };
-  for (let i = 0; i < 98; i++) dateien["daten/d" + String(i).padStart(2, "0") + ".txt"] = "Datei " + i;
+  for (let i = 0; i < 198; i++) dateien["daten/d" + String(i).padStart(2, "0") + ".txt"] = "Datei " + i;
   dateien["pizza.json"] = JSON.stringify({ pizza: 1, name: "hundert" }) + "\n";
   const { id } = await server.teilen.lege({ name: "hundert", dateien });
-  assert.equal(Object.keys((await server.teilen.hole(id)).dateien).length, 100);
+  assert.equal(Object.keys((await server.teilen.hole(id)).dateien).length, 200);
   for (let i = 0; i < 2; i++) {
     const p = i ? await neueSeite() : page;
     await p.goto(basis + "#app=" + id, { waitUntil: "load" });
     await warteEnde(p);
-    assert.match(await konsolenText(p), /Hundert: 98/);
+    assert.match(await konsolenText(p), /Hundert: 198/);
   }
   assert.deepEqual(server.anfragen.filter((a) => a.status === 429), [], "keine 429");
 });

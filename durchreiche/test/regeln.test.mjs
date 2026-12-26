@@ -31,9 +31,9 @@ test("Pfadregel: gleich wie PizzaLang.projekt.pruefePfad (PA1)", () => {
 
 test("Konfiguration: Standards und Umgebungsvariablen", () => {
   assert.equal(K.ablaufTage, 90);
-  assert.equal(K.maxDateien, 100);
+  assert.equal(K.maxDateien, 200);
   assert.equal(K.maxDateiBytes, 2 * 1024 * 1024);
-  assert.equal(K.maxProjektBytes, 8 * 1024 * 1024);
+  assert.equal(K.maxProjektBytes, 20 * 1024 * 1024);
   assert.equal(K.maxPizzaBytes, 512 * 1024);
   assert.equal(K.maxManifestBytes, 64 * 1024);
   assert.equal(K.maxVersionen, 200);
@@ -44,7 +44,7 @@ test("Konfiguration: Standards und Umgebungsvariablen", () => {
   assert.equal(k2.maxDateien, 7);
   assert.equal(k2.speicherMaxBytes, 2048 * 1024 * 1024, "ungültig → Standard");
   assert.equal(k2.port, 9000);
-  assert.equal(leseKonfig({ TEILEN_MAX_DATEIEN: "0" }).maxDateien, 100, "unter dem Minimum → Standard");
+  assert.equal(leseKonfig({ TEILEN_MAX_DATEIEN: "0" }).maxDateien, 200, "unter dem Minimum → Standard");
   assert.equal(leseKonfig({ TEILEN_ABLAUF_TAGE: "-3" }).ablaufTage, 90);
   assert.equal(leseKonfig({ TEILEN_ABLAUF_TAGE: "36500" }).ablaufTage, 36500);
   for (const t of ["36501", "9999999", "99999999"]) assert.equal(leseKonfig({ TEILEN_ABLAUF_TAGE: t }).ablaufTage, 36500, t + " → 100 Jahre");
@@ -64,7 +64,7 @@ test("nginx.conf: der Schlüssel geht genau beim Erstellen und bei /api/teilen/<
 test("/api/konfig: Form laut PROJEKTE §4.3", () => {
   assert.deepEqual(konfigAntwort(K), {
     teilen: true, aufbewahrungTage: 90, aufbewahrungAb: "letzte-version",
-    grenzen: { dateien: 100, dateiBytes: 2097152, projektBytes: 8388608, pizzaBytes: 524288, manifestBytes: 65536 },
+    grenzen: { dateien: 200, dateiBytes: 2097152, projektBytes: 20971520, pizzaBytes: 524288, manifestBytes: 65536 },
   });
   assert.equal(konfigAntwort({ ...K, ablaufTage: 0 }).aufbewahrungTage, null);
 });
@@ -167,12 +167,12 @@ test("Manifest: Prüfliste → Fehler", () => {
   }
   // Grenzen: Dateienzahl und Projektsumme
   const viele = [datei("pizza.json", p), datei("hauptgang.pizza", h)];
-  for (let i = 0; i < 99; i++) viele.push(datei("d/" + i + ".txt", TEXT(String(i))));
-  assert.match(pruefeManifest(manifest({}, viele), K).fehler, /101 Dateien, höchstens 100/);
-  assert.equal(pruefeManifest(manifest({}, viele.slice(0, 100)), K).fehler, undefined);
+  for (let i = 0; i < 199; i++) viele.push(datei("d/" + i + ".txt", TEXT(String(i))));
+  assert.match(pruefeManifest(manifest({}, viele), K).fehler, /201 Dateien, höchstens 200/);
+  assert.equal(pruefeManifest(manifest({}, viele.slice(0, 200)), K).fehler, undefined);
   const gross = [datei("pizza.json", p), datei("hauptgang.pizza", h)];
-  for (let i = 0; i < 5; i++) gross.push({ pfad: "b/" + i + ".png", sha256: sha256(String(i)), groesse: 2 * 1024 * 1024 });
-  assert.match(pruefeManifest(manifest({}, gross), K).fehler, /zusammen größer als 8 MB/);
+  for (let i = 0; i < 11; i++) gross.push({ pfad: "b/" + i + ".png", sha256: sha256(String(i)), groesse: 2 * 1024 * 1024 });
+  assert.match(pruefeManifest(manifest({}, gross), K).fehler, /zusammen größer als 20 MB/);
 });
 
 test("Inhaltsregeln je Endung (PNG-/JPEG-Signatur, UTF-8, keine \\r\\n, .pizza ≤ 512 KiB)", () => {

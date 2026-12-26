@@ -24,6 +24,16 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
   eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
 
+### Neu – Herd: Große Bilder nebenbei laden (K-223)
+
+- `Bildchen.laden("bild.jpg", nebenbei: ja)` hält das Spiel nicht an; `fertig()` sagt, wann das Bild da ist.
+- Die 64 MB gelten jetzt für zugleich geladene Bilder, nicht mehr für das ganze Projekt. Mit `entlade()` ist Platz für das nächste.
+- Projekte dürfen 200 Dateien und 20 MB groß sein (bisher 100 und 8).
+
+### Besser – Bilder und Modelle liegen klein im Programm (K-221, K-223)
+
+- Bilder liegen als PNG oder JPEG im Programm, Modelle gepackt. EXE, APK und Modul werden kleiner und brauchen im Betrieb weniger Speicher. Neu gebaute Programme brauchen den passenden Host.
+
 ### Neu – Herd: Bilder weich vergrößern, ausschneiden und malen lassen (K-222)
 
 - `Bild` kennt `glatt`, `ausschnitt`, `maske` mit `stand` und `saum` sowie `tusche`. Damit zeichnet sich ein Bild Strich für Strich, Farbe läuft ein, eine Blende wischt weich.

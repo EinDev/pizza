@@ -184,18 +184,15 @@ function pruefe(pruefeFall) {
     const pfad = ('bilder/kopie.png').length + 16 + 16;   // Text-Objekt des Pfads + Tabelleneintrag – der Teigling selbst nicht doppelt
     if (k1.pkarton.length - k3.pkarton.length > pfad + 64) throw new Error('Teigling doppelt eingebettet: ' + (k1.pkarton.length - k3.pkarton.length));
   });
-  pruefeFall('Bildchen: Teigmenge > 64 MiB → P0020 vor dem Start; Vorbacker fehlt → HOST', () => {
-    const q = { dateien: { 'hauptgang.pizza': 'Bote.sage(("nie"));', 'a.png': H.gross([1, 2, 3, 255]), 'b.png': H.gross([3, 2, 1, 255]), 'c.png': H.gross([2, 3, 1, 255]) } };
-    const r = beide(q);
-    const f = fehlerEv(r);
-    if (r.exitCode !== 2 || r.schritte !== 0 || f.code !== 'P0020' || f.datei !== null
-      || f.text !== 'PizzaFehler P0020: Die Bilder sind zusammen zu groß für den Ofen (64,1 MB vorgebacken, höchstens 64 MB).') throw new Error(j(ohne(r)));
-    // auch mit Bildchen.laden im Programm; die Teige liegen dann nicht im Modul (über 1 GiB nähme WebAssembly.Module es nicht an)
-    q.dateien['hauptgang.pizza'] = 'Herd h = neu Herd("x");\nBildchen.laden("a.png");';
+  pruefeFall('Bildchen: höchstens 64 MiB zugleich geladen (K-223), entlade() macht Platz; Vorbacker fehlt → HOST', () => {
+    const bilder = Object.fromEntries([1, 2, 3, 4].map((n) => ['b' + n + '.png', H.gross([n, 2, 1, 255])]));
+    const q = { dateien: { ...bilder, 'hauptgang.pizza': 'Herd h = neu Herd("x");\nBlech<Bildchen> b = [];\nfür (n : [1, 2, 3]) { b.hinzu(Bildchen.laden("b" + n + ".png")); }\n' +
+      'für (neben : [nein, ja]) { probier { Bildchen.laden("b4.png", nebenbei: neben); } verbrannt (LaufzeitAnanas a) { Bote.sage(a.nachricht()); } }\nb.stück(2).entlade();\nBote.sage(Bildchen.laden("b4.png").breite());' } };
+    const r = beide(q), text = 'b4.png passt nicht mehr in den Ofen (alle geladenen Bilder zusammen 85,4 MB, höchstens 64 MB) – gib mit entlade() andere frei.';
+    if (r.exitCode !== 0 || j(aus(r)) !== j([text, text, '2048'])) throw new Error(j(ohne(r)));
+    // im Modul liegen die Dateien, nicht die Bildpunkte
     const g = Z.kompiliere(q);
-    if (!g.ok || g.pkarton.length > 4e6) throw new Error('Teige eingebettet: ' + (g.pkarton && g.pkarton.length));
-    const rl = beide(q);
-    if (rl.exitCode !== 2 || rl.schritte !== 0 || fehlerEv(rl).text !== f.text) throw new Error(j(ohne(rl)));
+    if (!g.ok || g.pkarton.length > 4e6) throw new Error('Bilder roh eingebettet: ' + (g.pkarton && g.pkarton.length));
     const k = Z.kompiliere({ dateien: { 'hauptgang.pizza': 'Bote.sage((1));', 'a.png': H.KLEIN } }, { vorbacker: new Uint8Array([1, 2, 3]) });
     if (k.ok || !k.fehler || k.fehler.text !== 'PizzaFehler HOST: Der Vorbacker fehlt (teigling.wasm).') throw new Error(j(k));
   });
@@ -212,6 +209,11 @@ function pruefe(pruefeFall) {
   pruefeFall('Bild mit Maske, Ausschnitt und Tusche, Interpreter = Wasm (K-222)', () => {
     const r = beide(ordnerFall('herd-bild-maske'), { uiEreignisse: fallEv('herd-bild-maske') });
     const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-bild-maske', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);
+    if (r.exitCode !== 0 || j(aus(r)) !== j(soll)) throw new Error(j(ohne(r)).slice(0, 1500));
+  });
+  pruefeFall('Bildchen nebenbei laden, überall im selben Takt fertig, Interpreter = Wasm (K-223)', () => {
+    const r = beide(ordnerFall('herd-bild-nebenbei'), { uiEreignisse: fallEv('herd-bild-nebenbei') });
+    const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-bild-nebenbei', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);
     if (r.exitCode !== 0 || j(aus(r)) !== j(soll)) throw new Error(j(ohne(r)).slice(0, 1500));
   });
   pruefeFall('entlade(): Bildchen und Modell freigeben, neu laden, Interpreter = Wasm (K-219)', () => {

@@ -15,6 +15,7 @@ use crate::hash::Fnv;
 use crate::komponenten::{trifft, ARTEN};
 use crate::paket::{self, Bildbau, Gesendet};
 use crate::ressourcen::{Ressource, MAX_BILDCHEN};
+use herd_teigling::scheiben::Scheiben;
 use crate::schema::{Spalte, Typ, FELDTYPEN, MAX_LISTE};
 use crate::welt::{lage, Welt};
 use crate::zahl::zahl_text;
@@ -92,11 +93,19 @@ fn bereich_ok(min: Option<f64>, max: Option<f64>, w: f64) -> bool {
     true
 }
 
+fn bildfehler(f: herd_teigling::Fehler) -> Fehler {
+    match f {
+        herd_teigling::Fehler::KeinBild => fehler::teigling_kein_bild(),
+        herd_teigling::Fehler::ZuGross(b, h) => fehler::teigling_zu_gross(b, h),
+    }
+}
+
 /// Darstellung einer Ressource in Fehlertexten: `Form(3)` bzw. `Bildchen(16×16)`.
 fn res_text(w: &Welt, id: u32) -> String {
     match w.ressourcen.get(id) {
         Some(Ressource::Form(_)) => alloc::format!("Form({})", id),
-        Some(Ressource::Bildchen(b)) => alloc::format!("Bildchen({}×{})", b.breite, b.hoehe),
+        Some(Ressource::Backt(b, h)) => alloc::format!("Bildchen({}×{})", b, h),
+        Some(Ressource::Bildchen(b) | Ressource::Unterwegs(b, _)) => alloc::format!("Bildchen({}×{})", b.breite, b.hoehe),
         Some(Ressource::Entladen(_)) | None => alloc::format!("{}", id),
     }
 }
@@ -624,7 +633,7 @@ impl Kern {
                         }
                         let id = wert as u32;
                         let passt = match (w.ressourcen.get(id), fd.typ) {
-                            (Some(Ressource::Form(_)), Typ::Form) | (Some(Ressource::Bildchen(_)), Typ::Bildchen) => true,
+                            (Some(Ressource::Form(_)), Typ::Form) | (Some(Ressource::Bildchen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..)), Typ::Bildchen) => true,
                             (Some(Ressource::Entladen(b)), _) => return Err(fehler::entladen(if b.is_some() { "Bildchen" } else { "Modell" })),
                             (None, _) => return Err(fehler::ressource(if fd.typ == Typ::Form { "Form" } else { "Bildchen" }, id)),
                             _ => false,
@@ -993,9 +1002,51 @@ impl Kern {
     pub fn bildchen_teigling(&mut self, t: &[u8]) -> i32 {
         let e = (|| {
             self.w()?;
-            let g = crate::teigling::pruefe(t)?;
+            let entpackt = crate::packung::entpacke(t).transpose().map_err(|_| fehler::teigling_kein_bild())?;
+            let g = crate::teigling::pruefe(entpackt.as_deref().unwrap_or(t))?;
             let w = self.w()?;
             Ok(w.ressourcen.teigling_neu(g) as i32)
+        })();
+        self.ri(e)
+    }
+
+    /// `Bildchen.laden` (K-223): PNG oder JPEG, der Kern dekodiert selbst, Byte für Byte wie der Vorbacker. `nebenbei` ≠ 0: Die ID gibt
+    /// es sofort, gebacken wird in den folgenden Takten ([`Kern::bildchen_fertig`]). Fehler 61/62/70 (Text ohne Pfad).
+    pub fn bildchen_quelle(&mut self, q: &[u8], nebenbei: i32) -> i32 {
+        let e = (|| {
+            let w = self.w()?;
+            let mut s = Scheiben::neu(q.to_vec()).map_err(bildfehler)?;
+            let (b, h) = s.groesse();
+            let summe = w.ressourcen.geladen() + crate::ressourcen::textur_bytes(b, h);
+            if summe > crate::ressourcen::MAX_GELADEN {
+                return Err(fehler::geladen_zu_viel(summe));
+            }
+            if nebenbei != 0 {
+                return Ok(w.ressourcen.backe_nebenbei(q, s) as i32);
+            }
+            while !s.schritt(usize::MAX).map_err(bildfehler)? {}
+            Ok(w.ressourcen.gebacken_neu(s.ergebnis()) as i32)
+        })();
+        self.ri(e)
+    }
+
+    /// `bildchen.fertig()` (K-223): 1, sobald das Bild zu sehen ist; 0, solange es noch backt. War es nicht lesbar → Code 69.
+    /// `jetzt` ≠ 0 (`Bildchen.laden` ohne `nebenbei` auf ein Bild, das noch backt): sofort fertig backen; nicht lesbar → Code 61.
+    pub fn bildchen_fertig(&mut self, id: i32, jetzt: i32) -> i32 {
+        let e = (|| {
+            let w = self.w()?;
+            if jetzt != 0 {
+                w.ressourcen.backe_jetzt(id as u32);
+            }
+            if w.ressourcen.misslungen.contains(&(id as u32)) {
+                return Err(if jetzt != 0 { fehler::teigling_kein_bild() } else { fehler::nicht_gebacken() });
+            }
+            match w.ressourcen.get(id as u32) {
+                Some(Ressource::Backt(..) | Ressource::Unterwegs(..)) => Ok(0),
+                Some(Ressource::Bildchen(_)) => Ok(1),
+                Some(Ressource::Entladen(Some(_))) => Err(fehler::entladen("Bildchen")),
+                _ => Err(fehler::ressource("Bildchen", id as u32)),
+            }
         })();
         self.ri(e)
     }
@@ -1005,7 +1056,7 @@ impl Kern {
         let e = (|| {
             let w = self.w()?;
             match w.ressourcen.get(id as u32) {
-                Some(Ressource::Bildchen(_)) | Some(Ressource::Entladen(Some(_))) => w.ressourcen.entlade(id as u32),
+                Some(Ressource::Bildchen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..) | Ressource::Entladen(Some(_))) => w.ressourcen.entlade(id as u32),
                 _ => return Err(fehler::ressource("Bildchen", id as u32)),
             }
             w.streu_neu();
@@ -1035,6 +1086,8 @@ impl Kern {
     pub fn modell_teig(&mut self, t: &[u8]) -> i32 {
         let e = (|| {
             self.w()?;
+            let entpackt = crate::packung::entpacke(t).transpose().map_err(|_| crate::modell::kein())?;
+            let t = entpackt.as_deref().unwrap_or(t);
             let teig = crate::modell::pruefe(t)?;
             self.modell_anlegen(teig, t)
         })();
@@ -1322,9 +1375,11 @@ impl Kern {
             match (w.ressourcen.get(id as u32), was) {
                 (None, _) => Err(fehler::ressource("Ressource", id as u32)),
                 (Some(Ressource::Form(_)), 1) => Ok(1.0),
-                (Some(Ressource::Bildchen(_)), 1) => Ok(2.0),
-                (Some(Ressource::Bildchen(b)), 2) => Ok(b.breite as f64),
-                (Some(Ressource::Bildchen(b)), 3) => Ok(b.hoehe as f64),
+                (Some(Ressource::Bildchen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..)), 1) => Ok(2.0),
+                (Some(Ressource::Bildchen(b) | Ressource::Unterwegs(b, _)), 2) => Ok(b.breite as f64),
+                (Some(Ressource::Bildchen(b) | Ressource::Unterwegs(b, _)), 3) => Ok(b.hoehe as f64),
+                (Some(Ressource::Backt(b, _)), 2) => Ok(*b as f64),
+                (Some(Ressource::Backt(_, h)), 3) => Ok(*h as f64),
                 (Some(Ressource::Entladen(b)), 1) => Ok(if b.is_some() { 2.0 } else { 1.0 }),
                 (Some(Ressource::Entladen(Some((b, _)))), 2) => Ok(*b as f64),
                 (Some(Ressource::Entladen(Some((_, h)))), 3) => Ok(*h as f64),

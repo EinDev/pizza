@@ -82,7 +82,8 @@ extern "C" {
     #[link_name = "form_grund"] fn k_form_grund(art: i32, teile: f64, dicke: f64) -> i32;
     #[link_name = "form_eigene"] fn k_form_eigene(pp: i32, pn: i32, dp: i32, dn: i32, glatt: i32) -> i32;
     #[link_name = "bildchen_neu"] fn k_bildchen_neu(zp: i32, zn: i32, fp: i32, fn_: i32) -> i32;
-    #[link_name = "bildchen_teigling"] fn k_bildchen_teigling(p: i32, n: i32) -> i32;
+    #[link_name = "bildchen_quelle"] fn k_bildchen_quelle(p: i32, n: i32, nebenbei: i32) -> i32;
+    #[link_name = "bildchen_fertig"] fn k_bildchen_fertig(id: i32, jetzt: i32) -> i32;
     #[link_name = "ressource_hole"] fn k_ressource_hole(id: i32, was: i32) -> f64;
     #[link_name = "bildchen_entlade"] fn k_bildchen_entlade(id: i32) -> i32;
     #[link_name = "modell_entlade"] fn k_modell_entlade(id: i32) -> i32;
@@ -146,7 +147,7 @@ struct Kern {
     id_hole: u32, id_setze: u32, id_teil: u32, id_breite: u32, id_hoehe: u32, id_id: u32, id_farbe: u32,
     id_herd: u32, id_teilk: u32, id_form: u32, id_bildchen: u32,
     // Modell (H-K16)
-    id_namen: u32, id_folgen: u32, id_belaege: u32, id_tiefe: u32, id_entlade: u32,
+    id_namen: u32, id_folgen: u32, id_belaege: u32, id_tiefe: u32, id_entlade: u32, id_fertig: u32,
 }
 
 static mut KERN: Option<Kern> = None;
@@ -196,7 +197,7 @@ fn lade(pflicht: bool) -> bool {
             arten: Vec::new(), teil_m: Vec::new(), herd_m: Vec::new(), zugriff: Vec::new(), teile: Vec::new(), komps: Vec::new(), res: Vec::new(),
             id_hole: nid("hole"), id_setze: nid("setze"), id_teil: nid("teil"), id_breite: nid("breite"), id_hoehe: nid("hoehe"), id_id: nid("id"),
             id_farbe: nid("farbe"), id_herd: nid("Herd"), id_teilk: nid("Teil"), id_form: nid("Form"), id_bildchen: nid("Bildchen"),
-            id_namen: nid("namen"), id_folgen: nid("folgen"), id_belaege: nid("belaege"), id_tiefe: nid("tiefe"), id_entlade: nid("entlade"),
+            id_namen: nid("namen"), id_folgen: nid("folgen"), id_belaege: nid("belaege"), id_tiefe: nid("tiefe"), id_entlade: nid("entlade"), id_fertig: nid("fertig"),
         };
         for (i, n) in TEIL_NAMEN.iter().enumerate() { tab_setze(&mut kern.teil_m, nid(n), i as u8 + 1); }
         for (i, n) in HERD_NAMEN.iter().enumerate() { tab_setze(&mut kern.herd_m, nid(n), i as u8 + 1); }
@@ -620,9 +621,9 @@ fn neues_bildchen(pos: &[W], ben: &Ben) -> W {
 /// Pfad → schon geladenes Bildchen (gleicher Pfad = dasselbe Bildchen, keine neue Ressource; SPEC §18.5)
 static mut GELADEN: Vec<(W, W)> = Vec::new();
 
-/// `Bildchen.laden(pfad)` (SPEC §18.5, K-145): Teigling aus der Kiste (Datensegment) über den Kopierweg in den Kern,
-/// dann `bildchen_teigling`. Prüfreihenfolge: kein Text → TypAnanas · vor `neu Herd` (Kern-Text) · fehlt in der Kiste ·
-/// kein Bild / Fehler-Teigling (Kern-Codes 61/62, mit Pfad davor).
+/// `Bildchen.laden(pfad, nebenbei: nein)` (SPEC §18.5, K-145, K-223): die Bilddatei aus der Kiste (Datensegment) über den Kopierweg
+/// in den Kern, dann `bildchen_quelle`. Prüfreihenfolge: kein Text → TypAnanas · vor `neu Herd` (Kern-Text) · fehlt in der Kiste ·
+/// kein Bild (Kern-Codes 61/62/70, mit Pfad davor).
 fn bildchen_laden(pos: &[W], ben: &Ben) -> W {
     let pw = argn(pos, ben, 0, "pfad");
     if art(pw) != A_TEXT {
@@ -634,11 +635,18 @@ fn bildchen_laden(pos: &[W], ben: &Ben) -> W {
         wirf_tb(K_TYP, &t);
         return KARTON;
     }
+    // nebenbei: ja = sofort zurück, gebacken wird in den folgenden Takten (K-223)
+    let nw = argn(pos, ben, 1, "nebenbei");
+    let nebenbei = if leer(nw) { false } else { let b = bool_pruefen(nw); if sig() { return KARTON; } b };
     if !kern_noetig() { return KARTON; }
     // vor neu Herd: der Kern meldet „Erst braucht es einen Herd (neu Herd(…)).“ (Welt fehlt, die Bytes prüft er dann nicht)
-    if unsafe { WELT.is_none() } { let _ = hi(unsafe { k_bildchen_teigling(kp(1), 0) }); return KARTON; }
+    if unsafe { WELT.is_none() } { let _ = hi(unsafe { k_bildchen_quelle(kp(1), 0, 0) }); return KARTON; }
     let pb = bytes(pw);
-    if let Some(&(_, w)) = unsafe { GELADEN.iter().find(|x| bytes(x.0) == pb) } { return w; }
+    if let Some(&(_, w)) = unsafe { GELADEN.iter().find(|x| bytes(x.0) == pb) } {
+        // backt es noch und wird jetzt gebraucht: sofort fertig
+        if !nebenbei && unsafe { k_bildchen_fertig(obj::<HBildchen>(w).id as i32, 1) } < 0 { fehler_mit(pb); return KARTON; }
+        return w;
+    }
     let e = match crate::kiste::finde(pb) {
         Some(e) => e,
         None => {
@@ -654,10 +662,10 @@ fn bildchen_laden(pos: &[W], ben: &Ben) -> W {
         wirf_tb(K_LAUFZEIT, &t);
         return KARTON;
     }
-    // Kopierweg: Datensegment → (Stück für Stück) → Kern-Speicher (HOST-ABI §2 `bildchen_teigling`)
+    // Kopierweg: Datensegment → (Stück für Stück) → Kern-Speicher (HOST-ABI §2 `bildchen_quelle`)
     let kz = kp(e.len as usize);
     crate::kiste::stueckweise(&e, |o, b| unsafe { herd_schreibe(kz + o as i32, b.as_ptr(), b.len() as i32) });
-    let r = unsafe { k_bildchen_teigling(kz, e.len as i32) };
+    let r = unsafe { k_bildchen_quelle(kz, e.len as i32, nebenbei as i32) };
     if r < 0 { fehler_mit(pb); return KARTON; }
     let id = r as u32;
     let br = match hf(unsafe { k_ressource_hole(id as i32, 2) }) { Some(x) => x, None => return KARTON };
@@ -868,7 +876,7 @@ pub fn tabelle_hat(o: W, id: u32) -> bool {
                 || ar.felder.iter().any(|f| f.get_id == id || f.set_id == id)
         }
         A_FORM => id == kk.id_id || id == crate::namen::N_ALSTEXT,
-        A_BILDCHEN => id == kk.id_id || id == kk.id_breite || id == kk.id_hoehe || id == kk.id_entlade || id == crate::namen::N_ALSTEXT,
+        A_BILDCHEN => id == kk.id_id || id == kk.id_breite || id == kk.id_hoehe || id == kk.id_entlade || id == kk.id_fertig || id == crate::namen::N_ALSTEXT,
         A_MODELL => id == kk.id_namen || id == kk.id_folgen || id == kk.id_belaege || id == kk.id_breite || id == kk.id_hoehe
             || id == kk.id_tiefe || id == kk.id_entlade || id == crate::namen::N_ALSTEXT,
         _ => false,
@@ -889,6 +897,7 @@ pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
             let b = obj::<HBildchen>(o);
             let kk = k();
             if id == kk.id_entlade { return entlade(o, unsafe { &mut *core::ptr::addr_of_mut!(GELADEN) }, unsafe { k_bildchen_entlade(b.id as i32) }); }
+            if id == kk.id_fertig { return match hi(unsafe { k_bildchen_fertig(b.id as i32, 0) }) { Some(x) => bool_w(x != 0), None => KARTON }; }
             if id == kk.id_breite { zahl(b.breite) } else if id == kk.id_hoehe { zahl(b.hoehe) } else if id == kk.id_id { zahl(b.id as f64) } else { text(o) }
         }
     }

@@ -1347,6 +1347,7 @@ dependencies = [
 name = "herd-kern"
 version = "3.1.0"
 dependencies = [
+ "herd-teigling",
  "libm",
 ]
 
@@ -1355,6 +1356,14 @@ name = "herd-klang"
 version = "3.1.0"
 dependencies = [
  "libm",
+]
+
+[[package]]
+name = "herd-teigling"
+version = "3.1.0"
+dependencies = [
+ "libm",
+ "miniz_oxide 0.9.1",
 ]
 
 [[package]]

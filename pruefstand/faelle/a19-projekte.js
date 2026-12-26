@@ -285,11 +285,11 @@ salami doppelt(salami x) { serviere (x * 2); }
     "Bilder/Tisch.png": KLEIN,
   }), { exit: 2, fehler: { code: "P0015", text: 'PizzaFehler P0015: "Bilder/Tisch.png" ist kein gültiger Dateipfad (nur a–z, 0–9, -, _, . und /).' }, check: fehlerOrt({ datei: null, zeile: null }) }),
 
-  F(T, "K-138 §1.3: mehr als 100 Dateien → P0020 (pruefung/ zählt nicht)", (() => {
+  F(T, "K-138 §1.3: mehr als 200 Dateien → P0020 (pruefung/ zählt nicht)", (() => {
     const d = { "hauptgang.pizza": 'Bote.sage(("nie"));\n', "pruefung/erwartet": "nie\n" };
-    for (let i = 1; i <= 100; i++) d[`daten/level-${i}.txt`] = String(i);
+    for (let i = 1; i <= 200; i++) d[`daten/level-${i}.txt`] = String(i);
     return projekt(d);
-  })(), { exit: 2, fehler: { code: "P0020", art: "pizzafehler", text: "PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (101 Dateien, höchstens 100)." }, check: alle(fehlerOrt({ datei: null, zeile: null, spalte: null }), nullSchritte) }),
+  })(), { exit: 2, fehler: { code: "P0020", art: "pizzafehler", text: "PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (201 Dateien, höchstens 200)." }, check: alle(fehlerOrt({ datei: null, zeile: null, spalte: null }), nullSchritte) }),
 
   F(T, "K-138 §1.3: .pizza-Datei über 512 KiB → P0020 mit Pfad und Größe", projekt({
     "hauptgang.pizza": "// " + "x".repeat(600 * 1024) + "\n",
@@ -517,11 +517,11 @@ klasse T { }
   }), { out: ["2"] }),
 
   // ───────────────────────── §1.3 Pfade und Grenzen ─────────────────────────
-  F(TK, "K-138 §1.3: genau 100 Dateien sind erlaubt (pruefung/ zählt nicht)", (() => {
-    const d = { "hauptgang.pizza": 'Bote.sage((Kiste.liste().länge()));\n', "pruefung/erwartet": "100\n" };
-    for (let i = 1; i <= 99; i++) d[`daten/level-${i}.txt`] = String(i);
+  F(TK, "K-138 §1.3: genau 200 Dateien sind erlaubt (pruefung/ zählt nicht)", (() => {
+    const d = { "hauptgang.pizza": 'Bote.sage((Kiste.liste().länge()));\n', "pruefung/erwartet": "200\n" };
+    for (let i = 1; i <= 199; i++) d[`daten/level-${i}.txt`] = String(i);
     return projekt(d);
-  })(), { out: ["100"] }),
+  })(), { out: ["200"] }),
 
   // ───────────────────────── §11.2 Kiste ─────────────────────────
   F(TK, "K-146 §11.2: Kiste.text, zeilen, gibts, liste (sortiert, ohne pruefung/, auch .pizza und pizza.json)", projekt({
@@ -624,16 +624,16 @@ Bote.sage(("fertig"));
     "bilder/klein.png": KLEIN,
   }), { exit: 1, fehler: { code: "KüchenAnanas" } }),
 
-  F(TK, "K-145 §14.7: Teigmenge über 64 MiB → P0020 vor dem Start (gleiche Bilder unter zwei Pfaden zählen einmal)", projekt({
-    "hauptgang.pizza": 'Herd herd = neu Herd();\nBote.sage(("nie"));\n',
+  F(TK, "K-223 §18.5: höchstens 64 MiB zugleich geladene Bilder → LaufzeitAnanas beim Laden; was nur in der Kiste liegt, zählt nicht", projekt({
+    "hauptgang.pizza": 'Herd herd = neu Herd();\nfür (n : ["rot", "gruen", "gelb"]) { Bote.sage(Bildchen.laden("bilder/" + n + ".png").breite()); }\nBildchen.laden("bilder/blau.png");\n',
     "bilder/rot.png": gross([217, 69, 43, 255]),
     "bilder/gruen.png": gross([62, 142, 65, 255]),
-    "bilder/gruen-kopie.png": gross([62, 142, 65, 255]),
+    "bilder/gelb.png": gross([245, 197, 24, 255]),
     "bilder/blau.png": gross([40, 90, 200, 255]),
   }), {
-    exit: 2,
-    fehler: { code: "P0020", art: "pizzafehler", text: "PizzaFehler P0020: Die Bilder sind zusammen zu groß für den Ofen (64,1 MB vorgebacken, höchstens 64 MB)." },
-    check: alle(fehlerOrt({ datei: null, zeile: null }), nullSchritte),
+    exit: 1,
+    out: ["2048", "2048", "2048"],
+    fehler: { text: "Ungefangene Ananas – LaufzeitAnanas: bilder/blau.png passt nicht mehr in den Ofen (alle geladenen Bilder zusammen 85,4 MB, höchstens 64 MB) – gib mit entlade() andere frei. (Zeile 3)" },
   }),
 
   F(TK, "K-145 §14.7: drei 2048²-Bilder, zwei davon gleich (42,7 MB vorgebacken), passen", projekt({
@@ -692,21 +692,19 @@ Bote.sage((g.id() + " " + g));
     if (r.exitCode !== 0 || j(aus) !== j(["[hauptgang.pizza] " + q.length])) return j(r.ereignisse);
   } },
 
-  { p: TK, name: "K-145 §5.4: optionen.teiglinge – ein passender Teigling wird übernommen, ein veralteter oder kaputter neu vorgebacken (Ergebnis gleich)", api: (lang) => {
+  { p: TK, name: "K-223 §5.4: Bilder dekodiert der Kern – optionen.teiglinge und der Vorbacker spielen für sie keine Rolle", api: (lang) => {
     const V = require("../../site/js/herd/teigling.js").node();
     const zaehler = { n: 0, vorbacken(q) { this.n++; return V.vorbacken(q); }, sha256: (b) => V.sha256(b) };
-    const b = png(3, 1, [9, 9, 9, 255]), c = png(1, 5, [0, 0, 0, 0]);
     const code = projekt({
-      "hauptgang.pizza": 'Herd herd = neu Herd();\nBote.sage((Bildchen.laden("bilder/a.png") + " " + Bildchen.laden("bilder/b.png") + " " + Bildchen.laden("bilder/c.png")));\n',
-      "bilder/a.png": KLEIN, "bilder/b.png": b, "bilder/c.png": c,
+      "hauptgang.pizza": 'Herd herd = neu Herd();\nBote.sage((Bildchen.laden("bilder/a.png") + " " + Bildchen.laden("bilder/b.png")));\n',
+      "bilder/a.png": KLEIN, "bilder/b.png": png(3, 1, [9, 9, 9, 255]),
     });
-    const teiglinge = { "bilder/a.png": V.vorbacken(KLEIN), "bilder/b.png": V.vorbacken(png(4, 4, [1, 2, 3, 255])), "bilder/c.png": V.vorbacken(c).slice(0, 60) };
-    const r = lang.run(code, { teiglinge, vorbacker: zaehler });
+    const r = lang.run(code, { teiglinge: { "bilder/a.png": V.vorbacken(png(4, 4, [1, 2, 3, 255])) }, vorbacker: zaehler });
     const ohne = lang.run(code, {});
     const aus = ereignisse(r, "ausgabe").map((e) => e.text);
-    if (j(aus) !== j(["Bildchen(2×3) Bildchen(3×1) Bildchen(1×5)"])) return "Ausgabe " + j(aus) + " " + j(ereignisse(r, "fehler"));
-    if (zaehler.n !== 2) return "vorbacken " + zaehler.n + "-mal gerufen, erwartet 2 (b veraltet, c kaputt)";
-    if (j(r.ereignisse) !== j(ohne.ereignisse) || r.schritte !== ohne.schritte) return "Ergebnis hängt vom Cache ab";
+    if (j(aus) !== j(["Bildchen(2×3) Bildchen(3×1)"])) return "Ausgabe " + j(aus) + " " + j(ereignisse(r, "fehler"));
+    if (zaehler.n !== 0) return "vorbacken " + zaehler.n + "-mal gerufen";
+    if (j(r.ereignisse) !== j(ohne.ereignisse) || r.schritte !== ohne.schritte) return "Ergebnis hängt von den Optionen ab";
   } },
 
   { p: TK, name: "K-145 §5.4: Vorbacker fehlt (ungültiges optionen.vorbacker) bei Bildern → HOST, Exit 2, 0 Schritte; ohne Bilder wird er nicht gebraucht", api: (lang) => {

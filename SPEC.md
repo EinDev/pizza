@@ -135,9 +135,9 @@ Projekte (ein Modul, HOST-ABI v2) – Interpreter, Wasm und nativer Host bitglei
 - **Textdateien** sind UTF-8; der Lader ersetzt `\r\n` durch `\n` (einzelnes `\r` und ein BOM bleiben) – in jedem Motor, damit
   `Kiste`, Hashes und Teilen unter Windows dieselben Bytes sehen wie im Browser. Kommt eine Textdatei (nach Endung) als Bytes, wird
   sie streng dekodiert; ungültig → `PizzaFehler P0015: <pfad> ist kein gültiger UTF-8-Text.`
-- **Grenzen des Laders** (ohne `pruefung/`): ≤ 100 Dateien, je Datei ≤ 2 MiB, `.pizza` ≤ 512 KiB, zusammen ≤ 8 MiB →
+- **Grenzen des Laders** (ohne `pruefung/`): ≤ 200 Dateien, je Datei ≤ 2 MiB, `.pizza` ≤ 512 KiB, zusammen ≤ 20 MiB →
   `PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (<Grund>).` mit `<Grund>` ∈ `101 Dateien, höchstens 100` ·
-  `<pfad> hat 2,5 MB, höchstens 2 MB` · `<pfad> hat 601 KB, höchstens 512 KB` · `zusammen 8,4 MB, höchstens 8 MB`
+  `<pfad> hat 2,5 MB, höchstens 2 MB` · `<pfad> hat 601 KB, höchstens 512 KB` · `zusammen 21,4 MB, höchstens 20 MB`
   (KB = Bytes / 1024, MB = Bytes / 1 048 576, je **aufgerundet** auf eine ganze Zahl bzw. eine Nachkommastelle, Dezimalkomma).
   Bilder: §18.5.
 
@@ -1968,7 +1968,7 @@ Die Szene lebt in der Engine (Herd-Kern, Rust); Interpreter und Wasm-Laufzeit si
 | `Herd` | `(titel = "", breite: 640, hoehe: 360, fuellen: nein)` | Schleife §18.2, Eingabe §18.3, Welt und Fabriken §18.5: `backe(fn = karton)`, `schliesse()`, `titel()`, `setzeTitel(t)`, `breite()`, `hoehe()`, `bildnummer()`, `zeit()` |
 | `Teil` | – (nur über Fabriken, `kopie()`) | §18.4 |
 | `Form` | `(punkte, dreiecke, glatt: nein)` | `id()`; statisch `Form.wuerfel()`, `Form.kugel(teile: 24)`, `Form.zylinder(teile: 32)`, `Form.kegel(teile: 32)`, `Form.ebene()`, `Form.ring(dicke: 0.3, teile: 32)` |
-| `Bildchen` | `(zeilen, farben: karton)` | `breite()`, `hoehe()`, `id()` |
+| `Bildchen` | `(zeilen, farben: karton)`; `Bildchen.laden(pfad, nebenbei: nein)` | `breite()`, `hoehe()`, `id()`, `fertig()`, `entlade()` (§18.5) |
 | `Modell` | – (nur `Modell.laden(pfad)`, H-K16) | `namen()`, `folgen()` → `Blech<margherita>`, `belaege()` → `Blech<Teil>`, `breite()`, `hoehe()`, `tiefe()`, `entlade()` (§18.5 „Modelle“) |
 | Komponenten | `(feld: wert, …)` | generisch aus dem Schema (§18.4), Liste §18.6 |
 | `Kniff` | – (Rohling; nur `erbt Kniff`) | `teil()`; überschreibbar `start()`, `takt()`, `beimBetreten(Teil anderes)`, `beimVerlassen(Teil anderes)`, `beimKlick()`, `beimEntfernen()` (§18.4 „Kniffe“, K-152) |
@@ -2155,7 +2155,7 @@ Schema und ist eine eingebaute Klasse:
   vor `neu Herd` → `Erst braucht es einen Herd …` (§18.1) → `LaufzeitAnanas: Die Datei "<pfad>" liegt nicht in der Kiste.` →
   `LaufzeitAnanas: <pfad> ist kein lesbares Bild (PNG oder JPEG).` bzw. `LaufzeitAnanas: <pfad> ist zu groß (2400 × 800) – höchstens
   2048 × 2048 Pixel.` Die Bildfehler kommen erst beim Laden (ein nie geladenes kaputtes Bild stört nicht); eine Datei ohne
-  Bild-Endung (`.png`/`.jpg`/`.jpeg`) hat keinen Teigling und ist ebenso „kein lesbares Bild“. Ein fehlgeschlagenes Laden verbraucht
+  Bild-Endung (`.png`/`.jpg`/`.jpeg`) ist ebenso „kein lesbares Bild“. Ein fehlgeschlagenes Laden verbraucht
   keine ID und wird beim nächsten Aufruf wiederholt. In Stücken einer `brigade`
   wirft es wie alle Herd-Methoden; für die Herd-Erkennung vor dem Start zählt `Bildchen.…` wie `neu Bildchen`.
 - **Freigeben (K-219):** `bildchen.entlade()` und `modell.entlade()` → karton geben den Speicher im Kern und auf der Grafikkarte frei
@@ -2164,11 +2164,20 @@ Schema und ist eine eingebaute Klasse:
   aus dem Modell nichts (es stößt auch nicht mehr an), eine `Streu` ihre Punkte ohne das Bild. Größe, Namen und Maße bleiben abfragbar. Neu setzen oder `herd.modell(m)` →
   `LaufzeitAnanas: Das Bildchen ist entladen – lade es neu.` bzw. `Das Modell …`. `laden()` mit demselben Pfad lädt danach neu und
   liefert ein neues Objekt (neue ID). Ein Bildchen aus Text behält seinen Platz im gemeinsamen Atlas. Die Datei in der Kiste bleibt.
-- **Vorbacken:** PNG/JPEG sind nur Eingabe. Vor dem Start wird **jedes** Bild der Kiste zu einem **Teigling** vorgebacken (RGBA8 nicht
-  vormultipliziert + Mipmaps, festes Format und Rechenwege, K-147) – mit demselben Vorbacker `teigling.wasm` in allen Motoren, daher
-  bitgleich; ob aus einem Cache oder neu, ändert nie das Ergebnis. Text-Bildchen bleiben unverändert (Atlas, ≤ 256 × 256).
-  **Teigmenge** = Summe der Teigling-Längen verschiedener Quelldateien (gleiche Bytes unter zwei Pfaden zählen einmal, Fehler-Teiglinge
-  nicht) ≤ 67 108 864 Bytes (64 MiB), sonst vor dem Start `PizzaFehler P0020: Die Bilder sind zusammen zu groß für den Ofen (85,4 MB vorgebacken,
+- **Nebenbei laden (K-223):** `Bildchen.laden(pfad, nebenbei: ja)` liefert das Bildchen sofort; gebacken wird in den folgenden Takten, eins
+  nach dem anderen in Ladereihenfolge und je Takt höchstens ein festes Stück Arbeit – das Spiel läuft weiter. `breite()`/`hoehe()` stimmen
+  gleich, setzen darf man es überall; bis es fertig ist, zeichnet es nichts. `bildchen.fertig()` → diavolo: `ja`, sobald es zu sehen ist (in allen
+  Motoren im selben Takt), sonst gleich `ja`. Zeigt sich erst beim Backen, dass die Datei kaputt ist, wirft `fertig()` `LaufzeitAnanas: Das
+  Bildchen ließ sich nicht backen – es ist kein lesbares Bild (PNG oder JPEG).`; ist es entladen, die Meldung von K-219. Gleicher Pfad →
+  dasselbe Bildchen; ohne `nebenbei` wird es dabei sofort zu Ende gebacken.
+- **Backen:** PNG/JPEG liegen als Datei in der Kiste; dekodiert (RGBA8 nicht vormultipliziert + Mipmaps, festes Format und Rechenwege, K-147)
+  wird erst beim Laden, im Kern und daher in allen Motoren bitgleich (K-223). Text-Bildchen bleiben unverändert (Atlas, ≤ 256 × 256).
+  **Zugleich geladen** sein dürfen Bilder (auch die aus Modellen und solche, die noch backen) bis 67 108 864 Bytes (64 MiB) mit Mipmaps, sonst
+  `LaufzeitAnanas: <pfad> passt nicht mehr in den Ofen (alle geladenen Bilder zusammen 85,4 MB, höchstens 64 MB) – gib mit entlade() andere frei.`
+  Was nur in der Kiste liegt, zählt nicht.
+- **Vorbacken (Modelle):** Modelle backt der Vorbacker `teigling.wasm` vor dem Start (unten). **Teigmenge** = Summe ihrer Teige (gleiche Quellen
+  zählen einmal, Fehler-Teige
+  nicht) ≤ 67 108 864 Bytes (64 MiB), sonst vor dem Start `PizzaFehler P0020: Die Bilder und Modelle sind zusammen zu groß für den Ofen (85,4 MB vorgebacken,
   höchstens 64 MB).` (MB = Bytes / 1 048 576, eine Nachkommastelle aufgerundet, Dezimalkomma). Fehlt der Vorbacker bei einem Projekt mit
   Bildern → `{ typ: "fehler", code: "HOST", art: "intern", text: "PizzaFehler HOST: Der Vorbacker fehlt (teigling.wasm).", datei: null,
   zeile: null, spalte: null }`, Exit 2 (wie der fehlende Herd-Kern). Darstellung: Vergrößern pixelscharf (nächster Nachbar),
@@ -2204,8 +2213,7 @@ Schema und ist eine eingebaute Klasse:
     `tiefe()` (Hülle der Ruhelage in Einheiten; 1 glTF-Meter = 1 Einheit, +y oben, Vorderseite +z).
   - **Vorbacken:** jedes Modell der Kiste wird vor dem Start zu einem **Modellteig** vorgebacken (gleicher Vorbacker `teigling.wasm`,
     bitgleich; Schlüssel SHA-256 des Quellpakets aus Modell und benutzten Nachbardateien). Modelle zählen zur **Teigmenge** (eingebettete
-    Bilder je Quelle einmal, auch gegenüber gleichen Bilddateien); mit Modellen heißt P0020 `Die Bilder und Modelle sind zusammen zu groß
-    für den Ofen (…)`.
+    Bilder je Quelle einmal; P0020 oben).
 
 ### 18.6 Komponenten (v1 und Ausbau)
 

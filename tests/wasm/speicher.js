@@ -170,6 +170,21 @@ exports.pruefe = function (pruefe) {
     }
     if (k.memory.buffer.byteLength > nach100 * 1.5) throw new Error('wächst: ' + nach100 + ' → ' + k.memory.buffer.byteLength);
   });
+  pruefe('gepackte Teiglinge (K-221): im Modul klein, im Kern dasselbe Bild', () => {
+    const vb = require(path.join(ROOT, 'site', 'js', 'herd', 'teigling.js')).node(), t = teigling(1024, 7), p = vb.packe(new Uint8Array(t));
+    if (p.length > t.length / 50) throw new Error(p.length + ' Bytes gepackt');
+    const bild = (b) => { const k = kernNeu(); lade(k, b); const n = k.bild(1); return Buffer.from(k.memory.buffer, k.bild_zeiger(), n).toString('latin1'); };
+    if (bild(t) !== bild(p)) throw new Error('anderes Bildpaket');
+    // Modul mit Bild gegen dasselbe Modul mit einer Datei ohne Teigling an seiner Stelle
+    const png = fs.readFileSync(path.join(ROOT, 'site', 'beispiele', 'herd', 'teigball', 'bilder', 'tischdecke.png')), roh = vb.vorbacken(new Uint8Array(png)).length;
+    const modul = (dateien) => {
+      const g = Z.kompiliere({ dateien: { 'hauptgang.pizza': 'Herd h = neu Herd("x", breite: 160, hoehe: 90);\nh.bild(Bildchen.laden("a.png"), 80, 45);\nh.backe(() -> { });', ...dateien } });
+      if (!g.ok) throw new Error(JSON.stringify(g.fehler));
+      return g.pkarton.length;
+    };
+    const dazu = modul({ 'a.png': png }) - modul({ 'a.bin': new Uint8Array(4) });
+    if (dazu > roh / 2) throw new Error(dazu + ' Bytes im Modul für einen Teigling von ' + roh);
+  });
   pruefe('200000 kleine Belegungen zwischen großen: schnell und ohne Wachstum', () => hoechstens(8, () => {
     const k = kernNeu(), z = zufall(), teile = [];
     const gross = [lade(k, teigling(512, 1)), lade(k, teigling(1024, 2))];

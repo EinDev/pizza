@@ -298,4 +298,146 @@ pub(crate) mod tests {
             assert_eq!(paket(&mut k, 5)[0].1.len(), INST2D_BYTES);
         }
     }
+
+    /// Ein PNG aus dem Vorbacker-Testsatz (Name wie in `golden.txt`)
+    fn quelle(name: &str) -> Vec<u8> {
+        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/faelle").join(name)).unwrap()
+    }
+
+    /// `bildchen_quelle` (K-223): am Stück wie der Teigling des Vorbackers (Hashes gleich); nebenbei gebacken dasselbe Bild, erst
+    /// zu sehen, wenn es fertig ist, unterwegs in Stücken von höchstens 512 KiB je Takt
+    #[test]
+    fn quelle_am_stueck_und_nebenbei() {
+        use crate::paket::{abschnitt, Leser};
+        let q = quelle("herd-bild-nebenbei/bild.jpg");
+        let t = herd_teigling::vorbacken(&q);
+        let neu = || {
+            let mut k = crate::Kern::neu();
+            k.welt_neu(320.0, 200.0, b"T");
+            k
+        };
+        let (mut a, mut b) = (neu(), neu());
+        assert_eq!((a.bildchen_teigling(&t), b.bildchen_quelle(&q, 0), b.bildchen_fertig(1, 0)), (1, 1, 1));
+        a.bild(1);
+        b.bild(1);
+        assert_eq!((a.hash_szene(), a.hash_paket()), (b.hash_szene(), b.hash_paket()));
+        let ganz: Vec<u8> = Leser::neu(a.paket()).unwrap().abschnitte().find(|x| x.0 == abschnitt::TEXTUR).unwrap().1.to_vec();
+
+        let mut k = neu();
+        let id = k.bildchen_quelle(&q, 1);
+        let (br, ho) = (u32::from(u16_at(&ganz, 6)), u32::from(u16_at(&ganz, 8)));
+        assert_eq!((id, k.ressource_hole(1, 2), k.ressource_hole(1, 3), k.bildchen_fertig(1, 0)), (1, br as f64, ho as f64, 0));
+        let tb = k.typ_nummer(b"Bild");
+        let (fb, teil, c) = (k.feld_nummer(tb, b"bildchen"), k.teil_neu(2), k.komp_neu(tb));
+        assert_eq!(k.setze_zahl(c, fb, 1.0), 0);
+        k.komp_haenge(c, teil);
+        // Stufen aus den Stücken zusammensetzen
+        let mut stufen: Vec<Vec<u8>> = Vec::new();
+        let mut takte = 0;
+        loop {
+            k.takt();
+            takte += 1;
+            k.bild(takte);
+            let l = Leser::neu(k.paket()).unwrap();
+            let mut bytes = 0;
+            for (_, d) in l.abschnitte().filter(|x| x.0 == abschnitt::TEXTUR_STUECK) {
+                assert_eq!(d[..10], ganz[..10]);
+                let (stufe, zeile, zeilen) = (u16_at(d, 10) as usize, u16_at(d, 12) as usize, u16_at(d, 14) as usize);
+                let zb = (br >> stufe).max(1) as usize * 4;
+                stufen.resize(stufen.len().max(stufe + 1), Vec::new());
+                assert_eq!((stufen[stufe].len(), d.len() - 16), (zeile * zb, zeilen * zb), "lückenlos");
+                stufen[stufe].extend_from_slice(&d[16..]);
+                bytes += d.len();
+            }
+            assert!(bytes < (512 << 10) + 20_000, "{bytes}");
+            let da = l.abschnitte().any(|x| x.0 == abschnitt::INST2D);
+            assert_eq!(da, k.bildchen_fertig(1, 0) == 1);
+            if da {
+                break;
+            }
+        }
+        assert!((5..200).contains(&takte), "{takte}");
+        let mut p = 10;
+        for s in &stufen {
+            assert!(ganz[p + 4..p + 4 + s.len()] == s[..]);
+            p += 4 + s.len();
+        }
+        assert_eq!(p, ganz.len());
+        // neues Fenster: am Stück
+        k.paket_voll();
+        k.bild(900);
+        let texturen = |k: &crate::Kern| -> Vec<Vec<u8>> {
+            let l = Leser::neu(k.paket()).unwrap();
+            l.abschnitte().filter(|x| matches!(x.0, abschnitt::TEXTUR | abschnitt::TEXTUR_STUECK)).map(|x| x.1.to_vec()).collect()
+        };
+        assert!(texturen(&k) == [ganz.clone()], "genau einmal");
+        // nebenbei begonnen und noch vor dem nächsten Bild am Stück gebraucht: auch genau einmal
+        let id = k.bildchen_quelle(&q, 1);
+        assert_eq!(k.bildchen_fertig(id, 1), 1);
+        k.bild(901);
+        assert_eq!(texturen(&k).len(), 1);
+        k.bild(902);
+        assert_eq!(texturen(&k).len(), 0);
+    }
+
+    /// Entladen mitten im Backen, zwei Bilder nacheinander, unlesbare Bilder, Grenze der zugleich geladenen
+    #[test]
+    fn quelle_grenzen() {
+        let q = quelle("herd-bild-nebenbei/bild.jpg");
+        let mut k = crate::Kern::neu();
+        assert_eq!((k.bildchen_quelle(&q, 0), k.fehler_code()), (-2, 3));
+        k.welt_neu(320.0, 200.0, b"T");
+        let (a, b, c) = (k.bildchen_quelle(&q, 1), k.bildchen_quelle(&q, 1), k.bildchen_quelle(&q, 1));
+        k.takt();
+        assert_eq!(k.bildchen_entlade(a), 0);
+        let mut fertig = Vec::new();
+        for nr in 1..400 {
+            k.takt();
+            k.bild(nr);
+            for id in [b, c] {
+                if !fertig.contains(&id) && k.bildchen_fertig(id, 0) == 1 {
+                    fertig.push(id);
+                }
+            }
+        }
+        assert_eq!(fertig, [b, c], "in Ladereihenfolge");
+        assert_eq!((k.bildchen_fertig(a, 0), k.fehler_code()), (-2, 68));
+        k.fehler_neu();
+        for kaputt in [&b""[..], b"kein Bild", &q[..100]] {
+            for neben in [0, 1] {
+                assert_eq!((k.bildchen_quelle(kaputt, neben), k.fehler_code()), (-2, 61));
+                k.fehler_neu();
+            }
+        }
+        // doch sofort gebraucht: mitten im Backen und schon unterwegs
+        for takte in [1, 6] {
+            let x = k.bildchen_quelle(&q, 1);
+            for nr in 0..takte {
+                k.takt();
+                k.bild(500 + nr);
+            }
+            assert_eq!((k.bildchen_fertig(x, 0), k.bildchen_fertig(x, 1), k.bildchen_fertig(x, 0)), (0, 1, 1), "{takte}");
+            k.bildchen_entlade(x);
+        }
+        // Kopf gut, Rest kaputt: zeigt sich beim PNG erst im Ofen
+        let mut png = quelle("projekt-bilder/bilder/kachel.png");
+        let n = png.len();
+        png[n / 2] ^= 0xFF;
+        let d = k.bildchen_quelle(&png, 1);
+        assert!(d > 0);
+        k.takt();
+        assert_eq!((k.bildchen_fertig(d, 0), k.fehler_code()), (-2, 69));
+        k.fehler_neu();
+        assert_eq!((k.bildchen_fertig(d, 1), k.fehler_code()), (-2, 61));
+        k.fehler_neu();
+        // 64 MiB zugleich: solange welche backen, zählen sie mit
+        let je = crate::ressourcen::textur_bytes(k.ressource_hole(b, 2) as u32, k.ressource_hole(b, 3) as u32);
+        let passen = crate::ressourcen::MAX_GELADEN / je - 2;
+        let ids: Vec<i32> = (0..passen).map(|_| k.bildchen_quelle(&q, 1)).collect();
+        assert!(ids.iter().all(|i| *i > 0));
+        assert_eq!((k.bildchen_quelle(&q, 1), k.fehler_code()), (-2, 70));
+        k.fehler_neu();
+        k.bildchen_entlade(ids[0]);
+        assert!(k.bildchen_quelle(&q, 0) > 0);
+    }
 }

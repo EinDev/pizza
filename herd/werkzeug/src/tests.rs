@@ -303,6 +303,30 @@ komp_neu T_B -> c\nsetze_zahl c B_BILD T\nsetze_zahl c B_GR 1.7\nsetze_zahl c F_
     assert!(anders < 330, "{anders} Pixel weichen ab (höchstens der Rand des Stücks darf es)");
 }
 
+/// Ein nebenbei geladenes Bild (K-223) kommt in Stücken an und sieht am Ende aus wie am Stück geladen; danach stimmen Entladen und
+/// Speicherzahlen.
+#[test]
+fn nebenbei_geladenes_bild_sieht_gleich_aus() {
+    let auf = Aufruf { bilder: None, groesse: (320, 180), glut: software(), vorgaben: Vec::new() };
+    if neue_glut(&auf).is_err() {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    }
+    let datei = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/faelle/herd-bild-nebenbei/bild.jpg");
+    let bild = |neben: u32, schluss: &str| {
+        let mut g = neue_glut(&auf).unwrap();
+        let s = textur_szene(1, 16, 0.3, "weiss").replace("teigling_muster 1 16 16 -> T", &format!("quelle_datei {:?} {neben} -> T", datei.to_str().unwrap()));
+        let s = s.strip_suffix("bild\n").unwrap().to_string() + "wiederhole 80\n  takt\n  bild\nende\n" + schluss;
+        let px = rendere(&mut g, &s, &auf).unwrap().pop().unwrap().1;
+        (px, g.textur_speicher())
+    };
+    let (ganz, sp) = bild(0, "");
+    assert!(ganz.chunks_exact(4).any(|p| p[..3] != [0, 0, 0]));
+    let (stuecke, sp2) = bild(1, "");
+    assert!(ganz == stuecke && sp == sp2, "{sp:?} {sp2:?}");
+    assert_eq!(bild(1, "bildchen_entlade T\nbild\n").1, herd_glut::TexturSpeicher::default());
+}
+
 #[test]
 fn textur_mit_unbekanntem_format_ist_ein_fehler() {
     let Ok(mut g) = neue_glut(&Aufruf { bilder: None, groesse: (64, 64), glut: software(), vorgaben: Vec::new() }) else {

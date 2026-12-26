@@ -63,7 +63,7 @@ assert.equal(appTitel(".pizza"), null);
 assert.equal(appTitel(null), null);
 
 // ---------- Konfig und Texte ----------
-const kStd = leseKonfig({ teilen: true, aufbewahrungTage: 90, aufbewahrungAb: "letzte-version", grenzen: { dateien: 100, dateiBytes: 2097152, projektBytes: 8388608, pizzaBytes: 524288, manifestBytes: 65536 } });
+const kStd = leseKonfig({ teilen: true, aufbewahrungTage: 90, aufbewahrungAb: "letzte-version", grenzen: { dateien: 200, dateiBytes: 2097152, projektBytes: 20971520, pizzaBytes: 524288, manifestBytes: 65536 } });
 assert.equal(kStd.teilen, true);
 assert.equal(kStd.tage, 90);
 assert.equal(leseKonfig({ teilen: true, aufbewahrungTage: null }).tage, null, "null = unbegrenzt");
@@ -104,14 +104,14 @@ assert.equal(m2.manifest.hauptdatei, "b.pizza");
 assert.equal(m2.manifest.beschreibung, "Zeile1 Zeile2", "Steuerzeichen in der Anzeige-Kopie ersetzt");
 assert.deepEqual(m2.manifest.args, ["--x"]);
 assert.match(m2.dateien["pizza.json"], /"hauptdatei": "b.pizza"/);
-// 100 Dateien ohne pizza.json: Die erzeugte wäre die 101. – sie entfällt, Name und Hauptdatei stehen im Manifest
+// 200 Dateien ohne pizza.json: Die erzeugte wäre die 201. – sie entfällt, Name und Hauptdatei stehen im Manifest
 {
   const d = { "hauptgang.pizza": "" };
-  for (let i = 0; i < 99; i++) d["t" + i + ".txt"] = "x";
+  for (let i = 0; i < 199; i++) d["t" + i + ".txt"] = "x";
   const m = await baueManifest({ name: "voll", hauptdatei: "hauptgang.pizza", dateien: d });
-  assert.deepEqual([m.anzahl, m.manifest.name, m.manifest.hauptdatei, pruefeTeilenGrenzen(m.dateien)], [100, "voll", "hauptgang.pizza", null]);
+  assert.deepEqual([m.anzahl, m.manifest.name, m.manifest.hauptdatei, pruefeTeilenGrenzen(m.dateien)], [200, "voll", "hauptgang.pizza", null]);
   const { "hauptgang.pizza": h, ...rest } = d;
-  await assert.rejects(baueManifest({ name: "voll", hauptdatei: "b.pizza", dateien: { ...rest, "a.pizza": h, "b.pizza": "" } }), (e) => e instanceof TeilenFehler && /schon 100 Dateien/.test(e.message));
+  await assert.rejects(baueManifest({ name: "voll", hauptdatei: "b.pizza", dateien: { ...rest, "a.pizza": h, "b.pizza": "" } }), (e) => e instanceof TeilenFehler && /schon 200 Dateien/.test(e.message));
 }
 await assert.rejects(baueManifest({ name: "x", hauptdatei: "a.pizza", dateien: { "a.pizza": "", "pizza.json": "{kaputt" } }), (e) => e instanceof TeilenFehler && /pizza.json ist ungültig/.test(e.message));
 // Langer Name mit Emoji an der Grenze: gekürzt, nicht „unbenannt“
@@ -127,8 +127,8 @@ assert.equal(await istStand({ ...ohnePruefung, hauptdatei: "welt/tisch.pizza" },
 assert.equal(await istStand({ hauptdatei: "a.pizza", dateien: { "a.pizza": "", "pizza.json": "{kaputt" } }, m1.manifest), false);
 // Grenzen vorab
 const viele = {};
-for (let i = 0; i < 101; i++) viele["d" + i + ".txt"] = "x";
-assert.match(pruefeTeilenGrenzen(viele), /101 Dateien, höchstens 100/);
+for (let i = 0; i < 201; i++) viele["d" + i + ".txt"] = "x";
+assert.match(pruefeTeilenGrenzen(viele), /201 Dateien, höchstens 200/);
 assert.match(pruefeTeilenGrenzen({ "a.txt": "x".repeat(20) }, { dateien: 100, dateiBytes: 10, projektBytes: 100, pizzaBytes: 10 }), /a.txt hat 20 B, höchstens 10 B/);
 // Erzeugte pizza.json fällt beim Öffnen wieder weg, eine eigene bleibt
 const pjErzeugt = erzeugeProjektdatei({ name: "gruss", hauptdatei: "gruss.pizza" });

@@ -120,8 +120,8 @@ Titel von Theke/Herd – die stehen im Code (`neu Herd("…", breite: …)`), so
   `.gitattributes` checkt Textdateien unter Windows mit CRLF aus – ohne Normalisierung lieferten `Kiste.text`, Hashes und Teilen-Dedup
   unter Windows andere Bytes als im Browser bzw. im Docker-Bau. Zusätzlich legt PD1 eine `.gitattributes` an, die nur Binärdateien
   festlegt (`*.png *.jpg *.jpeg *.teigling *.wasm binary`) – Textdateien regelt die Normalisierung, nicht Git.
-- **Grenzen des Laders** (alle Motoren gleich, damit lokal Lauffähiges auch teil- und exportierbar ist): ≤ 100 Dateien, je Datei
-  ≤ 2 MiB, `.pizza` ≤ 512 KiB, gesamt ≤ 8 MiB (ohne `pruefung/`) → `PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (<Grund>).`
+- **Grenzen des Laders** (alle Motoren gleich, damit lokal Lauffähiges auch teil- und exportierbar ist): ≤ 200 Dateien, je Datei
+  ≤ 2 MiB, `.pizza` ≤ 512 KiB, gesamt ≤ 20 MiB (bis K-223: 100 und 8 MiB) (ohne `pruefung/`) → `PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (<Grund>).`
   (z. B. `130 Dateien, höchstens 100`); Teigmenge §5.3.
 
 ### 1.4 Die Dateisammlung (E2) – überall dieselbe Form
@@ -476,7 +476,7 @@ Browser ──https──▶ nginx (pizza, einzige Domain)  ──/api/teilen…
 
 | Methode + Pfad | Zweck | Antwort |
 |---|---|---|
-| `GET /api/konfig` | Fähigkeiten für die UI | `{ "teilen": true, "aufbewahrungTage": 90, "aufbewahrungAb": "letzte-version", "grenzen": { "dateien": 100, "dateiBytes": 2097152, "projektBytes": 8388608, "pizzaBytes": 524288, "manifestBytes": 65536 } }` (`aufbewahrungTage: null` = unbegrenzt; Schreibweise mit Bindestrich wie die heutigen Werte `erstellung`/`letzter-abruf`); `TEILEN_URL` leer **oder** Dienst nicht erreichbar → nginx liefert `{"teilen":false}` |
+| `GET /api/konfig` | Fähigkeiten für die UI | `{ "teilen": true, "aufbewahrungTage": 90, "aufbewahrungAb": "letzte-version", "grenzen": { "dateien": 200, "dateiBytes": 2097152, "projektBytes": 20971520, "pizzaBytes": 524288, "manifestBytes": 65536 } }` (`aufbewahrungTage: null` = unbegrenzt; Schreibweise mit Bindestrich wie die heutigen Werte `erstellung`/`letzter-abruf`); `TEILEN_URL` leer **oder** Dienst nicht erreichbar → nginx liefert `{"teilen":false}` |
 | `POST /api/blob/fehlend` | Body `{ "sha256": [ … ] }` (≤ `grenzen.dateien` Einträge, 64 Kleinbuchstaben-Hex) | `{ "fehlend": [ … ] }`; als vorhanden gemeldete Blobs bekommen eine frische `mtime` (sonst könnte die Müllabfuhr sie zwischen Antwort und Manifest löschen) |
 | `PUT /api/blob/<sha256>` | Body = Rohbytes (≤ `dateiBytes`) | `201` neu / `200` vorhanden; Hash wird beim Schreiben in `tmp/` mitgerechnet und vor dem `rename` geprüft (`422` bei Abweichung) |
 | `GET /api/blob/<sha256>` | Inhalt | `application/octet-stream`, `Cache-Control: private, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` |
@@ -545,12 +545,12 @@ Browser ──https──▶ nginx (pizza, einzige Domain)  ──/api/teilen…
 
 | Grenze | Standard | Durchsetzung |
 |---|---|---|
-| Dateien je Projekt | 100 | Dienst (Manifest), Playground vorab |
+| Dateien je Projekt | 200 | Dienst (Manifest), Playground vorab |
 | Einzeldatei | 2 MiB | nginx `client_max_body_size` (Blob-Location), Dienst |
-| Projekt gesamt | 8 MiB | Dienst (Summe `groesse` der Manifest-Einträge, gegen echte Blobgrößen geprüft) |
+| Projekt gesamt | 20 MiB | Dienst (Summe `groesse` der Manifest-Einträge, gegen echte Blobgrößen geprüft) |
 | Manifest | 64 KiB | nginx + Dienst |
 | `.pizza`-Datei | 512 KiB | Dienst (Typregel) |
-| Anfragen | Erstellen/Version/Löschen: 10/min je IP (Burst 3); Manifest lesen (`GET /api/teilen/…`): 60/min (Burst 20); `fehlend`: 60/min (Burst 20); Blob-PUT: 240/min (Burst 120) plus Byte-Grenzen §4.5; Blob-GET: **kein** Zähler im Dienst, nginx 1200/min (Burst 300) | nginx `limit_req` (erste Linie; je Klasse eine eigene `limit_req_zone`, Schlüssel `$binary_remote_addr` nach `real_ip`) + Dienst (gleitendes Fenster je `X-Real-IP`, das nginx in `nginx-proxy.conf` aus `$remote_addr` **überschreibt** – der Client kann es nicht fälschen; nur im Speicher). Begründung: ein Projekt sind bis zu 101 Anfragen (Manifest + Blobs); Blobs sind unveränderlich und gecacht, wiederholtes Öffnen kostet den Server kaum etwas, und Missbrauch begrenzen Größen-, Byte-, Speicher- und Erstell-Grenzen |
+| Anfragen | Erstellen/Version/Löschen: 10/min je IP (Burst 3); Manifest lesen (`GET /api/teilen/…`): 60/min (Burst 20); `fehlend`: 60/min (Burst 20); Blob-PUT: 240/min (Burst 240) plus Byte-Grenzen §4.5; Blob-GET: **kein** Zähler im Dienst, nginx 1200/min (Burst 600) | nginx `limit_req` (erste Linie; je Klasse eine eigene `limit_req_zone`, Schlüssel `$binary_remote_addr` nach `real_ip`) + Dienst (gleitendes Fenster je `X-Real-IP`, das nginx in `nginx-proxy.conf` aus `$remote_addr` **überschreibt** – der Client kann es nicht fälschen; nur im Speicher). Begründung: ein Projekt sind bis zu 101 Anfragen (Manifest + Blobs); Blobs sind unveränderlich und gecacht, wiederholtes Öffnen kostet den Server kaum etwas, und Missbrauch begrenzen Größen-, Byte-, Speicher- und Erstell-Grenzen |
 | Versionen je Link | 200 | Dienst |
 | Bilder | PNG/JPEG ≤ 2048 × 2048; Teigmenge ≤ 64 MiB je Projekt (§5.3) | Playground und Teilen vorab (Vorbacker); der Dienst prüft nur Signatur und Größe, er dekodiert nichts |
 
@@ -715,6 +715,9 @@ Projekts vorgebacken (aus dem Cache oder neu) – in jedem Motor.
 
 ### 5.4 Wann wird vorgebacken, wo liegt das Ergebnis (Caching)
 
+> **Seit K-223** gilt das für den Lauf und das Kompilieren nur noch für Modelle und Klänge: Bilder liegen als Quelldatei in der Kiste und im
+> Modul, der Kern dekodiert sie beim Laden. Im Playground prüft der Vorbacker sie weiter und liefert die Vorschau.
+
 | Anlass | Was passiert |
 |---|---|
 | **Playground: Bild hinzufügen, erstes Laden eines Projekts** | sofort vorbacken (Worker, `teigling.wasm`), Fehler am Dateibaum, Vorschau aus Stufe 0; Ergebnis im IndexedDB-Speicher `teiglinge` (Schlüssel = SHA-256 der Quelle + `teigling/1`), LRU bis 128 MiB |
@@ -753,7 +756,8 @@ Der Cache-Schlüssel enthält die Formatversion: ein neuer Vorbacker erzeugt neu
   `herd` an den Kern; `Kiste.*` liest Textdateien. Quellbilder sind in der Kiste als Pfad sichtbar (`Kiste.gibts`/`liste`), ihre Bytes
   werden nicht zusätzlich eingebettet (`Kiste.text` auf ein Bild → „kein Text“, wie bei der Quelle).
 - Der Host liest weiter nur ein `.pkarton`; EXE-Anhang `PKARTON1` und `PizzaExe.verbinde` bleiben unverändert.
-- Grenzen für Kompilieren: Quelldateien wie §4.6, Teigmenge ≤ 64 MiB (P0020).
+- Grenzen für Kompilieren: Quelldateien wie §4.6, Teigmenge ≤ 64 MiB (P0020, seit K-223 nur Modelle).
+- **Seit K-223** liegen Bilder als Quelldatei im Segment (`bildchen_quelle` statt `bildchen_teigling`).
 - Später (nicht v1): nur Bilder einbetten, die per Literal angesprochen werden – v1 bettet alle ein (dynamische Pfade wie
   `"bilder/bote-" + i + ".png"` müssen funktionieren).
 
@@ -788,7 +792,7 @@ Verbindlich ist HERD.md §13.3 (H-K16) mit K-161; hier nur, was die Projekte bet
   Modell adressiert (`../bilder/x.png` geht, solange es im Projekt bleibt; Großbuchstaben der URI gelten als klein, weil der Import
   Dateinamen klein schreibt), oder eingebettet als `data:`-URI. Alle drei sind
   **Binärdateien** in der Sammlung (Uint8Array, keine `\r\n`-Normalisierung, `.gitattributes` binary). Grenzen des Laders wie für jede
-  Datei (§1.3: je Datei 2 MiB, gesamt 8 MiB); der Vorbacker begrenzt das Quellpaket zusätzlich auf 32 MiB.
+  Datei (§1.3: je Datei 2 MiB, gesamt 20 MiB); der Vorbacker begrenzt das Quellpaket zusätzlich auf 32 MiB.
 - **Vorbacker:** `teigling.wasm` kann seit H-K16 auch Modelle: `modell_braucht(pfad, haupt)` nennt die Nachbardateien eines Modells
   (URI und Projektpfad), `modell_vorbacken(quellpaket)` liefert den **Modellteig** (Format `TEIGMODL` v1, `herd/teigling/src/modell.rs`;
   Bilder darin als eingebettete Teiglinge). Das **Quellpaket** ist die Modelldatei selbst, wenn sie nichts braucht, sonst
@@ -809,7 +813,7 @@ Verbindlich ist HERD.md §13.3 (H-K16) mit K-161; hier nur, was die Projekte bet
 Verbindlich ist HERD.md §13.3 (H-K19a, H-K19b) mit K-163 und SPEC §18.8; hier nur, was die Projekte betrifft.
 
 - **Dateien:** `.wav`, `.flac` und `.ogg` als **Binärdateien** (Signatur `RIFF`…`WAVE`, `fLaC` bzw. `OggS` beim Hinzufügen, im Teilen-Dienst und in der
-  Durchreiche; `.gitattributes` binary). Grenzen des Laders wie für jede Datei (§1.3: je Datei 2 MiB, gesamt 8 MiB); der Vorbacker
+  Durchreiche; `.gitattributes` binary). Grenzen des Laders wie für jede Datei (§1.3: je Datei 2 MiB, gesamt 20 MiB); der Vorbacker
   begrenzt die Quelle zusätzlich auf 16 MiB und die Dauer auf 10 Minuten. MIME `audio/wav`, `audio/flac`, `audio/ogg` (nginx, E2E-Server).
 - **Vorbacker:** `teigling.wasm` kann seit H-K19a auch Klänge: `klang_vorbacken(quelle)` liefert den **Klangteig** (Format `TEIGKLNG`
   v1, `herd/teigling/src/klang.rs`: Kopf 64 B mit Rate, Kanälen, Frames, SHA-256 der Quelle; PCM i16 LE verschachtelt; Fehler-Klangteig
@@ -1001,7 +1005,7 @@ Alle Fragen der ersten Fassung sind entschieden; das Konzept setzt sie überall 
 | F5 | Pfadzeichen | **nur ASCII-Kleinbuchstaben, Ziffern, `-`, `_`, `.`** (Benennung freigegeben) | E3, §1.3 |
 | F6 | Alte Hastebin-Links | **verfallen** mit klarer Meldung; keine Übernahme | §4.4 |
 | F7 | Aufbewahrung | **90 Tage ab letzter Version**, per `TEILEN_ABLAUF_TAGE` änderbar (0 = unbegrenzt) | E22, §4.5 |
-| F8 | Grenzen | **100 Dateien, 2 MB je Datei, 8 MB je Projekt** (Quelldateien); Bilder **PNG oder JPEG ≤ 2048 × 2048**; **Teigmenge ≤ 64 MB** je Projekt (vorgebackene Bilder, unkomprimiert mit Mipmaps ≈ 5,3 MB je 1024²-Bild; zuerst 32 MB, vom Nutzer am 2026-10-25 auf 64 MB angehoben); mit GPU-Kompression (§5.7) gilt die Teigmenge für die komprimierte Größe | §4.6, §5.3 |
+| F8 | Grenzen | **200 Dateien, 2 MB je Datei, 20 MB je Projekt** (K-223, vorher 100 und 8) (Quelldateien); Bilder **PNG oder JPEG ≤ 2048 × 2048**; **Teigmenge ≤ 64 MB** je Projekt (vorgebackene Bilder, unkomprimiert mit Mipmaps ≈ 5,3 MB je 1024²-Bild; zuerst 32 MB, vom Nutzer am 2026-10-25 auf 64 MB angehoben); mit GPU-Kompression (§5.7) gilt die Teigmenge für die komprimierte Größe | §4.6, §5.3 |
 | F9 | Alte Versionen | **für alle mit dem Link abrufbar** (`@n`); gelöscht wird nur der ganze Link | §4.4, §8 |
 | F10 | Bearbeitungsschlüssel | **zwischen Geräten übertragbar** (kopieren/einfügen), ohne Konten | §4.4 |
 | F11 | Projekte im Playground | **ein aktives Projekt je Fenster**, Tabs = Dateien | E16, §3.1 |
@@ -1057,7 +1061,7 @@ Alle Fragen der ersten Fassung sind entschieden; das Konzept setzt sie überall 
 - `pizza.json`-Gründe fest (`kein gültiges JSON`, `kein Objekt`, `"pizza" fehlt`, `"<feld>" muss ein Text sein` …), Ort `datei:
   "pizza.json"` ohne Zeile; Fehler der Sammlung ohne Ort (Grenzen, Pfade, Hauptdatei, Teigmenge) mit `datei/zeile/spalte = null`.
 - P0020-Gründe: `101 Dateien, höchstens 100` · `<pfad> hat 2,5 MB, höchstens 2 MB` · `<pfad> hat 601 KB, höchstens 512 KB` ·
-  `zusammen 8,4 MB, höchstens 8 MB` (KB/MB aufgerundet, Dezimalkomma wie bei der Teigmenge).
+  `zusammen 21,4 MB, höchstens 20 MB` (KB/MB aufgerundet, Dezimalkomma wie bei der Teigmenge).
 - Die `\r\n`-Normalisierung macht **auch der Lader** (`projekt.lade`, idempotent) – so liefern API, Worker und CLI dieselben Bytes,
   egal wer die Sammlung gebaut hat.
 - Ladeprüfungs-Stufe 1 = `pizza.json` + Pfade der Sammlung + Hauptdatei (SPEC §2.5); „Quelltextreihenfolge“ der Startprüfungen und
@@ -1227,7 +1231,7 @@ Alle Fragen der ersten Fassung sind entschieden; das Konzept setzt sie überall 
 - „Lose Blobs je IP“ zählt nur hochgeladene, noch keinem Link zugeordnete Bytes der letzten Stunde; „neue Bytes in Links“ = bisher
   lose Blobs + neues Manifest beim Posten. Weitere Umgebungsvariablen: `TEILEN_MAX_*`, `TEILEN_LOSE_JE_IP_MB`,
   `TEILEN_LOSE_ANTEIL_PROZENT`, `TEILEN_NEU_JE_IP_MB`, `TEILEN_RATE_*` (README „Teilen (Betrieb)“).
-- Rate-Grenzen im Dienst = nginx-Rate + Burst je Minute (13/80/80/360), damit nginx die erste Linie bleibt; nginx-Grenzen fest
+- Rate-Grenzen im Dienst = nginx-Rate + Burst je Minute (13/80/80/480), damit nginx die erste Linie bleibt; nginx-Grenzen fest
   in `nginx.conf` (2 MiB Blob, 64 KiB sonst). Achtung PB2: Erstellen/Version/Löschen 10/min mit Burst 3 – mehr als vier
   schreibende Anfragen in wenigen Sekunden ergeben `429` (E2E über nginx entsprechend takten).
 - F6 an der Kante: nginx beantwortet `GET /api/teilen/<10 Kleinbuchstaben>` mit `404 {"fehler":"Dieser Link stammt vom alten

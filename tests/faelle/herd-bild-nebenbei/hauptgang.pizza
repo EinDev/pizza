@@ -1,0 +1,17 @@
+// Ordner-Fall (K-223): Der Kern dekodiert ein JPEG nebenbei, verteilt über viele Takte – überall im selben Takt fertig.
+Herd herd = neu Herd("Nebenbei", breite: 160, hoehe: 90);
+Bildchen b = Bildchen.laden("bild.jpg", nebenbei: ja);
+Bote.sage(b + " " + b.fertig() + " " + (Bildchen.laden("bild.jpg", nebenbei: ja) == b) + " " + neu Bildchen(["r"]).fertig());
+probier { Bildchen.laden("bild.jpg", nebenbei: "x"); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+probier { Bildchen.laden("hauptgang.pizza", nebenbei: ja); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+herd.bild(b, 80, 45, groesse: 0.1);
+salami nr = 0;
+Etwas zweites = karton;
+herd.backe(() -> {
+    nr += 1;
+    falls (b.fertig()) { Bote.sage("fertig in Takt " + nr); b.entlade(); herd.schliesse(); }
+    falls (nr == 3) { zweites = Bildchen.laden("zweites.jpg", nebenbei: ja); Bote.sage(zweites.fertig()); }
+    // doch sofort gebraucht: laden() ohne nebenbei bäckt es zu Ende
+    falls (nr == 5) { Bote.sage((Bildchen.laden("zweites.jpg") == zweites) + " " + zweites.fertig()); }
+});
+probier { b.fertig(); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }

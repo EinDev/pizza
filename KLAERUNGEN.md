@@ -3446,6 +3446,14 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
   als ein Bild. Im Wasm belegen Stücke über 64 KiB ganze Seiten und verschmelzen beim Freigeben mit ihren Nachbarn; kleine Stücke gehen wie bisher über Größenklassen.
 - Szene, Bildpaket und ABI bleiben Byte für Byte gleich. Gleiches Beispiel jetzt: 7 → 83 MiB.
 
+### K-221 Teiglinge und Modellteige liegen gepackt im Modul
+- **Frage:** Ein Spiel mit gezeichnetem Vorspann hatte 103 MiB Modul, davon 61 MiB rohe Bildpunkte. Der native Host hält das passive Segment für die ganze Laufzeit im Speicher, die APK trägt es ungepackt.
+- **Nachtrag:** Bilder liegen seit K-223 als Datei im Modul; gepackt werden nur noch Modellteige.
+- **Entscheidung:** Der Compiler packt Bilder und Modelle (`TEIGPACK`, Rohlänge, ein LZ4-Block; `herd/teigling/src/packung.rs`), der Kern entpackt sie beim Laden (`herd/kern/src/packung.rs`). Spart es
+  weniger als ein Achtel, bleibt der Teig roh; rohe Teige nimmt der Kern weiter an.
+- **Warum LZ4:** Der Kern entpackt nativ und ohne neue Abhängigkeit, 40 Zeilen; gleiche Eingabe ergibt gleiche Bytes. Klänge bleiben roh, sie gewinnen kaum etwas.
+- **Unverändert:** Teigmenge (P0020 zählt weiter roh), Zwischenspeicher, Interpreter, Szene, Bildpaket. Ein Host vor diesem Stand kennt die Packung nicht und meldet das Bild als unlesbar.
+
 ### K-222 Herd: `Bild` mit Ausschnitt, Maske, Saum und Tusche
 - **Frage:** Ein gemalter Vorspann soll Strich für Strich und mit laufenden Farbrändern erscheinen, in voller Auflösung. Über Flächen im Raum mit `Belag.schwelle` ging das nur mit harten
   Kanten, und die Farbkurve der 3D-Darstellung verschob die Töne.
@@ -3453,3 +3461,12 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - **Weiche Stufe** statt gerader: Bei schmalem Saum wirkt der Rand sonst wie eine Linie. `stand` · (1 + `saum`), damit bei 1 auch Weiß ganz deckt; ab 1 entfällt die Maske ganz.
 - **`tusche`** erspart ein zweites Bild: dasselbe geladene Bildchen einmal als Linien, einmal in Farbe.
 - **Kosten:** Der längere Shader läuft nur in Bildern, in denen ihn ein `Bild` braucht (eigene Pipeline). Programme ohne die neuen Felder senden dieselben Bytes wie zuvor.
+
+### K-223 Bilder dekodiert der Kern beim Laden; 200 Dateien, 20 MiB
+- **Frage:** Ein Vorspann mit vielen großen Gemälden lag als Bildpunkte im Modul und scheiterte an der Teigmenge, obwohl nie mehr als zwei Bilder zugleich geladen sind. Und ein Bild dieser Größe am Stück
+  zu dekodieren, hält das Spiel an.
+- **Entscheidung:** Im Modul liegt die PNG- oder JPEG-Datei. Der Kern dekodiert sie mit demselben Code wie der Vorbacker (`herd/teigling`, nur Ganzzahlen): ein Dekoder für alle Motoren, also bitgleich.
+- **Grenze am richtigen Ort:** 64 MiB gelten für **zugleich geladene** Texturen und melden sich beim Laden. Die Teigmenge (P0020) zählt nur noch Modelle. Programme, die bisher starteten, laden weiter alles.
+- **`nebenbei: ja`** verteilt Dekodieren, Mipmaps und den Weg zur Grafikkarte auf Takte. Gezählt wird Arbeit, nie Zeit: Sonst wäre `fertig()` je Gerät in einem anderen Takt wahr und Wiederholungen liefen auseinander.
+- **Projektgrenzen:** 200 Dateien und 20 MiB statt 100 und 8. Je Datei bleiben es 2 MiB. Die Anfragegrenzen des Teilen-Dienstes für Blobs wachsen mit (Burst 240 und 600).
+- **Unverändert:** Szenen- und Paket-Hashes beim Laden am Stück. `bildchen_teigling` bleibt für ältere Module; neue Module brauchen einen Host ab diesem Stand.

@@ -10,7 +10,7 @@
 // PROJEKTE
 // =====================================================================
 
-const PROJEKT_GRENZEN = { dateien: 100, datei: 2 * 1048576, pizza: 512 * 1024, gesamt: 8 * 1048576 };
+const PROJEKT_GRENZEN = { dateien: 200, datei: 2 * 1048576, pizza: 512 * 1024, gesamt: 20 * 1048576 };
 const PFAD_STUECK = /^[a-z0-9_-][a-z0-9_.-]*$/;
 const TEXT_ENDUNGEN = ['.pizza', '.txt', '.json', '.csv', '.md'];
 const PRUEFUNG = 'pruefung/';
@@ -313,7 +313,7 @@ function ladeProjekt(quelle) {
     if (istPizzaPfad(pfad) && n > PROJEKT_GRENZEN.pizza) return ladeFehler('P0020', 'Das Projekt ist zu groß für den Ofen (' + pfad + ' hat ' + kbText(n) + ', höchstens 512 KB).');
     if (n > PROJEKT_GRENZEN.datei) return ladeFehler('P0020', 'Das Projekt ist zu groß für den Ofen (' + pfad + ' hat ' + mbText(n) + ', höchstens 2 MB).');
   }
-  if (gesamt > PROJEKT_GRENZEN.gesamt) return ladeFehler('P0020', 'Das Projekt ist zu groß für den Ofen (zusammen ' + mbText(gesamt) + ', höchstens 8 MB).');
+  if (gesamt > PROJEKT_GRENZEN.gesamt) return ladeFehler('P0020', 'Das Projekt ist zu groß für den Ofen (zusammen ' + mbText(gesamt) + ', höchstens 20 MB).');
 
   const rang = new Array(dateien.length);
   ladeliste.forEach((pfad, i) => { rang[info.get(pfad).d] = i; });

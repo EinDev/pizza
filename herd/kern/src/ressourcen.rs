@@ -3,6 +3,8 @@
 
 use alloc::vec::Vec;
 
+use herd_teigling::scheiben::{Fertig, Scheiben};
+
 use crate::formen::Netz;
 
 /// Kantenlänge einer Atlas-Seite in Pixeln.
@@ -33,6 +35,22 @@ pub struct Textur {
     pub weitere: Vec<Vec<u8>>,
 }
 
+/// Bytes einer Textur `b × h` RGBA8 mit allen Stufen
+pub fn textur_bytes(b: u32, h: u32) -> usize {
+    (0..crate::teigling::stufen_anzahl(b, h)).map(|i| ((b >> i).max(1) * (h >> i).max(1) * 4) as usize).sum()
+}
+
+impl Bildchen {
+    /// Bytes aller Stufen
+    pub fn bytes(&self) -> usize {
+        self.stufen().map(|s| s.len()).sum()
+    }
+    /// Alle Stufen ab 0
+    pub fn stufen(&self) -> impl Iterator<Item = &Vec<u8>> {
+        core::iter::once(&self.rgba).chain(self.textur.iter().flat_map(|t| t.weitere.iter()))
+    }
+}
+
 /// Markiert in `Bildchen::seite` eine eigene Textur (Bits 0–23 = Textur-ID = Ressourcen-ID). Die Komponenten reichen `seite`
 /// unverändert weiter; das Bildpaket macht daraus `flach_art::TEXTURBILD` (2D) bzw. `INST3D.textur` Bit 17 (3D).
 pub const TEXTUR_MARKE: u32 = 1 << 31;
@@ -44,6 +62,10 @@ pub enum Ressource {
     /// Freigegeben (`bildchen.entlade()`, `modell.entlade()`, K-219): nur noch die Größe eines Bildchens; die ID bleibt belegt und
     /// zeichnet nichts
     Entladen(Option<(u32, u32)>),
+    /// Wird nebenbei gebacken (K-223): Größe steht fest, gezeichnet wird nichts
+    Backt(u32, u32),
+    /// Gebacken, aber noch nicht ganz auf dem Weg zur Glut: so viele Bytes (über alle Stufen) darf das Paket schon tragen
+    Unterwegs(Bildchen, usize),
 }
 
 impl Ressource {
@@ -52,7 +74,7 @@ impl Ressource {
         match self {
             Ressource::Form(n) => n.ecken.len() + n.indizes.len(),
             Ressource::Bildchen(b) => b.rgba.len() + b.textur.as_ref().map_or(0, |t| t.weitere.iter().map(|s| s.len() + 4).sum()),
-            Ressource::Entladen(_) => 0,
+            Ressource::Entladen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..) => 0,
         }
     }
 }
@@ -86,7 +108,20 @@ pub struct Ressourcen {
     pub streu: Vec<StreuDaten>,
     /// Freigegebene Ressourcen in der Reihenfolge der Freigabe (Abschnitt `ENTLADEN`, K-219)
     pub entladen: Vec<u32>,
+    /// Alle nebenbei geladenen Bildchen (K-223); sie reisen in Stücken und zählen nicht zu den Deltas der Reihe nach
+    pub nebenbei: Vec<u32>,
+    /// Was davon noch zu backen ist, in Ladereihenfolge
+    pub ofen: Vec<(u32, Scheiben)>,
+    /// Bildchen, die sich erst beim Backen als unlesbar zeigten
+    pub misslungen: Vec<u32>,
 }
+
+/// Arbeit am Ofen je Takt (Proben, `herd_teigling::scheiben`): am PC rund eine Millisekunde
+pub const ARBEIT_JE_TAKT: usize = 250_000;
+/// Höchstens so viele Bytes eines nebenbei geladenen Bildchens gehen je Takt zur Glut
+pub const BYTES_JE_TAKT: usize = 512 << 10;
+/// So viel dürfen alle zugleich geladenen Bilder belegen, mit Mipmaps (SPEC §18.5)
+pub const MAX_GELADEN: usize = 64 << 20;
 
 /// Instanzen einer `Streu` (H-K27): `anzahl` Instanzen als INST3D (72 B), dahinter ZUSATZ3D (16 B) und KARTEN3D (16 B) je
 /// Instanz – nach Zellen von 8 × 8 Einheiten geordnet (zeilenweise in der Fläche der Streu), in jeder Zelle in Ziehreihenfolge
@@ -190,10 +225,12 @@ impl Ressourcen {
         let Some(r) = (id as usize).checked_sub(1).and_then(|i| self.liste.get_mut(i)) else { return };
         *r = match r {
             Ressource::Form(_) => Ressource::Entladen(None),
-            Ressource::Bildchen(b) => Ressource::Entladen(Some((b.breite, b.hoehe))),
+            Ressource::Bildchen(b) | Ressource::Unterwegs(b, _) => Ressource::Entladen(Some((b.breite, b.hoehe))),
+            Ressource::Backt(b, h) => Ressource::Entladen(Some((*b, *h))),
             Ressource::Entladen(_) => return,
         };
         self.entladen.push(id);
+        self.ofen.retain(|x| x.0 != id);
         if let Some(b) = self.baeume.get_mut(id as usize - 1) {
             *b = None;
         }
@@ -218,6 +255,123 @@ impl Ressourcen {
         }
         for id in bilder {
             if !self.modelle.iter().any(|m| !m.entladen && m.bilder.contains(&Some(id))) {
+                self.entlade(id);
+            }
+        }
+    }
+
+    /// Bytes aller zugleich geladenen eigenen Texturen, mit Mipmaps und denen, die noch backen
+    pub fn geladen(&self) -> usize {
+        self.liste
+            .iter()
+            .map(|r| match r {
+                Ressource::Bildchen(b) | Ressource::Unterwegs(b, _) if b.textur.is_some() => b.bytes(),
+                Ressource::Backt(b, h) => textur_bytes(*b, *h),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Bildchen nebenbei backen: ID sofort, das Bild einige Takte später. Der Hash nimmt hier die Datei auf und nicht erst das
+    /// Bild: Es folgt eindeutig aus ihr, und 10 MiB Bildpunkte in einem Takt zu hashen wäre selbst ein Ruckler.
+    pub fn backe_nebenbei(&mut self, q: &[u8], s: Scheiben) -> u32 {
+        let (b, h) = s.groesse();
+        self.liste.push(Ressource::Backt(b, h));
+        let id = self.liste.len() as u32;
+        self.hash.u8(6);
+        self.hash.u32(b);
+        self.hash.u32(h);
+        self.hash.bytes(q);
+        self.nebenbei.push(id);
+        self.ofen.push((id, s));
+        id
+    }
+
+    /// Fertig gebackenes Bild als eigene Textur unter `id`
+    fn textur(id: u32, f: Fertig) -> Bildchen {
+        let Fertig { breite, hoehe, flags, stufen } = f;
+        let mut stufen = stufen.into_iter();
+        let rgba = stufen.next().unwrap_or_default();
+        let durchsichtig = flags & crate::teigling::FLAG_DURCHSICHTIG != 0;
+        let textur = Some(Textur { format: crate::teigling::FORMAT_RGBA8, weitere: stufen.collect() });
+        Bildchen { breite, hoehe, rgba, seite: TEXTUR_MARKE | id, x: 0, y: 0, durchsichtig, textur }
+    }
+
+    fn fertig_gebacken(&mut self, id: u32) {
+        self.hash.u8(7);
+        self.hash.u32(id);
+    }
+
+    /// Am Stück gebackenes Bild; der Hash deckt alle Stufen ab, wie bei einem Teigling
+    pub fn gebacken_neu(&mut self, f: Fertig) -> u32 {
+        let id = self.liste.len() as u32 + 1;
+        self.hash.u8(3);
+        self.hash.u32(f.breite);
+        self.hash.u32(f.hoehe);
+        self.hash.u8(crate::teigling::FORMAT_RGBA8);
+        self.hash.u32(f.stufen.len() as u32);
+        for s in &f.stufen {
+            self.hash.bytes(s);
+        }
+        let b = Self::textur(id, f);
+        self.liste.push(Ressource::Bildchen(b));
+        id
+    }
+
+    /// Ein nebenbei geladenes Bild sofort fertig machen; der Rest geht mit dem nächsten Bildpaket am Stück zur Glut
+    pub fn backe_jetzt(&mut self, id: u32) {
+        if let Some(i) = self.ofen.iter().position(|x| x.0 == id) {
+            let (_, mut s) = self.ofen.remove(i);
+            loop {
+                match s.schritt(usize::MAX) {
+                    Ok(false) => {}
+                    Ok(true) => break,
+                    Err(_) => {
+                        self.misslungen.push(id);
+                        self.entlade(id);
+                        return;
+                    }
+                }
+            }
+            self.fertig_gebacken(id);
+            let b = Self::textur(id, s.ergebnis());
+            self.liste[id as usize - 1] = Ressource::Bildchen(b);
+            return;
+        }
+        let Some(r) = (id as usize).checked_sub(1).and_then(|i| self.liste.get_mut(i)) else { return };
+        if matches!(r, Ressource::Unterwegs(..)) {
+            let Ressource::Unterwegs(b, _) = core::mem::replace(r, Ressource::Entladen(None)) else { return };
+            *r = Ressource::Bildchen(b);
+        }
+    }
+
+    /// Je Takt: ein Stück backen und ein Stück fertiger Bilder für das Bildpaket freigeben (K-223). Zählt nur Takte und Arbeit, keine
+    /// Uhr – überall gleich.
+    pub fn ofen_takt(&mut self) {
+        let mut frei = BYTES_JE_TAKT;
+        for i in 0..self.nebenbei.len() {
+            let r = &mut self.liste[self.nebenbei[i] as usize - 1];
+            let Ressource::Unterwegs(b, schon) = r else { continue };
+            let n = (b.bytes() - *schon).min(frei);
+            *schon += n;
+            frei -= n;
+            if *schon == b.bytes() {
+                let Ressource::Unterwegs(b, _) = core::mem::replace(r, Ressource::Entladen(None)) else { continue };
+                *r = Ressource::Bildchen(b);
+            }
+        }
+        let Some((id, s)) = self.ofen.first_mut() else { return };
+        let id = *id;
+        match s.schritt(ARBEIT_JE_TAKT) {
+            Ok(false) => {}
+            Ok(true) => {
+                let (_, s) = self.ofen.remove(0);
+                self.fertig_gebacken(id);
+                let b = Self::textur(id, s.ergebnis());
+                self.liste[id as usize - 1] = Ressource::Unterwegs(b, 0);
+            }
+            Err(_) => {
+                self.misslungen.push(id);
                 self.entlade(id);
             }
         }
