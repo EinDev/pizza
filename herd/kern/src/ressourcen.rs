@@ -272,30 +272,24 @@ impl Ressourcen {
             .sum()
     }
 
-    /// Bildchen nebenbei backen: ID sofort, das Bild einige Takte später
-    pub fn backe_nebenbei(&mut self, s: Scheiben) -> u32 {
+    /// Bildchen nebenbei backen: ID sofort, das Bild einige Takte später. Der Hash nimmt hier die Datei auf und nicht erst das
+    /// Bild: Es folgt eindeutig aus ihr, und 10 MiB Bildpunkte in einem Takt zu hashen wäre selbst ein Ruckler.
+    pub fn backe_nebenbei(&mut self, q: &[u8], s: Scheiben) -> u32 {
         let (b, h) = s.groesse();
         self.liste.push(Ressource::Backt(b, h));
         let id = self.liste.len() as u32;
         self.hash.u8(6);
         self.hash.u32(b);
         self.hash.u32(h);
+        self.hash.bytes(q);
         self.nebenbei.push(id);
         self.ofen.push((id, s));
         id
     }
 
-    /// Fertig gebackenes Bild als eigene Textur unter `id`; der Hash deckt alle Stufen ab
-    fn textur(&mut self, id: u32, f: Fertig) -> Bildchen {
+    /// Fertig gebackenes Bild als eigene Textur unter `id`
+    fn textur(id: u32, f: Fertig) -> Bildchen {
         let Fertig { breite, hoehe, flags, stufen } = f;
-        self.hash.u8(3);
-        self.hash.u32(breite);
-        self.hash.u32(hoehe);
-        self.hash.u8(crate::teigling::FORMAT_RGBA8);
-        self.hash.u32(stufen.len() as u32);
-        for s in &stufen {
-            self.hash.bytes(s);
-        }
         let mut stufen = stufen.into_iter();
         let rgba = stufen.next().unwrap_or_default();
         let durchsichtig = flags & crate::teigling::FLAG_DURCHSICHTIG != 0;
@@ -303,10 +297,23 @@ impl Ressourcen {
         Bildchen { breite, hoehe, rgba, seite: TEXTUR_MARKE | id, x: 0, y: 0, durchsichtig, textur }
     }
 
-    /// Sofort gebackenes Bild
+    fn fertig_gebacken(&mut self, id: u32) {
+        self.hash.u8(7);
+        self.hash.u32(id);
+    }
+
+    /// Am Stück gebackenes Bild; der Hash deckt alle Stufen ab, wie bei einem Teigling
     pub fn gebacken_neu(&mut self, f: Fertig) -> u32 {
         let id = self.liste.len() as u32 + 1;
-        let b = self.textur(id, f);
+        self.hash.u8(3);
+        self.hash.u32(f.breite);
+        self.hash.u32(f.hoehe);
+        self.hash.u8(crate::teigling::FORMAT_RGBA8);
+        self.hash.u32(f.stufen.len() as u32);
+        for s in &f.stufen {
+            self.hash.bytes(s);
+        }
+        let b = Self::textur(id, f);
         self.liste.push(Ressource::Bildchen(b));
         id
     }
@@ -326,7 +333,8 @@ impl Ressourcen {
                     }
                 }
             }
-            let b = self.textur(id, s.ergebnis());
+            self.fertig_gebacken(id);
+            let b = Self::textur(id, s.ergebnis());
             self.liste[id as usize - 1] = Ressource::Bildchen(b);
             return;
         }
@@ -358,7 +366,8 @@ impl Ressourcen {
             Ok(false) => {}
             Ok(true) => {
                 let (_, s) = self.ofen.remove(0);
-                let b = self.textur(id, s.ergebnis());
+                self.fertig_gebacken(id);
+                let b = Self::textur(id, s.ergebnis());
                 self.liste[id as usize - 1] = Ressource::Unterwegs(b, 0);
             }
             Err(_) => {

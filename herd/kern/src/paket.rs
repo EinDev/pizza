@@ -738,13 +738,13 @@ fn ressourcen_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet, bau: &
                 b.extend_from_slice(&netz.indizes);
                 abschnitt_ende(b, st);
             }
-            Ressource::Bildchen(bi) if bi.textur.is_some() => textur_abschnitt(b, id, bi),
-            Ressource::Entladen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..) => {
+            // nebenbei geladene schickt allein `nebenbei_deltas`, auch wenn sie längst fertig sind
+            Ressource::Bildchen(_) if res.nebenbei.binary_search(&id).is_ok() => {
                 g.ressourcen += 1;
                 continue;
             }
-            // nebenbei geladen: unten
-            Ressource::Bildchen(_) if res.nebenbei.binary_search(&id).is_ok() => {
+            Ressource::Bildchen(bi) if bi.textur.is_some() => textur_abschnitt(b, id, bi),
+            Ressource::Entladen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..) => {
                 g.ressourcen += 1;
                 continue;
             }

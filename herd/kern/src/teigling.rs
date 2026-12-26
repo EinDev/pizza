@@ -366,7 +366,18 @@ pub(crate) mod tests {
         // neues Fenster: am Stück
         k.paket_voll();
         k.bild(900);
-        assert!(Leser::neu(k.paket()).unwrap().abschnitte().any(|x| x.0 == abschnitt::TEXTUR && x.1 == ganz));
+        let texturen = |k: &crate::Kern| -> Vec<Vec<u8>> {
+            let l = Leser::neu(k.paket()).unwrap();
+            l.abschnitte().filter(|x| matches!(x.0, abschnitt::TEXTUR | abschnitt::TEXTUR_STUECK)).map(|x| x.1.to_vec()).collect()
+        };
+        assert!(texturen(&k) == [ganz.clone()], "genau einmal");
+        // nebenbei begonnen und noch vor dem nächsten Bild am Stück gebraucht: auch genau einmal
+        let id = k.bildchen_quelle(&q, 1);
+        assert_eq!(k.bildchen_fertig(id, 1), 1);
+        k.bild(901);
+        assert_eq!(texturen(&k).len(), 1);
+        k.bild(902);
+        assert_eq!(texturen(&k).len(), 0);
     }
 
     /// Entladen mitten im Backen, zwei Bilder nacheinander, unlesbare Bilder, Grenze der zugleich geladenen

@@ -1022,7 +1022,7 @@ impl Kern {
                 return Err(fehler::geladen_zu_viel(summe));
             }
             if nebenbei != 0 {
-                return Ok(w.ressourcen.backe_nebenbei(s) as i32);
+                return Ok(w.ressourcen.backe_nebenbei(q, s) as i32);
             }
             while !s.schritt(usize::MAX).map_err(bildfehler)? {}
             Ok(w.ressourcen.gebacken_neu(s.ergebnis()) as i32)
