@@ -46,6 +46,17 @@ pub enum Ressource {
     Entladen(Option<(u32, u32)>),
 }
 
+impl Ressource {
+    /// Größe der Daten im Bildpaket (ohne Köpfe, für die Platzreservierung)
+    pub fn bytes(&self) -> usize {
+        match self {
+            Ressource::Form(n) => n.ecken.len() + n.indizes.len(),
+            Ressource::Bildchen(b) => b.rgba.len() + b.textur.as_ref().map_or(0, |t| t.weitere.iter().map(|s| s.len() + 4).sum()),
+            Ressource::Entladen(_) => 0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Regal {
     seite: u32,
@@ -197,7 +208,6 @@ impl Ressourcen {
         if core::mem::replace(&mut m.entladen, true) {
             return;
         }
-        m.weitere_bilder = Vec::new();
         for h in m.netz_haut.iter_mut() {
             *h = None;
         }

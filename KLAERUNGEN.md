@@ -3437,3 +3437,11 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - **Glut:** Eine Schicht behält ihre Nummer, weil `STREU`-Instanzen sie fest tragen. Deshalb schrumpft ein Array nur am Ende; Lücken füllt das nächste Bild derselben Größenklasse.
 - **Streu:** Der Kern baut Streu, deren Belag ein freigegebenes Bild benutzte, sofort beim `entlade()` neu und sendet sie im nächsten Bildpaket – nicht erst im nächsten Takt. Sonst
   zeigte sie das Bild, das ihre alte Schicht übernimmt.
+
+### K-220 Herd: Große Bilder laden ohne Vielfaches im Speicher
+- **Frage:** Ein Modell mit 37 MiB Bildern (vier Blätter samt Mipmaps) ließ den Speicher von `kern.wasm` beim Laden von 12 auf 250 MiB wachsen, und Wasm-Speicher schrumpft nie.
+- **Ursachen:** Austauschpuffer, eine zweite Kopie jedes Modellbilds (`weitere_bilder`, nie gelesen), die Bilder selbst und das erste Bildpaket lagen zugleich im Speicher. Das Paket wuchs
+  dabei in Verdopplungen, und der Allocator des Kerns rundete jedes Stück auf eine Zweierpotenz auf (37 → 64 MiB).
+- **Entscheidung:** Vom Teig bleibt nur eine Kopie. Der Austauschpuffer gibt nach einem Teig über 1 MiB seinen Platz her, das Bildpaket holt ihn sich auf einmal und behält ihn nicht länger
+  als ein Bild. Im Wasm belegen Stücke über 64 KiB ganze Seiten und verschmelzen beim Freigeben mit ihren Nachbarn; kleine Stücke gehen wie bisher über Größenklassen.
+- Szene, Bildpaket und ABI bleiben Byte für Byte gleich. Gleiches Beispiel jetzt: 7 → 83 MiB.

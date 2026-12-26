@@ -13,7 +13,9 @@ mod wasm {
     use core::cell::UnsafeCell;
     use herd_kern::Kern;
 
-    // ---------------- Allocator: Größenklassen 2^k mit Freilisten, Nachschub per memory.grow ----------------
+    // ---------------- Allocator: Nachschub per memory.grow ----------------
+    // Klein (bis 64 KiB): Größenklassen 2^k mit Freilisten. Groß: ganze Speicherseiten, freie Stücke nach Adresse geordnet und mit
+    // ihren Nachbarn verschmolzen (K-220) – ein Bild von 37 MiB belegt 37 und nicht 64, und sein Platz taugt danach für anderes.
 
     const KLASSEN: usize = 32;
     const SEITE: usize = 65536;
@@ -22,13 +24,21 @@ mod wasm {
         frei: [usize; KLASSEN],
         zeiger: usize,
         ende: usize,
+        /// erstes freies großes Stück (0 = keins), siehe `Stueck`
+        gross: usize,
+    }
+
+    /// Kopf eines freien großen Stücks, steht in ihm selbst
+    struct Stueck {
+        groesse: usize,
+        naechstes: usize,
     }
 
     struct Alloc(UnsafeCell<Halde>);
     unsafe impl Sync for Alloc {}
 
     #[global_allocator]
-    static ALLOC: Alloc = Alloc(UnsafeCell::new(Halde { frei: [0; KLASSEN], zeiger: 0, ende: 0 }));
+    static ALLOC: Alloc = Alloc(UnsafeCell::new(Halde { frei: [0; KLASSEN], zeiger: 0, ende: 0, gross: 0 }));
 
     fn klasse(l: &Layout) -> usize {
         let g = if l.size() > l.align() { l.size() } else { l.align() };
@@ -36,9 +46,87 @@ mod wasm {
         (usize::BITS - (g - 1).leading_zeros()) as usize
     }
 
+    /// Größe in Seiten (Bytes), wenn der Block zu den großen gehört, sonst `None`
+    fn seiten_groesse(l: &Layout) -> Option<usize> {
+        (l.size() > SEITE && l.align() <= SEITE).then(|| l.size().div_ceil(SEITE) * SEITE)
+    }
+
+    impl Halde {
+        unsafe fn stueck(p: usize) -> &'static mut Stueck {
+            &mut *(p as *mut Stueck)
+        }
+
+        /// Das knappste freie Stück nehmen (Rest bleibt frei), sonst Speicher holen – so viel, wie dem letzten freien Stück fehlt.
+        unsafe fn gross_neu(&mut self, g: usize) -> usize {
+            let (mut vor, mut p) = (0, self.gross);
+            let (mut beste, mut beste_vor, mut beste_groesse) = (0, 0, usize::MAX);
+            let (mut letztes, mut letztes_vor) = (0, 0);
+            while p != 0 {
+                let s = Self::stueck(p);
+                if s.groesse >= g && s.groesse < beste_groesse {
+                    (beste, beste_vor, beste_groesse) = (p, vor, s.groesse);
+                }
+                (letztes, letztes_vor) = (p, vor);
+                (vor, p) = (p, s.naechstes);
+            }
+            if beste == 0 {
+                let ende = core::arch::wasm32::memory_size(0) * SEITE;
+                let schon = if letztes != 0 && letztes + Self::stueck(letztes).groesse == ende { Self::stueck(letztes).groesse } else { 0 };
+                if core::arch::wasm32::memory_grow(0, (g - schon) / SEITE) == usize::MAX {
+                    return 0;
+                }
+                if schon == 0 {
+                    return ende;
+                }
+                self.verkette(letztes_vor, 0);
+                return letztes;
+            }
+            let danach = Self::stueck(beste).naechstes;
+            if beste_groesse > g {
+                let rest = beste + g;
+                *Self::stueck(rest) = Stueck { groesse: beste_groesse - g, naechstes: danach };
+                self.verkette(beste_vor, rest);
+            } else {
+                self.verkette(beste_vor, danach);
+            }
+            beste
+        }
+
+        unsafe fn verkette(&mut self, vor: usize, p: usize) {
+            if vor == 0 {
+                self.gross = p;
+            } else {
+                Self::stueck(vor).naechstes = p;
+            }
+        }
+
+        unsafe fn gross_frei(&mut self, p: usize, g: usize) {
+            let (mut vor, mut nach) = (0, self.gross);
+            while nach != 0 && nach < p {
+                (vor, nach) = (nach, Self::stueck(nach).naechstes);
+            }
+            let mut neu = Stueck { groesse: g, naechstes: nach };
+            if nach != 0 && p + g == nach {
+                let s = Self::stueck(nach);
+                neu = Stueck { groesse: g + s.groesse, naechstes: s.naechstes };
+            }
+            if vor != 0 && vor + Self::stueck(vor).groesse == p {
+                let s = Self::stueck(vor);
+                s.groesse += neu.groesse;
+                s.naechstes = neu.naechstes;
+            } else {
+                *Self::stueck(p) = neu;
+                self.verkette(vor, p);
+            }
+        }
+    }
+
     unsafe impl GlobalAlloc for Alloc {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             let h = &mut *self.0.get();
+            if let Some(g) = seiten_groesse(&l) {
+                return h.gross_neu(g) as *mut u8;
+            }
             let k = klasse(&l);
             if k >= KLASSEN {
                 return core::ptr::null_mut();
@@ -73,13 +161,18 @@ mod wasm {
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
             let h = &mut *self.0.get();
+            if let Some(g) = seiten_groesse(&l) {
+                h.gross_frei(p as usize, g);
+                return;
+            }
             let k = klasse(&l);
             *(p as *mut usize) = h.frei[k];
             h.frei[k] = p as usize;
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, neu: usize) -> *mut u8 {
             let nl = Layout::from_size_align_unchecked(neu, l.align());
-            if klasse(&nl) == klasse(&l) {
+            let (alt_g, neu_g) = (seiten_groesse(&l), seiten_groesse(&nl));
+            if alt_g == neu_g && (alt_g.is_some() || klasse(&nl) == klasse(&l)) {
                 return p;
             }
             let q = self.alloc(nl);
@@ -155,6 +248,17 @@ mod wasm {
         }
     }
 
+    /// Ab dieser Länge ist ein Teig groß (Bytes)
+    const TEIG_GROSS: i32 = 1 << 20;
+    /// Nach einem großen Teig den Austauschpuffer hergeben: Sein Platz reicht dann für das Bildpaket mit denselben Bildern (K-220)
+    fn mit_teig(l: i32, f: impl FnOnce() -> i32) -> i32 {
+        let r = f();
+        if l > TEIG_GROSS {
+            z().puffer = Vec::new();
+        }
+        r
+    }
+
     macro_rules! export {
         ($(fn $name:ident($($a:ident: $t:ty),*) -> $r:ty $body:block)*) => {
             $(
@@ -170,6 +274,12 @@ mod wasm {
             let p = &mut z().puffer;
             let n = (laenge.max(0) as usize).div_ceil(8).max(1);
             if p.len() < n {
+                if laenge > TEIG_GROSS {
+                    // Neu statt vergrößert: sonst lägen alter und neuer Puffer zugleich im Speicher. Mit Zugabe, damit nach
+                    // mit_teig das Bildpaket (dieselben Bilder und die Szene) in genau diese Lücke passt
+                    *p = Vec::new();
+                    p.reserve_exact(n + (2 << 20) / 8);
+                }
                 p.resize(n, 0);
             }
             p.as_mut_ptr() as usize as i32
@@ -240,12 +350,12 @@ mod wasm {
         fn form_eigene(pp: i32, pn: i32, dp: i32, dn: i32, glatt: i32) -> i32 { k().form_eigene(&zahlen(pp, pn), &zahlen(dp, dn), glatt) }
         fn bildchen_neu(zp: i32, zl: i32, fp: i32, fl: i32) -> i32 { k().bildchen_neu(b(zp, zl), b(fp, fl)) }
         fn bildchen_rgba(breite: i32, hoehe: i32, p: i32) -> i32 { k().bildchen_rgba(breite, hoehe, b(p, breite.max(0).saturating_mul(hoehe.max(0)).saturating_mul(4))) }
-        fn bildchen_teigling(p: i32, l: i32) -> i32 { k().bildchen_teigling(b(p, l)) }
+        fn bildchen_teigling(p: i32, l: i32) -> i32 { mit_teig(l, || k().bildchen_teigling(b(p, l))) }
         fn ressource_hole(id: i32, was: i32) -> f64 { k().ressource_hole(id, was) }
         // Modelle (H-K16)
         fn bildchen_entlade(id: i32) -> i32 { k().bildchen_entlade(id) }
         fn modell_entlade(id: i32) -> i32 { k().modell_entlade(id) }
-        fn modell_teig(p: i32, l: i32) -> i32 { k().modell_teig(b(p, l)) }
+        fn modell_teig(p: i32, l: i32) -> i32 { mit_teig(l, || k().modell_teig(b(p, l))) }
         fn modell_teil(id: i32, x: f64, y: f64, zz: f64) -> i32 { k().modell_teil(id, x, y, zz) }
         fn modell_info(id: i32, was: i32) -> f64 { k().modell_info(id, was) }
         fn modell_text(id: i32, was: i32, i: i32, p: i32, kap: i32) -> i32 { k().modell_text(id, was, i, bm(p, kap)) }

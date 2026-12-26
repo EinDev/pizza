@@ -6,6 +6,7 @@
  * `speicherMiB` geprüft (läuft es voll, endet der Lauf mit Exit 1), Aufwand über großzügige Zeitgrenzen: der frühere
  * quadratische Weg braucht ein Vielfaches davon.
  */
+const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const Z = require(path.join(ROOT, 'site', 'js', 'pizzaiolo.js'));
@@ -25,6 +26,8 @@ function hoechstens(sek, fn) {
   if (s > sek) throw new Error(s.toFixed(1) + ' s statt höchstens ' + sek + ' s');
 }
 const warte = (n, ev) => { let i = 0; return () => (i++ < n ? ev : { typ: 'geschlossen' }); };
+
+const MAGIE = Buffer.from('TEIGLING', 'latin1');
 
 exports.pruefe = function (pruefe) {
   console.log('▶ speicher');
@@ -113,6 +116,72 @@ exports.pruefe = function (pruefe) {
       'Bote.sage(gut + " " + k.länge() + l.ersetze(".", "") + r.ersetze(".", ""));';
     wasm(q, 'ja 10000-links0-rechts', { speicherMiB: 16 });
   });
+  // ---- Herd-Kern: große Bilder und viele kleine Stücke (K-220)
+  const kernNeu = () => {
+    const k = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(path.join(ROOT, 'site', 'js', 'herd', 'kern.wasm'))), {}).exports;
+    k.welt_neu(320, 200, k.puffer(4), 0);
+    return k;
+  };
+  const teigling = (kante, wert) => {
+    const stufen = [];
+    for (let k = kante; ; k >>= 1) { stufen.push(k * k * 4); if (k === 1) break; }
+    const b = Buffer.alloc(52 + stufen.reduce((s, n) => s + 4 + n, 0), wert);
+    MAGIE.copy(b); b.writeUInt16LE(1, 8); b[10] = 0; b[11] = stufen.length; b.writeUInt16LE(kante, 12); b.writeUInt16LE(kante, 14); b.writeUInt32LE(0, 16);
+    let p = 52;
+    for (const n of stufen) { b.writeUInt32LE(n, p); p += 4 + n; }
+    return b;
+  };
+  const lade = (k, t) => {
+    const p = k.puffer(t.length);
+    new Uint8Array(k.memory.buffer).set(t, p);
+    const id = k.bildchen_teigling(p, t.length);
+    if (id < 1) throw new Error('Teigling: Code ' + k.fehler_code());
+    return id;
+  };
+  const zufall = () => { let s = 12345; return (n) => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return (s >>> 8) % n; }; };
+  pruefe('ein Bild von 2048² kostet beim Laden höchstens das 2,3-Fache, nach entlade() reicht der Platz für das nächste', () => {
+    const k = kernNeu(), t = teigling(2048, 7), vor = k.memory.buffer.byteLength;
+    let id = lade(k, t);
+    k.bild(1);
+    const spitze = k.memory.buffer.byteLength - vor;
+    if (spitze > t.length * 2.3) throw new Error((spitze / 2 ** 20).toFixed(1) + ' MiB für einen Teigling von ' + (t.length / 2 ** 20).toFixed(1));
+    for (let i = 0; i < 4; i++) { k.bild(2 + 3 * i); k.bildchen_entlade(id); k.bild(3 + 3 * i); id = lade(k, t); k.bild(4 + 3 * i); }
+    if (k.memory.buffer.byteLength - vor > spitze + 2 ** 20) throw new Error('wächst weiter: ' + (k.memory.buffer.byteLength - vor) + ' statt ' + spitze);
+  });
+  pruefe('300-mal laden und entladen in wechselnden Größen, dazwischen kleine Stücke: Inhalt stimmt, Speicher bleibt', () => {
+    const k = kernNeu(), z = zufall(), da = [];
+    let nach100 = 0;
+    for (let i = 0; i < 300; i++) {
+      while (da.length > 5) k.bildchen_entlade(da.splice(z(da.length), 1)[0].id);
+      const wert = 1 + z(250), kante = 16 << z(7);
+      da.push({ id: lade(k, teigling(kante, wert)), wert, kante });
+      for (let j = 0; j < 20; j++) k.teil_entferne(k.teil_neu(2));
+      if (z(3) === 0) k.paket_voll();
+      const n = k.bild(i + 1), p = Buffer.from(k.memory.buffer, k.bild_zeiger(), n);
+      for (let o = 32; o < n;) {
+        const l = p.readUInt32LE(o + 4), d = o + 8;
+        if (p.readUInt32LE(o) === 5) {
+          const x = da.find((y) => y.id === p.readUInt32LE(d));
+          if (!p.subarray(d + 14, d + 14 + x.kante * x.kante * 4).every((v) => v === x.wert)) throw new Error('Bild ' + x.id + ' (' + x.kante + '²) ist beschädigt');
+        }
+        o = d + l + ((4 - (l % 4)) % 4);
+      }
+      if (i === 100) nach100 = k.memory.buffer.byteLength;
+    }
+    if (k.memory.buffer.byteLength > nach100 * 1.5) throw new Error('wächst: ' + nach100 + ' → ' + k.memory.buffer.byteLength);
+  });
+  pruefe('200000 kleine Belegungen zwischen großen: schnell und ohne Wachstum', () => hoechstens(8, () => {
+    const k = kernNeu(), z = zufall(), teile = [];
+    const gross = [lade(k, teigling(512, 1)), lade(k, teigling(1024, 2))];
+    let mitte = 0;
+    for (let i = 0; i < 200000; i++) {
+      teile.push(k.teil_neu(2 + (i & 1)));
+      if (teile.length > 500) k.teil_entferne(teile.splice(z(teile.length), 1)[0]);
+      if (i % 20000 === 0) { k.bildchen_entlade(gross.shift()); gross.push(lade(k, teigling(512 << ((i / 20000) & 1), 3))); k.bild(i + 1); }
+      if (i === 100000) mitte = k.memory.buffer.byteLength;
+    }
+    if (k.memory.buffer.byteLength > mitte + 2 ** 20) throw new Error('wächst: ' + mitte + ' → ' + k.memory.buffer.byteLength);
+  }));
   // ---- Aufwand
   pruefe('60000 Zutaten anlegen', () => hoechstens(8, () => {
     wasm('Schild s = neu Schild("a", id: "z7");\nfür (salami i = 0; i < 60000; i++) { s = neu Schild("a"); }\nBote.sage(s.id());', 'z60001');

@@ -291,6 +291,18 @@ impl HerdZustand {
         Ok(self.bereich(p, l)?.to_vec())
     }
 
+    /// Ein Teig aus dem Austauschpuffer, ohne Kopie; danach gibt der Puffer seinen Platz her, wenn er groß war (wie kern-wasm, K-220).
+    fn mit_teig(&mut self, p: i32, l: i32, f: impl FnOnce(&mut Kern, &[u8]) -> i32) -> Result<i32, wasmi::Error> {
+        self.bereich(p, l)?;
+        let puffer = std::mem::take(&mut self.speicher);
+        let teig = if l <= 0 || p == 0 { &[][..] } else { &puffer[p as usize..p as usize + l as usize] };
+        let r = f(self.kern(), teig);
+        if puffer.len() <= 1 << 20 {
+            self.speicher = puffer;
+        }
+        Ok(r)
+    }
+
     fn zahlen(&mut self, p: i32, n: i32) -> Result<Vec<f64>, wasmi::Error> {
         let b = self.bereich(p, n.max(0).saturating_mul(8))?;
         Ok(b.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap_or([0; 8]))).collect())
@@ -560,8 +572,7 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
     // Bildchen.laden (K-145, PROJEKTE PA2): Teigling (vorgebacken, im pkarton) im Kern-Speicher → Bildchen-ID
     l.func_wrap("herd", "bildchen_teigling", |mut c: C, p: i32, n: i32| -> Result<i32, wasmi::Error> {
         let h = hz(&mut c)?;
-        let t = h.bytes(p, n)?;
-        Ok(h.kern().bildchen_teigling(&t))
+        h.mit_teig(p, n, |k, t| k.bildchen_teigling(t))
     })?;
     l.func_wrap("herd", "ressource_hole", |mut c: C, id: i32, was: i32| -> Result<f64, wasmi::Error> { Ok(hz(&mut c)?.kern().ressource_hole(id, was)) })?;
     // bildchen.entlade(), modell.entlade() (K-219)
@@ -570,8 +581,7 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
     // Modell.laden (H-K16, K-161): Modellteig (vorgebacken, im pkarton) im Kern-Speicher → Modell-ID; herd.modell, finde
     l.func_wrap("herd", "modell_teig", |mut c: C, p: i32, n: i32| -> Result<i32, wasmi::Error> {
         let h = hz(&mut c)?;
-        let t = h.bytes(p, n)?;
-        Ok(h.kern().modell_teig(&t))
+        h.mit_teig(p, n, |k, t| k.modell_teig(t))
     })?;
     l.func_wrap("herd", "modell_teil", |mut c: C, id: i32, x: f64, y: f64, z: f64| -> Result<i32, wasmi::Error> {
         Ok(hz(&mut c)?.kern().modell_teil(id, x, y, z))

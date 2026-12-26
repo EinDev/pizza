@@ -1064,13 +1064,10 @@ impl Kern {
             }
         }
         let mut bilder = Vec::with_capacity(teig.bilder.len());
-        let mut weitere = Vec::new();
-        for (i, (g, b)) in teig.bilder.into_iter().zip(teig.bild_bytes).enumerate() {
+        for (i, (g, sha)) in teig.bilder.into_iter().zip(teig.bild_sha).enumerate() {
             if gebraucht[i] {
                 // gleiche Bilder in mehreren Modellen (z. B. die gemeinsame colormap.png eines Kenney-Kits) nur einmal als Textur:
                 // Schlüssel = SHA-256 der Quelle aus dem Teigling-Kopf + Größe
-                let mut sha = [0u8; 32];
-                sha.copy_from_slice(&b[20..52]);
                 let schluessel = (sha, g.breite, g.hoehe);
                 let id = match w.ressourcen.modell_bilder.iter().find(|x| x.0 == schluessel) {
                     Some(x) => x.1,
@@ -1083,7 +1080,6 @@ impl Kern {
                 bilder.push(Some(id));
             } else {
                 bilder.push(None);
-                weitere.push((i as u32, b));
             }
         }
         let huelle = crate::modell::huelle(&teig.knoten, &teig.meshes, &netz_huellen);
@@ -1145,7 +1141,6 @@ impl Kern {
             netz_haut,
             meshes: teig.meshes,
             bilder,
-            weitere_bilder: weitere,
             materialien: teig.materialien,
             knoten: teig.knoten,
             lichter: teig.lichter,
