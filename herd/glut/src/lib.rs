@@ -26,7 +26,7 @@ pub use herd_kern;
 pub use wgpu;
 
 use herd_kern::lichter::{LICHTER_KOPF_BYTES, LICHT_BYTES, MAX_ANSICHTEN, SCHATTENLICHTER_BYTES, SCHATTENLICHTER_KOPF_BYTES, SCHATTEN_ANSICHT_BYTES};
-use herd_kern::paket::{abschnitt, flach_art, flag, zug, Leser, ECKE_BYTES, HIMMELSZELT_BYTES, INST2D_BYTES, INST3D_BYTES, SCHATTEN_GROESSE, SZENE_BYTES, TEILCHEN3D_BYTES, ZUG_BYTES, ZUSATZ3D_BYTES, KARTEN3D_BYTES, ZUSATZ_TEILCHEN_BYTES};
+use herd_kern::paket::{abschnitt, flach_art, flag, zug, Leser, ECKE_BYTES, HIMMELSZELT_BYTES, INST2D_BYTES, INST3D_BYTES, ZUSATZ2D_BYTES, SCHATTEN_GROESSE, SZENE_BYTES, TEILCHEN3D_BYTES, ZUG_BYTES, ZUSATZ3D_BYTES, KARTEN3D_BYTES, ZUSATZ_TEILCHEN_BYTES};
 use wgpu::util::DeviceExt as _;
 
 /// Mehrfachabtastung (Kantenglättung), wenn der Adapter sie kann.
@@ -332,6 +332,7 @@ struct Pipelines {
     /// Ohne Stimmung kleiner gezeichnetes 3D-Bild (`Kleinbild`) in dieses Format
     vergroessern: Faul,
     flach: Faul,
+    flach_zusatz: Faul,
     himmel: Faul,
     /// je `Weg` (volles Licht, flach mit Bild, flach ohne Bild) × [starr, Haut (H-K23b, `vs_haut`)], siehe [`weg`]
     fest: [Faul; WEGE],
@@ -526,6 +527,7 @@ pub struct Glut {
     s_eigen: wgpu::Sampler,
     netze: Vec<Option<Netz>>,
     inst2d: Wachspuffer,
+    zusatz2d: Wachspuffer,
     inst3d: Wachspuffer,
     /// Material-Zusatz je Instanz (ZUSATZ3D); ohne Abschnitt Nullen (`zusatz_null` Bytes sind sicher 0)
     zusatz3d: Wachspuffer,
@@ -668,6 +670,8 @@ const INST3D_ATTR: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
 const INST2D_ATTR: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
     0 => Float32x4, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2, 4 => Unorm8x4, 5 => Uint32, 6 => Uint16x4
 ];
+/// Zusatz je 2D-Instanz (ZUSATZ2D, K-222): Maske und Merkmale, Rechteck in der Maske, Bruchteile beider Rechtecke
+const ZUSATZ2D_ATTR: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![7 => Uint32x2, 8 => Uint16x4, 9 => Unorm8x4, 10 => Unorm8x4];
 const TEILCHEN3D_ATTR: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Unorm8x4];
 /// Zusatz je 3D-Teilchen (ZUSATZ_TEILCHEN, 16 B): halbe Strichachse, Merkmale (Licht)
 const ZUSATZ_TEILCHEN_ATTR: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![3 => Float32x3, 4 => Uint32];
@@ -1195,6 +1199,7 @@ impl Glut {
         let schrift = Glut::schrift_textur(dev, 1, 1);
         let eigen = EigeneTexturen { klassen: (0..KLASSEN).map(|k| Glut::klasse_textur(dev, k, atlas_min, false)).collect(), karte: Default::default(), bytes: Default::default(), nutz: 0 };
         let inst2d = Wachspuffer::neu(dev, "herd inst2d", wgpu::BufferUsages::VERTEX);
+        let zusatz2d = Wachspuffer::neu(dev, "herd zusatz2d", wgpu::BufferUsages::VERTEX);
         let inst3d = Wachspuffer::neu(dev, "herd inst3d", wgpu::BufferUsages::VERTEX);
         let zusatz3d = Wachspuffer::neu(dev, "herd zusatz3d", wgpu::BufferUsages::VERTEX);
         let karten3d = Wachspuffer::neu(dev, "herd karten3d", wgpu::BufferUsages::VERTEX);
@@ -1270,6 +1275,7 @@ impl Glut {
             s_eigen,
             netze: Vec::new(),
             inst2d,
+            zusatz2d,
             inst3d,
             zusatz3d,
             zusatz_null: 0,
@@ -1842,6 +1848,17 @@ impl Glut {
             multiview_mask: None,
             cache: None,
         })) };
+        let flach_zusatz = { let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_flach = mod_flach.clone(); let flach_layout = flach_layout.clone(); let z_misch = z_misch.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("herd flach zusatz"),
+            layout: Some(&pl_haupt),
+            vertex: wgpu::VertexState { module: &mod_flach, entry_point: Some("vs_flach_zusatz"), compilation_options: Default::default(), buffers: &[flach_layout[0].clone(), Some(wgpu::VertexBufferLayout { array_stride: ZUSATZ2D_BYTES as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &ZUSATZ2D_ATTR })] },
+            primitive: Default::default(),
+            depth_stencil: tiefe(false, wgpu::CompareFunction::Always),
+            multisample: ms,
+            fragment: Some(wgpu::FragmentState { module: &mod_flach, entry_point: Some("fs_flach_zusatz"), compilation_options: Default::default(), targets: &z_misch }),
+            multiview_mask: None,
+            cache: None,
+        })) };
         let himmel = { let dev = dev.clone(); let pl_haupt = pl_haupt.clone(); let mod_himmel = mod_himmel.clone(); let z_ersetz = z_ersetz.clone(); faul(move || dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("herd himmel"),
             layout: Some(&pl_haupt),
@@ -1950,11 +1967,11 @@ impl Glut {
             cache: None,
         })) };
         if !self.opt.sparsam {
-            for p in [&flach, &himmel, &zelt, &funken_leuchtend, &funken_deckend, &abschluss, &wasser].into_iter().chain([&fest, &fest_ohne_hinten, &fest_ohne_vorn, &durch_hinten, &durch_vorn].into_iter().flat_map(|w| &w[..2])) {
+            for p in [&flach, &flach_zusatz, &himmel, &zelt, &funken_leuchtend, &funken_deckend, &abschluss, &wasser].into_iter().chain([&fest, &fest_ohne_hinten, &fest_ohne_vorn, &durch_hinten, &durch_vorn].into_iter().flat_map(|w| &w[..2])) {
                 std::cell::LazyCell::force(p);
             }
         }
-        self.pipelines.push(Pipelines { format, proben, abschluss, vergroessern, flach, himmel, fest, fest_ohne_hinten, fest_ohne_vorn, vorab, durch_hinten, durch_vorn, funken_leuchtend, funken_deckend, zelt, wasser });
+        self.pipelines.push(Pipelines { format, proben, abschluss, vergroessern, flach, flach_zusatz, himmel, fest, fest_ohne_hinten, fest_ohne_vorn, vorab, durch_hinten, durch_vorn, funken_leuchtend, funken_deckend, zelt, wasser });
         self.pipelines.len() - 1
     }
 
@@ -2278,6 +2295,19 @@ impl Glut {
         }
     }
 
+    /// Art und Seite einer 2D-Instanz (INST2D Wort 11, ZUSATZ2D Wort 0) mit eigener Textur auf `6 | (klasse << 21 | schicht) << 8`
+    /// umschreiben; andere Arten bleiben.
+    fn kennwort2d(&self, w: u32) -> u32 {
+        if w & 255 != flach_art::TEXTURBILD {
+            return w;
+        }
+        let kennung = match self.eigen.karte.get(&(w >> 8)) {
+            Some(&(k, s, _)) => k << 21 | s,
+            None => KLASSE_UNBEKANNT << 21,
+        };
+        flach_art::TEXTURBILD | kennung << 8
+    }
+
     /// Instanzen mit eigener Textur auf die Glut-interne Kennung umschreiben (das Paket selbst bleibt unverändert):
     /// INST2D `art 6 | id << 8` → `6 | (klasse << 21 | schicht) << 8`, INST3D wie [`Glut::kennwort3d`].
     /// Ohne geladene Texturen `None` (Bytes gehen unverändert hoch).
@@ -2285,16 +2315,10 @@ impl Glut {
         if self.eigen.karte.is_empty() {
             return (None, None);
         }
-        let kennung = |id: u32| match self.eigen.karte.get(&id) {
-            Some(&(k, s, _)) => k << 21 | s,
-            None => KLASSE_UNBEKANNT << 21,
-        };
         let mut a = inst2d.to_vec();
         for q in a.chunks_exact_mut(INST2D_BYTES) {
-            let w = u32_at(q, 44);
-            if w & 255 == flach_art::TEXTURBILD {
-                q[44..48].copy_from_slice(&(flach_art::TEXTURBILD | kennung(w >> 8) << 8).to_le_bytes());
-            }
+            let w = self.kennwort2d(u32_at(q, 44));
+            q[44..48].copy_from_slice(&w.to_le_bytes());
         }
         let mut b = inst3d.to_vec();
         for q in b.chunks_exact_mut(INST3D_BYTES) {
@@ -2543,6 +2567,7 @@ impl Glut {
         let flags = leser.flags();
         let mut stat = Statistik::default();
         let mut inst2d: &[u8] = &[];
+        let mut zusatz2d: &[u8] = &[];
         let mut inst3d: &[u8] = &[];
         let mut teilchen: &[u8] = &[];
         let mut zelt: Option<&[u8]> = None;
@@ -2584,6 +2609,7 @@ impl Glut {
                 }
                 abschnitt::INST3D => inst3d = d,
                 abschnitt::INST2D => inst2d = d,
+                abschnitt::ZUSATZ2D => zusatz2d = d,
                 abschnitt::TEILCHEN3D => {
                     if d.len() < 8 {
                         return Err(Fehler::Paket("TEILCHEN3D zu kurz".into()));
@@ -2742,6 +2768,16 @@ impl Glut {
         }
         let (neu2d, neu3d) = self.umschreiben(inst2d, inst3d);
         self.inst2d.schreibe(&self.device, &self.queue, neu2d.as_deref().unwrap_or(inst2d));
+        let mit_zusatz2d = n2 > 0 && zusatz2d.len() == n2 as usize * ZUSATZ2D_BYTES;
+        if mit_zusatz2d {
+            let mut z = zusatz2d.to_vec();
+            for q in z.chunks_exact_mut(ZUSATZ2D_BYTES) {
+                let w = self.kennwort2d(u32_at(q, 0));
+                q[..4].copy_from_slice(&w.to_le_bytes());
+            }
+            self.zusatz2d.schreibe(&self.device, &self.queue, &z);
+            stat.hochgeladen += z.len() as u64;
+        }
         self.inst3d.schreibe(&self.device, &self.queue, neu3d.as_deref().unwrap_or(inst3d));
         // Material-Zusatz: mit Abschnitt (Relief-Kennwort wie INST3D.textur umgeschrieben), sonst Nullen in passender Größe
         let zus_bytes = n3 as usize * ZUSATZ3D_BYTES;
@@ -3404,13 +3440,19 @@ impl Glut {
                 szene_direkt(&mut p, &mut stat);
             }
             if n2 > 0 {
-                p.set_pipeline(&pl.flach);
+                p.set_pipeline(if mit_zusatz2d { &pl.flach_zusatz } else { &pl.flach });
                 if instancing {
+                    if mit_zusatz2d {
+                        p.set_vertex_buffer(1, self.zusatz2d.puffer.slice(..n2 as u64 * ZUSATZ2D_BYTES as u64));
+                    }
                     p.set_vertex_buffer(0, self.inst2d.puffer.slice(..n2 as u64 * INST2D_BYTES as u64));
                     p.draw(0..6, 0..n2);
                     stat.draw_calls += 1;
                 } else {
                     for i in 0..n2 as u64 {
+                        if mit_zusatz2d {
+                            p.set_vertex_buffer(1, self.zusatz2d.puffer.slice(i * ZUSATZ2D_BYTES as u64..(i + 1) * ZUSATZ2D_BYTES as u64));
+                        }
                         p.set_vertex_buffer(0, self.inst2d.puffer.slice(i * INST2D_BYTES as u64..(i + 1) * INST2D_BYTES as u64));
                         p.draw(0..6, 0..1);
                     }
