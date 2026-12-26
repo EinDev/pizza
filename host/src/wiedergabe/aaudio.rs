@@ -237,7 +237,24 @@ impl Anschluss {
 
     /// Wartet, bis der Echtzeit-Faden ausgeblendet hat und der Puffer mit dem Ausklang gespielt ist. `false`: Inzwischen soll es
     /// weitergehen (Activity neu, kurz verdeckt) – der Strom bleibt offen, der Echtzeit-Faden blendet von selbst wieder ein.
+    /// `true`: Er bleibt still, bis `schliesst` zurückgenommen ist. Sonst spielte ein Ende der Pause in diesem Augenblick noch
+    /// Blöcke auf dem alten Strom an, und der neue setzte wieder bei null ein – ein Knacken.
     fn blende_aus(&self) -> bool {
+        self.schliesst(true);
+        let zu = self.warte_auf_stille();
+        if !zu {
+            self.schliesst(false);
+        }
+        zu
+    }
+
+    fn schliesst(&self, ja: bool) {
+        if let Some(z) = &self.w.zulauf {
+            z.schliesst.store(ja, Ordering::Release);
+        }
+    }
+
+    fn warte_auf_stille(&self) -> bool {
         // ein `still` von der vorigen Pause zählt nicht; der Echtzeit-Faden setzt es mit jedem Block
         if let Some(z) = &self.w.zulauf {
             z.still.store(false, Ordering::Release);
@@ -301,6 +318,7 @@ fn lauf(w: &Arc<Wiedergabe>, api: Api) {
                     continue;
                 }
                 a.schliesse();
+                a.schliesst(false);
                 offen = None;
                 unterbrochen = true;
             }
@@ -412,6 +430,8 @@ mod tests {
         gespielt: Mutex::new(Vec::new()),
     };
     static NACHEINANDER: Mutex<()> = Mutex::new(());
+    /// wer beim nächsten `halte` weiterspielt
+    static BEIM_HALTEN: Mutex<Option<Arc<Wiedergabe>>> = Mutex::new(None);
 
     #[derive(Default)]
     struct FBauer {
@@ -487,6 +507,11 @@ mod tests {
         OK
     }
     unsafe extern "C" fn halte(s: *mut Strom) -> i32 {
+        // Die Pause endet genau jetzt, und das Gerät holt noch ein paar Blöcke ab
+        if let Some(w) = BEIM_HALTEN.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            w.pausiere(false);
+            thread::sleep(Duration::from_millis(20));
+        }
         unsafe { &*(s as *mut FStrom) }.halt.store(true, Ordering::SeqCst);
         OK
     }
@@ -635,6 +660,21 @@ mod tests {
             thread::sleep(Duration::from_millis(ms));
         }
         bis("wieder Ton", laut);
+        assert!(sprung() < 0.001, "Sprung {}", sprung());
+    }
+
+    /// Zurück in dem Augenblick, in dem der Strom schon zugeht: Er darf nicht noch einen Block weit einblenden.
+    #[test]
+    fn zurueck_beim_schliessen_knackt_nicht() {
+        let p = probe(true);
+        p.spiele(1, 1.0, true);
+        bis("Ton", laut);
+        *BEIM_HALTEN.lock().unwrap() = Some(p.w.clone());
+        p.w.pausiere(true);
+        bis("neuer Strom", || G.geoeffnet.load(Ordering::SeqCst) == 2);
+        // laut genügt nicht: Das kann noch der alte Strom gewesen sein
+        let bisher = gespielt().len();
+        bis("der neue Strom spielt", || gespielt().len() > bisher + 60 * STOSS && laut());
         assert!(sprung() < 0.001, "Sprung {}", sprung());
     }
 

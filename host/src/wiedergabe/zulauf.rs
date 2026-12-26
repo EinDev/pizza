@@ -42,6 +42,8 @@ pub(super) struct Zulauf {
     gedaempft: AtomicU32,
     /// ausgeblendet: angehalten und kein Ton mehr im Puffer
     pub still: AtomicBool,
+    /// der Geräte-Faden schließt gerade den Strom: der Echtzeit-Faden blendet nicht wieder ein, auch wenn es inzwischen weitergeht
+    pub schliesst: AtomicBool,
 }
 
 impl Zulauf {
