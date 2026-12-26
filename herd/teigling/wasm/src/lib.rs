@@ -183,6 +183,14 @@ mod wasm {
         z.aus = t.into_bytes();
         z.aus.len() as i32
     }
+    /// Teigling oder Modellteig gepackt (K-221); lohnt es sich nicht, unverändert
+    #[no_mangle]
+    pub extern "C" fn packe(p: i32, l: i32) -> i32 {
+        let t = herd_teigling::packung::packe(b(p, l));
+        let z = z();
+        z.aus = t;
+        z.aus.len() as i32
+    }
     #[no_mangle]
     pub extern "C" fn klang_version() -> i32 {
         herd_teigling::klang::VERSION as i32

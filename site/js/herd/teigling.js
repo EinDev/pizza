@@ -27,6 +27,7 @@
  *     Vorbacker.hatModelle → boolean                teigling.wasm kennt modell_vorbacken (sonst älteres Modul)
  *     Vorbacker.modellBraucht(pfad, haupt) → [{ uri, pfad }]   Dateien, die ein .gltf außer sich braucht (Puffer, Bilder)
  *     Vorbacker.modellQuelle(pfad, haupt, hole) → Uint8Array  Quellpaket; hole(projektpfad) → Bytes | null (fehlt)
+ *     Vorbacker.packe(teig) → Uint8Array             Teigling oder Modellteig gepackt fürs Modul (K-221; ohne Gewinn unverändert)
  *     Vorbacker.modellVorbacken(paket) → Uint8Array    Modellteig (bei Fehlern ein Fehler-Modellteig mit fertigem Text)
  *     Vorbacker.modellAusSammlung(pfad, sammlung) → { teig, paket }   alles in einem (sammlung: { pfad → Bytes })
  *     Vorbacker.modellBesorge(teig | null, pfad, sammlung) → Uint8Array   wie besorge (SHA-256 des Quellpakets)
@@ -291,6 +292,9 @@
     var br = this.modellBraucht(pfad, haupt), dateien = [];
     for (var i = 0; i < br.length; i++) { var b = hole(br[i].pfad); if (b) dateien.push({ uri: br[i].uri, bytes: b }); }
     return quellpaket(haupt, dateien);
+  };
+  Vorbacker.prototype.packe = function (teig) {
+    return this._aus(this.x.packe(this._rein(teig), teig.length));
   };
   Vorbacker.prototype.modellVorbacken = function (paket) {
     return this._aus(this.x.modell_vorbacken(this._rein(paket), paket.length));

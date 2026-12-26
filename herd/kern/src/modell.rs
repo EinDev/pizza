@@ -260,7 +260,7 @@ pub struct Teig {
     pub folgen: Vec<MFolge>,
 }
 
-fn kein() -> crate::fehler::Fehler {
+pub(crate) fn kein() -> crate::fehler::Fehler {
     fehler::modell(1, "ist kein lesbares Modell (glTF 2.0).")
 }
 

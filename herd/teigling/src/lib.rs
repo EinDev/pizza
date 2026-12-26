@@ -38,6 +38,7 @@ mod mdct;
 pub mod mip;
 pub mod modell;
 pub mod ogg;
+pub mod packung;
 pub mod png;
 pub mod sha256;
 mod srgb;
