@@ -211,6 +211,11 @@ function pruefe(pruefeFall) {
     const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-bild-maske', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);
     if (r.exitCode !== 0 || j(aus(r)) !== j(soll)) throw new Error(j(ohne(r)).slice(0, 1500));
   });
+  pruefeFall('Bildchen nebenbei laden, überall im selben Takt fertig, Interpreter = Wasm (K-223)', () => {
+    const r = beide(ordnerFall('herd-bild-nebenbei'), { uiEreignisse: fallEv('herd-bild-nebenbei') });
+    const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-bild-nebenbei', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);
+    if (r.exitCode !== 0 || j(aus(r)) !== j(soll)) throw new Error(j(ohne(r)).slice(0, 1500));
+  });
   pruefeFall('entlade(): Bildchen und Modell freigeben, neu laden, Interpreter = Wasm (K-219)', () => {
     const r = beide(ordnerFall('herd-entladen'), { uiEreignisse: fallEv('herd-entladen') });
     const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-entladen', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);

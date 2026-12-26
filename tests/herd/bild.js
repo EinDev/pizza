@@ -111,6 +111,12 @@ const AUFZEICHNEN = {
     fs.writeFileSync(p, u8().slice(a[0], a[0] + a[1]));
     return [JSON.stringify(p)];
   },
+  // Bilddateien (K-223): die Datei selbst, im Skript `quelle_datei "<pfad>" <nebenbei>`
+  bildchen_quelle: (a) => {
+    const p = path.join(TEIGE, 'q' + (++teige) + '.bild');
+    fs.writeFileSync(p, u8().slice(a[0], a[0] + a[1]));
+    return [JSON.stringify(p), I(a[2])];
+  },
   // Modelle (H-K16): der Modellteig als Datei, im Skript `modell_datei "<pfad>"`; herd.modell als modell_teil
   modell_teig: (a) => {
     const p = path.join(TEIGE, 'm' + (++teige) + '.modellteig');
@@ -120,7 +126,7 @@ const AUFZEICHNEN = {
   bildchen_entlade: (a) => [I(a[0])], modell_entlade: (a) => [I(a[0])],
   modell_teil: (a) => [I(a[0]), F(a[1]), F(a[2]), F(a[3])],
 };
-const UMBENANNT = { bildchen_teigling: 'teigling_datei', modell_teig: 'modell_datei' };
+const UMBENANNT = { bildchen_teigling: 'teigling_datei', bildchen_quelle: 'quelle_datei', modell_teig: 'modell_datei' };
 let istKern = false;
 const EchteInstanz = WebAssembly.Instance;
 function Huelle(modul, importe) {

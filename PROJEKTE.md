@@ -715,6 +715,9 @@ Projekts vorgebacken (aus dem Cache oder neu) – in jedem Motor.
 
 ### 5.4 Wann wird vorgebacken, wo liegt das Ergebnis (Caching)
 
+> **Seit K-223** gilt das für den Lauf und das Kompilieren nur noch für Modelle und Klänge: Bilder liegen als Quelldatei in der Kiste und im
+> Modul, der Kern dekodiert sie beim Laden. Im Playground prüft der Vorbacker sie weiter und liefert die Vorschau.
+
 | Anlass | Was passiert |
 |---|---|
 | **Playground: Bild hinzufügen, erstes Laden eines Projekts** | sofort vorbacken (Worker, `teigling.wasm`), Fehler am Dateibaum, Vorschau aus Stufe 0; Ergebnis im IndexedDB-Speicher `teiglinge` (Schlüssel = SHA-256 der Quelle + `teigling/1`), LRU bis 128 MiB |
@@ -753,7 +756,8 @@ Der Cache-Schlüssel enthält die Formatversion: ein neuer Vorbacker erzeugt neu
   `herd` an den Kern; `Kiste.*` liest Textdateien. Quellbilder sind in der Kiste als Pfad sichtbar (`Kiste.gibts`/`liste`), ihre Bytes
   werden nicht zusätzlich eingebettet (`Kiste.text` auf ein Bild → „kein Text“, wie bei der Quelle).
 - Der Host liest weiter nur ein `.pkarton`; EXE-Anhang `PKARTON1` und `PizzaExe.verbinde` bleiben unverändert.
-- Grenzen für Kompilieren: Quelldateien wie §4.6, Teigmenge ≤ 64 MiB (P0020).
+- Grenzen für Kompilieren: Quelldateien wie §4.6, Teigmenge ≤ 64 MiB (P0020, seit K-223 nur Modelle).
+- **Seit K-223** liegen Bilder als Quelldatei im Segment (`bildchen_quelle` statt `bildchen_teigling`).
 - Später (nicht v1): nur Bilder einbetten, die per Literal angesprochen werden – v1 bettet alle ein (dynamische Pfade wie
   `"bilder/bote-" + i + ".png"` müssen funktionieren).
 

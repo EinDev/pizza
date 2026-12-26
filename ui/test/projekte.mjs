@@ -600,7 +600,7 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   const m4 = await vb.vorbackeModell("m/d.glb", { "m/d.glb": tm("fehler-draco.glb") });
   assert.equal(m4.fehler, "m/d.glb braucht die Erweiterung KHR_draco_mesh_compression – die kann der Herd nicht.");
   const tt = await vb.teiglingeFuer({ "a.png": echt, "m/textur.gltf": gltf }, sammlungT);
-  assert.deepEqual(Object.keys(tt).sort(), ["a.png", "m/textur.gltf"]);
+  assert.deepEqual(Object.keys(tt).sort(), ["m/textur.gltf"]);
   assert.deepEqual(tt["m/textur.gltf"], m2.teig);
   // Modellteig ohne die 4 Längenfelder seiner eingebetteten Bilder (sie zählen je Quelle einzeln, PROJEKTE §5.10)
   assert.equal(await vb.teigmenge(tt), tt["a.png"].length + m2.teig.length - 4 * 4);
