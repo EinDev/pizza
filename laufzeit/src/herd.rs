@@ -83,7 +83,7 @@ extern "C" {
     #[link_name = "form_eigene"] fn k_form_eigene(pp: i32, pn: i32, dp: i32, dn: i32, glatt: i32) -> i32;
     #[link_name = "bildchen_neu"] fn k_bildchen_neu(zp: i32, zn: i32, fp: i32, fn_: i32) -> i32;
     #[link_name = "bildchen_quelle"] fn k_bildchen_quelle(p: i32, n: i32, nebenbei: i32) -> i32;
-    #[link_name = "bildchen_fertig"] fn k_bildchen_fertig(id: i32) -> i32;
+    #[link_name = "bildchen_fertig"] fn k_bildchen_fertig(id: i32, jetzt: i32) -> i32;
     #[link_name = "ressource_hole"] fn k_ressource_hole(id: i32, was: i32) -> f64;
     #[link_name = "bildchen_entlade"] fn k_bildchen_entlade(id: i32) -> i32;
     #[link_name = "modell_entlade"] fn k_modell_entlade(id: i32) -> i32;
@@ -642,7 +642,11 @@ fn bildchen_laden(pos: &[W], ben: &Ben) -> W {
     // vor neu Herd: der Kern meldet „Erst braucht es einen Herd (neu Herd(…)).“ (Welt fehlt, die Bytes prüft er dann nicht)
     if unsafe { WELT.is_none() } { let _ = hi(unsafe { k_bildchen_quelle(kp(1), 0, 0) }); return KARTON; }
     let pb = bytes(pw);
-    if let Some(&(_, w)) = unsafe { GELADEN.iter().find(|x| bytes(x.0) == pb) } { return w; }
+    if let Some(&(_, w)) = unsafe { GELADEN.iter().find(|x| bytes(x.0) == pb) } {
+        // backt es noch und wird jetzt gebraucht: sofort fertig
+        if !nebenbei && unsafe { k_bildchen_fertig(obj::<HBildchen>(w).id as i32, 1) } < 0 { fehler_mit(pb); return KARTON; }
+        return w;
+    }
     let e = match crate::kiste::finde(pb) {
         Some(e) => e,
         None => {
@@ -893,7 +897,7 @@ pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
             let b = obj::<HBildchen>(o);
             let kk = k();
             if id == kk.id_entlade { return entlade(o, unsafe { &mut *core::ptr::addr_of_mut!(GELADEN) }, unsafe { k_bildchen_entlade(b.id as i32) }); }
-            if id == kk.id_fertig { return match hi(unsafe { k_bildchen_fertig(b.id as i32) }) { Some(x) => bool_w(x != 0), None => KARTON }; }
+            if id == kk.id_fertig { return match hi(unsafe { k_bildchen_fertig(b.id as i32, 0) }) { Some(x) => bool_w(x != 0), None => KARTON }; }
             if id == kk.id_breite { zahl(b.breite) } else if id == kk.id_hoehe { zahl(b.hoehe) } else if id == kk.id_id { zahl(b.id as f64) } else { text(o) }
         }
     }

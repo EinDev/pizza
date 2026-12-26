@@ -579,7 +579,7 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
         let h = hz(&mut c)?;
         h.mit_teig(p, n, |k, q| k.bildchen_quelle(q, nebenbei))
     })?;
-    l.func_wrap("herd", "bildchen_fertig", |mut c: C, id: i32| -> Result<i32, wasmi::Error> { Ok(hz(&mut c)?.kern().bildchen_fertig(id)) })?;
+    l.func_wrap("herd", "bildchen_fertig", |mut c: C, id: i32, jetzt: i32| -> Result<i32, wasmi::Error> { Ok(hz(&mut c)?.kern().bildchen_fertig(id, jetzt)) })?;
     l.func_wrap("herd", "ressource_hole", |mut c: C, id: i32, was: i32| -> Result<f64, wasmi::Error> { Ok(hz(&mut c)?.kern().ressource_hole(id, was)) })?;
     // bildchen.entlade(), modell.entlade() (K-219)
     l.func_wrap("herd", "bildchen_entlade", |mut c: C, id: i32| -> Result<i32, wasmi::Error> { Ok(hz(&mut c)?.kern().bildchen_entlade(id)) })?;

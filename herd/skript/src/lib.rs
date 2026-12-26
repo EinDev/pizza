@@ -83,7 +83,7 @@ pub const SIGNATUREN: &[(&str, &str, char)] = &[
     ("bildchen_entlade", "i", 'I'),
     // Hilfsaufruf der Spieler (K-223): Quelldatei (PNG/JPEG) lesen → bildchen_quelle(…, nebenbei)
     ("quelle_datei", "ti", 'I'),
-    ("bildchen_fertig", "i", 'I'),
+    ("bildchen_fertig", "ii", 'I'),
     ("modell_entlade", "i", 'I'),
     ("modell_teig", "b", 'I'),
     // Hilfsaufruf der Spieler: Modell aus einer Datei – ein Modellteig direkt, sonst .glb/.gltf (samt Nachbardateien) mit dem
@@ -1095,7 +1095,7 @@ impl Spieler {
                     Err(e) => return fehler(zeile, format!("quelle_datei: {}: {}", p, e)),
                 }
             }
-            "bildchen_fertig" => Wert::I(k.bildchen_fertig(i(0)?)),
+            "bildchen_fertig" => Wert::I(k.bildchen_fertig(i(0)?, i(1)?)),
             "bildchen_entlade" => Wert::I(k.bildchen_entlade(i(0)?)),
             "modell_entlade" => Wert::I(k.modell_entlade(i(0)?)),
             "modell_teig" => {

@@ -1031,11 +1031,15 @@ impl Kern {
     }
 
     /// `bildchen.fertig()` (K-223): 1, sobald das Bild zu sehen ist; 0, solange es noch backt. War es nicht lesbar → Code 69.
-    pub fn bildchen_fertig(&mut self, id: i32) -> i32 {
+    /// `jetzt` ≠ 0 (`Bildchen.laden` ohne `nebenbei` auf ein Bild, das noch backt): sofort fertig backen; nicht lesbar → Code 61.
+    pub fn bildchen_fertig(&mut self, id: i32, jetzt: i32) -> i32 {
         let e = (|| {
             let w = self.w()?;
+            if jetzt != 0 {
+                w.ressourcen.backe_jetzt(id as u32);
+            }
             if w.ressourcen.misslungen.contains(&(id as u32)) {
-                return Err(fehler::nicht_gebacken());
+                return Err(if jetzt != 0 { fehler::teigling_kein_bild() } else { fehler::nicht_gebacken() });
             }
             match w.ressourcen.get(id as u32) {
                 Some(Ressource::Backt(..) | Ressource::Unterwegs(..)) => Ok(0),

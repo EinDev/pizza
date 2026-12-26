@@ -408,20 +408,24 @@ const HERD_LAUFZEIT = {
     const k = this.hk_(), e = k.e;
     if (this.herd === null) this.herdI(e.bildchen_quelle(e.puffer(1), 0, 0));   // noch keine Welt → Kern Code 3
     const alt = this.bildPfade.get(pw);
-    if (alt !== undefined) return alt;
-    if (!kisteHat(this.kiste, pw)) throw this.ananas('LaufzeitAnanas', 'Die Datei "' + pw + '" liegt nicht in der Kiste.');
-    let t = istBildPfad(pw) ? this.kiste[pw] : TEIGLING_LEER;   // keine Bild-Endung → Kern Code 61
-    if (typeof t === 'string') t = HERD_ENC !== null ? HERD_ENC.encode(t) : TEIGLING_LEER;
-    const p = e.puffer(t.length || 1);
-    k.mem().set(t, p);
-    const id = e.bildchen_quelle(p, t.length, nebenbei ? 1 : 0);
-    if (id < 0) {
+    const geprueft = (r) => {
+      if (r >= 0) return r;
       const code = e.fehler_code();
       if (code !== 61 && code !== 62 && code !== 70) throw this.herdFehler();
       const text = k.liesText((q, kap) => e.fehler_text(q, kap)) || '';
       e.fehler_neu();
       throw this.ananas('LaufzeitAnanas', pw + ' ' + text);
+    };
+    if (alt !== undefined) {
+      if (!nebenbei) geprueft(e.bildchen_fertig(alt.id, 1));   // backt es noch und wird jetzt gebraucht: sofort fertig
+      return alt;
     }
+    if (!kisteHat(this.kiste, pw)) throw this.ananas('LaufzeitAnanas', 'Die Datei "' + pw + '" liegt nicht in der Kiste.');
+    let t = istBildPfad(pw) ? this.kiste[pw] : TEIGLING_LEER;   // keine Bild-Endung → Kern Code 61
+    if (typeof t === 'string') t = HERD_ENC !== null ? HERD_ENC.encode(t) : TEIGLING_LEER;
+    const p = e.puffer(t.length || 1);
+    k.mem().set(t, p);
+    const id = geprueft(e.bildchen_quelle(p, t.length, nebenbei ? 1 : 0));
     const b = new HerdBildchen(id, this.herdF(e.ressource_hole(id, 2)), this.herdF(e.ressource_hole(id, 3)));
     k.res.set(id, b);
     this.bildPfade.set(pw, b);

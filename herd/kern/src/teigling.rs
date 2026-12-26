@@ -317,7 +317,7 @@ pub(crate) mod tests {
             k
         };
         let (mut a, mut b) = (neu(), neu());
-        assert_eq!((a.bildchen_teigling(&t), b.bildchen_quelle(&q, 0), b.bildchen_fertig(1)), (1, 1, 1));
+        assert_eq!((a.bildchen_teigling(&t), b.bildchen_quelle(&q, 0), b.bildchen_fertig(1, 0)), (1, 1, 1));
         a.bild(1);
         b.bild(1);
         assert_eq!((a.hash_szene(), a.hash_paket()), (b.hash_szene(), b.hash_paket()));
@@ -326,7 +326,7 @@ pub(crate) mod tests {
         let mut k = neu();
         let id = k.bildchen_quelle(&q, 1);
         let (br, ho) = (u32::from(u16_at(&ganz, 6)), u32::from(u16_at(&ganz, 8)));
-        assert_eq!((id, k.ressource_hole(1, 2), k.ressource_hole(1, 3), k.bildchen_fertig(1)), (1, br as f64, ho as f64, 0));
+        assert_eq!((id, k.ressource_hole(1, 2), k.ressource_hole(1, 3), k.bildchen_fertig(1, 0)), (1, br as f64, ho as f64, 0));
         let tb = k.typ_nummer(b"Bild");
         let (fb, teil, c) = (k.feld_nummer(tb, b"bildchen"), k.teil_neu(2), k.komp_neu(tb));
         assert_eq!(k.setze_zahl(c, fb, 1.0), 0);
@@ -351,7 +351,7 @@ pub(crate) mod tests {
             }
             assert!(bytes < (512 << 10) + 20_000, "{bytes}");
             let da = l.abschnitte().any(|x| x.0 == abschnitt::INST2D);
-            assert_eq!(da, k.bildchen_fertig(1) == 1);
+            assert_eq!(da, k.bildchen_fertig(1, 0) == 1);
             if da {
                 break;
             }
@@ -384,19 +384,29 @@ pub(crate) mod tests {
             k.takt();
             k.bild(nr);
             for id in [b, c] {
-                if !fertig.contains(&id) && k.bildchen_fertig(id) == 1 {
+                if !fertig.contains(&id) && k.bildchen_fertig(id, 0) == 1 {
                     fertig.push(id);
                 }
             }
         }
         assert_eq!(fertig, [b, c], "in Ladereihenfolge");
-        assert_eq!((k.bildchen_fertig(a), k.fehler_code()), (-2, 68));
+        assert_eq!((k.bildchen_fertig(a, 0), k.fehler_code()), (-2, 68));
         k.fehler_neu();
         for kaputt in [&b""[..], b"kein Bild", &q[..100]] {
             for neben in [0, 1] {
                 assert_eq!((k.bildchen_quelle(kaputt, neben), k.fehler_code()), (-2, 61));
                 k.fehler_neu();
             }
+        }
+        // doch sofort gebraucht: mitten im Backen und schon unterwegs
+        for takte in [1, 6] {
+            let x = k.bildchen_quelle(&q, 1);
+            for nr in 0..takte {
+                k.takt();
+                k.bild(500 + nr);
+            }
+            assert_eq!((k.bildchen_fertig(x, 0), k.bildchen_fertig(x, 1), k.bildchen_fertig(x, 0)), (0, 1, 1), "{takte}");
+            k.bildchen_entlade(x);
         }
         // Kopf gut, Rest kaputt: zeigt sich beim PNG erst im Ofen
         let mut png = quelle("projekt-bilder/bilder/kachel.png");
@@ -405,7 +415,9 @@ pub(crate) mod tests {
         let d = k.bildchen_quelle(&png, 1);
         assert!(d > 0);
         k.takt();
-        assert_eq!((k.bildchen_fertig(d), k.fehler_code()), (-2, 69));
+        assert_eq!((k.bildchen_fertig(d, 0), k.fehler_code()), (-2, 69));
+        k.fehler_neu();
+        assert_eq!((k.bildchen_fertig(d, 1), k.fehler_code()), (-2, 61));
         k.fehler_neu();
         // 64 MiB zugleich: solange welche backen, zählen sie mit
         let je = crate::ressourcen::textur_bytes(k.ressource_hole(b, 2) as u32, k.ressource_hole(b, 3) as u32);

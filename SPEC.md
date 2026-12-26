@@ -2169,7 +2169,7 @@ Schema und ist eine eingebaute Klasse:
   gleich, setzen darf man es überall; bis es fertig ist, zeichnet es nichts. `bildchen.fertig()` → diavolo: `ja`, sobald es zu sehen ist (in allen
   Motoren im selben Takt), sonst gleich `ja`. Zeigt sich erst beim Backen, dass die Datei kaputt ist, wirft `fertig()` `LaufzeitAnanas: Das
   Bildchen ließ sich nicht backen – es ist kein lesbares Bild (PNG oder JPEG).`; ist es entladen, die Meldung von K-219. Gleicher Pfad →
-  dasselbe Bildchen, auch wenn es noch backt.
+  dasselbe Bildchen; ohne `nebenbei` wird es dabei sofort zu Ende gebacken.
 - **Backen:** PNG/JPEG liegen als Datei in der Kiste; dekodiert (RGBA8 nicht vormultipliziert + Mipmaps, festes Format und Rechenwege, K-147)
   wird erst beim Laden, im Kern und daher in allen Motoren bitgleich (K-223). Text-Bildchen bleiben unverändert (Atlas, ≤ 256 × 256).
   **Zugleich geladen** sein dürfen Bilder (auch die aus Modellen und solche, die noch backen) bis 67 108 864 Bytes (64 MiB) mit Mipmaps, sonst

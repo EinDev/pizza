@@ -311,6 +311,32 @@ impl Ressourcen {
         id
     }
 
+    /// Ein nebenbei geladenes Bild sofort fertig machen; der Rest geht mit dem nächsten Bildpaket am Stück zur Glut
+    pub fn backe_jetzt(&mut self, id: u32) {
+        if let Some(i) = self.ofen.iter().position(|x| x.0 == id) {
+            let (_, mut s) = self.ofen.remove(i);
+            loop {
+                match s.schritt(usize::MAX) {
+                    Ok(false) => {}
+                    Ok(true) => break,
+                    Err(_) => {
+                        self.misslungen.push(id);
+                        self.entlade(id);
+                        return;
+                    }
+                }
+            }
+            let b = self.textur(id, s.ergebnis());
+            self.liste[id as usize - 1] = Ressource::Bildchen(b);
+            return;
+        }
+        let Some(r) = (id as usize).checked_sub(1).and_then(|i| self.liste.get_mut(i)) else { return };
+        if matches!(r, Ressource::Unterwegs(..)) {
+            let Ressource::Unterwegs(b, _) = core::mem::replace(r, Ressource::Entladen(None)) else { return };
+            *r = Ressource::Bildchen(b);
+        }
+    }
+
     /// Je Takt: ein Stück backen und ein Stück fertiger Bilder für das Bildpaket freigeben (K-223). Zählt nur Takte und Arbeit, keine
     /// Uhr – überall gleich.
     pub fn ofen_takt(&mut self) {

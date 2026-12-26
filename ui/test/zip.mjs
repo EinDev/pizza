@@ -130,7 +130,7 @@ assert.equal((await leseZip(utf8.encode("kein zip".repeat(10)))).fehler, NICHT_L
 {
   const viele = [];
   for (let i = 0; i < GRENZEN.dateien + 1; i++) viele.push({ name: "d" + i + ".txt", daten: "" });
-  assert.match((await leseZip(await baue(viele))).fehler, /101 Dateien, höchstens 100/);
+  assert.match((await leseZip(await baue(viele))).fehler, /201 Dateien, höchstens 200/);
   const bombe = new Uint8Array(3 * 1024 * 1024); // Nullen: winzig gepackt
   const z = await baue([{ name: "bombe.png", daten: bombe, methode: 8, groesseLuege: 10 }]);
   assert.ok(z.length < 20_000, "Testannahme: gepackt klein");
@@ -147,7 +147,7 @@ assert.equal((await leseZip(utf8.encode("kein zip".repeat(10)))).fehler, NICHT_L
   assert.equal(r5.ok, true, r5.fehler);
   assert.equal(Object.keys(r5.dateien).length, GRENZEN.dateien + 1);
   for (let i = 0; i < 1000; i++) mit.push({ name: "pruefung/u" + i + ".txt", daten: "" });
-  assert.equal((await leseZip(await baue(mit))).fehler, "Der Ordner pruefung/ ist zu groß (1100 Dateien, höchstens 1000).");
+  assert.equal((await leseZip(await baue(mit))).fehler, "Der Ordner pruefung/ ist zu groß (1200 Dateien, höchstens 1000).");
 }
 // Viele übersprungene Einträge: je Grund drei beim Namen, der Rest gezählt; sehr lange Namen gekürzt
 {

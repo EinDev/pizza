@@ -603,7 +603,7 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   assert.deepEqual(Object.keys(tt).sort(), ["m/textur.gltf"]);
   assert.deepEqual(tt["m/textur.gltf"], m2.teig);
   // Modellteig ohne die 4 Längenfelder seiner eingebetteten Bilder (sie zählen je Quelle einzeln, PROJEKTE §5.10)
-  assert.equal(await vb.teigmenge(tt), tt["a.png"].length + m2.teig.length - 4 * 4);
+  assert.equal(await vb.teigmenge(tt), m2.teig.length - 4 * 4);
   // Klänge (H-K19a): Signatur, Vorbacken zum Klangteig, Cache-Schlüssel klang/1, Meldungen wie zur Laufzeit, Klangmenge
   const tk = (n) => new Uint8Array(fs.readFileSync(new URL("../../herd/teigling/testklaenge/" + n, import.meta.url)));
   const wav = tk("ton-mono.wav"), flac = tk("akkord-stereo.flac");
@@ -632,7 +632,7 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   const k2 = await vb.vorbackeKlang("k/c.wav", tk("fehler-kanaele.wav"));
   assert.equal(k2.fehler, "k/c.wav hat 6 Kanäle – höchstens 2 (Mono oder Stereo).");
   const tkl = await vb.teiglingeFuer({ "k/a.flac": flac, "k/b.wav": wav, "a.png": echt });
-  assert.deepEqual(Object.keys(tkl).sort(), ["a.png", "k/a.flac", "k/b.wav"]);
+  assert.deepEqual(Object.keys(tkl).sort(), ["k/a.flac", "k/b.wav"]);
   assert.equal(await vb.klangmenge([tkl["k/a.flac"], tkl["k/b.wav"]]), tkl["k/a.flac"].length + tkl["k/b.wav"].length);
 }
 

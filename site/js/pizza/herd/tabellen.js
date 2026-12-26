@@ -339,7 +339,7 @@ const HERD_BILDCHEN_M = herdTab({
   'breite': function (b) { return b.breite; },
   'hoehe': function (b) { return b.hoehe; },
   'id': function (b) { return b.id; },
-  'fertig': function (b) { return this.herdI(this.hk.e.bildchen_fertig(b.id)) !== 0; },   // K-223
+  'fertig': function (b) { return this.herdI(this.hk.e.bildchen_fertig(b.id, 0)) !== 0; },   // K-223
   'entlade': function (b) { return this.herdEntlade(b, this.bildPfade, this.hk.e.bildchen_entlade); },   // K-219
   'alsText': function (b) { return this.text(b); }
 });
