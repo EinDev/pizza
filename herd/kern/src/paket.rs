@@ -18,6 +18,8 @@ pub const KOPF_BYTES: usize = 32;
 pub const SZENE_BYTES: usize = 592;
 pub const INST2D_BYTES: usize = 56;
 pub const INST3D_BYTES: usize = 72;
+/// Ab dieser Größe geht das Paket sparsam mit seinem Platz um (Bytes).
+const PAKET_GROSS: usize = 1 << 20;
 /// Abschnitt `ZUSATZ3D`: je Instanz `u32 relief, f32 kachel, f32 metall, u32 merkmale` (`Belag`-Material).
 pub const ZUSATZ3D_BYTES: usize = 16;
 /// Abschnitt `KARTEN3D` (H-K26): je Instanz `u32 normal, stoff, leucht, leuchtfarbe|schwelle` (`belag::karten`).
@@ -650,6 +652,11 @@ fn ressourcen_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet, bau: &
         g.entladen = res.entladen.len();
         n += 1;
     }
+    // Platz auf einmal holen: Beim Wachsen in Verdopplungen lägen altes und neues Stück zugleich im Speicher (K-220)
+    let platz: usize = res.liste[g.ressourcen..].iter().map(|r| 64 + r.bytes()).sum();
+    if platz > PAKET_GROSS {
+        b.reserve_exact(platz + PAKET_GROSS);
+    }
     while g.ressourcen < res.liste.len() {
         let id = g.ressourcen as u32 + 1;
         match &res.liste[g.ressourcen] {
@@ -760,6 +767,10 @@ pub fn baue(w: &mut Welt, bau: &mut Bildbau, g: &mut Gesendet, aus: &mut Vec<u8>
         }
     }
 
+    // Ein Paket mit großen Ressourcen soll seinen Platz nicht für immer behalten: Danach sind Pakete wieder klein (K-220)
+    if aus.capacity() > PAKET_GROSS && aus.len() < aus.capacity() / 4 {
+        *aus = Vec::new();
+    }
     aus.clear();
     aus.extend_from_slice(&MAGIE);
     put_u32(aus, VERSION);

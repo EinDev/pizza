@@ -101,8 +101,6 @@ pub struct Modell {
     pub meshes: Vec<Vec<u32>>,
     /// Bildchen-Ressource je Modellbild (nur Grundfarbe/Relief, sonst `None`)
     pub bilder: Vec<Option<u32>>,
-    /// Teigling-Bytes der übrigen Bilder (Stoff, Leuchten; ab H-K26)
-    pub weitere_bilder: Vec<(u32, Vec<u8>)>,
     pub materialien: Vec<MMaterial>,
     pub knoten: Vec<MKnoten>,
     pub lichter: Vec<MLicht>,
@@ -253,7 +251,8 @@ pub struct Teig {
     pub netze: Vec<(Netz, Option<u32>, Option<Vec<u16>>)>,
     pub meshes: Vec<Vec<u32>>,
     pub bilder: Vec<crate::teigling::Geprueft>,
-    pub bild_bytes: Vec<Vec<u8>>,
+    /// SHA-256 der Quelle je Bild (Teigling-Kopf), Schlüssel für gemeinsame Bilder
+    pub bild_sha: Vec<[u8; 32]>,
     pub materialien: Vec<MMaterial>,
     pub knoten: Vec<MKnoten>,
     pub lichter: Vec<MLicht>,
@@ -290,12 +289,14 @@ fn lies_teig(t: &[u8]) -> R<Teig> {
     // Bilder (eingebettete Teiglinge)
     let n = l.anzahl(4 + 52)?;
     let mut bilder = Vec::with_capacity(n);
-    let mut bild_bytes = Vec::with_capacity(n);
+    let mut bild_sha = Vec::with_capacity(n);
     for _ in 0..n {
         let len = l.u32()? as usize;
         let b = l.bytes(len)?;
         bilder.push(crate::teigling::pruefe(b).map_err(|_| ())?);
-        bild_bytes.push(b.to_vec());
+        let mut sha = [0u8; 32];
+        sha.copy_from_slice(&b[20..52]);
+        bild_sha.push(sha);
     }
     let nb = bilder.len();
     // Materialien
@@ -519,7 +520,7 @@ fn lies_teig(t: &[u8]) -> R<Teig> {
     if l.p != t.len() {
         return Err(());
     }
-    Ok(Teig { netze, meshes, bilder, bild_bytes, materialien, knoten, lichter, haeute, folgen })
+    Ok(Teig { netze, meshes, bilder, bild_sha, materialien, knoten, lichter, haeute, folgen })
 }
 
 /// Hülle der Ruhelage (relativ zur Wurzel) aus den Netz-Hüllen aller Knoten mit Mesh.
