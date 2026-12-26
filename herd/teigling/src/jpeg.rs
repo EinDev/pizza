@@ -90,6 +90,12 @@ impl Huff {
 /// Bitleser über einem Entropie-Segment (ohne Marker außer `RSTn`); fehlende Bits sind 0 (wie libjpeg).
 struct Bits<'a> {
     d: &'a [u8],
+    s: Stand,
+}
+
+/// Lesestand (ohne die Bytes selbst): Damit lässt sich ein Scan unterbrechen und fortsetzen.
+#[derive(Clone, Copy, Default)]
+struct Stand {
     p: usize,
     acc: u64,
     n: u32,
@@ -98,34 +104,31 @@ struct Bits<'a> {
 }
 
 impl<'a> Bits<'a> {
-    fn neu(d: &'a [u8]) -> Self {
-        Bits { d, p: 0, acc: 0, n: 0, marker: false }
-    }
     #[inline]
     fn fuelle(&mut self) {
-        while self.n <= 56 {
+        while self.s.n <= 56 {
             let mut byte = 0u8;
-            if !self.marker && self.p < self.d.len() {
-                let c = self.d[self.p];
+            if !self.s.marker && self.s.p < self.d.len() {
+                let c = self.d[self.s.p];
                 if c == 0xFF {
-                    let mut q = self.p + 1;
+                    let mut q = self.s.p + 1;
                     while q < self.d.len() && self.d[q] == 0xFF {
                         q += 1;
                     }
                     if q < self.d.len() && self.d[q] == 0 {
                         byte = 0xFF;
-                        self.p = q + 1;
+                        self.s.p = q + 1;
                     } else {
-                        self.marker = true;
-                        self.p = q.saturating_sub(1).max(self.p);
+                        self.s.marker = true;
+                        self.s.p = q.saturating_sub(1).max(self.s.p);
                     }
                 } else {
                     byte = c;
-                    self.p += 1;
+                    self.s.p += 1;
                 }
             }
-            self.acc |= (byte as u64) << (56 - self.n);
-            self.n += 8;
+            self.s.acc |= (byte as u64) << (56 - self.s.n);
+            self.s.n += 8;
         }
     }
     #[inline]
@@ -133,12 +136,12 @@ impl<'a> Bits<'a> {
         if s == 0 {
             return 0;
         }
-        if self.n < s {
+        if self.s.n < s {
             self.fuelle();
         }
-        let v = (self.acc >> (64 - s)) as u32;
-        self.acc <<= s;
-        self.n -= s;
+        let v = (self.s.acc >> (64 - s)) as u32;
+        self.s.acc <<= s;
+        self.s.n -= s;
         v
     }
     #[inline]
@@ -147,15 +150,15 @@ impl<'a> Bits<'a> {
     }
     #[inline]
     fn dekodiere(&mut self, t: &Huff) -> u32 {
-        if self.n < 16 {
+        if self.s.n < 16 {
             self.fuelle();
         }
-        let vorschau = (self.acc >> (64 - SCHNELL_BITS)) as usize;
+        let vorschau = (self.s.acc >> (64 - SCHNELL_BITS)) as usize;
         let e = t.schnell[vorschau];
         if e != 0 {
             let l = (e >> 8) as u32;
-            self.acc <<= l;
-            self.n -= l;
+            self.s.acc <<= l;
+            self.s.n -= l;
             return (e & 0xFF) as u32;
         }
         let mut code = self.bit() as i32;
@@ -172,25 +175,25 @@ impl<'a> Bits<'a> {
     }
     /// Neustart: Bitpuffer verwerfen, den nächsten `RSTn` überspringen (fehlt er, weiter mit dem, was folgt).
     fn neustart(&mut self) {
-        self.acc = 0;
-        self.n = 0;
-        if !self.marker {
+        self.s.acc = 0;
+        self.s.n = 0;
+        if !self.s.marker {
             // Restbytes bis zum nächsten Marker überspringen (beschädigte Daten)
-            while self.p + 1 < self.d.len() && !(self.d[self.p] == 0xFF && self.d[self.p + 1] != 0 && self.d[self.p + 1] != 0xFF) {
-                self.p += 1;
+            while self.s.p + 1 < self.d.len() && !(self.d[self.s.p] == 0xFF && self.d[self.s.p + 1] != 0 && self.d[self.s.p + 1] != 0xFF) {
+                self.s.p += 1;
             }
-            if self.p + 1 >= self.d.len() {
-                self.p = self.d.len();
+            if self.s.p + 1 >= self.d.len() {
+                self.s.p = self.d.len();
                 return;
             }
         }
-        let mut q = self.p;
+        let mut q = self.s.p;
         while q < self.d.len() && self.d[q] == 0xFF {
             q += 1;
         }
         if q < self.d.len() && (0xD0..=0xD7).contains(&self.d[q]) {
-            self.p = q + 1;
-            self.marker = false;
+            self.s.p = q + 1;
+            self.s.marker = false;
         }
     }
 }
@@ -225,6 +228,7 @@ struct Komp {
     pred: i32,
 }
 
+#[derive(Clone)]
 struct Rahmen {
     progressiv: bool,
     breite: usize,
@@ -256,7 +260,21 @@ fn segment_ende(q: &[u8], mut p: usize) -> usize {
     q.len()
 }
 
-pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
+/// Ein Scan mit seinen Tabellen; `daten` = Bereich in der Quelle
+#[derive(Clone)]
+struct Scan {
+    im_scan: Vec<(usize, usize, usize)>,
+    tab: Vec<(Option<Huff>, Option<Huff>)>,
+    ss: usize,
+    se: usize,
+    ah: u32,
+    al: u32,
+    ri: usize,
+    daten: (usize, usize),
+}
+
+/// Liest alle Abschnitte und prüft sie; gerechnet wird noch nichts.
+fn lies(q: &[u8]) -> Result<(Rahmen, Vec<Scan>), Fehler> {
     let kein = Err(Fehler::KeinBild);
     let mut quant: [Option<[u16; 64]>; 4] = [None; 4];
     let mut dc: [Option<Roh>; 4] = [None, None, None, None];
@@ -265,7 +283,7 @@ pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
     let mut neustart_abstand = 0usize;
     let mut adobe: Option<u8> = None;
     let mut jfif = false;
-    let mut scans = 0usize;
+    let mut scans: Vec<Scan> = Vec::new();
     let mut p = 2;
     loop {
         // nächster Marker (Füllbytes FF überspringen)
@@ -331,7 +349,7 @@ pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
                     k.bh = (hoehe * k.v).div_ceil(vmax);
                     k.bx = mcux * k.h;
                     k.by = mcuy * k.v;
-                    k.koef = vec![0i16; k.bx * k.by * 64];
+                    
                 }
                 rahmen = Some(Rahmen { progressiv: m == 0xC2, breite, hoehe, hmax, vmax, mcux, mcuy, komp });
             }
@@ -445,15 +463,14 @@ pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
                     tab.push(paar);
                 }
                 let ende = segment_ende(q, p);
-                scan(r, &im_scan, &tab, ss, se, ah, al, neustart_abstand, &q[p..ende]);
-                scans += 1;
+                scans.push(Scan { im_scan, tab, ss, se, ah, al, ri: neustart_abstand, daten: (p, ende) });
                 p = ende;
             }
             _ => {} // APPn, COM, …: überspringen
         }
     }
     let Some(r) = rahmen else { return kein };
-    if scans == 0 {
+    if scans.is_empty() {
         return kein;
     }
     // Farbraum wie default_decompress_parms: JFIF → YCbCr; sonst Adobe-Transform 0 bzw. Kennungen R, G, B → RGB (nicht unterstützt)
@@ -466,65 +483,68 @@ pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
             return kein;
         }
     }
-    Ok(ausgabe(&r))
+    Ok((r, scans))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn scan(r: &mut Rahmen, im_scan: &[(usize, usize, usize)], tab: &[(Option<Huff>, Option<Huff>)], ss: usize, se: usize, ah: u32, al: u32, ri: usize, daten: &[u8]) {
-    let (baseline, dc_scan) = (!r.progressiv, ss == 0);
-    for k in r.komp.iter_mut() {
-        k.pred = 0;
+/// MCU-Zeilen und -Spalten eines Scans (ein Bauteil allein: ohne die aufgefüllten Blöcke)
+fn scan_masse(r: &Rahmen, s: &Scan) -> (usize, usize) {
+    match s.im_scan[..] {
+        [(ki, _, _)] => (r.komp[ki].bw.div_ceil(8), r.komp[ki].bh.div_ceil(8)),
+        _ => (r.mcux, r.mcuy),
     }
-    let mut bits = Bits::neu(daten);
-    let mut eobrun: u32 = 0;
-    let mut mcu_nr = 0usize;
-    let einzeln = im_scan.len() == 1;
-    let (mx_n, my_n) = if einzeln {
-        let k = &r.komp[im_scan[0].0];
-        (k.bw.div_ceil(8), k.bh.div_ceil(8))
-    } else {
-        (r.mcux, r.mcuy)
-    };
-    for my in 0..my_n {
-        for mx in 0..mx_n {
-            if ri > 0 && mcu_nr > 0 && mcu_nr % ri == 0 {
-                bits.neustart();
-                eobrun = 0;
-                for k in r.komp.iter_mut() {
-                    k.pred = 0;
-                }
+}
+
+/// Eine MCU-Zeile des Scans dekodieren
+fn scan_zeile(r: &mut Rahmen, s: &Scan, my: usize, stand: &mut Stand, eobrun: &mut u32, daten: &[u8]) {
+    let (baseline, dc_scan) = (!r.progressiv, s.ss == 0);
+    let (ss, se, ah, al, ri) = (s.ss, s.se, s.ah, s.al, s.ri);
+    let mx_n = scan_masse(r, s).0;
+    let einzeln = s.im_scan.len() == 1;
+    if my == 0 {
+        for k in r.komp.iter_mut() {
+            k.pred = 0;
+        }
+    }
+    let mut bits = Bits { d: daten, s: *stand };
+    for mx in 0..mx_n {
+        let mcu_nr = my * mx_n + mx;
+        if ri > 0 && mcu_nr > 0 && mcu_nr % ri == 0 {
+            bits.neustart();
+            *eobrun = 0;
+            for k in r.komp.iter_mut() {
+                k.pred = 0;
             }
-            mcu_nr += 1;
-            for (si, &(ki, _, _)) in im_scan.iter().enumerate() {
-                let (dc, ac) = (tab[si].0.as_ref(), tab[si].1.as_ref());
-                let k = &mut r.komp[ki];
-                let (hn, vn) = if einzeln { (1, 1) } else { (k.h, k.v) };
-                for v in 0..vn {
-                    for h in 0..hn {
-                        let (bx, by) = if einzeln { (mx, my) } else { (mx * k.h + h, my * k.v + v) };
-                        let o = (by * k.bx + bx) * 64;
-                        let block: &mut [i16] = &mut k.koef[o..o + 64];
-                        if baseline {
-                            block_baseline(&mut bits, dc.unwrap(), ac.unwrap(), &mut k.pred, block);
-                        } else if dc_scan {
-                            if ah == 0 {
-                                let t = bits.dekodiere(dc.unwrap());
-                                let diff = erweitere(bits.hole(t), t);
-                                k.pred = k.pred.wrapping_add(diff);
-                                block[0] = (k.pred.wrapping_shl(al)) as i16;
-                            } else if bits.bit() != 0 {
-                                block[0] |= (1i32 << al) as i16;
-                            }
-                        } else if ah == 0 {
-                            ac_erst(&mut bits, ac.unwrap(), ss, se, al, &mut eobrun, block);
-                        } else {
-                            ac_verfeinere(&mut bits, ac.unwrap(), ss, se, al, &mut eobrun, block);
+        }
+        for (si, &(ki, _, _)) in s.im_scan.iter().enumerate() {
+            let (dc, ac) = (s.tab[si].0.as_ref(), s.tab[si].1.as_ref());
+            let k = &mut r.komp[ki];
+            let (hn, vn) = if einzeln { (1, 1) } else { (k.h, k.v) };
+            for v in 0..vn {
+                for h in 0..hn {
+                    let (bx, by) = if einzeln { (mx, my) } else { (mx * k.h + h, my * k.v + v) };
+                    let o = (by * k.bx + bx) * 64;
+                    let block: &mut [i16] = &mut k.koef[o..o + 64];
+                    if baseline {
+                        block_baseline(&mut bits, dc.unwrap(), ac.unwrap(), &mut k.pred, block);
+                    } else if dc_scan {
+                        if ah == 0 {
+                            let t = bits.dekodiere(dc.unwrap());
+                            let diff = erweitere(bits.hole(t), t);
+                            k.pred = k.pred.wrapping_add(diff);
+                            block[0] = (k.pred.wrapping_shl(al)) as i16;
+                        } else if bits.bit() != 0 {
+                            block[0] |= (1i32 << al) as i16;
                         }
+                    } else if ah == 0 {
+                        ac_erst(&mut bits, ac.unwrap(), ss, se, al, eobrun, block);
+                    } else {
+                        ac_verfeinere(&mut bits, ac.unwrap(), ss, se, al, eobrun, block);
                     }
                 }
             }
         }
     }
+    *stand = bits.s;
 }
 
 fn block_baseline(bits: &mut Bits, dc: &Huff, ac: &Huff, pred: &mut i32, block: &mut [i16]) {
@@ -779,62 +799,166 @@ fn klemme(x: i32) -> u8 {
     }
 }
 
-fn ausgabe(r: &Rahmen) -> Bild {
-    // Proben-Ebenen je Komponente (IDCT aller Blöcke)
-    let ebenen: Vec<(Vec<u8>, usize)> = r
-        .komp
-        .iter()
-        .map(|k| {
-            let breite = k.bx * 8;
-            let mut e = vec![0u8; breite * k.by * 8];
-            let q = k.quant.unwrap_or([0; 64]);
-            for by in 0..k.by {
-                for bx in 0..k.bx {
-                    let o = (by * k.bx + bx) * 64;
-                    let start = by * 8 * breite + bx * 8;
-                    idct_islow(&k.koef[o..o + 64], &q, &mut e[start..], breite);
-                }
-            }
-            (e, breite)
-        })
-        .collect();
-    let (b, h) = (r.breite, r.hoehe);
-    let mut rgba = vec![0u8; b * h * 4];
-    if r.komp.len() == 1 {
-        let (e, eb) = &ebenen[0];
-        for y in 0..h {
-            for x in 0..b {
-                let g = e[y * eb + x];
-                rgba[(y * b + x) * 4..(y * b + x) * 4 + 4].copy_from_slice(&[g, g, g, 255]);
-            }
-        }
-    } else {
-        let mut cr_r = [0i32; 256];
-        let mut cb_b = [0i32; 256];
-        let mut cr_g = [0i32; 256];
-        let mut cb_g = [0i32; 256];
+/// Tabellen für YCbCr → RGB
+#[derive(Clone)]
+struct Farben {
+    cr_r: [i32; 256],
+    cb_b: [i32; 256],
+    cr_g: [i32; 256],
+    cb_g: [i32; 256],
+}
+
+impl Farben {
+    fn neu() -> Farben {
+        let mut f = Farben { cr_r: [0; 256], cb_b: [0; 256], cr_g: [0; 256], cb_g: [0; 256] };
         for i in 0..256 {
             let x = i as i32 - 128;
-            cr_r[i] = (FIX_1_40200 * x + ONE_HALF) >> SCALEBITS;
-            cb_b[i] = (FIX_1_77200 * x + ONE_HALF) >> SCALEBITS;
-            cr_g[i] = -FIX_0_71414 * x;
-            cb_g[i] = -FIX_0_34414 * x + ONE_HALF;
+            f.cr_r[i] = (FIX_1_40200 * x + ONE_HALF) >> SCALEBITS;
+            f.cb_b[i] = (FIX_1_77200 * x + ONE_HALF) >> SCALEBITS;
+            f.cr_g[i] = -FIX_0_71414 * x;
+            f.cb_g[i] = -FIX_0_34414 * x + ONE_HALF;
         }
-        let f: Vec<(usize, usize)> = r.komp.iter().map(|k| (r.hmax / k.h, r.vmax / k.v)).collect();
-        for y in 0..h {
-            for x in 0..b {
-                let probe = |c: usize| {
-                    let (e, eb) = &ebenen[c];
-                    e[(y / f[c].1) * eb + x / f[c].0] as usize
-                };
-                let (yy, cb, cr) = (probe(0) as i32, probe(1), probe(2));
-                let o = (y * b + x) * 4;
-                rgba[o] = klemme(yy + cr_r[cr]);
-                rgba[o + 1] = klemme(yy + ((cb_g[cb] + cr_g[cr]) >> SCALEBITS));
-                rgba[o + 2] = klemme(yy + cb_b[cb]);
-                rgba[o + 3] = 255;
+        f
+    }
+}
+
+/// Proben-Ebene je Bauteil: Bytes und Breite der Zeile
+type Ebene = (Vec<u8>, usize);
+
+/// IDCT einer Blockzeile
+fn idct_zeile(k: &Komp, by: usize, (e, breite): &mut Ebene) {
+    let q = k.quant.unwrap_or([0; 64]);
+    for bx in 0..k.bx {
+        let o = (by * k.bx + bx) * 64;
+        let start = by * 8 * *breite + bx * 8;
+        idct_islow(&k.koef[o..o + 64], &q, &mut e[start..], *breite);
+    }
+}
+
+/// Eine Bildzeile aus den Ebenen
+fn farbzeile(r: &Rahmen, ebenen: &[Ebene], f: &Farben, y: usize, aus: &mut [u8]) {
+    if ebenen.len() == 1 {
+        let (e, eb) = &ebenen[0];
+        for (x, p) in aus.chunks_exact_mut(4).enumerate() {
+            let g = e[y * eb + x];
+            p.copy_from_slice(&[g, g, g, 255]);
+        }
+        return;
+    }
+    let zeile = |c: usize| {
+        let (k, (e, eb)) = (&r.komp[c], &ebenen[c]);
+        (&e[y / (r.vmax / k.v) * eb..], r.hmax / k.h)
+    };
+    let ((e0, f0), (e1, f1), (e2, f2)) = (zeile(0), zeile(1), zeile(2));
+    for (x, p) in aus.chunks_exact_mut(4).enumerate() {
+        let (yy, cb, cr) = (e0[x / f0] as i32, e1[x / f1] as usize, e2[x / f2] as usize);
+        p[0] = klemme(yy + f.cr_r[cr]);
+        p[1] = klemme(yy + ((f.cb_g[cb] + f.cr_g[cr]) >> SCALEBITS));
+        p[2] = klemme(yy + f.cb_b[cb]);
+        p[3] = 255;
+    }
+}
+
+/// Dekodieren in Scheiben (K-223): erst alle Scans, dann IDCT, dann die Farben – jeder Schritt eine Zeile.
+#[derive(Clone)]
+pub struct Lauf {
+    q: Vec<u8>,
+    r: Rahmen,
+    scans: Vec<Scan>,
+    /// Scan bzw. Bauteil und Zeile darin
+    nr: usize,
+    zeile: usize,
+    stand: Stand,
+    eobrun: u32,
+    phase: Phase,
+    ebenen: Vec<Ebene>,
+    farben: Farben,
+    rgba: Vec<u8>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Scan,
+    Idct,
+    Farbe,
+    Fertig,
+}
+
+impl Lauf {
+    pub fn neu(q: Vec<u8>) -> Result<Lauf, Fehler> {
+        let (mut r, scans) = lies(&q)?;
+        for k in r.komp.iter_mut() {
+            k.koef = vec![0i16; k.bx * k.by * 64];
+        }
+        Ok(Lauf { q, r, scans, nr: 0, zeile: 0, stand: Stand::default(), eobrun: 0, phase: Phase::Scan, ebenen: Vec::new(), farben: Farben::neu(), rgba: Vec::new() })
+    }
+
+    pub fn groesse(&self) -> (u32, u32) {
+        (self.r.breite as u32, self.r.hoehe as u32)
+    }
+
+    /// Eine Zeile weiter; Rückgabe = bearbeitete Proben (Maß für den Aufwand), 0 = fertig.
+    pub fn schritt(&mut self) -> usize {
+        match self.phase {
+            Phase::Scan => {
+                let s = &self.scans[self.nr];
+                let (mx, my) = scan_masse(&self.r, s);
+                let mut arbeit = 64;
+                if self.zeile < my {
+                    scan_zeile(&mut self.r, s, self.zeile, &mut self.stand, &mut self.eobrun, &self.q[s.daten.0..s.daten.1]);
+                    arbeit += mx * 64 * if s.im_scan.len() == 1 { 1 } else { s.im_scan.iter().map(|x| self.r.komp[x.0].h * self.r.komp[x.0].v).sum() };
+                    self.zeile += 1;
+                }
+                if self.zeile >= my {
+                    (self.nr, self.zeile, self.stand, self.eobrun) = (self.nr + 1, 0, Stand::default(), 0);
+                    if self.nr == self.scans.len() {
+                        (self.nr, self.phase) = (0, Phase::Idct);
+                        self.scans = Vec::new();
+                        self.q = Vec::new();
+                    }
+                }
+                arbeit
             }
+            Phase::Idct => {
+                let k = &mut self.r.komp[self.nr];
+                let breite = k.bx * 8;
+                if self.zeile == 0 {
+                    self.ebenen.push((vec![0u8; breite * k.by * 8], breite));
+                }
+                idct_zeile(k, self.zeile, &mut self.ebenen[self.nr]);
+                self.zeile += 1;
+                if self.zeile == k.by {
+                    k.koef = Vec::new();
+                    (self.nr, self.zeile) = (self.nr + 1, 0);
+                    if self.nr == self.r.komp.len() {
+                        self.phase = Phase::Farbe;
+                        self.rgba = vec![0u8; self.r.breite * self.r.hoehe * 4];
+                    }
+                }
+                breite * 8
+            }
+            Phase::Farbe => {
+                let zb = self.r.breite * 4;
+                farbzeile(&self.r, &self.ebenen, &self.farben, self.zeile, &mut self.rgba[self.zeile * zb..(self.zeile + 1) * zb]);
+                self.zeile += 1;
+                if self.zeile == self.r.hoehe {
+                    self.phase = Phase::Fertig;
+                    self.ebenen = Vec::new();
+                }
+                self.r.breite
+            }
+            Phase::Fertig => 0,
         }
     }
-    Bild { breite: b as u32, hoehe: h as u32, rgba }
+
+    /// Das Bild, wenn `schritt` 0 geliefert hat
+    pub fn bild(self) -> Bild {
+        Bild { breite: self.r.breite as u32, hoehe: self.r.hoehe as u32, rgba: self.rgba }
+    }
+}
+
+pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
+    let mut l = Lauf::neu(q.to_vec())?;
+    while l.schritt() > 0 {}
+    Ok(l.bild())
 }

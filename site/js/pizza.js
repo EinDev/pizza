@@ -9028,12 +9028,13 @@
     'breite': function (b) { return b.breite; },
     'hoehe': function (b) { return b.hoehe; },
     'id': function (b) { return b.id; },
+    'fertig': function (b) { return this.herdI(this.hk.e.bildchen_fertig(b.id)) !== 0; },   // K-223
     'entlade': function (b) { return this.herdEntlade(b, this.bildPfade, this.hk.e.bildchen_entlade); },   // K-219
     'alsText': function (b) { return this.text(b); }
   });
   // statisch: Bildchen.laden(pfad) – PNG/JPEG aus der Kiste als eigene Textur (SPEC §18.5, K-145)
   const HERD_BILDCHEN_MOD_M = herdTab({
-    'laden': function (m, pos, ben) { return this.herdBildchenLaden(arg(pos, ben, 0, 'pfad')); }
+    'laden': function (m, pos, ben) { return this.herdBildchenLaden(arg(pos, ben, 0, 'pfad'), arg(pos, ben, 1, 'nebenbei')); }
   });
   // Modell (H-K16): Knotennamen, Folgen (Animationen, ab H-K23a), geteilte Beläge, Hülle der Ruhelage
   const HERD_MODELL_M = herdTab({
@@ -9379,12 +9380,10 @@
       return b;
     },
     // ---------- Bilddateien (SPEC §18.5, K-145; PROJEKTE §5.2 … §5.5) ----------
-    // Vor dem Start: jedes Bild der Kiste (Endung .png/.jpg/.jpeg) → Teigling, je Quell-Hash einmal; ein Teigling aus
-    // optionen.teiglinge gilt nur, wenn sein Kopf gültig ist und die SHA-256 der Quelle trägt (ein veralteter Cache ändert nie
-    // ein Ergebnis). Teigmenge = Summe verschiedener Quell-Hashes ohne Fehler-Teiglinge; > 64 MiB → P0020 ohne Ort.
-    // Modelle (H-K16, .glb/.gltf) genauso: Quellpaket aus Hauptdatei und den Nachbardateien, die der Vorbacker nennt (Kiste),
-    // SHA-256 darüber; ein Modellteig aus optionen.teiglinge gilt nur mit passender SHA-256. Modelle zählen zur Teigmenge – ihre
-    // eingebetteten Bilder je Quell-Hash einmal, auch über Modelle und Bilddateien hinweg (wie im Kern, herdTeigAnteile).
+    // Bilder dekodiert der Kern erst beim Laden (K-223); Grenze sind dort die zugleich geladenen.
+    // Vor dem Start: jedes Modell der Kiste (H-K16, .glb/.gltf) → Modellteig: Quellpaket aus Hauptdatei und den Nachbardateien, die der Vorbacker nennt (Kiste),
+    // SHA-256 darüber; ein Modellteig aus optionen.teiglinge gilt nur mit passender SHA-256. Teigmenge = Summe
+    // der Modelle, ihre eingebetteten Bilder je Quell-Hash einmal (wie im Kern, herdTeigAnteile); > 64 MiB → P0020 ohne Ort.
     vorbacke() {
       const sortiert = (l) => l.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       const bilder = sortiert(Object.keys(this.kiste).filter(istBildPfad));
@@ -9412,21 +9411,6 @@
           jeHash.set(sha, t);
           const kt = modellTeigKopf(t);
           if (kt !== null && !kt.fehler) { zaehle(t); mitModellen = true; }
-        }
-        this.teiglinge.set(pfad, t);
-      }
-      for (const pfad of bilder) {
-        let q = this.kiste[pfad];
-        if (typeof q === 'string') q = HERD_ENC !== null ? HERD_ENC.encode(q) : TEIGLING_LEER;
-        const sha = teiglingHex(vb.sha256(q));
-        let t = jeHash.get(sha);
-        if (t === undefined) {
-          const c = this.teiglingeOpt !== null && Object.prototype.hasOwnProperty.call(this.teiglingeOpt, pfad) ? this.teiglingeOpt[pfad] : null;
-          const k = teiglingKopf(c);
-          t = k !== null && k.sha256 === sha ? c : vb.vorbacken(q);
-          jeHash.set(sha, t);
-          const kt = teiglingKopf(t);
-          if (kt !== null && !kt.fehler) zaehle(t);
         }
         this.teiglinge.set(pfad, t);
       }
@@ -9494,22 +9478,24 @@
       }
       return aus;
     },
-    // Bildchen.laden(pfad): Text? → Herd da? (Kern-Text, Code 3) → schon geladen (dasselbe Bildchen) → in der Kiste? →
-    // Teigling an den Kern (bildchen_teigling prüft nur den Kopf; 61/62 → „<pfad> <Kern-Text>“)
-    herdBildchenLaden(pw) {
+    // Bildchen.laden(pfad, nebenbei: nein): Text? → Herd da? (Kern-Text, Code 3) → schon geladen (dasselbe Bildchen) → in der Kiste? →
+    // die Datei an den Kern (bildchen_quelle; 61/62/70 → „<pfad> <Kern-Text>“); nebenbei = gebacken wird in den folgenden Takten (K-223)
+    herdBildchenLaden(pw, nw) {
       if (typeof pw !== 'string') throw this.ananas('TypAnanas', 'Bildchen.laden() braucht einen Text für \'pfad\', nicht ' + this.darstellung(pw === undefined ? null : pw) + '.');
+      const nebenbei = nw === undefined || nw === null ? false : this.bool(nw);
       const k = this.hk_(), e = k.e;
-      if (this.herd === null) this.herdI(e.bildchen_teigling(e.puffer(1), 0));   // noch keine Welt → Kern Code 3
+      if (this.herd === null) this.herdI(e.bildchen_quelle(e.puffer(1), 0, 0));   // noch keine Welt → Kern Code 3
       const alt = this.bildPfade.get(pw);
       if (alt !== undefined) return alt;
       if (!kisteHat(this.kiste, pw)) throw this.ananas('LaufzeitAnanas', 'Die Datei "' + pw + '" liegt nicht in der Kiste.');
-      const t = this.teiglinge.get(pw) || TEIGLING_LEER;   // keine Bild-Endung → kein Teigling → Kern Code 61
+      let t = istBildPfad(pw) ? this.kiste[pw] : TEIGLING_LEER;   // keine Bild-Endung → Kern Code 61
+      if (typeof t === 'string') t = HERD_ENC !== null ? HERD_ENC.encode(t) : TEIGLING_LEER;
       const p = e.puffer(t.length || 1);
       k.mem().set(t, p);
-      const id = e.bildchen_teigling(p, t.length);
+      const id = e.bildchen_quelle(p, t.length, nebenbei ? 1 : 0);
       if (id < 0) {
         const code = e.fehler_code();
-        if (code !== 61 && code !== 62) throw this.herdFehler();
+        if (code !== 61 && code !== 62 && code !== 70) throw this.herdFehler();
         const text = k.liesText((q, kap) => e.fehler_text(q, kap)) || '';
         e.fehler_neu();
         throw this.ananas('LaufzeitAnanas', pw + ' ' + text);

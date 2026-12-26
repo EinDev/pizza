@@ -82,7 +82,7 @@
       // eigene Hülle { vorbacken, sha256 } (wie im Interpreter, z. B. ein Vorbacker aus PizzaVorbacker)
       if (typeof opt.vorbacken === 'function' && typeof opt.sha256 === 'function') {
         if (typeof opt.besorge === 'function') return opt;
-        const h = { besorge: (t, q) => { const k = t ? V.kopf(t) : null; return k && k.sha256 === V.hex(opt.sha256(q)) ? t : opt.vorbacken(q); } };
+        const h = { sha256: (q) => opt.sha256(q), packe: (t) => (typeof opt.packe === 'function' ? opt.packe(t) : t), besorge: (t, q) => { const k = t ? V.kopf(t) : null; return k && k.sha256 === V.hex(opt.sha256(q)) ? t : opt.vorbacken(q); } };
         // Modelle (H-K16): eigene Hülle mit modellBraucht/modellVorbacken
         if (typeof opt.modellBraucht === 'function' && typeof opt.modellVorbacken === 'function') {
           h.hatModelle = opt.hatModelle !== false;
@@ -149,10 +149,8 @@
       const v = sammlung[pfad];
       const bytes = typeof v === 'string' ? enk.encode(v) : (v instanceof Uint8Array ? v : new Uint8Array(v || 0));
       if (BILD_ENDUNG.test(pfad)) {
-        const t = vb.besorge(teiglinge[pfad] instanceof Uint8Array ? teiglinge[pfad] : null, bytes);
-        const k = V.kopf(t);
-        fertig.push(t);
-        eintraege.push({ pfad, art: ART_BILD, ...lege('t:' + (k ? k.sha256 + ':' + t.length : pfad), t, true) });
+        // Die Datei selbst (K-223): Der Kern dekodiert sie beim Laden, Byte für Byte wie der Vorbacker
+        eintraege.push({ pfad, art: ART_BILD, ...lege('b:' + V.hex(vb.sha256(bytes)), bytes) });
       } else if (MODELL_ENDUNG.test(pfad)) {
         const t = vb.modellBesorge(teiglinge[pfad] instanceof Uint8Array ? teiglinge[pfad] : null, pfad, sammlung);
         const k = V.modellKopf(t);

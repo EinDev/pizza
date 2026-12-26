@@ -66,6 +66,16 @@ fn tiefe_gueltig(farbtyp: u8, bit: u8) -> bool {
     }
 }
 
+/// Größe aus dem ersten Abschnitt (`IHDR`), geprüft; was sonst nicht stimmt, meldet erst [`dekodiere`].
+pub fn groesse(q: &[u8]) -> Result<(u32, u32), Fehler> {
+    if q.len() < 33 || &q[12..16] != b"IHDR" {
+        return Err(Fehler::KeinBild);
+    }
+    let (b, h) = (be32(q, 16), be32(q, 20));
+    pruefe_groesse(b, h)?;
+    Ok((b, h))
+}
+
 pub fn dekodiere(q: &[u8]) -> Result<Bild, Fehler> {
     let kein = Err(Fehler::KeinBild);
     let mut p = 8;

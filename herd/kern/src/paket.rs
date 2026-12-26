@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use crate::farbe;
 use crate::komponenten::blick::{self, Sicht};
-use crate::ressourcen::{Ressource, Ressourcen, TEXTUR_MARKE};
+use crate::ressourcen::{Bildchen, Ressource, Ressourcen, TEXTUR_MARKE};
 use crate::schrift::Schrift;
 use crate::welt::{mal_2d, Welt};
 
@@ -51,6 +51,9 @@ pub mod abschnitt {
     pub const TEXTUR: u32 = 5;
     /// Freigegebene Ressourcen (K-219): je `u32 id` (Netz oder eigene Textur); unbekannte IDs überspringen
     pub const ENTLADEN: u32 = 6;
+    /// Zeilen einer eigenen Textur, die nebenbei geladen wird (K-223): `u32 id, u8 format, u8 stufen, u16 b, u16 h, u16 stufe, u16 zeile,
+    /// u16 zeilen`, dann die Bytes der Zeilen. Lückenlos ab Stufe 0; gezeichnet wird das Bild erst, wenn alles da ist
+    pub const TEXTUR_STUECK: u32 = 7;
     pub const SZENE: u32 = 10;
     pub const INST3D: u32 = 11;
     pub const ZUEGE3D: u32 = 12;
@@ -531,6 +534,8 @@ pub struct Gesendet {
     pub ressourcen: usize,
     /// gemeldete Freigaben (`Ressourcen::entladen`, K-219)
     pub entladen: usize,
+    /// gesendete Bytes je nebenbei geladenem Bildchen (`Ressourcen::nebenbei`, K-223)
+    pub nebenbei: Vec<usize>,
     /// Netze, deren `HAUT` schon gesendet ist (aufsteigend, H-K23b)
     pub haeute: Vec<u32>,
     /// gesendeter Stand je Streu-Ressource (Index = ID − 1, 0 = nie; H-K27)
@@ -733,21 +738,13 @@ fn ressourcen_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet, bau: &
                 b.extend_from_slice(&netz.indizes);
                 abschnitt_ende(b, st);
             }
-            Ressource::Bildchen(bi) if bi.textur.is_some() => {
-                let t = bi.textur.as_ref().unwrap();
-                let st = abschnitt_beginn(b, abschnitt::TEXTUR);
-                put_u32(b, id);
-                b.push(t.format);
-                b.push(1 + t.weitere.len() as u8);
-                put_u16(b, bi.breite as u16);
-                put_u16(b, bi.hoehe as u16);
-                for s in core::iter::once(&bi.rgba).chain(t.weitere.iter()) {
-                    put_u32(b, s.len() as u32);
-                    b.extend_from_slice(s);
-                }
-                abschnitt_ende(b, st);
+            Ressource::Bildchen(bi) if bi.textur.is_some() => textur_abschnitt(b, id, bi),
+            Ressource::Entladen(_) | Ressource::Backt(..) | Ressource::Unterwegs(..) => {
+                g.ressourcen += 1;
+                continue;
             }
-            Ressource::Entladen(_) => {
+            // nebenbei geladen: unten
+            Ressource::Bildchen(_) if res.nebenbei.binary_search(&id).is_ok() => {
                 g.ressourcen += 1;
                 continue;
             }
@@ -764,6 +761,64 @@ fn ressourcen_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet, bau: &
         }
         g.ressourcen += 1;
         n += 1;
+    }
+    n
+}
+
+/// `TEXTUR`: eine eigene Textur mit allen Stufen
+fn textur_abschnitt(b: &mut Vec<u8>, id: u32, bi: &Bildchen) {
+    let st = abschnitt_beginn(b, abschnitt::TEXTUR);
+    textur_kopf(b, id, bi);
+    for s in bi.stufen() {
+        put_u32(b, s.len() as u32);
+        b.extend_from_slice(s);
+    }
+    abschnitt_ende(b, st);
+}
+
+fn textur_kopf(b: &mut Vec<u8>, id: u32, bi: &Bildchen) {
+    put_u32(b, id);
+    b.push(bi.textur.as_ref().map_or(0, |t| t.format));
+    b.push(bi.stufen().count() as u8);
+    put_u16(b, bi.breite as u16);
+    put_u16(b, bi.hoehe as u16);
+}
+
+/// Nebenbei geladene Bildchen (K-223): was seit dem letzten Paket freigegeben wurde, in ganzen Zeilen. Ein neues Fenster
+/// (`paket_voll`) bekommt fertige Bilder am Stück.
+fn nebenbei_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet) -> u32 {
+    let mut n = 0;
+    g.nebenbei.resize(res.nebenbei.len(), 0);
+    for (&id, schon) in res.nebenbei.iter().zip(g.nebenbei.iter_mut()) {
+        let (bi, frei) = match res.get(id) {
+            Some(Ressource::Bildchen(bi)) if *schon == 0 => {
+                textur_abschnitt(b, id, bi);
+                *schon = bi.bytes();
+                n += 1;
+                continue;
+            }
+            Some(Ressource::Bildchen(bi)) => (bi, bi.bytes()),
+            Some(Ressource::Unterwegs(bi, frei)) => (bi, *frei),
+            _ => continue,
+        };
+        let mut start = 0;
+        for (i, s) in bi.stufen().enumerate() {
+            let zeile = (bi.breite >> i).max(1) as usize * 4;
+            let von = schon.saturating_sub(start).min(s.len());
+            let bis = frei.saturating_sub(start).min(s.len()) / zeile * zeile;
+            if bis > von {
+                let st = abschnitt_beginn(b, abschnitt::TEXTUR_STUECK);
+                textur_kopf(b, id, bi);
+                put_u16(b, i as u16);
+                put_u16(b, (von / zeile) as u16);
+                put_u16(b, ((bis - von) / zeile) as u16);
+                b.extend_from_slice(&s[von..bis]);
+                abschnitt_ende(b, st);
+                *schon = start + bis;
+                n += 1;
+            }
+            start += s.len();
+        }
     }
     n
 }
@@ -843,6 +898,7 @@ pub fn baue(w: &mut Welt, bau: &mut Bildbau, g: &mut Gesendet, aus: &mut Vec<u8>
     put_u32(aus, 0); // Länge
     put_u32(aus, 0);
     let mut abschnitte = ressourcen_deltas(aus, &w.ressourcen, g, bau);
+    abschnitte += nebenbei_deltas(aus, &w.ressourcen, g);
     abschnitte += haut_deltas(aus, &w.ressourcen, g, bau);
     abschnitte += streu_deltas(aus, &w.ressourcen, g, bau);
     let zelt = bau.himmelszelt;

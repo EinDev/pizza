@@ -84,6 +84,9 @@ pub mod code {
     pub const MODELL_DATEI: i32 = 67;
     /// Bildchen oder Modell nach `entlade()` benutzt (K-219)
     pub const ENTLADEN: i32 = 68;
+    /// Nebenbei geladenes Bild war doch nicht lesbar · 70 zu viele Bilder zugleich geladen (K-223)
+    pub const NICHT_GEBACKEN: i32 = 69;
+    pub const GELADEN_ZU_VIEL: i32 = 70;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -264,6 +267,15 @@ pub fn ressource(was: &str, id: u32) -> Fehler {
 /// Code 68 (K-219): `Das Bildchen ist entladen – lade es neu.`
 pub fn entladen(was: &str) -> Fehler {
     laufzeit(code::ENTLADEN, format!("Das {} ist entladen – lade es neu.", was))
+}
+/// Code 69 (K-223)
+pub fn nicht_gebacken() -> Fehler {
+    laufzeit(code::NICHT_GEBACKEN, String::from("Das Bildchen ließ sich nicht backen – es ist kein lesbares Bild (PNG oder JPEG)."))
+}
+/// Code 70 (K-223): Pfad wie bei Code 61. MB aufgerundet auf eine Stelle, Dezimalkomma
+pub fn geladen_zu_viel(bytes: usize) -> Fehler {
+    let z = (bytes * 10).div_ceil(1 << 20);
+    laufzeit(code::GELADEN_ZU_VIEL, format!("passt nicht mehr in den Ofen (alle geladenen Bilder zusammen {},{} MB, höchstens 64 MB) – gib mit entlade() andere frei.", z / 10, z % 10))
 }
 /// Code 61. Der Kern kennt den Pfad nicht: die Anbindung setzt `<pfad> ` vor den Text (SPEC §18.5).
 pub fn teigling_kein_bild() -> Fehler {

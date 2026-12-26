@@ -215,7 +215,7 @@ export function erstelleVorbacker({ ablage = null, url = VORBACKER_URL, huelleUr
     vorbacke,
     vorbackeModell,
     vorbackeKlang,
-    /** Teiglinge (Bilder), Modellteige (Modelle mit ihren Nachbardateien aus `sammlung`) und Klangteige für den Lauf. */
+    /** Modellteige (Modelle mit ihren Nachbardateien aus `sammlung`) und Klangteige für den Lauf. */
     async teiglingeFuer(bilder, sammlung = null) {
       const aus = {};
       for (const [pfad, bytes] of Object.entries(bilder)) {
@@ -229,8 +229,7 @@ export function erstelleVorbacker({ ablage = null, url = VORBACKER_URL, huelleUr
           if (r.teig) aus[pfad] = r.teig;
           continue;
         }
-        const r = await vorbacke(pfad, bytes);
-        if (r.teigling) aus[pfad] = r.teigling;
+        // Bilder (PNG/JPEG) dekodiert der Kern beim Laden selbst (K-223)
       }
       return aus;
     },

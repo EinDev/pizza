@@ -40,6 +40,7 @@ pub mod modell;
 pub mod ogg;
 pub mod packung;
 pub mod png;
+pub mod scheiben;
 pub mod sha256;
 mod srgb;
 pub mod vorbis;

@@ -11,6 +11,15 @@ pub fn halbiere(quelle: &[u8], b: u32, h: u32, ziel: &mut [u8]) {
     debug_assert_eq!(quelle.len(), b * h * 4);
     debug_assert_eq!(ziel.len(), nb * nh * 4);
     for y in 0..nh {
+        zeile(quelle, b as u32, h as u32, y as u32, &mut ziel[y * nb * 4..(y + 1) * nb * 4]);
+    }
+}
+
+/// Eine Zeile `y` der halbierten Stufe
+pub fn zeile(quelle: &[u8], b: u32, h: u32, y: u32, ziel: &mut [u8]) {
+    let (b, h, y) = (b as usize, h as usize, y as usize);
+    let nb = if b > 1 { b / 2 } else { 1 };
+    {
         let y0 = 2 * y;
         let y1 = if y0 + 1 < h { y0 + 1 } else { h - 1 };
         for x in 0..nb {
@@ -26,7 +35,7 @@ pub fn halbiere(quelle: &[u8], b: u32, h: u32, ziel: &mut [u8]) {
                     sc[k] += quelle[i + k] as u32 * a;
                 }
             }
-            let o = (y * nb + x) * 4;
+            let o = x * 4;
             for k in 0..3 {
                 ziel[o + k] = if sa > 0 { ((sc[k] + sa / 2) / sa) as u8 } else { 0 };
             }

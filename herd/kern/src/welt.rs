@@ -671,6 +671,7 @@ impl Welt {
 
     /// Läuft alle Takt-Systeme, danach alle Nachlauf-Systeme, jeweils in Registry-Reihenfolge (dt = 1/60).
     pub fn takt(&mut self) {
+        self.ressourcen.ofen_takt();
         for a in 0..self.arten.len() {
             if let Some(f) = self.arten[a].takt {
                 let mut s = core::mem::take(&mut self.speicher[a]);

@@ -29,10 +29,10 @@ const PUFFER_BASIS: usize = 8;
 pub const PAKET_BASIS: usize = 0x4000_0000;
 
 /// Namen aller Kern-Exporte (`kern.wasm`, herd/README.md §3) = bekannte Importe des Moduls `herd`.
-/// Die Laufzeit importiert davon 58 (HOST-ABI §2, inkl. `bildchen_teigling` für `Bildchen.laden`, `eingabe` (H-K12) und die
+/// Die Laufzeit importiert davon 60 (HOST-ABI §2, inkl. `bildchen_teigling` für `Bildchen.laden`, `eingabe` (H-K12) und die
 /// Modell-Exporte `modell_teig`, `modell_teil`, `modell_info`, `modell_text`, `teil_finde` (H-K16), `bildchen_entlade`, `modell_entlade` (K-219)); die übrigen (`abi_version`,
 /// `fehler_code`, `welt_hole`, `bildchen_rgba`, `bild_zeiger`) stellt der Host ebenfalls bereit – ein Programm darf jeden Export binden.
-pub const IMPORTE_HERD: [&str; 64] = [
+pub const IMPORTE_HERD: [&str; 66] = [
     "abi_version", "puffer", "fehler_art", "fehler_code", "fehler_text", "fehler_neu", "melde_typfehler",
     "welt_neu", "welt_groesse", "welt_titel", "welt_hintergrund", "welt_himmel", "welt_umgebung", "welt_nebel", "welt_hole",
     "teil_neu", "teil_entferne", "teil_kopie", "teil_haenge", "teil_kinder", "teil_setze", "teil_hole", "teil_lage",
@@ -40,7 +40,7 @@ pub const IMPORTE_HERD: [&str; 64] = [
     "komp_neu", "komp_haenge", "komp_loese", "komp_von", "komp_info", "typ_nummer", "feld_nummer",
     "setze_zahl", "hole_zahl", "setze_text", "hole_text", "setze_liste", "hole_liste", "setze_zahlen", "hole_zahlen",
     "form_grund", "form_eigene", "bildchen_neu", "bildchen_rgba", "bildchen_teigling", "ressource_hole",
-    "modell_teig", "modell_teil", "modell_info", "modell_text", "teil_finde", "bildchen_entlade", "modell_entlade",
+    "modell_teig", "modell_teil", "modell_info", "modell_text", "teil_finde", "bildchen_entlade", "modell_entlade", "bildchen_quelle", "bildchen_fertig",
     "eingabe", "takt", "bild", "bild_zeiger", "klangbild", "paket_voll", "hash_szene", "hash_paket", "schema_json",
 ];
 
@@ -574,6 +574,12 @@ pub(crate) fn binde(l: &mut Linker<Zustand>) -> Result<(), wasmi::errors::Linker
         let h = hz(&mut c)?;
         h.mit_teig(p, n, |k, t| k.bildchen_teigling(t))
     })?;
+    // Bildchen.laden (K-223): die Bilddatei selbst; der Kern dekodiert, auf Wunsch über viele Takte
+    l.func_wrap("herd", "bildchen_quelle", |mut c: C, p: i32, n: i32, nebenbei: i32| -> Result<i32, wasmi::Error> {
+        let h = hz(&mut c)?;
+        h.mit_teig(p, n, |k, q| k.bildchen_quelle(q, nebenbei))
+    })?;
+    l.func_wrap("herd", "bildchen_fertig", |mut c: C, id: i32| -> Result<i32, wasmi::Error> { Ok(hz(&mut c)?.kern().bildchen_fertig(id)) })?;
     l.func_wrap("herd", "ressource_hole", |mut c: C, id: i32, was: i32| -> Result<f64, wasmi::Error> { Ok(hz(&mut c)?.kern().ressource_hole(id, was)) })?;
     // bildchen.entlade(), modell.entlade() (K-219)
     l.func_wrap("herd", "bildchen_entlade", |mut c: C, id: i32| -> Result<i32, wasmi::Error> { Ok(hz(&mut c)?.kern().bildchen_entlade(id)) })?;

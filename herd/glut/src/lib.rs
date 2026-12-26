@@ -240,6 +240,20 @@ pub struct TexturSpeicher {
     pub vram_bytes: u64,
 }
 
+/// RGBA8 mit Deckkraft malnehmen (so liegen eigene Texturen in der Glut)
+fn vormultipliziert(px: &mut Vec<u8>, roh: &[u8]) {
+    px.clear();
+    px.extend_from_slice(roh);
+    for q in px.chunks_exact_mut(4) {
+        let a = q[3] as u32;
+        if a != 255 {
+            for c in &mut q[..3] {
+                *c = ((*c as u32 * a + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
 /// Kantenlänge der Klasse `k` (128 · 2^k).
 fn klasse_kante(k: usize) -> u32 {
     KLASSE0 << k
@@ -2160,7 +2174,7 @@ impl Glut {
         let mut neu = [0u32; KLASSEN];
         let mut gesehen = std::collections::HashSet::new();
         for (art, d) in leser.abschnitte() {
-            let Some((id, _, _, b, h)) = (art == abschnitt::TEXTUR).then(|| textur_kopf(d)).flatten() else { continue };
+            let Some((id, _, _, b, h)) = matches!(art, abschnitt::TEXTUR | abschnitt::TEXTUR_STUECK).then(|| textur_kopf(d)).flatten() else { continue };
             if self.eigen.karte.contains_key(&id) || !gesehen.insert(id) {
                 continue;
             }
@@ -2222,15 +2236,7 @@ impl Glut {
         if self.eigen.karte.contains_key(&id) || b == 0 || h == 0 {
             return Ok(0); // Ressourcen sind unveränderlich (paket_voll schickt sie erneut)
         }
-        let Some(k) = klasse_fuer(b, h) else { return Ok(0) };
-        let kl = &mut self.eigen.klassen[k];
-        if !kl.echt || (kl.frei.is_empty() && kl.belegt >= kl.schichten) {
-            return Ok(0); // Grenze der Schichten erreicht: Bild bleibt unbekannt (2D unsichtbar, 3D ohne Textur)
-        }
-        let schicht = kl.frei.pop().unwrap_or_else(|| {
-            kl.belegt += 1;
-            kl.belegt - 1
-        });
+        let Some((k, schicht)) = self.schicht_nehmen(b, h) else { return Ok(0) };
         let mut p = 10usize;
         let (mut w, mut hh) = (b, h);
         let mut px = Vec::new();
@@ -2242,24 +2248,15 @@ impl Glut {
             if n != (w * hh * 4) as usize {
                 return Err(Fehler::Paket(format!("TEXTUR: Stufe {} hat {} Bytes", stufe, n)));
             }
-            px.clear();
-            px.extend_from_slice(roh);
-            for q in px.chunks_exact_mut(4) {
-                let a = q[3] as u32;
-                if a != 255 {
-                    for c in &mut q[..3] {
-                        *c = ((*c as u32 * a + 127) / 255) as u8;
-                    }
-                }
-            }
+            vormultipliziert(&mut px, roh);
             if wdh == 0 {
-                self.schicht_schreiben(k, schicht, stufe, &px, w, hh);
+                self.schicht_schreiben(k, schicht, stufe, 0, &px, w, hh);
             } else {
                 // die letzte Stufe (1 × 1) füllt auch die kleineren Mip-Ebenen der Schicht
                 let ende = if stufe + 1 == stufen as u32 { KLASSE0.trailing_zeros() } else { stufe };
                 for ebene in stufe..=ende {
                     let kante = KLASSE0 >> ebene;
-                    self.schicht_schreiben(k, schicht, ebene, &auslegen(&px, w, hh, kante), kante, kante);
+                    self.schicht_schreiben(k, schicht, ebene, 0, &auslegen(&px, w, hh, kante), kante, kante);
                 }
             }
             summe += n as u64;
@@ -2273,10 +2270,55 @@ impl Glut {
         Ok(summe)
     }
 
-    /// Pixel (`w` × `h` RGBA8) an (0, 0) der Mip-Ebene `ebene` einer Schicht der Klasse `k` schreiben.
-    fn schicht_schreiben(&self, k: usize, schicht: u32, ebene: u32, px: &[u8], w: u32, h: u32) {
+    /// Eine Schicht für ein neues Bild `b × h`; `None` = zu groß oder Grenze der Schichten erreicht: Das Bild bleibt unbekannt
+    /// (2D unsichtbar, 3D ohne Textur)
+    fn schicht_nehmen(&mut self, b: u32, h: u32) -> Option<(usize, u32)> {
+        let k = klasse_fuer(b, h)?;
+        let kl = &mut self.eigen.klassen[k];
+        if !kl.echt || (kl.frei.is_empty() && kl.belegt >= kl.schichten) {
+            return None;
+        }
+        let schicht = kl.frei.pop().unwrap_or_else(|| {
+            kl.belegt += 1;
+            kl.belegt - 1
+        });
+        Some((k, schicht))
+    }
+
+    /// TEXTUR_STUECK (K-223): Zeilen einer Stufe; das erste Stück legt die Schicht an.
+    fn textur_stueck(&mut self, d: &[u8]) -> Result<u64, Fehler> {
+        let kurz = || Fehler::Paket("Abschnitt TEXTUR_STUECK zu kurz".into());
+        let (id, format, stufen, b, h) = textur_kopf(d).ok_or_else(kurz)?;
+        let k = d.get(10..16).ok_or_else(kurz)?;
+        let (stufe, zeile, zeilen) = (u16_at(k, 0), u16_at(k, 2), u16_at(k, 4));
+        if format != 0 {
+            return Err(Fehler::Paket(format!("TEXTUR_STUECK: Pixelformat {} unbekannt", format)));
+        }
+        let (w, hh) = ((b >> stufe.min(31)).max(1), (h >> stufe.min(31)).max(1));
+        let roh = d.get(16..16 + (w * zeilen * 4) as usize).ok_or_else(kurz)?;
+        if stufe >= stufen as u32 || zeile + zeilen > hh {
+            return Err(Fehler::Paket(format!("TEXTUR_STUECK: Stufe {}, Zeilen {} + {}", stufe, zeile, zeilen)));
+        }
+        if !self.eigen.karte.contains_key(&id) {
+            if (stufe, zeile) != (0, 0) {
+                return Ok(0); // Anfang fehlt: Das Bild bleibt unbekannt
+            }
+            let Some((k, s)) = self.schicht_nehmen(b, h) else { return Ok(0) };
+            self.eigen.karte.insert(id, (k as u32, s, 0));
+        }
+        let (k, schicht, _) = self.eigen.karte[&id];
+        let mut px = Vec::new();
+        vormultipliziert(&mut px, roh);
+        self.schicht_schreiben(k as usize, schicht, stufe, zeile, &px, w, zeilen);
+        *self.eigen.bytes.entry(id).or_insert(0) += roh.len() as u64;
+        self.eigen.nutz += roh.len() as u64;
+        Ok(roh.len() as u64)
+    }
+
+    /// Pixel (`w` × `h` RGBA8) ab Zeile `y` in die Mip-Ebene `ebene` einer Schicht der Klasse `k` schreiben.
+    fn schicht_schreiben(&self, k: usize, schicht: u32, ebene: u32, y: u32, px: &[u8], w: u32, h: u32) {
         self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &self.eigen.klassen[k].textur, mip_level: ebene, origin: wgpu::Origin3d { x: 0, y: 0, z: schicht }, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: &self.eigen.klassen[k].textur, mip_level: ebene, origin: wgpu::Origin3d { x: 0, y, z: schicht }, aspect: wgpu::TextureAspect::All },
             px,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -2438,6 +2480,7 @@ impl Glut {
                 Ok((e.len() + i.len()) as u64)
             }
             abschnitt::TEXTUR => self.textur(d),
+            abschnitt::TEXTUR_STUECK => self.textur_stueck(d),
             abschnitt::STREU => self.streu_ressource(d),
             abschnitt::HAUT => {
                 if d.len() < 8 {

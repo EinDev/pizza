@@ -81,6 +81,9 @@ pub const SIGNATUREN: &[(&str, &str, char)] = &[
     ("ressource_hole", "ii", 'F'),
     // Modelle (H-K16)
     ("bildchen_entlade", "i", 'I'),
+    // Hilfsaufruf der Spieler (K-223): Quelldatei (PNG/JPEG) lesen → bildchen_quelle(…, nebenbei)
+    ("quelle_datei", "ti", 'I'),
+    ("bildchen_fertig", "i", 'I'),
     ("modell_entlade", "i", 'I'),
     ("modell_teig", "b", 'I'),
     // Hilfsaufruf der Spieler: Modell aus einer Datei – ein Modellteig direkt, sonst .glb/.gltf (samt Nachbardateien) mit dem
@@ -1085,6 +1088,14 @@ impl Spieler {
                 }
             }
             "ressource_hole" => Wert::F(k.ressource_hole(i(0)?, i(1)?)),
+            "quelle_datei" => {
+                let (p, neben) = (text(0)?.to_string(), i(1)?);
+                match std::fs::read(&p) {
+                    Ok(b) => Wert::I(k.bildchen_quelle(&b, neben)),
+                    Err(e) => return Err(format!("quelle_datei {}: {}", p, e)),
+                }
+            }
+            "bildchen_fertig" => Wert::I(k.bildchen_fertig(i(0)?)),
             "bildchen_entlade" => Wert::I(k.bildchen_entlade(i(0)?)),
             "modell_entlade" => Wert::I(k.modell_entlade(i(0)?)),
             "modell_teig" => {

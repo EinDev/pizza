@@ -14,7 +14,5 @@ probe = []
 
 [dependencies]
 libm = "0.2.16"
-
-[dev-dependencies]
-# H-K16: die Kern-Tests backen die Testmodelle (herd/teigling/testmodelle) mit dem Vorbacker zu Modellteigen
+# Bilder dekodiert der Kern beim Laden (K-223), mit demselben Dekoder wie der Vorbacker
 herd-teigling = { path = "../teigling" }
