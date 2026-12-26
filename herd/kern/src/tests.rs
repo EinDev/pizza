@@ -7200,6 +7200,46 @@ mod hk16 {
         assert_eq!(k2.hash_szene(), k.hash_szene());
     }
 
+    /// `modell_entlade` (K-219): Netze und Bilder weg, geteilte Bilder erst mit dem letzten Modell; Teile bleiben, zeichnen nichts
+    #[test]
+    fn modell_entladen() {
+        use crate::paket::{abschnitt, Leser};
+        use crate::ressourcen::Ressource;
+        let mut k = welt();
+        let t = teig(tm!("textur-eingebettet.gltf"));
+        let (a, b) = (k.modell_teig(&t), k.modell_teig(&t));
+        let (ra, rb) = (k.modell_teil(a, 0.0, 0.0, 0.0), k.modell_teil(b, 0.5, 0.0, 0.0));
+        let zuege = |k: &mut Kern, nr| {
+            k.bild(nr);
+            Leser::neu(k.paket()).unwrap().abschnitte().filter(|x| x.0 == abschnitt::INST3D).map(|x| x.1.len()).sum::<usize>()
+        };
+        let offen = |k: &Kern| {
+            let l = &k.welt.as_ref().unwrap().ressourcen.liste;
+            (l.iter().filter(|r| matches!(r, Ressource::Form(_))).count(), l.iter().filter(|r| matches!(r, Ressource::Bildchen(_))).count())
+        };
+        let (voll, vorher) = (zuege(&mut k, 1), offen(&k));
+        assert!(voll > 0 && vorher.1 > 0);
+        assert_eq!((k.modell_entlade(a), k.modell_entlade(a)), (0, 0));
+        assert_eq!(offen(&k), (vorher.0 / 2, vorher.1));
+        assert_eq!(zuege(&mut k, 2), voll / 2);
+        assert_eq!(k.modell_teil(a, 0.0, 0.0, 0.0), -2);
+        assert_eq!(k.fehler_code(), 68);
+        k.fehler_neu();
+        // Namen und Maße bleiben, kopieren und rechnen gehen weiter
+        assert_eq!(k.modell_info(a, 1), k.modell_info(b, 1));
+        assert!(k.teil_kopie(ra) > 0);
+        k.takt();
+        assert_eq!(k.modell_entlade(b), 0);
+        assert_eq!(offen(&k), (0, 0));
+        assert_eq!(zuege(&mut k, 3), 0);
+        // neu laden: eigene Ressourcen, wieder zu sehen
+        let c = k.modell_teig(&t);
+        k.modell_teil(c, 0.0, 0.0, 0.0);
+        assert_eq!(zuege(&mut k, 4), voll / 2);
+        k.teil_entferne(rb);
+        assert_eq!(k.modell_entlade(9), -2);
+    }
+
     #[test]
     fn hierarchie_lage_lichter_primitiven() {
         let mut k = welt();

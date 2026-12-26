@@ -80,6 +80,8 @@ pub const SIGNATUREN: &[(&str, &str, char)] = &[
     ("teigling_datei", "t", 'I'),
     ("ressource_hole", "ii", 'F'),
     // Modelle (H-K16)
+    ("bildchen_entlade", "i", 'I'),
+    ("modell_entlade", "i", 'I'),
     ("modell_teig", "b", 'I'),
     // Hilfsaufruf der Spieler: Modell aus einer Datei – ein Modellteig direkt, sonst .glb/.gltf (samt Nachbardateien) mit dem
     // Vorbacker gebacken → modell_teig (so zeichnet tests/herd/bild.js Modell.laden auf)
@@ -1083,6 +1085,8 @@ impl Spieler {
                 }
             }
             "ressource_hole" => Wert::F(k.ressource_hole(i(0)?, i(1)?)),
+            "bildchen_entlade" => Wert::I(k.bildchen_entlade(i(0)?)),
+            "modell_entlade" => Wert::I(k.modell_entlade(i(0)?)),
             "modell_teig" => {
                 let b: Vec<u8> = zahlen(0)?.into_iter().map(|x| zu_i32(x) as u8).collect();
                 Wert::I(k.modell_teig(&b))

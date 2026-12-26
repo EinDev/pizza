@@ -184,4 +184,53 @@ pub(crate) mod tests {
         let p3 = k.paket().to_vec();
         assert_eq!(Leser::neu(&p3).unwrap().abschnitte().filter(|a| a.0 == abschnitt::TEXTUR).count(), 1);
     }
+
+    /// `bildchen_entlade` (K-219): ENTLADEN = 6 einmal, vor neuen Texturen; das Bild ist weg, die Größe bleibt, nach `paket_voll`
+    /// kommt die Textur nicht wieder. Auch ein Atlas-Bildchen lässt sich freigeben.
+    #[test]
+    fn entladen() {
+        use crate::paket::{abschnitt, Leser};
+        let mut k = crate::Kern::neu();
+        k.welt_neu(320.0, 200.0, b"T");
+        let atlas = k.bildchen_neu(&[1, 0, 0, 0, b'w'], &[]);
+        let t = k.bildchen_teigling(&teigling(5, 3, 1));
+        let tb = k.typ_nummer(b"Bild");
+        let fb = k.feld_nummer(tb, b"bildchen");
+        let teil = k.teil_neu(2);
+        k.teil_lage(teil, 50.0, 50.0, 0.0);
+        let bc = k.komp_neu(tb);
+        k.setze_zahl(bc, fb, t as f64);
+        k.komp_haenge(bc, teil);
+        let arten = |k: &mut crate::Kern, nr| -> Vec<(u32, Vec<u8>)> {
+            k.bild(nr);
+            Leser::neu(k.paket()).unwrap().abschnitte().map(|a| (a.0, a.1.to_vec())).collect()
+        };
+        let hat = |a: &[(u32, Vec<u8>)], art| a.iter().any(|x| x.0 == art);
+        assert!(hat(&arten(&mut k, 1), abschnitt::INST2D));
+        let vor = k.hash_szene();
+        assert_eq!((k.bildchen_entlade(t), k.bildchen_entlade(t)), (0, 0));
+        assert_ne!(k.hash_szene(), vor);
+        assert_eq!((k.ressource_hole(t, 1), k.ressource_hole(t, 2), k.ressource_hole(t, 3)), (2.0, 5.0, 3.0));
+        let neu = k.bildchen_teigling(&teigling(5, 3, 1));
+        assert_eq!(neu, t + 1);
+        let a = arten(&mut k, 2);
+        assert!(!hat(&a, abschnitt::INST2D));
+        let i = a.iter().position(|x| x.0 == abschnitt::ENTLADEN).unwrap();
+        assert_eq!(a[i].1, (t as u32).to_le_bytes());
+        assert!(i < a.iter().position(|x| x.0 == abschnitt::TEXTUR).unwrap());
+        assert!(!hat(&arten(&mut k, 3), abschnitt::ENTLADEN));
+        // entladen gesetzt → eigener Text; neu geladen → wieder da
+        assert_eq!(k.setze_zahl(bc, fb, t as f64), -2);
+        assert_eq!(k.fehler_code(), 68);
+        k.fehler_neu();
+        k.setze_zahl(bc, fb, neu as f64);
+        assert!(hat(&arten(&mut k, 4), abschnitt::INST2D));
+        assert_eq!(k.bildchen_entlade(atlas), 0);
+        k.paket_voll();
+        let a = arten(&mut k, 5);
+        assert_eq!(a.iter().filter(|x| x.0 == abschnitt::TEXTUR).count(), 1);
+        assert!(!hat(&a, abschnitt::ATLAS_STUECK));
+        assert_eq!(k.bildchen_entlade(99), -2);
+        assert_eq!(k.fehler_code(), 48);
+    }
 }

@@ -41,6 +41,9 @@ pub const TEXTUR_MARKE: u32 = 1 << 31;
 pub enum Ressource {
     Form(Netz),
     Bildchen(Bildchen),
+    /// Freigegeben (`bildchen.entlade()`, `modell.entlade()`, K-219): nur noch die Größe eines Bildchens; die ID bleibt belegt und
+    /// zeichnet nichts
+    Entladen(Option<(u32, u32)>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -70,6 +73,8 @@ pub struct Ressourcen {
     /// Streu-Punkte (H-K27): eigene IDs 1 … (getrennt von Formen und Bildchen), je `Streu` eine; ein Neubau überschreibt seine
     /// eigene (nicht geteilte) Ressource mit höherem `stand`
     pub streu: Vec<StreuDaten>,
+    /// Freigegebene Ressourcen in der Reihenfolge der Freigabe (Abschnitt `ENTLADEN`, K-219)
+    pub entladen: Vec<u32>,
 }
 
 /// Instanzen einer `Streu` (H-K27): `anzahl` Instanzen als INST3D (72 B), dahinter ZUSATZ3D (16 B) und KARTEN3D (16 B) je
@@ -167,6 +172,45 @@ impl Ressourcen {
         self.seiten_y[seite as usize] = y + ph;
         self.regale.push(Regal { seite, y, h: ph, x: 1 + pb });
         (seite, 1, y)
+    }
+
+    /// Daten einer Form oder eines Bildchens freigeben (K-219). Schon frei → nichts. Der Platz im Atlas bleibt belegt.
+    pub fn entlade(&mut self, id: u32) {
+        let Some(r) = (id as usize).checked_sub(1).and_then(|i| self.liste.get_mut(i)) else { return };
+        *r = match r {
+            Ressource::Form(_) => Ressource::Entladen(None),
+            Ressource::Bildchen(b) => Ressource::Entladen(Some((b.breite, b.hoehe))),
+            Ressource::Entladen(_) => return,
+        };
+        self.entladen.push(id);
+        if let Some(b) = self.baeume.get_mut(id as usize - 1) {
+            *b = None;
+        }
+        self.modell_bilder.retain(|x| x.1 != id);
+        self.hash.u8(5);
+        self.hash.u32(id);
+    }
+
+    /// Netze, Haut und Bilder des Modells mit Index `i` freigeben; Bilder, die ein anderes geladenes Modell noch braucht, bleiben.
+    pub fn entlade_modell(&mut self, i: usize) {
+        let m = &mut self.modelle[i];
+        if core::mem::replace(&mut m.entladen, true) {
+            return;
+        }
+        m.weitere_bilder = Vec::new();
+        for h in m.netz_haut.iter_mut() {
+            *h = None;
+        }
+        let netze = m.netze.clone();
+        let bilder: Vec<u32> = m.bilder.iter().flatten().copied().collect();
+        for id in netze {
+            self.entlade(id);
+        }
+        for id in bilder {
+            if !self.modelle.iter().any(|m| !m.entladen && m.bilder.contains(&Some(id))) {
+                self.entlade(id);
+            }
+        }
     }
 
     pub fn bildchen_neu(&mut self, breite: u32, hoehe: u32, rgba: Vec<u8>) -> u32 {

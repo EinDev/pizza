@@ -24,6 +24,7 @@ const SIGNATUREN = {
   // Hilfsaufruf: Teigling aus einer Datei (tests/herd/bild.js zeichnet Bildchen.laden so auf)
   teigling_datei: ['t', 'I'],
   // Modelle (H-K16); modell_datei ist ein Hilfsaufruf wie teigling_datei: Modellteig direkt oder .glb/.gltf über teigling.wasm
+  bildchen_entlade: ['i', 'I'], modell_entlade: ['i', 'I'],
   modell_teig: ['b', 'I'], modell_datei: ['t', 'I'], modell_teil: ['ifff', 'I'], modell_info: ['ii', 'F'], modell_text: ['iii', 'T'],
   teil_finde: ['it', 'I'],
 };
@@ -583,6 +584,8 @@ class Spieler {
         return I(k.bildchen_teigling(p[0][0], bytes.length));
       }
       case 'ressource_hole': return F(k.ressource_hole(ii(0), ii(1)));
+      case 'bildchen_entlade': return I(k.bildchen_entlade(ii(0)));
+      case 'modell_entlade': return I(k.modell_entlade(ii(0)));
       case 'modell_teig': {
         const bytes = Uint8Array.from(zahlen(0).map((x) => (x | 0) & 255));
         p = this.puffer([bytes]);

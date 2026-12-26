@@ -97,7 +97,7 @@ fn res_text(w: &Welt, id: u32) -> String {
     match w.ressourcen.get(id) {
         Some(Ressource::Form(_)) => alloc::format!("Form({})", id),
         Some(Ressource::Bildchen(b)) => alloc::format!("Bildchen({}×{})", b.breite, b.hoehe),
-        None => alloc::format!("{}", id),
+        Some(Ressource::Entladen(_)) | None => alloc::format!("{}", id),
     }
 }
 
@@ -625,6 +625,7 @@ impl Kern {
                         let id = wert as u32;
                         let passt = match (w.ressourcen.get(id), fd.typ) {
                             (Some(Ressource::Form(_)), Typ::Form) | (Some(Ressource::Bildchen(_)), Typ::Bildchen) => true,
+                            (Some(Ressource::Entladen(b)), _) => return Err(fehler::entladen(if b.is_some() { "Bildchen" } else { "Modell" })),
                             (None, _) => return Err(fehler::ressource(if fd.typ == Typ::Form { "Form" } else { "Bildchen" }, id)),
                             _ => false,
                         };
@@ -999,6 +1000,30 @@ impl Kern {
         self.ri(e)
     }
 
+    /// `bildchen.entlade()` (K-219): Pixel im Kern freigeben und der Glut melden (`ENTLADEN`). Zweimal ist kein Fehler.
+    pub fn bildchen_entlade(&mut self, id: i32) -> i32 {
+        let e = (|| {
+            let w = self.w()?;
+            match w.ressourcen.get(id as u32) {
+                Some(Ressource::Bildchen(_)) | Some(Ressource::Entladen(Some(_))) => w.ressourcen.entlade(id as u32),
+                _ => return Err(fehler::ressource("Bildchen", id as u32)),
+            }
+            Ok(0)
+        })();
+        self.ri(e)
+    }
+
+    /// `modell.entlade()` (K-219): Netze und Bilder des Modells freigeben (geteilte Bilder erst mit dem letzten Modell). Teile
+    /// daraus bleiben, zeichnen aber nichts mehr.
+    pub fn modell_entlade(&mut self, id: i32) -> i32 {
+        let e = (|| {
+            self.modell_von(id)?;
+            self.w()?.ressourcen.entlade_modell(id as usize - 1);
+            Ok(0)
+        })();
+        self.ri(e)
+    }
+
     // ================================================================ Modelle (H-K16)
 
     /// Modell aus einem Modellteig (`Modell.laden`): volle Prüfung, Netze und Bilder als Ressourcen, ruhende Vorlage mit den
@@ -1126,6 +1151,7 @@ impl Kern {
             vorlage: vorlage as u32,
             belaege,
             huelle,
+            entladen: false,
         });
         Ok(w.ressourcen.modelle.len() as i32)
     }
@@ -1161,6 +1187,9 @@ impl Kern {
     pub fn modell_teil(&mut self, id: i32, x: f64, y: f64, z: f64) -> i32 {
         let e = (|| {
             let m = self.modell_von(id)?;
+            if m.entladen {
+                return Err(fehler::entladen("Modell"));
+            }
             let (knoten, meshes, netze, mat, belaege, lichter) =
                 (m.knoten.clone(), m.meshes.clone(), m.netze.clone(), m.netz_material.clone(), m.belaege.clone(), m.lichter.clone());
             let (te, tk, tl) = (self.typ_nummer(b"Etikett"), self.typ_nummer(b"Koerper"), self.typ_nummer(b"Licht"));
@@ -1298,6 +1327,9 @@ impl Kern {
                 (Some(Ressource::Bildchen(_)), 1) => Ok(2.0),
                 (Some(Ressource::Bildchen(b)), 2) => Ok(b.breite as f64),
                 (Some(Ressource::Bildchen(b)), 3) => Ok(b.hoehe as f64),
+                (Some(Ressource::Entladen(b)), 1) => Ok(if b.is_some() { 2.0 } else { 1.0 }),
+                (Some(Ressource::Entladen(Some((b, _)))), 2) => Ok(*b as f64),
+                (Some(Ressource::Entladen(Some((_, h)))), 3) => Ok(*h as f64),
                 (Some(Ressource::Form(n)), 4) => Ok(n.ecken_anzahl as f64),
                 (Some(Ressource::Form(n)), 5) => Ok((n.index_anzahl / 3) as f64),
                 _ => Ok(0.0),

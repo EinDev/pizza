@@ -215,8 +215,9 @@ struct Klasse {
     ansicht: wgpu::TextureView,
     /// angelegte Schichten
     schichten: u32,
-    /// belegte Schichten (Bilder)
+    /// belegte Schichten (Bilder), freie darunter in `frei` – eine Schicht behält ihre Nummer (Streu-Instanzen tragen sie fest)
     belegt: u32,
+    frei: Vec<u32>,
     /// `false` = Platzhalter (1 × 1, eine Stufe) – nie abgetastet
     echt: bool,
 }
@@ -225,6 +226,8 @@ struct Klasse {
 struct EigeneTexturen {
     klassen: Vec<Klasse>,
     karte: std::collections::HashMap<u32, (u32, u32, u32)>,
+    /// Bytes aller Stufen je Bild (für `nutz` beim Freigeben)
+    bytes: std::collections::HashMap<u32, u64>,
     /// Summe der Stufen-Bytes aller geladenen Bilder (Nutzlast)
     nutz: u64,
 }
@@ -1190,7 +1193,7 @@ impl Glut {
         let schatten_zug = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("herd schatten zug"), size: zug_schritt * (1 + MAX_ANSICHTEN as u64), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let atlas = Glut::atlas_textur(dev, 1, atlas_min);
         let schrift = Glut::schrift_textur(dev, 1, 1);
-        let eigen = EigeneTexturen { klassen: (0..KLASSEN).map(|k| Glut::klasse_textur(dev, k, atlas_min, false)).collect(), karte: Default::default(), nutz: 0 };
+        let eigen = EigeneTexturen { klassen: (0..KLASSEN).map(|k| Glut::klasse_textur(dev, k, atlas_min, false)).collect(), karte: Default::default(), bytes: Default::default(), nutz: 0 };
         let inst2d = Wachspuffer::neu(dev, "herd inst2d", wgpu::BufferUsages::VERTEX);
         let inst3d = Wachspuffer::neu(dev, "herd inst3d", wgpu::BufferUsages::VERTEX);
         let zusatz3d = Wachspuffer::neu(dev, "herd zusatz3d", wgpu::BufferUsages::VERTEX);
@@ -1671,7 +1674,7 @@ impl Glut {
             texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let ansicht = textur.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        Klasse { textur, ansicht, schichten, belegt: 0, echt }
+        Klasse { textur, ansicht, schichten, belegt: 0, frei: Vec::new(), echt }
     }
 
     fn schrift_textur(dev: &wgpu::Device, b: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
@@ -2107,7 +2110,13 @@ impl Glut {
         if alt.echt && n <= alt.schichten {
             return;
         }
-        let mut neu = Glut::klasse_textur(&self.device, k, n.max(self.atlas_min), true);
+        self.klasse_neu(k, n);
+    }
+
+    /// Klasse `k` mit `n` Schichten neu anlegen (`n` ≥ belegt; 0 = Platzhalter) und die belegten kopieren; das alte Array wird frei.
+    fn klasse_neu(&mut self, k: usize, n: u32) {
+        let alt = &self.eigen.klassen[k];
+        let mut neu = Glut::klasse_textur(&self.device, k, n.max(self.atlas_min), n > 0);
         if alt.echt && alt.belegt > 0 {
             let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("herd eigen kopie") });
             let kante = klasse_kante(k);
@@ -2122,7 +2131,8 @@ impl Glut {
             self.queue.submit([enc.finish()]);
         }
         neu.belegt = alt.belegt;
-        self.eigen.klassen[k] = neu;
+        neu.frei = alt.frei.clone();
+        std::mem::replace(&mut self.eigen.klassen[k], neu).textur.destroy();
         self.bg_haupt = None;
         self.bg_schatten = None;
     }
@@ -2144,8 +2154,37 @@ impl Glut {
         let grenze = self.device.limits().max_texture_array_layers.min(MAX_SCHICHTEN_3D);
         for (k, &n) in neu.iter().enumerate() {
             if n > 0 {
-                let ziel = (self.eigen.klassen[k].belegt + n).min(grenze);
+                let kl = &self.eigen.klassen[k];
+                let ziel = (kl.belegt + n.saturating_sub(kl.frei.len() as u32)).min(grenze);
                 self.klasse_wachse(k, ziel);
+            }
+        }
+    }
+
+    /// ENTLADEN (K-219): Netze und eigene Texturen freigeben. Schichten am Ende einer Klasse verkleinern ihr Array, die übrigen
+    /// nimmt das nächste Bild.
+    fn entladen(&mut self, d: &[u8]) {
+        let mut klassen = [false; KLASSEN];
+        for q in d.chunks_exact(4) {
+            let id = u32_at(q, 0);
+            if let Some(n) = self.netze.get_mut(id as usize) {
+                *n = None;
+            }
+            if let Some((k, s, _)) = self.eigen.karte.remove(&id) {
+                self.eigen.nutz -= self.eigen.bytes.remove(&id).unwrap_or(0);
+                self.eigen.klassen[k as usize].frei.push(s);
+                klassen[k as usize] = true;
+            }
+        }
+        for k in (0..KLASSEN).filter(|&k| klassen[k]) {
+            let kl = &mut self.eigen.klassen[k];
+            while let Some(i) = kl.belegt.checked_sub(1).and_then(|letzte| kl.frei.iter().position(|&s| s == letzte)) {
+                kl.frei.swap_remove(i);
+                kl.belegt -= 1;
+            }
+            let n = kl.belegt;
+            if n == 0 || n.max(self.atlas_min) < kl.schichten {
+                self.klasse_neu(k, n);
             }
         }
     }
@@ -2168,11 +2207,13 @@ impl Glut {
         }
         let Some(k) = klasse_fuer(b, h) else { return Ok(0) };
         let kl = &mut self.eigen.klassen[k];
-        if !kl.echt || kl.belegt >= kl.schichten {
+        if !kl.echt || (kl.frei.is_empty() && kl.belegt >= kl.schichten) {
             return Ok(0); // Grenze der Schichten erreicht: Bild bleibt unbekannt (2D unsichtbar, 3D ohne Textur)
         }
-        let schicht = kl.belegt;
-        kl.belegt += 1;
+        let schicht = kl.frei.pop().unwrap_or_else(|| {
+            kl.belegt += 1;
+            kl.belegt - 1
+        });
         let mut p = 10usize;
         let (mut w, mut hh) = (b, h);
         let mut px = Vec::new();
@@ -2210,6 +2251,7 @@ impl Glut {
             hh = (hh / 2).max(1);
         }
         self.eigen.karte.insert(id, (k as u32, schicht, wdh));
+        self.eigen.bytes.insert(id, summe);
         self.eigen.nutz += summe;
         Ok(summe)
     }
@@ -2522,6 +2564,9 @@ impl Glut {
         let mut szene_da = false;
         let mut szene_d: &[u8] = &[];
         let mut klar = wgpu::Color::BLACK;
+        for (_, d) in leser.abschnitte().filter(|a| a.0 == abschnitt::ENTLADEN) {
+            self.entladen(d);
+        }
         self.texturen_vorbereiten(&leser);
         for (art, d) in leser.abschnitte() {
             match art {

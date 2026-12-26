@@ -172,6 +172,40 @@ fn eigene_textur_vergroessert_pixelscharf() {
     }
 }
 
+/// ENTLADEN (K-219): Die übrigen Texturen behalten ihr Bild, das Array schrumpft, die freie Schicht nimmt das nächste Bild.
+#[test]
+fn entladene_texturen_geben_grafikspeicher_frei() {
+    let auf = Aufruf { bilder: None, groesse: (320, 180), glut: software(), vorgaben: Vec::new() };
+    if neue_glut(&auf).is_err() {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    }
+    let kopf = textur_szene(1, 512, 0.25, "weiss");
+    let drei = format!("{}teigling_muster 2 512 512 -> U\nteigling_muster 2 1024 1024 -> V\n", kopf.strip_suffix("bild\n").unwrap());
+    let bild = |t: &str| {
+        let mut g = neue_glut(&auf).unwrap();
+        let px = rendere(&mut g, t, &auf).unwrap().pop().unwrap().1;
+        (px, g.textur_speicher())
+    };
+    let (eins, voll) = bild(&format!("{drei}bild\n"));
+    assert_eq!(voll.bilder, 3);
+    // 1024 und die letzte 512er Schicht frei: gleiches Bild, die 1024er Klasse ist ganz weg
+    let (zwei, sp) = bild(&format!("{drei}bild\nbildchen_entlade V\nbildchen_entlade U\nbild\n"));
+    assert_eq!(sp.bilder, 1);
+    assert!(sp.vram_bytes <= 2 * 1_398_100 && sp.nutz_bytes < voll.nutz_bytes, "{:?} → {:?}", voll, sp);
+    assert!(eins == zwei, "Das bleibende Bild hat sich geändert");
+    // die erste Schicht frei und neu belegt: U behält seine Schicht, das neue Bild zeigt sich selbst
+    let (u, _) = bild(&format!("{drei}setze_zahl b B_BILD U\nbild\n"));
+    let (tausch, sp) = bild(&format!("{drei}bild\nsetze_zahl b B_BILD U\nbildchen_entlade T\nbild\nteigling_muster 1 512 512 -> W\nbild\n"));
+    assert!(u == tausch, "U hat sich geändert");
+    assert_eq!(sp.bilder, 3);
+    let (w, _) = bild(&format!("{drei}bild\nbildchen_entlade T\nteigling_muster 1 512 512 -> W\nsetze_zahl b B_BILD W\nbild\n"));
+    assert!(eins == w, "Das neue Bild in der freien Schicht stimmt nicht");
+    // nichts mehr da: kein Grafikspeicher für eigene Texturen
+    let (_, sp) = bild(&format!("{drei}bild\nbildchen_entlade T\nbildchen_entlade U\nbildchen_entlade V\nbild\n"));
+    assert_eq!((sp.bilder, sp.nutz_bytes, sp.vram_bytes), (0, 0, 0));
+}
+
 #[test]
 fn textur_mit_unbekanntem_format_ist_ein_fehler() {
     let Ok(mut g) = neue_glut(&Aufruf { bilder: None, groesse: (64, 64), glut: software(), vorgaben: Vec::new() }) else {

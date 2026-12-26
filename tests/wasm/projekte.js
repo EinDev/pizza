@@ -209,6 +209,11 @@ function pruefe(pruefeFall) {
     if (r.exitCode !== 0 || j(aus(r)) !== j(soll)) throw new Error(j(ohne(r)).slice(0, 1500));
     if (!ohne(r).some(e => e.typ === 'herd' && e.art === 'bild')) throw new Error('kein Bild');
   });
+  pruefeFall('entlade(): Bildchen und Modell freigeben, neu laden, Interpreter = Wasm (K-219)', () => {
+    const r = beide(ordnerFall('herd-entladen'), { uiEreignisse: fallEv('herd-entladen') });
+    const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-entladen', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);
+    if (r.exitCode !== 0 || j(aus(r)) !== j(soll)) throw new Error(j(ohne(r)).slice(0, 1500));
+  });
   pruefeFall('Modell.laden: Fehlertexte aus dem Fehler-Modellteig in allen Motoren gleich', () => {
     const r = beide(ordnerFall('herd-modell-ananas'));
     const soll = fs.readFileSync(path.join(ROOT, 'tests', 'faelle', 'herd-modell-ananas', 'pruefung', 'erwartet'), 'utf8').replace(/\r\n/g, '\n').split('\n').filter(Boolean);

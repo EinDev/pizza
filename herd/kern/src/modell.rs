@@ -113,6 +113,8 @@ pub struct Modell {
     pub belaege: Vec<u32>,
     /// Hülle der Ruhelage relativ zur Wurzel: min x, y, z, max x, y, z
     pub huelle: [f64; 6],
+    /// `modell.entlade()` (K-219): Netze und Bilder sind freigegeben, neue Teile gibt es daraus nicht mehr
+    pub entladen: bool,
 }
 
 // ------------------------------------------------------------------------------------------------ Lesen

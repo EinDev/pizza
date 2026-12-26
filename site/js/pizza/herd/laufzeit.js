@@ -399,6 +399,12 @@ const HERD_LAUFZEIT = {
     this.modellPfade.set(pw, m);
     return m;
   },
+  // bildchen.entlade(), modell.entlade() (K-219): im Kern freigeben; laden() mit demselben Pfad lädt danach neu
+  herdEntlade(x, pfade, entlade) {
+    this.herdI(entlade(x.id));
+    for (const [p, y] of pfade) if (y === x) pfade.delete(p);
+    return null;
+  },
   // Texte eines Modells (modell_text: 1 Knoten, 2 Folgen) ohne leere Namen
   herdModellNamen(m, was) {
     const k = this.hk, e = k.e;

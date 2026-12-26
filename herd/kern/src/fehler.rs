@@ -82,6 +82,8 @@ pub mod code {
     pub const MODELL_ZU_GROSS: i32 = 65;
     pub const MODELL_BILD: i32 = 66;
     pub const MODELL_DATEI: i32 = 67;
+    /// Bildchen oder Modell nach `entlade()` benutzt (K-219)
+    pub const ENTLADEN: i32 = 68;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -258,6 +260,10 @@ pub fn bildchen_schluessel(k: &str) -> Fehler {
 }
 pub fn ressource(was: &str, id: u32) -> Fehler {
     laufzeit(code::RESSOURCE, format!("{} {} gibt es nicht.", was, id))
+}
+/// Code 68 (K-219): `Das Bildchen ist entladen – lade es neu.`
+pub fn entladen(was: &str) -> Fehler {
+    laufzeit(code::ENTLADEN, format!("Das {} ist entladen – lade es neu.", was))
 }
 /// Code 61. Der Kern kennt den Pfad nicht: die Anbindung setzt `<pfad> ` vor den Text (SPEC §18.5).
 pub fn teigling_kein_bild() -> Fehler {

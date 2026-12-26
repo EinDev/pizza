@@ -84,6 +84,8 @@ extern "C" {
     #[link_name = "bildchen_neu"] fn k_bildchen_neu(zp: i32, zn: i32, fp: i32, fn_: i32) -> i32;
     #[link_name = "bildchen_teigling"] fn k_bildchen_teigling(p: i32, n: i32) -> i32;
     #[link_name = "ressource_hole"] fn k_ressource_hole(id: i32, was: i32) -> f64;
+    #[link_name = "bildchen_entlade"] fn k_bildchen_entlade(id: i32) -> i32;
+    #[link_name = "modell_entlade"] fn k_modell_entlade(id: i32) -> i32;
     #[link_name = "modell_teig"] fn k_modell_teig(p: i32, n: i32) -> i32;
     #[link_name = "modell_teil"] fn k_modell_teil(id: i32, x: f64, y: f64, z: f64) -> i32;
     #[link_name = "modell_info"] fn k_modell_info(id: i32, was: i32) -> f64;
@@ -144,7 +146,7 @@ struct Kern {
     id_hole: u32, id_setze: u32, id_teil: u32, id_breite: u32, id_hoehe: u32, id_id: u32, id_farbe: u32,
     id_herd: u32, id_teilk: u32, id_form: u32, id_bildchen: u32,
     // Modell (H-K16)
-    id_namen: u32, id_folgen: u32, id_belaege: u32, id_tiefe: u32,
+    id_namen: u32, id_folgen: u32, id_belaege: u32, id_tiefe: u32, id_entlade: u32,
 }
 
 static mut KERN: Option<Kern> = None;
@@ -194,7 +196,7 @@ fn lade(pflicht: bool) -> bool {
             arten: Vec::new(), teil_m: Vec::new(), herd_m: Vec::new(), zugriff: Vec::new(), teile: Vec::new(), komps: Vec::new(), res: Vec::new(),
             id_hole: nid("hole"), id_setze: nid("setze"), id_teil: nid("teil"), id_breite: nid("breite"), id_hoehe: nid("hoehe"), id_id: nid("id"),
             id_farbe: nid("farbe"), id_herd: nid("Herd"), id_teilk: nid("Teil"), id_form: nid("Form"), id_bildchen: nid("Bildchen"),
-            id_namen: nid("namen"), id_folgen: nid("folgen"), id_belaege: nid("belaege"), id_tiefe: nid("tiefe"),
+            id_namen: nid("namen"), id_folgen: nid("folgen"), id_belaege: nid("belaege"), id_tiefe: nid("tiefe"), id_entlade: nid("entlade"),
         };
         for (i, n) in TEIL_NAMEN.iter().enumerate() { tab_setze(&mut kern.teil_m, nid(n), i as u8 + 1); }
         for (i, n) in HERD_NAMEN.iter().enumerate() { tab_setze(&mut kern.herd_m, nid(n), i as u8 + 1); }
@@ -709,6 +711,12 @@ fn modell_laden(pos: &[W], ben: &Ben) -> W {
     w
 }
 
+/// `bildchen.entlade()`, `modell.entlade()` (K-219): im Kern freigeben; `laden` mit demselben Pfad lädt danach neu
+fn entlade(o: W, geladen: &mut Vec<(W, W)>, r: i32) -> W {
+    if hi(r).is_some() { geladen.retain(|x| x.1 != o); }
+    KARTON
+}
+
 /// Modell-Methoden: namen()/folgen() (ohne leere Namen), belaege(), breite()/hoehe()/tiefe()
 fn modell_methode(o: W, id: u32) -> W {
     let kk = k();
@@ -732,6 +740,7 @@ fn modell_methode(o: W, id: u32) -> W {
         for i in 0..n { match info(100 + i) { Some(t) => v.push(teil_obj(t as u32)), None => return KARTON } }
         return blech(v);
     }
+    if id == kk.id_entlade { return entlade(o, unsafe { &mut *core::ptr::addr_of_mut!(MODELLE) }, unsafe { k_modell_entlade(mid) }); }
     let was = if id == kk.id_breite { 4 } else if id == kk.id_hoehe { 5 } else if id == kk.id_tiefe { 6 } else { return text(o) };
     match info(was) { Some(x) => zahl(x), None => KARTON }
 }
@@ -859,9 +868,9 @@ pub fn tabelle_hat(o: W, id: u32) -> bool {
                 || ar.felder.iter().any(|f| f.get_id == id || f.set_id == id)
         }
         A_FORM => id == kk.id_id || id == crate::namen::N_ALSTEXT,
-        A_BILDCHEN => id == kk.id_id || id == kk.id_breite || id == kk.id_hoehe || id == crate::namen::N_ALSTEXT,
+        A_BILDCHEN => id == kk.id_id || id == kk.id_breite || id == kk.id_hoehe || id == kk.id_entlade || id == crate::namen::N_ALSTEXT,
         A_MODELL => id == kk.id_namen || id == kk.id_folgen || id == kk.id_belaege || id == kk.id_breite || id == kk.id_hoehe
-            || id == kk.id_tiefe || id == crate::namen::N_ALSTEXT,
+            || id == kk.id_tiefe || id == kk.id_entlade || id == crate::namen::N_ALSTEXT,
         _ => false,
     }
 }
@@ -879,6 +888,7 @@ pub fn methode(o: W, id: u32, pos: &[W], ben: &Ben, knoten: i32) -> W {
         _ => {
             let b = obj::<HBildchen>(o);
             let kk = k();
+            if id == kk.id_entlade { return entlade(o, unsafe { &mut *core::ptr::addr_of_mut!(GELADEN) }, unsafe { k_bildchen_entlade(b.id as i32) }); }
             if id == kk.id_breite { zahl(b.breite) } else if id == kk.id_hoehe { zahl(b.hoehe) } else if id == kk.id_id { zahl(b.id as f64) } else { text(o) }
         }
     }

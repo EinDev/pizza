@@ -247,6 +247,7 @@ Kopierweg unten. **Modul `pizza`**: fünf Hostfunktionen `herd_*`. Das Modul imp
 | `bildchen_neu` | `(zp i32, zn i32, fp i32, fn i32) -> i32` | |
 | `bildchen_teigling` | `(ptr i32, len i32) -> i32` | `Bildchen.laden` (K-145, K-147; ab PD1/PA2): `len` Bytes eines Teiglings im Kern-Speicher → Bildchen-ID; der Kern prüft nur den Kopf. Die Laufzeit holt den Teigling aus ihrem Datensegment (`memory.init`, in Stücken von 64 KiB) und kopiert ihn mit `herd_schreibe` in den Kern – einmal je Pfad. Der native Host bindet ihn wie alle Kern-Exporte (`host/src/herd.rs`) |
 | `ressource_hole` | `(id i32, was i32) -> f64` | |
+| `bildchen_entlade`, `modell_entlade` | `(id i32) -> i32` | `bildchen.entlade()`, `modell.entlade()` (K-219): Speicher im Kern und in der Glut freigeben; zweimal ist kein Fehler |
 | `modell_teig` | `(ptr i32, len i32) -> i32` | `Modell.laden` (H-K16, K-161): `len` Bytes eines **Modellteigs** im Kern-Speicher → Modell-ID (eigene Zählung); der Kern prüft alles und legt Netze, Texturen und die geteilten Beläge an. Fehler-Modellteig → Codes 63 … 67 mit dem Text aus dem Teig (ohne Pfad; die Laufzeit setzt `<pfad> ` davor). Kopierweg wie `bildchen_teigling` (Datensegment, Kiste-Art 3, 64-KiB-Stücke). Additiv in v2 |
 | `modell_teil` | `(id i32, x f64, y f64, z f64) -> i32` | `herd.modell(m, x, y, z)` → Wurzel-Teil mit einem Teil je Knoten |
 | `modell_info` | `(id i32, was i32) -> f64` | 1 Knoten, 2 Folgen, 3 Beläge, 4 Breite, 5 Höhe, 6 Tiefe, 7 Netze, 8 Ecken, 9 Texturen, 10 Vorlage-Teil, 100 + i Belag-Teil i |

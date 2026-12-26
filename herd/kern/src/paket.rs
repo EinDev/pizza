@@ -43,6 +43,8 @@ pub mod abschnitt {
     pub const NETZ: u32 = 4;
     /// Eigene Textur aus einem Teigling (PROJEKTE PD1): einmal je Bild, nur wenn `bildchen_teigling` benutzt wurde
     pub const TEXTUR: u32 = 5;
+    /// Freigegebene Ressourcen (K-219): je `u32 id` (Netz oder eigene Textur); unbekannte IDs überspringen
+    pub const ENTLADEN: u32 = 6;
     pub const SZENE: u32 = 10;
     pub const INST3D: u32 = 11;
     pub const ZUEGE3D: u32 = 12;
@@ -464,6 +466,8 @@ pub struct Gesendet {
     pub schrift: bool,
     pub seiten: u32,
     pub ressourcen: usize,
+    /// gemeldete Freigaben (`Ressourcen::entladen`, K-219)
+    pub entladen: usize,
     /// Netze, deren `HAUT` schon gesendet ist (aufsteigend, H-K23b)
     pub haeute: Vec<u32>,
     /// gesendeter Stand je Streu-Ressource (Index = ID − 1, 0 = nie; H-K27)
@@ -636,6 +640,16 @@ fn ressourcen_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet, bau: &
         g.seiten += 1;
         n += 1;
     }
+    // vor den neuen Ressourcen: So liegen Altes und Neues nicht zugleich im Grafikspeicher
+    if g.entladen < res.entladen.len() {
+        let st = abschnitt_beginn(b, abschnitt::ENTLADEN);
+        for id in &res.entladen[g.entladen..] {
+            put_u32(b, *id);
+        }
+        abschnitt_ende(b, st);
+        g.entladen = res.entladen.len();
+        n += 1;
+    }
     while g.ressourcen < res.liste.len() {
         let id = g.ressourcen as u32 + 1;
         match &res.liste[g.ressourcen] {
@@ -664,6 +678,10 @@ fn ressourcen_deltas(b: &mut Vec<u8>, res: &Ressourcen, g: &mut Gesendet, bau: &
                     b.extend_from_slice(s);
                 }
                 abschnitt_ende(b, st);
+            }
+            Ressource::Entladen(_) => {
+                g.ressourcen += 1;
+                continue;
             }
             Ressource::Bildchen(bi) => {
                 let st = abschnitt_beginn(b, abschnitt::ATLAS_STUECK);
