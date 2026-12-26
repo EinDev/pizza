@@ -243,6 +243,8 @@ mod wasm {
         fn bildchen_teigling(p: i32, l: i32) -> i32 { k().bildchen_teigling(b(p, l)) }
         fn ressource_hole(id: i32, was: i32) -> f64 { k().ressource_hole(id, was) }
         // Modelle (H-K16)
+        fn bildchen_entlade(id: i32) -> i32 { k().bildchen_entlade(id) }
+        fn modell_entlade(id: i32) -> i32 { k().modell_entlade(id) }
         fn modell_teig(p: i32, l: i32) -> i32 { k().modell_teig(b(p, l)) }
         fn modell_teil(id: i32, x: f64, y: f64, zz: f64) -> i32 { k().modell_teil(id, x, y, zz) }
         fn modell_info(id: i32, was: i32) -> f64 { k().modell_info(id, was) }

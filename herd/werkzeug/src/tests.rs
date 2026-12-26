@@ -172,6 +172,72 @@ fn eigene_textur_vergroessert_pixelscharf() {
     }
 }
 
+/// ENTLADEN (K-219): Die übrigen Texturen behalten ihr Bild, das Array schrumpft, die freie Schicht nimmt das nächste Bild.
+#[test]
+fn entladene_texturen_geben_grafikspeicher_frei() {
+    let auf = Aufruf { bilder: None, groesse: (320, 180), glut: software(), vorgaben: Vec::new() };
+    if neue_glut(&auf).is_err() {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    }
+    let kopf = textur_szene(1, 512, 0.25, "weiss");
+    let drei = format!("{}teigling_muster 2 512 512 -> U\nteigling_muster 2 1024 1024 -> V\n", kopf.strip_suffix("bild\n").unwrap());
+    let bild = |t: &str| {
+        let mut g = neue_glut(&auf).unwrap();
+        let px = rendere(&mut g, t, &auf).unwrap().pop().unwrap().1;
+        (px, g.textur_speicher())
+    };
+    let (eins, voll) = bild(&format!("{drei}bild\n"));
+    assert_eq!(voll.bilder, 3);
+    // 1024 und die letzte 512er Schicht frei: gleiches Bild, die 1024er Klasse ist ganz weg
+    let (zwei, sp) = bild(&format!("{drei}bild\nbildchen_entlade V\nbildchen_entlade U\nbild\n"));
+    assert_eq!(sp.bilder, 1);
+    assert!(sp.vram_bytes <= 2 * 1_398_100 && sp.nutz_bytes < voll.nutz_bytes, "{:?} → {:?}", voll, sp);
+    assert!(eins == zwei, "Das bleibende Bild hat sich geändert");
+    // die erste Schicht frei und neu belegt: U behält seine Schicht, das neue Bild zeigt sich selbst
+    let (u, _) = bild(&format!("{drei}setze_zahl b B_BILD U\nbild\n"));
+    let (tausch, sp) = bild(&format!("{drei}bild\nsetze_zahl b B_BILD U\nbildchen_entlade T\nbild\nteigling_muster 1 512 512 -> W\nbild\n"));
+    assert!(u == tausch, "U hat sich geändert");
+    assert_eq!(sp.bilder, 3);
+    let (w, _) = bild(&format!("{drei}bild\nbildchen_entlade T\nteigling_muster 1 512 512 -> W\nsetze_zahl b B_BILD W\nbild\n"));
+    assert!(eins == w, "Das neue Bild in der freien Schicht stimmt nicht");
+    // nichts mehr da: kein Grafikspeicher für eigene Texturen
+    let (_, sp) = bild(&format!("{drei}bild\nbildchen_entlade T\nbildchen_entlade U\nbildchen_entlade V\nbild\n"));
+    assert_eq!((sp.bilder, sp.nutz_bytes, sp.vram_bytes), (0, 0, 0));
+}
+
+/// Streu trägt die Schicht ihrer Textur fest in der Glut: Nach dem Entladen darf sie weder das Bild zeigen, das die Schicht
+/// übernimmt, noch über ein geschrumpftes Array hinausgreifen – auch ohne Takt zwischen Freigabe und Bild (K-219).
+#[test]
+fn streu_mit_entladenem_bild_zeichnet_ohne_textur() {
+    let auf = Aufruf { bilder: None, groesse: (320, 180), glut: software(), vorgaben: Vec::new() };
+    if neue_glut(&auf).is_err() {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    }
+    let szene = "welt_neu 320 180 \"T\"\nwelt_hintergrund \"#000000\"\ntyp_nummer \"Belag\" -> T_B\ntyp_nummer \"Streu\" -> T_S\n\
+feld_nummer T_B \"bild\" -> B_BILD\nfeld_nummer T_S \"form\" -> S_FORM\nfeld_nummer T_S \"belag\" -> S_BELAG\nfeld_nummer T_S \"anzahl\" -> S_N\n\
+feld_nummer T_S \"breite\" -> S_B\nfeld_nummer T_S \"tiefe\" -> S_T\nfeld_nummer T_S \"saat\" -> S_SAAT\nform_grund 1 0 0 -> W\n\
+teigling_muster 1 128 128 -> A\nteigling_muster 2 128 128 -> B\nteil_neu 3 -> tb\nkomp_neu T_B -> b\nkomp_haenge b tb\n\
+teil_neu 3 -> ts\nkomp_neu T_S -> s\nsetze_zahl s S_FORM W\nsetze_zahl s S_BELAG tb\nsetze_zahl s S_N 12\nsetze_zahl s S_B 4\nsetze_zahl s S_T 4\n\
+setze_zahl s S_SAAT 5\nkomp_haenge s ts\nteil_lage 1 0 3 6\nteil_schaue 1 0 0 0\n";
+    let bild = |t: &str| {
+        let mut g = neue_glut(&auf).unwrap();
+        rendere(&mut g, &format!("{szene}{t}"), &auf).unwrap().pop().unwrap().1
+    };
+    let ohne = bild("takt\nbild\n");
+    assert!(ohne.chunks_exact(4).any(|p| p[..3] != [0, 0, 0]), "Die Streu ist nicht im Bild");
+    for x in ["A", "B"] {
+        let mit = bild(&format!("setze_zahl b B_BILD {x}\ntakt\nbild\n"));
+        assert!(mit != ohne, "Das Bild {x} ist nicht zu sehen");
+        // A: Lücke, die das neue Bild füllt; B: letzte Schicht, das Array schrumpft
+        for neu in ["", "teigling_muster 3 128 128 -> C\n"] {
+            let danach = bild(&format!("setze_zahl b B_BILD {x}\ntakt\nbild\nbildchen_entlade {x}\n{neu}bild\n"));
+            assert!(danach == ohne, "Streu mit entladenem Bild {x} (danach geladen: {:?}) zeigt noch eine Textur", !neu.is_empty());
+        }
+    }
+}
+
 #[test]
 fn textur_mit_unbekanntem_format_ist_ein_fehler() {
     let Ok(mut g) = neue_glut(&Aufruf { bilder: None, groesse: (64, 64), glut: software(), vorgaben: Vec::new() }) else {

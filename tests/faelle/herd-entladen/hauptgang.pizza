@@ -1,0 +1,31 @@
+// Ordner-Fall (K-219): Bildchen und Modelle wieder freigeben – entlade() gibt Kern- und Grafikspeicher frei, die Größe bleibt
+// abfragbar, Teile daraus zeichnen nichts mehr, laden() mit demselben Pfad liefert ein neues Objekt.
+Herd herd = neu Herd("Entladen", breite: 160, hoehe: 90);
+Bildchen b = Bildchen.laden("bilder/kachel.png");
+Modell m = Modell.laden("modelle/farben.glb");
+Teil flach = herd.bild(b, 80, 45);
+herd.raum(0, 0, 4).mit(neu Kamera());
+Teil raum = herd.modell(m, 0, 0, 0);
+salami nr = 0;
+Modell m2 = karton;
+herd.backe(() -> {
+    nr += 1;
+    falls (nr == 1) {
+        Bote.sage(b.entlade() + " " + m.entlade());
+        Bote.sage(b.entlade() + " " + m.entlade());        // zweimal ist kein Fehler
+        Bote.sage(b + " " + b.breite() + " " + m + " " + m.breite().runden(3) + " " + m.namen());
+        probier { flach.bild().setzeBildchen(b); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+        probier { herd.modell(m); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+        raum.kopie().setzeLage(1, 0, 0);
+    }
+    falls (nr == 2) {
+        gebacken Bildchen b2 = Bildchen.laden("bilder/kachel.png");
+        m2 = Modell.laden("modelle/farben.glb");
+        Bote.sage((b2 == b) + " " + (m2 == m) + " " + (Bildchen.laden("bilder/kachel.png") == b2) + " " + (b2.id() > b.id()));
+        flach.bild().setzeBildchen(b2);
+        herd.modell(m2, 0, 0, 0);
+    }
+    falls (nr == 3) { herd.schliesse(); }
+});
+gebacken Bildchen klein = neu Bildchen(["rg", "gr"]);
+Bote.sage(klein.entlade() + " " + klein);

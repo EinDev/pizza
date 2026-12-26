@@ -117,6 +117,7 @@ const AUFZEICHNEN = {
     fs.writeFileSync(p, u8().slice(a[0], a[0] + a[1]));
     return [JSON.stringify(p)];
   },
+  bildchen_entlade: (a) => [I(a[0])], modell_entlade: (a) => [I(a[0])],
   modell_teil: (a) => [I(a[0]), F(a[1]), F(a[2]), F(a[3])],
 };
 const UMBENANNT = { bildchen_teigling: 'teigling_datei', modell_teig: 'modell_datei' };

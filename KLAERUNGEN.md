@@ -3427,3 +3427,13 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - **Abschalten:** `"aufraeumen": false` in `pizza.json`, JS-Option `aufraeumen: 2`, nativer Host `PIZZA_AUFRAEUMEN=2`. Stufe 1 räumt nach jedem Bild auf und überschreibt Freies (Probe für Tests).
 - **Betroffen:** WASM.md §2, HOST-ABI.md §2/§3, PROJEKTE.md §1.2, IR.md, `laufzeit/src/{muell,kehren}.rs`, `host/src/kehren.rs`. **Status:** umgesetzt.
 
+### K-219 Herd: Bilder und Modelle wieder freigeben
+- **Frage:** Geladene Bilder und Modelle blieben bis zum Programmende im Kern und auf der Grafikkarte. Ein Vorspann mit großen Bildern belegt so im ganzen Spiel Speicher.
+- **Entscheidung:** `bildchen.entlade()` und `modell.entlade()`, von Hand. Kein Zählen von Verweisen: Teile, Beläge und Kopien halten nur IDs, und wann ein Bild wirklich nicht mehr
+  gebraucht wird, weiß das Programm.
+- **IDs** bleiben vergeben und werden nie neu benutzt (sonst zeigte ein altes Teil plötzlich ein fremdes Bild). Eine freigegebene ID zeichnet nichts und ist kein Fehler; nur neu setzen
+  oder `herd.modell` damit wirft (Kern-Code 68).
+- **Bildpaket:** Abschnitt `ENTLADEN = 6`, nur wenn etwas frei wurde; Programme ohne `entlade()` senden dieselben Bytes wie zuvor. Der Szenen-Hash enthält die Freigabe.
+- **Glut:** Eine Schicht behält ihre Nummer, weil `STREU`-Instanzen sie fest tragen. Deshalb schrumpft ein Array nur am Ende; Lücken füllt das nächste Bild derselben Größenklasse.
+- **Streu:** Der Kern baut Streu, deren Belag ein freigegebenes Bild benutzte, sofort beim `entlade()` neu und sendet sie im nächsten Bildpaket – nicht erst im nächsten Takt. Sonst
+  zeigte sie das Bild, das ihre alte Schicht übernimmt.

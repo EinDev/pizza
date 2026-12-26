@@ -1969,7 +1969,7 @@ Die Szene lebt in der Engine (Herd-Kern, Rust); Interpreter und Wasm-Laufzeit si
 | `Teil` | – (nur über Fabriken, `kopie()`) | §18.4 |
 | `Form` | `(punkte, dreiecke, glatt: nein)` | `id()`; statisch `Form.wuerfel()`, `Form.kugel(teile: 24)`, `Form.zylinder(teile: 32)`, `Form.kegel(teile: 32)`, `Form.ebene()`, `Form.ring(dicke: 0.3, teile: 32)` |
 | `Bildchen` | `(zeilen, farben: karton)` | `breite()`, `hoehe()`, `id()` |
-| `Modell` | – (nur `Modell.laden(pfad)`, H-K16) | `namen()`, `folgen()` → `Blech<margherita>`, `belaege()` → `Blech<Teil>`, `breite()`, `hoehe()`, `tiefe()` (§18.5 „Modelle“) |
+| `Modell` | – (nur `Modell.laden(pfad)`, H-K16) | `namen()`, `folgen()` → `Blech<margherita>`, `belaege()` → `Blech<Teil>`, `breite()`, `hoehe()`, `tiefe()`, `entlade()` (§18.5 „Modelle“) |
 | Komponenten | `(feld: wert, …)` | generisch aus dem Schema (§18.4), Liste §18.6 |
 | `Kniff` | – (Rohling; nur `erbt Kniff`) | `teil()`; überschreibbar `start()`, `takt()`, `beimBetreten(Teil anderes)`, `beimVerlassen(Teil anderes)`, `beimKlick()`, `beimEntfernen()` (§18.4 „Kniffe“, K-152) |
 
@@ -2158,6 +2158,12 @@ Schema und ist eine eingebaute Klasse:
   Bild-Endung (`.png`/`.jpg`/`.jpeg`) hat keinen Teigling und ist ebenso „kein lesbares Bild“. Ein fehlgeschlagenes Laden verbraucht
   keine ID und wird beim nächsten Aufruf wiederholt. In Stücken einer `brigade`
   wirft es wie alle Herd-Methoden; für die Herd-Erkennung vor dem Start zählt `Bildchen.…` wie `neu Bildchen`.
+- **Freigeben (K-219):** `bildchen.entlade()` und `modell.entlade()` → karton geben den Speicher im Kern und auf der Grafikkarte frei
+  (Pixel samt Mipmaps; beim Modell Netze, Haut und Bilder – ein Bild, das ein anderes geladenes Modell noch braucht, bleibt). Zweimal
+  ist kein Fehler. Was es noch benutzt, bleibt in der Szene und zeichnet ohne: ein `Bild` nichts, ein `Koerper` ohne Textur, ein Teil
+  aus dem Modell nichts (es stößt auch nicht mehr an), eine `Streu` ihre Punkte ohne das Bild. Größe, Namen und Maße bleiben abfragbar. Neu setzen oder `herd.modell(m)` →
+  `LaufzeitAnanas: Das Bildchen ist entladen – lade es neu.` bzw. `Das Modell …`. `laden()` mit demselben Pfad lädt danach neu und
+  liefert ein neues Objekt (neue ID). Ein Bildchen aus Text behält seinen Platz im gemeinsamen Atlas. Die Datei in der Kiste bleibt.
 - **Vorbacken:** PNG/JPEG sind nur Eingabe. Vor dem Start wird **jedes** Bild der Kiste zu einem **Teigling** vorgebacken (RGBA8 nicht
   vormultipliziert + Mipmaps, festes Format und Rechenwege, K-147) – mit demselben Vorbacker `teigling.wasm` in allen Motoren, daher
   bitgleich; ob aus einem Cache oder neu, ändert nie das Ergebnis. Text-Bildchen bleiben unverändert (Atlas, ≤ 256 × 256).

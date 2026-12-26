@@ -339,6 +339,7 @@ const HERD_BILDCHEN_M = herdTab({
   'breite': function (b) { return b.breite; },
   'hoehe': function (b) { return b.hoehe; },
   'id': function (b) { return b.id; },
+  'entlade': function (b) { return this.herdEntlade(b, this.bildPfade, this.hk.e.bildchen_entlade); },   // K-219
   'alsText': function (b) { return this.text(b); }
 });
 // statisch: Bildchen.laden(pfad) – PNG/JPEG aus der Kiste als eigene Textur (SPEC §18.5, K-145)
@@ -357,6 +358,7 @@ const HERD_MODELL_M = herdTab({
   'breite': function (m) { return this.herdF(this.hk.e.modell_info(m.id, 4)); },
   'hoehe': function (m) { return this.herdF(this.hk.e.modell_info(m.id, 5)); },
   'tiefe': function (m) { return this.herdF(this.hk.e.modell_info(m.id, 6)); },
+  'entlade': function (m) { return this.herdEntlade(m, this.modellPfade, this.hk.e.modell_entlade); },   // K-219
   'alsText': function (m) { return this.text(m); }
 });
 // statisch: Modell.laden(pfad) – glTF aus der Kiste (SPEC §18.5, K-161)

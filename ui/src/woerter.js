@@ -182,7 +182,7 @@ MITGLIEDER.Form = ["wuerfel", "kugel", "zylinder", "kegel", "ebene", "ring"];
 MITGLIEDER.Bildchen = ["laden"];   // SPEC §18.5 (PD2)
 MITGLIEDER.Modell = ["laden"];     // SPEC §18.5 (H-K16)
 /** Methoden eines Modells (H-K16): Knotennamen, Folgen, Beläge, Hülle. Teil-Methode finde(name) kommt aus dem Schema. */
-export const MODELL_METHODEN = ["namen", "folgen", "belaege", "breite", "hoehe", "tiefe"];
+export const MODELL_METHODEN = ["namen", "folgen", "belaege", "breite", "hoehe", "tiefe", "entlade"];
 /** Kniff (H-K13): Basisklasse `erbt Kniff`, `teil()` und die überschreibbaren Rückrufe. */
 export const KNIFF_METHODEN = ["teil", "start", "takt", "beimBetreten", "beimVerlassen", "beimKlick", "beimEntfernen"];
 TYPEN.add("Kniff");

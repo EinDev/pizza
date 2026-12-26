@@ -24,6 +24,10 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 - Katzenrätsel für dich allein oder ein ganzes Rudel (`#app=beispiel/meowqueens`): Bretter von 6 × 6 bis 12 × 12 in vier Stufen mit
   eindeutiger Lösung, Hinweise mit Begründung, Klänge, Räume zum Mitspielen, Zuschauen und Plaudern, eigene Telefon-Ansicht.
 
+### Neu – Herd: Bilder und Modelle freigeben (K-219)
+
+- `bildchen.entlade()` und `modell.entlade()` geben den Speicher wieder her, etwa nach einem Vorspann. Mit `laden()` kommen sie zurück.
+
 ### Neu – Herd: Zoomen mit zwei Fingern (K-210)
 
 - Zwei Finger auf- und zuziehen kommt im Playground, in der Android-App und im Fenster unter Windows und Linux als `herd.mausrad()` an, mit der Maus in der Mitte der Finger.
