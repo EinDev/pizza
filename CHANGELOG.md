@@ -32,6 +32,10 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
 - `bildchen.entlade()` und `modell.entlade()` geben den Speicher wieder her, etwa nach einem Vorspann. Mit `laden()` kommen sie zurück.
 
+### Behoben – Android: Knacken nach sehr kurzer Pause
+
+- Kam eine App genau in dem Augenblick zurück, in dem ihr Tonausgang zuging, war ein Knacken zu hören.
+
 ### Neu – Herd: Zoomen mit zwei Fingern (K-210)
 
 - Zwei Finger auf- und zuziehen kommt im Playground, in der Android-App und im Fenster unter Windows und Linux als `herd.mausrad()` an, mit der Maus in der Mitte der Finger.

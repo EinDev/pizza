@@ -657,7 +657,7 @@ impl Wiedergabe {
         };
         let Some(z) = &self.zulauf else { return };
         z.leere_in(&mut m);
-        let halt = self.soll_ruhen();
+        let halt = self.soll_ruhen() || z.schliesst.load(Ordering::Acquire);
         let still = |m: &Mischer| halt && m.blende.ist == 0.0;
         if still(&m) {
             puf.fill(0.0);

@@ -122,5 +122,6 @@ e2e("Stammtisch: Dienst nicht da – W0105, Status zu, das Programm läuft weite
   await setzeCode(page, PROGRAMM("Anna")); await backe(page);
   await warte(page, "status", "verbindet karton");
   await warte(page, "status", "zu karton");
-  assert.match(await page.$eval("#konsole-inhalt", (k) => k.innerText), /W0105: Kein Stammtisch verfügbar/);
+  // Den Status malt die Seite sofort, die Konsole erst mit dem nächsten Bild
+  await page.waitForFunction(() => /W0105: Kein Stammtisch verfügbar/.test(document.getElementById("konsole-inhalt").innerText), { timeout: zeit(5000) });
 });
