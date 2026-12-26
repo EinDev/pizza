@@ -1,0 +1,53 @@
+#! bild 2 groesse 1280x720
+# K-222-Referenzbild 2D: `Bild` mit Zusatz – glatt vergrößert (eigene Textur und Atlas), Schwellenmaske bei drei Ständen mit und ohne
+# Saum, Tusche, gebrochener Ausschnitt, gedrehtes Stück mit weichem Rand, daneben ein Bild ohne Zusatz (pixelscharf wie immer).
+# Spielfeld 640 × 360, gerendert in 1280 × 720.
+vorgabe TAKTE 2
+welt_neu 640 360 "Maske"
+welt_hintergrund "#f4efe2"
+typ_nummer "Bild" -> T
+feld_nummer T "bildchen" -> F_B
+feld_nummer T "groesse" -> F_G
+feld_nummer T "farbe" -> F_F
+feld_nummer T "ausschnitt" -> F_A
+feld_nummer T "glatt" -> F_GL
+feld_nummer T "maske" -> F_M
+feld_nummer T "maskeAusschnitt" -> F_MA
+feld_nummer T "stand" -> F_ST
+feld_nummer T "saum" -> F_SA
+feld_nummer T "tusche" -> F_T
+teigling_muster 2 64 64 -> PIZZA
+bildchen_neu ["0123", "1234", "2345", "3456"] ["0","#000000","1","#2a2a2a","2","#555555","3","#808080","4","#aaaaaa","5","#d4d4d4","6","#ffffff"] -> KARTE
+bildchen_neu ["..tt..", ".tttt.", "ttwwtt", "ttwwtt", ".tttt.", "..tt.."] [] -> ATLAS
+# oben: ohne Zusatz, glatt, Atlas glatt, Tusche
+wiederhole 4 i
+  teil_neu 2 -> p
+  teil_lage p (90 + i * 150) 90 0
+  komp_neu T -> b
+  setze_zahl b F_B (PIZZA + (ATLAS - PIZZA) * (boden(i / 2) - boden(i / 3)))
+  setze_zahl b F_G (2 + 19 * (boden(i / 2) - boden(i / 3)))
+  setze_zahl b F_GL (1 - boden((3 - i) / 3))
+  setze_zahl b F_T (boden(i / 3) * 0.8)
+  komp_haenge b p
+ende
+# unten: Stand 0,3 / 0,55 mit Saum, 0,5 ohne Saum, gedrehtes Stück mit Ausschnitt und halber Karte
+wiederhole 4 i
+  teil_neu 2 -> p
+  teil_lage p (90 + i * 150) 265 0
+  teil_setze p 4 (boden(i / 3) * 20)
+  komp_neu T -> b
+  setze_zahl b F_B PIZZA
+  setze_zahl b F_G 2
+  setze_zahl b F_GL 1
+  setze_zahl b F_M KARTE
+  setze_zahl b F_ST (0.3 + 0.25 * i - 0.3 * boden(i / 2))
+  setze_zahl b F_SA (0.3 * (1 - boden(i / 2) + boden(i / 3)))
+  komp_haenge b p
+ende
+setze_zahlen b F_A [8.5,12.25,44.75,40]
+setze_zahlen b F_MA [0,0,2.5,4]
+setze_zahl b F_ST 0.6
+wiederhole TAKTE i
+  takt
+  bild
+ende

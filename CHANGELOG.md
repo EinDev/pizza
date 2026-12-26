@@ -28,6 +28,10 @@ Veröffentlichung in einem Schritt umgestellt (wie beim Wechsel auf 3.1).
 
 - EXE, APK und Modul werden kleiner, und ein Programm braucht im Betrieb weniger Speicher. Neu gebaute Programme brauchen den passenden Host.
 
+### Neu – Herd: Bilder weich vergrößern, ausschneiden und malen lassen (K-222)
+
+- `Bild` kennt `glatt`, `ausschnitt`, `maske` mit `stand` und `saum` sowie `tusche`. Damit zeichnet sich ein Bild Strich für Strich, Farbe läuft ein, eine Blende wischt weich.
+
 ### Besser – Herd: Große Bilder und Modelle brauchen beim Laden viel weniger Speicher (K-220)
 
 - Bisher lag alles bis zu viermal zugleich im Speicher. Ein Modell mit 37 MiB Bildern kostet beim Laden jetzt rund 76 statt 238 MiB.

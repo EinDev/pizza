@@ -3452,3 +3452,11 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
   weniger als ein Achtel, bleibt der Teig roh; rohe Teige nimmt der Kern weiter an.
 - **Warum LZ4:** Der Kern entpackt nativ und ohne neue Abhängigkeit, 40 Zeilen; gleiche Eingabe ergibt gleiche Bytes. Klänge bleiben roh, sie gewinnen kaum etwas.
 - **Unverändert:** Teigmenge (P0020 zählt weiter roh), Zwischenspeicher, Interpreter, Szene, Bildpaket. Ein Host vor diesem Stand kennt die Packung nicht und meldet das Bild als unlesbar.
+
+### K-222 Herd: `Bild` mit Ausschnitt, Maske, Saum und Tusche
+- **Frage:** Ein gemalter Vorspann soll Strich für Strich und mit laufenden Farbrändern erscheinen, in voller Auflösung. Über Flächen im Raum mit `Belag.schwelle` ging das nur mit harten
+  Kanten, und die Farbkurve der 3D-Darstellung verschob die Töne.
+- **Entscheidung:** Alles am 2D-Teil `Bild`; 2D wird nach der 3D-Darstellung unverändert in sRGB gezeichnet. Die Maske ist ein zweites Bildchen, je Takt ändert sich nur eine Zahl (`stand`).
+- **Weiche Stufe** statt gerader: Bei schmalem Saum wirkt der Rand sonst wie eine Linie. `stand` · (1 + `saum`), damit bei 1 auch Weiß ganz deckt; ab 1 entfällt die Maske ganz.
+- **`tusche`** erspart ein zweites Bild: dasselbe geladene Bildchen einmal als Linien, einmal in Farbe.
+- **Kosten:** Der längere Shader läuft nur in Bildern, in denen ihn ein `Bild` braucht (eigene Pipeline). Programme ohne die neuen Felder senden dieselben Bytes wie zuvor.

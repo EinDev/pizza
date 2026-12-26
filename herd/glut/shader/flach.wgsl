@@ -30,8 +30,7 @@ struct AusFlach {
     @location(6) @interpolate(flat) uvbox: vec4<f32>,
 }
 
-@vertex
-fn vs_flach(e: EinFlach) -> AusFlach {
+fn flach_ecke(e: EinFlach) -> AusFlach {
     let c = viereck_ecke(e.ecke);
     let art = e.art & 255u;
     let m = mat2x2<f32>(e.m.xy, e.m.zw);
@@ -61,6 +60,11 @@ fn vs_flach(e: EinFlach) -> AusFlach {
     a.art = vec3<u32>(e.art & 255u, (e.art >> 8u) & 65535u, e.art >> 24u);
     a.uvbox = uvbox;
     return a;
+}
+
+@vertex
+fn vs_flach(e: EinFlach) -> AusFlach {
+    return flach_ecke(e);
 }
 
 struct DreieckEcke {
@@ -122,8 +126,8 @@ fn abstand_rechteck(q: vec2<f32>, h: vec2<f32>, r: f32) -> f32 {
     return length(max(d, vec2<f32>(0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
-@fragment
-fn fs_flach(a: AusFlach) -> @location(0) vec4<f32> {
+// Farbe einer Instanz (Deckkraft 0 = nichts). Nur im gleichförmigen Kontrollfluss rufen: rechnet Ableitungen.
+fn flach_farbe(a: AusFlach) -> vec4<f32> {
     let art = a.art.x;
     let seite = i32(a.art.y);
     // Abstand zur Form (Spielfeld… lokale Einheiten); Ableitungen nur hier oben (gleichförmiger Kontrollfluss)
@@ -157,14 +161,156 @@ fn fs_flach(a: AusFlach) -> @location(0) vec4<f32> {
         f = f * bild;
     } else if (art == 6u) {
         let k = a.art.z >> 5u;
-        if (k > 4u) {
-            discard;
-        }
-        f = f * eigen_abtasten(k, seite, a.uv, a.uvbox, lambda);
+        // unbekannte Textur: nichts
+        f = select(f * eigen_abtasten(min(k, 4u), seite, a.uv, a.uvbox, lambda), vec4<f32>(0.0), k > 4u);
     } else if (art == 4u) {
         f.a = f.a * deck_glyphe;
     } else {
         f.a = f.a * deck_form;
+    }
+    return f;
+}
+
+@fragment
+fn fs_flach(a: AusFlach) -> @location(0) vec4<f32> {
+    let f = flach_farbe(a);
+    if (f.a <= 0.0) {
+        discard;
+    }
+    return f;
+}
+
+// ---- Bilder mit Zusatz (Abschnitt ZUSATZ2D, K-222): weich vergrößert, Schwellenmaske, Tusche ----
+// Eigene Pipeline, nur in Bildern mit diesem Abschnitt; Instanzen ohne Zusatz (alles 0) sehen darin aus wie mit fs_flach.
+
+struct EinZusatz {
+    @location(7) maske: vec2<u32>,     // Art und Seite wie EinFlach.art (0 = keine) | Merkmale: Bit 0 glatt, Bits 8–15 Tusche · 255
+    @location(8) uv: vec4<u32>,        // Rechteck in der Maske
+    @location(9) rest: vec4<f32>,      // Bruchteile der Kanten des Bilds (Byte / 255)
+    @location(10) rest_maske: vec4<f32>,
+}
+
+struct AusZusatz {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) lokal: vec2<f32>,
+    @location(1) uv: vec4<f32>,        // Bild xy, Maske zw
+    @location(2) @interpolate(flat) h: vec2<f32>,
+    @location(3) @interpolate(flat) p: vec4<f32>,   // Rundung, Umriss (Maske: Stand, Saum), glatt, Tusche
+    @location(4) @interpolate(flat) farbe: vec4<f32>,
+    @location(5) @interpolate(flat) art: vec3<u32>,
+    @location(6) @interpolate(flat) uvbox: vec4<f32>,
+    @location(7) @interpolate(flat) maske: vec3<u32>,
+    @location(8) @interpolate(flat) maske_box: vec4<f32>,
+}
+
+@vertex
+fn vs_flach_zusatz(e: EinFlach, z: EinZusatz) -> AusZusatz {
+    let b = flach_ecke(e);
+    let art = e.art & 255u;
+    let bild = art == 3u || art == 6u;
+    let glatt = bild && (z.maske.y & 1u) != 0u;
+    var a: AusZusatz;
+    a.pos = b.pos;
+    a.lokal = b.lokal;
+    a.h = b.h;
+    a.p = vec4<f32>(b.p, select(0.0, 1.0, glatt), select(0.0, f32((z.maske.y >> 8u) & 255u) / 255.0, bild));
+    a.farbe = b.farbe;
+    a.art = b.art;
+    a.uvbox = b.uvbox;
+    a.uv = vec4<f32>(b.uv, 0.0, 0.0);
+    a.maske = vec3<u32>(z.maske.x & 255u, (z.maske.x >> 8u) & 65535u, z.maske.x >> 24u);
+    a.maske_box = vec4<f32>(z.uv) + z.rest_maske * (255.0 / 256.0);
+    if (bild) {
+        // Ein glattes Bild ist auch am Rand glatt: ein Gerätepixel mehr, damit gedrehte und halb versetzte Kanten auslaufen
+        let px = max(1.0, 1.0 / max(ansicht.a.x, 0.0001));
+        let je = vec2<f32>(px / max(length(e.m.xy), 0.000001), px / max(length(e.m.zw), 0.000001));
+        let lokal = viereck_ecke(e.ecke) * (e.h + select(vec2<f32>(0.0), je, glatt));
+        let feld = mat2x2<f32>(e.m.xy, e.m.zw) * lokal + e.t;
+        a.pos = vec4<f32>(feld.x * szene.feld.z * 2.0 - 1.0, 1.0 - feld.y * szene.feld.w * 2.0, 0.0, 1.0);
+        a.lokal = lokal;
+        a.uvbox = b.uvbox + z.rest * (255.0 / 256.0);
+        let teil = lokal / max(e.h, vec2<f32>(0.000001)) * 0.5 + vec2<f32>(0.5);
+        a.uv = vec4<f32>(a.uvbox.xy + (a.uvbox.zw - a.uvbox.xy) * teil, a.maske_box.xy + (a.maske_box.zw - a.maske_box.xy) * teil);
+    }
+    return a;
+}
+
+// Bildpunkt (nicht vormultipliziert) aus Atlas (Art 3) oder eigener Textur (Art 6) am Punkt `p`, geklemmt auf `box`
+fn bild_probe(art: vec3<u32>, p: vec2<f32>, box: vec4<f32>, lambda: f32, glatt: bool) -> vec4<f32> {
+    let seite = i32(art.y);
+    // Mitten der äußersten Texel: Nachbarn auf demselben Blatt scheinen nicht herein
+    let q = clamp(p, box.xy + vec2<f32>(0.5), max(box.zw - vec2<f32>(0.5), box.xy + vec2<f32>(0.5)));
+    if (art.x == 6u) {
+        let k = art.z >> 5u;
+        if (k > 4u) {
+            return vec4<f32>(0.0);
+        }
+        if (glatt && lambda <= 0.0625) {
+            let c = eigen_probe(k, q / f32(128u << k), seite, 0.0);
+            return vec4<f32>(c.rgb / max(c.a, 1.0 / 512.0), c.a);
+        }
+        return eigen_abtasten(k, seite, p, vec4<f32>(floor(box.xy), ceil(box.zw)), lambda);
+    }
+    if (art.x != 3u) {
+        return vec4<f32>(0.0);
+    }
+    let unten = vec2<i32>(floor(box.xy));
+    let oben = max(vec2<i32>(ceil(box.zw)) - vec2<i32>(1), unten);
+    if (!glatt) {
+        return textureLoad(atlas, clamp(vec2<i32>(floor(p)), unten, oben), seite, 0);
+    }
+    let o = vec2<i32>(floor(q - vec2<f32>(0.5)));
+    let t = q - vec2<f32>(0.5) - vec2<f32>(o);
+    var c = vec4<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let d = vec2<i32>(i & 1, i >> 1u);
+        let x = textureLoad(atlas, clamp(o + d, unten, oben), seite, 0);
+        let g = select(1.0 - t.x, t.x, d.x == 1) * select(1.0 - t.y, t.y, d.y == 1);
+        c += vec4<f32>(x.rgb * x.a, x.a) * g;
+    }
+    return vec4<f32>(c.rgb / max(c.a, 1.0 / 512.0), c.a);
+}
+
+fn helligkeit(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+@fragment
+fn fs_flach_zusatz(a: AusZusatz) -> @location(0) vec4<f32> {
+    // Ableitungen zuerst (gleichförmiger Kontrollfluss)
+    let lambda = eigen_lambda(a.uv.xy);
+    let lambda_maske = eigen_lambda(a.uv.zw);
+    // Deckung je Achse: An einer Kante genau zwischen zwei Pixeln bleibt der Rand hart
+    let achsen = clamp(vec2<f32>(0.5) + (a.h - abs(a.lokal)) / max(fwidth(a.lokal), vec2<f32>(0.00001)), vec2<f32>(0.0), vec2<f32>(1.0));
+    let rand = achsen.x * achsen.y;
+    let m = bild_probe(a.maske, a.uv.zw, a.maske_box, lambda_maske, true);
+    let zeit = helligkeit(m.rgb) * m.a;
+    // auch ohne Saum läuft die Kante über etwa ein Pixel aus; an Sprüngen der Karte nicht breiter
+    let weich = max(a.p.y, clamp(fwidth(zeit), 1.0 / 255.0, 0.25));
+    var b: AusFlach;
+    b.pos = a.pos;
+    b.lokal = a.lokal;
+    b.uv = a.uv.xy;
+    b.h = a.h;
+    b.p = a.p.xy;
+    b.farbe = a.farbe;
+    b.art = a.art;
+    b.uvbox = a.uvbox;
+    var f = flach_farbe(b);
+    if (a.art.x == 3u || a.art.x == 6u) {
+        let glatt = a.p.z > 0.5;
+        var c = bild_probe(a.art, a.uv.xy, a.uvbox, lambda, glatt);
+        if (glatt) {
+            c.a = c.a * rand;
+        }
+        if (a.p.w > 0.0) {
+            let hell = helligkeit(c.rgb);
+            c = vec4<f32>(vec3<f32>(min(hell, a.p.w * 0.75)), c.a * clamp((a.p.w - hell) / (a.p.w * 0.6), 0.0, 1.0));
+        }
+        if (a.maske.x != 0u) {
+            c.a = c.a * smoothstep(0.0, 1.0, (a.p.x * (1.0 + weich) - zeit) / weich);
+        }
+        f = a.farbe * c;
     }
     if (f.a <= 0.0) {
         discard;

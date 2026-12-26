@@ -1,0 +1,8 @@
+[] nein karton [] 1 0 0
+Bild.stand muss zwischen 0 und 1 liegen, nicht 1.5.
+Bild.saum muss zwischen 0 und 1 liegen, nicht -0.1.
+Bild.tusche muss zwischen 0 und 1 liegen, nicht 2.
+Bild.maske braucht ein Bildchen, nicht "x".
+Bild.ausschnitt braucht ein Blech aus Zahlen, nicht [1, a].
+Bild.ausschnitt muss mindestens 0 sein, nicht -1.
+[0.5, 0, 2.25, 4] ja 0.5
