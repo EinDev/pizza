@@ -135,9 +135,9 @@ Projekte (ein Modul, HOST-ABI v2) – Interpreter, Wasm und nativer Host bitglei
 - **Textdateien** sind UTF-8; der Lader ersetzt `\r\n` durch `\n` (einzelnes `\r` und ein BOM bleiben) – in jedem Motor, damit
   `Kiste`, Hashes und Teilen unter Windows dieselben Bytes sehen wie im Browser. Kommt eine Textdatei (nach Endung) als Bytes, wird
   sie streng dekodiert; ungültig → `PizzaFehler P0015: <pfad> ist kein gültiger UTF-8-Text.`
-- **Grenzen des Laders** (ohne `pruefung/`): ≤ 100 Dateien, je Datei ≤ 2 MiB, `.pizza` ≤ 512 KiB, zusammen ≤ 8 MiB →
+- **Grenzen des Laders** (ohne `pruefung/`): ≤ 200 Dateien, je Datei ≤ 2 MiB, `.pizza` ≤ 512 KiB, zusammen ≤ 20 MiB →
   `PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (<Grund>).` mit `<Grund>` ∈ `101 Dateien, höchstens 100` ·
-  `<pfad> hat 2,5 MB, höchstens 2 MB` · `<pfad> hat 601 KB, höchstens 512 KB` · `zusammen 8,4 MB, höchstens 8 MB`
+  `<pfad> hat 2,5 MB, höchstens 2 MB` · `<pfad> hat 601 KB, höchstens 512 KB` · `zusammen 21,4 MB, höchstens 20 MB`
   (KB = Bytes / 1024, MB = Bytes / 1 048 576, je **aufgerundet** auf eine ganze Zahl bzw. eine Nachkommastelle, Dezimalkomma).
   Bilder: §18.5.
 

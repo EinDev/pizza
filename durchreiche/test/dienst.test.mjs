@@ -191,7 +191,7 @@ test("Blob-PUT: Hash wird geprüft, Größe begrenzt, vorhanden = 200, Typen 415
   assert.equal((await s.anfrage("GET", "/api/gibtsnicht")).status, 404);
   assert.equal((await s.anfrage("POST", "/api/blob/fehlend", { body: "{nein", typ: "application/json" })).status, 422);
   assert.equal((await s.fehlend(["ABC"])).status, 422);
-  assert.equal((await s.fehlend(Array(101).fill("0".repeat(64)))).status, 422);
+  assert.equal((await s.fehlend(Array(201).fill("0".repeat(64)))).status, 422);
 
   // abgebrochener Upload: Content-Length 900, nur 10 Bytes, dann Verbindung weg
   const h = sha256(Buffer.alloc(900, 1));

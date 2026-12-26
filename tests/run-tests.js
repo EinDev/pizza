@@ -284,8 +284,8 @@ function api() {
     const gross = (n) => 'x'.repeat(n);
     gleich(P.projekt.lade({ dateien: { 'hauptgang.pizza': 'x;', 'a.txt': gross(2.5 * 1048576) } }).fehler.text, 'PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (a.txt hat 2,5 MB, höchstens 2 MB).');
     const viel = { 'hauptgang.pizza': 'x;' };
-    for (let i = 0; i < 5; i++) viel['d' + i + '.txt'] = gross(1.75 * 1048576);
-    gleich(P.projekt.lade({ dateien: viel }).fehler.text, 'PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (zusammen 8,8 MB, höchstens 8 MB).');
+    for (let i = 0; i < 12; i++) viel['d' + i + '.txt'] = gross(1.75 * 1048576);
+    gleich(P.projekt.lade({ dateien: viel }).fehler.text, 'PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (zusammen 21,1 MB, höchstens 20 MB).');
     gleich(P.projekt.lade({ dateien: { 'hauptgang.pizza': '// ' + 'ä'.repeat(300 * 1024) } }).fehler.text, 'PizzaFehler P0020: Das Projekt ist zu groß für den Ofen (hauptgang.pizza hat 601 KB, höchstens 512 KB).', 'UTF-8-Bytes zählen');
     // ausDateien: Hauptdatei-Regel, Name, args; Begleitfeld hauptdatei (CLI-Datei, PROJEKTE §1.5) hat Vorrang
     gleich(P.projekt.ausDateien({ 'welt/spiel.pizza': '' }).name, 'spiel');

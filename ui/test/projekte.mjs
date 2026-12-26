@@ -50,14 +50,14 @@ assert.deepEqual(dekodiereText(new Uint8Array([0xff, 0xfe]), "x.txt"), { ok: fal
 
 // ---------- Grenzen (P0020-Gründe) ----------
 assert.equal(pruefeGrenzen({ "a.pizza": "x" }), null);
-const viele = {}; for (let i = 0; i < 101; i++) viele["d" + i + ".txt"] = "";
-assert.equal(pruefeGrenzen(viele), "101 Dateien, höchstens 100");
-viele["pruefung/x.txt"] = "x"; delete viele["d100.txt"];
+const viele = {}; for (let i = 0; i < 201; i++) viele["d" + i + ".txt"] = "";
+assert.equal(pruefeGrenzen(viele), "201 Dateien, höchstens 200");
+viele["pruefung/x.txt"] = "x"; delete viele["d200.txt"];
 assert.equal(pruefeGrenzen(viele), null, "pruefung/ zählt nicht");
 assert.equal(pruefeGrenzen({ "a.pizza": "x".repeat(601 * KIB - 5) }), "a.pizza hat 601 KB, höchstens 512 KB");
 assert.equal(pruefeGrenzen({ "b.png": new Uint8Array(2.5 * MIB) }), "b.png hat 2,5 MB, höchstens 2 MB");
-const gross = {}; for (let i = 0; i < 5; i++) gross["b" + i + ".png"] = new Uint8Array(1.7 * MIB);
-assert.equal(pruefeGrenzen(gross), "zusammen 8,5 MB, höchstens 8 MB");
+const gross = {}; for (let i = 0; i < 12; i++) gross["b" + i + ".png"] = new Uint8Array(1.7 * MIB);
+assert.equal(pruefeGrenzen(gross), "zusammen 20,4 MB, höchstens 20 MB");
 assert.equal(formatGroesse(312 * 1024), "312 KB");
 assert.equal(formatGroesse(5.3 * MIB), "5,3 MB");
 
@@ -336,13 +336,13 @@ async function mitDateien(dateien, extra = {}) {
   const r = await importiereZip(schreibeZip(z.dateien, { ordner: "g" }), "g.zip");
   assert.equal(r.hauptdatei, "start.pizza");
   assert.deepEqual(Object.keys(r.dateien).sort(), ["a.pizza", "pizza.json", "pruefung/fall.txt", "start.pizza"]);
-  // Genau 100 Dateien: die erzeugte pizza.json wäre die 101. – sie entfällt, das ZIP bleibt importierbar
+  // Genau 200 Dateien: die erzeugte pizza.json wäre die 201. – sie entfällt, das ZIP bleibt importierbar
   const hundert = { "hauptgang.pizza": "" };
-  for (let i = 0; i < 99; i++) hundert["t" + i + ".txt"] = "x";
+  for (let i = 0; i < 199; i++) hundert["t" + i + ".txt"] = "x";
   const voll = zipDateien((await mitDateien(hundert)).P);
-  assert.equal(Object.keys(voll.dateien).length, 100);
+  assert.equal(Object.keys(voll.dateien).length, 200);
   assert.equal(voll.hinweis, null);
-  assert.equal(Object.keys((await importiereZip(schreibeZip(voll.dateien, { ordner: "v" }), "v.zip")).dateien).length, 100);
+  assert.equal(Object.keys((await importiereZip(schreibeZip(voll.dateien, { ordner: "v" }), "v.zip")).dateien).length, 200);
   const { "hauptgang.pizza": h, ...rest } = hundert;
   assert.match(zipDateien((await mitDateien({ ...rest, "b.pizza": h, "a.pizza": "" }, { hauptdatei: "b.pizza" })).P).hinweis || "", /„b\.pizza“/);
 }
@@ -556,9 +556,9 @@ assert.match(dataUrl(png), /^data:image\/png;base64,iVBORw0KGgo/);
   // Kopf ok, Inhalt kaputt → Fehler-Teigling → Meldung wie zur Laufzeit
   assert.equal((await vb.vorbacke("k.png", png)).fehler, "k.png ist kein lesbares Bild (PNG oder JPEG).");
   assert.match((await vb.vorbacke("a.png", new Uint8Array([0]))).fehler, /kein lesbares Bild/);
-  const t = await vb.teiglingeFuer({ "a.png": echt, "k.png": png });
-  assert.deepEqual(Object.keys(t).sort(), ["a.png", "k.png"]);
-  assert.ok(await vb.teigmenge(t) > 0);
+  // Für den Lauf braucht ein Bild keinen Teigling mehr (K-223): Der Kern dekodiert die Datei selbst
+  assert.deepEqual(await vb.teiglingeFuer({ "a.png": echt, "k.png": png }), {});
+  assert.ok(await vb.teigmenge({ "a.png": r.teigling }) > 0);
   // ohne Hülle/Wasm (Node ohne DOM): klare Absage statt Absturz
   assert.match((await erstelleVorbacker({ url: null }).vorbacke("a.png", echt)).grund, /Vorbacker/);
   // Modelle (H-K16): Signatur, Vorbacken mit Nachbardateien (.gltf), Cache-Schlüssel modell/1.2, Meldungen wie zur Laufzeit

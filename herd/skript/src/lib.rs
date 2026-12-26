@@ -1089,10 +1089,10 @@ impl Spieler {
             }
             "ressource_hole" => Wert::F(k.ressource_hole(i(0)?, i(1)?)),
             "quelle_datei" => {
-                let (p, neben) = (text(0)?.to_string(), i(1)?);
+                let (p, neben) = (String::from_utf8_lossy(&t(0)?).into_owned(), i(1)?);
                 match std::fs::read(&p) {
                     Ok(b) => Wert::I(k.bildchen_quelle(&b, neben)),
-                    Err(e) => return Err(format!("quelle_datei {}: {}", p, e)),
+                    Err(e) => return fehler(zeile, format!("quelle_datei: {}: {}", p, e)),
                 }
             }
             "bildchen_fertig" => Wert::I(k.bildchen_fertig(i(0)?)),

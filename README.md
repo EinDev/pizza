@@ -78,7 +78,7 @@ Fehler kommen als JSON `{"fehler":"…"}`: 403 (Schlüssel passt nicht), 404 (un
 neuere Version vorhanden, 200 Versionen erreicht), 413 (zu groß), 415 (Body ohne `application/json` bzw. `application/octet-stream` – kein Teilen über fremde
 Formulare), 422 (Manifest/Inhalt ungültig), 429 (Rate-Limit), 502 (Dienst nicht erreichbar), 503 (Teilen nicht eingerichtet),
 507 (Speicher voll). **Rate-Limits** (nginx, je IP; der Dienst zählt dahinter noch einmal): Erstellen/Version/Löschen 10/min
-(Burst 3), Manifest lesen und `fehlend` 60/min (Burst 20), Blob-PUT 240/min (Burst 120), Blob-GET 1200/min (Burst 300).
+(Burst 3), Manifest lesen und `fehlend` 60/min (Burst 20), Blob-PUT 240/min (Burst 240), Blob-GET 1200/min (Burst 600).
 
 **Ablage:** Volume `durchreiche-daten` (`/daten`): `blobs/<ab>/<sha256>`, `links/<Xy>/<id>.json`, `tmp/` (Schreiben über
 tmp → fsync → rename). Ein stündlicher Aufräumlauf löscht abgelaufene Links und Dateien, die kein Link mehr nutzt (frisch
@@ -89,14 +89,14 @@ hochgeladene erst nach 1 h). Kein Datenbankserver.
 | `TEILEN_URL` | pizza | `http://durchreiche:8291` | interner Upstream; leer gesetzt = Teilen aus (`{"teilen":false}`, sonst 503) |
 | `TEILEN_ABLAUF_TAGE` | durchreiche | `90` | Aufbewahrung **ab der letzten Version** (jede neue Version verlängert); `0` = unbegrenzt (`null`), höchstens `36500` (größere Werte werden gekappt) |
 | `TEILEN_SPEICHER_MAX_MB` | durchreiche | `2048` | Speicherdeckel; darüber `507` (Lesen geht weiter) |
-| `TEILEN_MAX_DATEIEN` | durchreiche | `100` | Dateien je Projekt |
+| `TEILEN_MAX_DATEIEN` | durchreiche | `200` | Dateien je Projekt |
 | `TEILEN_MAX_DATEI_BYTES` | durchreiche | `2097152` | Bytes je Datei (nginx deckelt fest auf 2 MiB) |
-| `TEILEN_MAX_PROJEKT_BYTES` | durchreiche | `8388608` | Bytes je Projekt |
+| `TEILEN_MAX_PROJEKT_BYTES` | durchreiche | `20971520` | Bytes je Projekt |
 | `TEILEN_MAX_PIZZA_BYTES` | durchreiche | `524288` | Bytes je `.pizza`-Datei |
 | `TEILEN_MAX_MANIFEST_BYTES` | durchreiche | `65536` | Bytes je Manifest (nginx deckelt fest auf 64 KiB) |
 | `TEILEN_MAX_VERSIONEN` | durchreiche | `200` | Versionen je Link |
 | `TEILEN_LOSE_JE_IP_MB`, `TEILEN_LOSE_ANTEIL_PROZENT`, `TEILEN_NEU_JE_IP_MB` | durchreiche | `32`, `10`, `64` | noch keinem Link zugeordnete Uploads je IP und Stunde · Anteil solcher Uploads am Speicherdeckel · neue Bytes in Links je IP und Stunde |
-| `TEILEN_RATE_SCHREIBEN`, `TEILEN_RATE_LESEN`, `TEILEN_RATE_FEHLEND`, `TEILEN_RATE_BLOB` | durchreiche | `13`, `80`, `80`, `360` | Anfragen je Minute und IP im Dienst (= nginx-Rate + Burst; `0` = aus) |
+| `TEILEN_RATE_SCHREIBEN`, `TEILEN_RATE_LESEN`, `TEILEN_RATE_FEHLEND`, `TEILEN_RATE_BLOB` | durchreiche | `13`, `80`, `80`, `480` | Anfragen je Minute und IP im Dienst (= nginx-Rate + Burst; `0` = aus) |
 
 Die letzten drei Zeilen stehen nicht in `compose.yaml`; wer sie ändern will, ergänzt sie dort beim Dienst `durchreiche`.
 

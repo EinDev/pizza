@@ -1199,7 +1199,7 @@ Kniffe → Bild. Fühler sehen also die Lage nach Physik, Figur und Animation de
   einhalten) wird schon im Vorbacker zum Fehler-Klangteig, ebenso Quellen über 16 MiB – kein Riesen-Puffer im Browser. (3) Erzeuger-
   Exporte `laden(pfad, teig)`, `rate(id)`, `kanaele(id)`; Ereignisse unverändert, Rate und Kanäle gehen nur mit der PCM an die
   Wiedergabe (`onKlang`-Daten, Worker `klang-pcm`, nativ `Mischer`), die auf die Geräterate umrechnet (WebAudio selbst, nativ linear);
-  Stereo ohne Lage bleibt stereo, mit Lage mono. (4) Kein Herd nötig. (5) Die Ladergrenze (2 MiB je Datei, 8 MiB je Projekt) ist im
+  Stereo ohne Lage bleibt stereo, mit Lage mono. (4) Kein Herd nötig. (5) Die Ladergrenze (2 MiB je Datei, 20 MiB je Projekt) ist im
   Alltag enger als die 16 MiB des Vorbackers. (6) Beispiel `geraeuschkiste` mit CC0-Geräuschen von Freesound (`quellen.md`).
 
 #### H-K20 `Figur` und `Strahl` – Figur-Steuerung, Strahl- und Höhenabfrage (W9, Kern-only)

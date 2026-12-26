@@ -11,7 +11,7 @@ export const HAUPTDATEI_STANDARD = "hauptgang.pizza";
 export const PROJEKTDATEI = "pizza.json";
 export const KIB = 1024, MIB = 1024 * 1024;
 /** Grenzen des Laders (SPEC §2.1, ohne pruefung/): gelten beim Hinzufügen, beim ZIP-Import und für den Lauf. */
-export const GRENZEN = { dateien: 100, datei: 2 * MIB, pizza: 512 * KIB, gesamt: 8 * MIB };
+export const GRENZEN = { dateien: 200, datei: 2 * MIB, pizza: 512 * KIB, gesamt: 20 * MIB };
 
 const TEXT_ENDUNGEN = new Set(["pizza", "txt", "json", "csv", "md"]);
 const BILD_ENDUNGEN = new Set(["png", "jpg", "jpeg"]);
@@ -157,7 +157,7 @@ export function pruefeGrenzen(dateien) {
     if (dateiArt(p) === "pizza" && n > GRENZEN.pizza) return `${p} hat ${kb(n)} KB, höchstens 512 KB`;
     summe += n;
   }
-  if (summe > GRENZEN.gesamt) return `zusammen ${komma(mb(summe))} MB, höchstens 8 MB`;
+  if (summe > GRENZEN.gesamt) return `zusammen ${komma(mb(summe))} MB, höchstens 20 MB`;
   return null;
 }
 
