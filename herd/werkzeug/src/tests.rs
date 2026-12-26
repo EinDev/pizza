@@ -238,6 +238,71 @@ setze_zahl s S_SAAT 5\nkomp_haenge s ts\nteil_lage 1 0 3 6\nteil_schaue 1 0 0 0\
     }
 }
 
+/// Szene mit einem glatten `Bild` (K-222) in der Feldmitte; `rest` setzt weitere Felder von Komponente `b` an Teil `p`.
+fn bild_szene(rest: &str) -> String {
+    let mut s = textur_szene(1, 128, 1.0, "weiss").strip_suffix("bild\n").unwrap().to_string();
+    for f in ["glatt", "maske", "stand", "saum", "tusche", "ausschnitt", "maskeAusschnitt"] {
+        s += &format!("feld_nummer T_B \"{f}\" -> F_{f}\n");
+    }
+    s + rest + "bild\n"
+}
+
+/// Zusatz am `Bild` (K-222): Maske mit Saum und Stand gegen die Formel, Tusche, Instanzen ohne Zusatz unverändert, ein bewegtes
+/// Stück liegt genau auf dem Bild, aus dem es stammt.
+#[test]
+fn bild_mit_maske_tusche_und_ausschnitt() {
+    let auf = Aufruf { bilder: None, groesse: (320, 180), glut: Optionen { msaa: 1, ..software() }, vorgaben: Vec::new() };
+    let Ok(mut g) = neue_glut(&auf) else {
+        eprintln!("übersprungen: kein Software-Adapter");
+        return;
+    };
+    let mut bild = |r: &str| rendere(&mut g, &bild_szene(r), &auf).unwrap().pop().unwrap().1;
+    let ohne = bild("");
+    // glatt bei 1 : 1 ist dasselbe Bild; ein Zusatz am zweiten Bild (außerhalb) ändert am ersten nichts
+    let g1 = bild("setze_zahl b F_glatt 1\n");
+    let (weit, wo) = g1.iter().zip(&ohne).enumerate().map(|(i, (a, b))| (a.abs_diff(*b), i / 4)).max().unwrap();
+    assert!(weit <= 1, "glatt ändert ein Bild in Originalgröße um {weit} bei {}, {}", wo % 320, wo / 320);
+    assert!(bild("teil_neu 2 -> q\nteil_lage q 5 5 0\nkomp_neu T_B -> c\nsetze_zahl c B_BILD T\nsetze_zahl c B_GR 0.01\nsetze_zahl c F_tusche 0.001\nkomp_haenge c q\n") == ohne);
+    // Maske: Bildchen aus 5 Zeichen schwarz … weiß nebeneinander, über das ganze Bild gestreckt (weich)
+    let maske = "bildchen_neu [\"01234\"] [\"0\",\"#000000\",\"1\",\"#404040\",\"2\",\"#808080\",\"3\",\"#c0c0c0\",\"4\",\"#ffffff\"] -> M\nsetze_zahl b F_maske M\n";
+    for (stand, saum) in [(0.25f64, 0.2f64), (0.5, 0.2), (0.75, 0.5), (0.5, 0.0)] {
+        let px = bild(&format!("{maske}setze_zahl b F_stand {stand}\nsetze_zahl b F_saum {saum}\n"));
+        for x in 0..128u32 {
+            let u = ((x as f64 + 0.5) / 128.0 * 5.0).clamp(0.5, 4.5) - 0.5;
+            let w = [0.0, 64.0, 128.0, 192.0, 255.0];
+            let i = (u as usize).min(3);
+            let zeit = (w[i] + (w[i + 1] - w[i]) * (u - i as f64)) / 255.0;
+            let q = ((stand * (1.0 + saum.max(0.04)) - zeit) / saum.max(0.04)).clamp(0.0, 1.0);
+            let deck = q * q * (3.0 - 2.0 * q);
+            let (soll, ist) = (pixel(&ohne, 320, 96 + x, 60)[0] as f64 * deck, pixel(&px, 320, 96 + x, 60)[0] as f64);
+            // bei Saum 0 läuft die Kante über etwa ein Pixel aus: nur abseits davon prüfen
+            if saum > 0.0 || (zeit - stand).abs() > 0.06 {
+                assert!((soll - ist).abs() <= 6.0, "Stand {stand}, Saum {saum}, x {x}: {ist} statt {soll}");
+            }
+        }
+    }
+    assert!(bild(&format!("{maske}setze_zahl b F_stand 1\nsetze_zahl b F_saum 0.7\n")) == ohne, "Stand 1 ist nicht das ganze Bild");
+    assert!(bild(&format!("{maske}setze_zahl b F_stand 0\nsetze_zahl b F_saum 0.7\n")).chunks_exact(4).all(|p| p[..3] == [0, 0, 0]));
+    // Tusche: das helle Feld (244/232/204) verschwindet, das dunkle (176/52/36) bleibt grau
+    let px = bild("setze_zahl b F_tusche 0.9\n");
+    for (x, y) in (0..128u32).map(|i| (96 + i, 26 + i * 7 % 128)) {
+        let (v, p) = (pixel(&ohne, 320, x, y), pixel(&px, 320, x, y));
+        if v[0] == 244 {
+            assert!(p[0] < 5, "helles Feld: {p:?}");
+        } else if v[0] == 176 {
+            assert!(p[0] == p[1] && p[1] == p[2] && p[0] > 60, "dunkles Feld: {p:?}");
+        }
+    }
+    // Stück aus demselben Bild an seinem Platz: gebrochener Ausschnitt, vergrößert – innen kein Unterschied zum ganzen Bild
+    let gross = bild("setze_zahl b F_glatt 1\nsetze_zahl b B_GR 1.7\n");
+    let stueck = bild(
+        "setze_zahl b F_glatt 1\nsetze_zahl b B_GR 1.7\nteil_neu 2 -> q\nteil_lage q (160 + (30.25 + 20 - 64) * 1.7) (90 + (40.5 + 15 - 64) * 1.7) 0\nteil_setze q 7 1\n\
+komp_neu T_B -> c\nsetze_zahl c B_BILD T\nsetze_zahl c B_GR 1.7\nsetze_zahl c F_glatt 1\nsetze_zahlen c F_ausschnitt [30.25,40.5,40,30]\nkomp_haenge c q\n",
+    );
+    let anders = gross.chunks_exact(4).zip(stueck.chunks_exact(4)).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 3)).count();
+    assert!(anders < 330, "{anders} Pixel weichen ab (höchstens der Rand des Stücks darf es)");
+}
+
 #[test]
 fn textur_mit_unbekanntem_format_ist_ein_fehler() {
     let Ok(mut g) = neue_glut(&Aufruf { bilder: None, groesse: (64, 64), glut: software(), vorgaben: Vec::new() }) else {

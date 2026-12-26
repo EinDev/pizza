@@ -233,4 +233,69 @@ pub(crate) mod tests {
         assert_eq!(k.bildchen_entlade(99), -2);
         assert_eq!(k.fehler_code(), 48);
     }
+
+    /// `Bild` mit Zusatz (K-222): `ZUSATZ2D` direkt hinter INST2D und nur bei Bedarf, in Zeichenreihenfolge; Ausschnitt mit
+    /// Bruchteilen; `stand` 0 zeichnet nichts, 1 ohne Maske
+    #[test]
+    fn bild_zusatz() {
+        use crate::paket::{abschnitt, Leser, INST2D_BYTES, ZUSATZ2D_BYTES};
+        let mut k = crate::Kern::neu();
+        k.welt_neu(320.0, 200.0, b"T");
+        let t = k.bildchen_teigling(&teigling(64, 32, 0));
+        let m = k.bildchen_neu(&[4, 0, 0, 0, b'w', b's', b'w', b's'], &[]);
+        let tb = k.typ_nummer(b"Bild");
+        let bild = |k: &mut crate::Kern, x: f64| {
+            let teil = k.teil_neu(2);
+            k.teil_lage(teil, x, 50.0, 0.0);
+            let c = k.komp_neu(tb);
+            let f = k.feld_nummer(tb, b"bildchen");
+            k.setze_zahl(c, f, t as f64);
+            k.komp_haenge(c, teil);
+            c
+        };
+        bild(&mut k, 100.0);
+        let b = bild(&mut k, 200.0);
+        let setze = |k: &mut crate::Kern, name: &[u8], w: f64| {
+            let f = k.feld_nummer(tb, name);
+            assert_eq!(k.setze_zahl(b, f, w), 0);
+        };
+        let paket = |k: &mut crate::Kern, nr| -> Vec<(u32, Vec<u8>)> {
+            k.bild(nr);
+            Leser::neu(k.paket()).unwrap().abschnitte().map(|x| (x.0, x.1.to_vec())).filter(|x| x.0 == abschnitt::INST2D || x.0 == abschnitt::ZUSATZ2D).collect()
+        };
+        let vor = k.hash_szene();
+        let p = paket(&mut k, 1);
+        assert_eq!((p.len(), p[0].1.len()), (1, 2 * INST2D_BYTES));
+        // zweites Bild: glatt, Maske aus dem Atlas, Stand und Saum, Tusche, gebrochener Ausschnitt
+        for (n, w) in [(&b"glatt"[..], 1.0), (b"maske", m as f64), (b"stand", 0.5), (b"saum", 0.25), (b"tusche", 0.2)] {
+            setze(&mut k, n, w);
+        }
+        let fa = k.feld_nummer(tb, b"ausschnitt");
+        assert_eq!(k.setze_zahlen(b, fa, &[10.5, 4.0, 20.25, 100.0]), 0);
+        assert_ne!(k.hash_szene(), vor);
+        let p = paket(&mut k, 2);
+        assert_eq!((p.len(), p[1].0, p[1].1.len()), (2, abschnitt::ZUSATZ2D, 2 * ZUSATZ2D_BYTES));
+        assert!(p[1].1[..ZUSATZ2D_BYTES].iter().all(|x| *x == 0), "das erste Bild hat keinen Zusatz");
+        let (i, z) = (&p[0].1[INST2D_BYTES..], &p[1].1[ZUSATZ2D_BYTES..]);
+        let f = |o: usize| f32::from_le_bytes([i[o], i[o + 1], i[o + 2], i[o + 3]]);
+        assert_eq!((f(24), f(28), f(32), f(36)), (10.125, 14.0, 0.5, 0.25));
+        assert_eq!(&i[48..56], &[10, 0, 4, 0, 30, 0, 32, 0]);
+        assert_eq!((z[0], z[4], z[5]), (3, 1, 51));
+        assert_eq!(&z[16..20], &[128, 0, 192, 0]);
+        // Maske ganz: ihr Platz im Atlas, 4 × 1
+        let e = |o: usize| u16::from_le_bytes([z[o], z[o + 1]]);
+        assert_eq!((e(12) - e(8), e(14) - e(10)), (4, 1));
+        setze(&mut k, b"stand", 1.0);
+        let p = paket(&mut k, 3);
+        assert_eq!(&p[1].1[ZUSATZ2D_BYTES..ZUSATZ2D_BYTES + 4], &[0; 4]);
+        setze(&mut k, b"stand", 0.0);
+        let p = paket(&mut k, 4);
+        assert_eq!((p.len(), p[0].1.len()), (1, INST2D_BYTES));
+        // Ausschnitt daneben, mit falscher Länge oder ohne Breite: nichts
+        setze(&mut k, b"stand", 1.0);
+        for w in [&[70.0, 0.0, 5.0, 5.0][..], &[1.0, 2.0], &[0.0, 0.0, 0.0, 8.0]] {
+            assert_eq!(k.setze_zahlen(b, fa, w), 0);
+            assert_eq!(paket(&mut k, 5)[0].1.len(), INST2D_BYTES);
+        }
+    }
 }

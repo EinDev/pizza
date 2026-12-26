@@ -280,8 +280,9 @@ fn fs_flach_zusatz(a: AusZusatz) -> @location(0) vec4<f32> {
     // Ableitungen zuerst (gleichförmiger Kontrollfluss)
     let lambda = eigen_lambda(a.uv.xy);
     let lambda_maske = eigen_lambda(a.uv.zw);
-    let d = abstand_rechteck(a.lokal, a.h, 0.0);
-    let rand = clamp(0.5 - d / max(fwidth(d), 0.00001), 0.0, 1.0);
+    // Deckung je Achse: An einer Kante genau zwischen zwei Pixeln bleibt der Rand hart
+    let achsen = clamp(vec2<f32>(0.5) + (a.h - abs(a.lokal)) / max(fwidth(a.lokal), vec2<f32>(0.00001)), vec2<f32>(0.0), vec2<f32>(1.0));
+    let rand = achsen.x * achsen.y;
     let m = bild_probe(a.maske, a.uv.zw, a.maske_box, lambda_maske, true);
     let zeit = helligkeit(m.rgb) * m.a;
     // auch ohne Saum läuft die Kante über etwa ein Pixel aus; an Sprüngen der Karte nicht breiter
