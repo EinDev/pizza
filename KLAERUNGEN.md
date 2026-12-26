@@ -3445,3 +3445,11 @@ Methode, W0666 pro Programm) · 30:ref-playground (Zeitlimit-Text an UI angleich
 - **Entscheidung:** Vom Teig bleibt nur eine Kopie. Der Austauschpuffer gibt nach einem Teig über 1 MiB seinen Platz her, das Bildpaket holt ihn sich auf einmal und behält ihn nicht länger
   als ein Bild. Im Wasm belegen Stücke über 64 KiB ganze Seiten und verschmelzen beim Freigeben mit ihren Nachbarn; kleine Stücke gehen wie bisher über Größenklassen.
 - Szene, Bildpaket und ABI bleiben Byte für Byte gleich. Gleiches Beispiel jetzt: 7 → 83 MiB.
+
+### K-222 Herd: `Bild` mit Ausschnitt, Maske, Saum und Tusche
+- **Frage:** Ein gemalter Vorspann soll Strich für Strich und mit laufenden Farbrändern erscheinen, in voller Auflösung. Über Flächen im Raum mit `Belag.schwelle` ging das nur mit harten
+  Kanten, und die Farbkurve der 3D-Darstellung verschob die Töne.
+- **Entscheidung:** Alles am 2D-Teil `Bild`; 2D wird nach der 3D-Darstellung unverändert in sRGB gezeichnet. Die Maske ist ein zweites Bildchen, je Takt ändert sich nur eine Zahl (`stand`).
+- **Weiche Stufe** statt gerader: Bei schmalem Saum wirkt der Rand sonst wie eine Linie. `stand` · (1 + `saum`), damit bei 1 auch Weiß ganz deckt; ab 1 entfällt die Maske ganz.
+- **`tusche`** erspart ein zweites Bild: dasselbe geladene Bildchen einmal als Linien, einmal in Farbe.
+- **Kosten:** Der längere Shader läuft nur in Bildern, in denen ihn ein `Bild` braucht (eigene Pipeline). Programme ohne die neuen Felder senden dieselben Bytes wie zuvor.

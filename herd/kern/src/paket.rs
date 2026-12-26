@@ -18,6 +18,10 @@ pub const KOPF_BYTES: usize = 32;
 pub const SZENE_BYTES: usize = 592;
 pub const INST2D_BYTES: usize = 56;
 pub const INST3D_BYTES: usize = 72;
+/// Abschnitt `ZUSATZ2D` (K-222): je 2D-Instanz `u32 maske` (Art und Seite wie in INST2D, 0 = keine), `u32 merkmale` (Bit 0 glatt,
+/// Bits 8–15 `tusche` · 255), `4 × u16` Rechteck in der Maske, dann je `4 × u8` die Bruchteile (· 256) der Rechtecke von Bild und
+/// Maske. Stand und Saum stehen in INST2D `p0`, `p1`.
+pub const ZUSATZ2D_BYTES: usize = 24;
 /// Ab dieser Größe geht das Paket sparsam mit seinem Platz um (Bytes).
 const PAKET_GROSS: usize = 1 << 20;
 /// Abschnitt `ZUSATZ3D`: je Instanz `u32 relief, f32 kachel, f32 metall, u32 merkmale` (`Belag`-Material).
@@ -92,6 +96,9 @@ pub mod abschnitt {
     /// Wasserflächen des Bildes (H-K28, `komponenten::wasser::abschnitt`): `u32 anzahl, f32 nah, f32 fern, f32 zeit`, dann je Fläche
     /// 64 B; nur mit sichtbarem `Wasser`
     pub const WASSER: u32 = 29;
+    /// Zusatz je 2D-Instanz (K-222, 24 B, gleiche Reihenfolge wie INST2D, direkt dahinter): nur wenn ein sichtbares `Bild` glatt ist,
+    /// eine Maske oder `tusche` hat
+    pub const ZUSATZ2D: u32 = 30;
 }
 
 pub mod flag {
@@ -270,6 +277,8 @@ pub struct Bildbau {
     pub schrift: Option<Schrift>,
     flach_daten: Vec<u8>,
     flach_ordnung: Vec<(u64, u32)>,
+    /// `ZUSATZ2D` der Instanzen, die einen haben: (Nummer in `flach_daten`, aufsteigend; K-222)
+    flach_zusatz: Vec<(u32, [u8; ZUSATZ2D_BYTES])>,
     pub koerper: Vec<Koerper3>,
     pub lichter: Vec<LichtB>,
     pub kameras: Vec<KameraB>,
@@ -325,12 +334,64 @@ fn put_u16(b: &mut Vec<u8>, x: u16) {
     b.extend_from_slice(&x.to_le_bytes());
 }
 
+/// Zusatz einer 2D-Instanz (`Bild`, K-222)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Zusatz2 {
+    pub glatt: bool,
+    /// Helligkeit 0 … 1, ab der nichts mehr zu sehen ist (0 = aus)
+    pub tusche: f64,
+    /// Seite und Rechteck der Schwellenmaske, dazu die Bruchteile (· 256) seiner Kanten
+    pub maske: Option<(u32, [u16; 4], [u8; 4])>,
+    /// Bruchteile (· 256) der Bildkanten `uv`
+    pub rest: [u8; 4],
+}
+
+impl Zusatz2 {
+    fn bytes(&self) -> [u8; ZUSATZ2D_BYTES] {
+        let mut b = [0u8; ZUSATZ2D_BYTES];
+        b[16..20].copy_from_slice(&self.rest);
+        if let Some((seite, uv, rest)) = self.maske {
+            b[20..24].copy_from_slice(&rest);
+            b[..4].copy_from_slice(&bild_wort(seite).to_le_bytes());
+            for (i, x) in uv.iter().enumerate() {
+                b[8 + i * 2..10 + i * 2].copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        b[4] = self.glatt as u8;
+        // eine kleine, aber gesetzte Schwelle darf nicht zu „aus“ werden
+        b[5] = if self.tusche > 0.0 { ((self.tusche * 255.0 + 0.5) as u32).clamp(1, 255) as u8 } else { 0 };
+        b
+    }
+}
+
+/// Art und Seite eines Bildchens wie in `INST2D`: Atlas (`BILD`) oder eigene Textur (`TEXTURBILD`)
+#[inline]
+fn bild_wort(seite: u32) -> u32 {
+    if seite & TEXTUR_MARKE != 0 {
+        flach_art::TEXTURBILD | (seite & 0xFF_FFFF) << 8
+    } else {
+        flach_art::BILD | (seite & 0xFF) << 8
+    }
+}
+
 impl Bildbau {
+    /// Der zuletzt mit [`Bildbau::flach`] gelegten Instanz einen Zusatz geben; `vorher` = [`Bildbau::flach_anzahl`] davor (lag sie
+    /// außerhalb des Spielfelds, gibt es sie nicht).
+    pub fn flach_zusatz(&mut self, vorher: usize, z: &Zusatz2) {
+        if self.flach_ordnung.len() > vorher && *z != Zusatz2::default() {
+            self.flach_zusatz.push((vorher as u32, z.bytes()));
+        }
+    }
+    pub fn flach_anzahl(&self) -> usize {
+        self.flach_ordnung.len()
+    }
+
     fn leeren(&mut self, breite: u32, hoehe: u32) {
         self.breite = breite as f64;
         self.hoehe = hoehe as f64;
         self.flach_daten.clear();
         self.flach_ordnung.clear();
+        self.flach_zusatz.clear();
         self.koerper.clear();
         self.lichter.clear();
         self.kameras.clear();
@@ -387,8 +448,8 @@ impl Bildbau {
         put_f32(b, p[0]);
         put_f32(b, p[1]);
         b.extend_from_slice(&farbe.to_be_bytes());
-        if art == flach_art::BILD && seite & TEXTUR_MARKE != 0 {
-            put_u32(b, flach_art::TEXTURBILD | (seite & 0xFF_FFFF) << 8);
+        if art == flach_art::BILD {
+            put_u32(b, bild_wort(seite));
         } else {
             put_u32(b, art | (seite & 0xFF) << 8);
         }
@@ -1331,6 +1392,17 @@ pub fn baue(w: &mut Welt, bau: &mut Bildbau, g: &mut Gesendet, aus: &mut Vec<u8>
         }
         abschnitt_ende(aus, st);
         abschnitte += 1;
+        if !bau.flach_zusatz.is_empty() {
+            let st = abschnitt_beginn(aus, abschnitt::ZUSATZ2D);
+            for (_, i) in &bau.flach_ordnung {
+                match bau.flach_zusatz.binary_search_by_key(i, |x| x.0) {
+                    Ok(j) => aus.extend_from_slice(&bau.flach_zusatz[j].1),
+                    Err(_) => aus.extend_from_slice(&[0; ZUSATZ2D_BYTES]),
+                }
+            }
+            abschnitt_ende(aus, st);
+            abschnitte += 1;
+        }
     }
 
     // ---------------- 3D-Teilchen (Funken): leuchtende in Ausstoßreihenfolge, dann deckende von hinten nach vorn ----------------

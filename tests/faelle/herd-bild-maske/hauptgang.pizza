@@ -1,0 +1,18 @@
+// Ordner-Fall (K-222): Zusatzfelder am Bild – Vorgaben, Setzen, Bereiche, Maske aus einem Bildchen, Paket mit ZUSATZ2D
+Herd herd = neu Herd("Maske", breite: 160, hoehe: 90);
+Bildchen bild = neu Bildchen(["tttt", "twwt", "twwt", "tttt"]);
+Bildchen karte = neu Bildchen(["sw"]);
+Bild b = herd.bild(bild, 80, 45, groesse: 10).bild();
+Bote.sage(b.ausschnitt() + " " + b.glatt() + " " + b.maske() + " " + b.maskeAusschnitt() + " " + b.stand() + " " + b.saum() + " " + b.tusche());
+für (f : [["stand", 1.5], ["saum", -0.1], ["tusche", 2], ["maske", "x"], ["ausschnitt", [1, "a"]], ["ausschnitt", [-1, 0, 2, 2]]]) {
+    probier { b.setze(f.stück(1), f.stück(2)); } verbrannt (Ananas a) { Bote.sage(a.nachricht()); }
+}
+salami nr = 0;
+herd.backe(() -> {
+    nr += 1;
+    falls (nr == 1) { b.setzeGlatt(ja).setzeMaske(karte).setzeStand(0.5).setzeSaum(0.2); }
+    falls (nr == 2) { b.setzeAusschnitt([0.5, 0, 2.25, 4]).setzeMaskeAusschnitt([0, 0, 1.5, 1]).setzeTusche(0.4); }
+    falls (nr == 3) { b.setzeStand(0); }
+    falls (nr == 4) { karte.entlade(); b.setzeStand(0.5); }
+});
+Bote.sage(b.ausschnitt() + " " + b.glatt() + " " + b.stand());
