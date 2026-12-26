@@ -947,7 +947,7 @@ mod hk0 {
     }
 
     /// Nachtragsfelder an bestehenden Komponenten, die eine Stufe bewusst ergänzt (HERD.md §12.1 Regel 2).
-    const NACHTRAEGE: &[(&str, &str)] = &[("Koerper", "belag"), ("Blick", "mausX"), ("Blick", "mausY"), ("Licht", "kegel"), ("Licht", "kegelRand"), ("Koerper", "strahlen"), ("Belag", "strahlen"), ("Belag", "relief"), ("Belag", "kachel"), ("Belag", "abbildung"), ("Belag", "modell"), ("Belag", "metall"), ("Belag", "nass"), ("Funken", "streckung"), ("Funken", "licht"), ("Funken", "volumen"), ("Funken", "aufschlag"), ("Funken", "boden"), ("Funken", "spritzer"), ("Funken", "regen"), ("Funken", "kollision"), ("Funken", "aufprall"), ("Funken", "abprall"), ("Stimmung", "regen"), ("Licht", "schattenGuete"), ("Licht", "schattenWeich"), ("Licht", "kaskaden"), ("Licht", "schattenWeite"), ("Stimmung", "spiegelGuete"), ("Stimmung", "verdeckung"), ("Stimmung", "verdeckungWeite"), ("Stimmung", "bildspiegel"), ("Belag", "normalKarte"), ("Belag", "normalStaerke"), ("Belag", "stoffKarte"), ("Belag", "leuchtKarte"), ("Belag", "leuchtFarbe"), ("Belag", "schwelle"), ("Belag", "beidseitig"), ("Belag", "wiegen"), ("Schwung", "auftrieb")];
+    const NACHTRAEGE: &[(&str, &str)] = &[("Koerper", "belag"), ("Blick", "mausX"), ("Blick", "mausY"), ("Licht", "kegel"), ("Licht", "kegelRand"), ("Koerper", "strahlen"), ("Belag", "strahlen"), ("Belag", "relief"), ("Belag", "kachel"), ("Belag", "abbildung"), ("Belag", "modell"), ("Belag", "metall"), ("Belag", "nass"), ("Funken", "streckung"), ("Funken", "licht"), ("Funken", "volumen"), ("Funken", "aufschlag"), ("Funken", "boden"), ("Funken", "spritzer"), ("Funken", "regen"), ("Funken", "kollision"), ("Funken", "aufprall"), ("Funken", "abprall"), ("Stimmung", "regen"), ("Licht", "schattenGuete"), ("Licht", "schattenWeich"), ("Licht", "kaskaden"), ("Licht", "schattenWeite"), ("Stimmung", "spiegelGuete"), ("Stimmung", "verdeckung"), ("Stimmung", "verdeckungWeite"), ("Stimmung", "bildspiegel"), ("Belag", "normalKarte"), ("Belag", "normalStaerke"), ("Belag", "stoffKarte"), ("Belag", "leuchtKarte"), ("Belag", "leuchtFarbe"), ("Belag", "schwelle"), ("Belag", "beidseitig"), ("Belag", "wiegen"), ("Schwung", "auftrieb"), ("Bild", "ausschnitt"), ("Bild", "glatt"), ("Bild", "maske"), ("Bild", "maskeAusschnitt"), ("Bild", "stand"), ("Bild", "saum"), ("Bild", "tusche")];
 
     #[test]
     fn v1_arten_ohne_neue_eigenschaften() {
@@ -957,7 +957,8 @@ mod hk0 {
             for f in a.schema.felder {
                 assert!(!f.lesen, "{}.{}", a.schema.name, f.name);
                 assert_eq!(f.nachtrag, NACHTRAEGE.contains(&(a.schema.name, f.name)), "{}.{}", a.schema.name, f.name);
-                assert!(!matches!(f.typ, Typ::TeilListe | Typ::ZahlListe));
+                // Listen nur als Nachtrag (`Bild.ausschnitt`, K-222): Am Standard überspringt sie der Szenen-Hash
+                assert!(f.nachtrag || !matches!(f.typ, Typ::TeilListe | Typ::ZahlListe), "{}.{}", a.schema.name, f.name);
             }
         }
     }
