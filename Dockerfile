@@ -65,7 +65,7 @@ FROM tests-${SKIP_TESTS} AS tests
 # /usr/share/nginx/html/bin/ bleibt leer). Schlägt das Skript fehl, wird
 # (Standard) gewarnt; STRICT_BUILD=1 bricht ab.
 # ---------------------------------------------------------------------------
-FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS exe-werkzeug
+FROM rust:1.101.0-slim-bookworm@sha256:caa025454039d15b7ee1b7b546feda744fd691614fb9a9299c92b33459e0d7de AS exe-werkzeug
 
 # Systempakete (Linux-Ziel: WebKitGTK 4.1) und Windows-Ziel – ändern sich praktisch nie.
 RUN apt-get update && \
